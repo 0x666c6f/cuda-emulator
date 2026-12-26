@@ -1,0 +1,110 @@
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "cuda_builtins.h"
+#include "cuda_fp16.h"
+#include "mxf4_emu.h"
+#include "ptx_traps.h"
+
+thread_local int p1::emu_rounding = 0;
+
+namespace {
+
+alignas(128) thread_local uint32_t shared_words[2048];
+alignas(16) const uint32_t input[32] = {0x11223344u, 0x55667788u};
+
+void check(bool pass, const char* message) {
+  if (!pass) {
+    std::fprintf(stderr, "%s\n", message);
+    std::exit(1);
+  }
+}
+
+void scalar() {
+  const float value = 1.0f + 0x1p-12f;
+  const float correction = -(1.0f + 0x1p-11f);
+  check(__fmaf_rn(value, value, correction) == 0x1p-24f, "FMA must round once");
+  check(__fadd_rn(__fmul_rn(value, value), correction) == 0.0f, "multiply then add must round twice");
+  check(__float2int_rn(2.5f) == 2, "integer ties round to even");
+  check(__half_as_ushort(__float2half_rn(0x1p-24f)) == 1, "FP16 subnormal underflowed");
+  check(emu::bits<uint32_t>(__half2float(__ushort_as_half(0x8000))) == 0x80000000u, "FP16 negative zero lost its sign");
+}
+
+void grid() {
+  constexpr uint32_t lanes = 64;
+  for (uint64_t seed : {1ull, 2ull, 0x9E3779B97F4A7C15ull}) {
+    emu::B.rng = seed;
+    emu::run_grid(2, lanes, lanes * sizeof(uint32_t), [] {
+      const uint32_t lane = threadIdx.x;
+      shared_words[lane] = blockIdx.x * lanes + lane;
+      __syncthreads();
+      check(shared_words[lane ^ 32u] == blockIdx.x * lanes + (lane ^ 32u), "block barrier did not publish the other warp");
+      check(__shfl_xor_sync(0xFFFFFFFFu, lane, 1) == (lane ^ 1u), "shuffle chose the wrong lane");
+      check(__ballot_sync(0xFFFFFFFFu, (lane & 1u) != 0) == 0xAAAAAAAAu, "ballot chose the wrong lanes");
+      __syncthreads();
+      if (lane == 0) {
+        emu::copy_async(&shared_words[0], &input[0], 4);
+        emu::copies_commit();
+        emu::copy_async(&shared_words[1], &input[1], 4);
+        emu::copies_commit();
+        check(shared_words[0] == 0xA5A5A5A5u && shared_words[1] == 0xA5A5A5A5u, "async copy skipped the pending pattern");
+        emu::copies_wait<1>();
+        check(shared_words[0] == input[0] && shared_words[1] == 0xA5A5A5A5u, "wait_group 1 published the wrong group");
+        emu::copies_wait<0>();
+      }
+      __syncthreads();
+      check(shared_words[1] == input[1], "the last async group did not arrive");
+    });
+  }
+}
+
+void tensor() {
+  emu::run_grid(1, 32, 32 * 16, [] {
+    const uint32_t lane = threadIdx.x;
+    for (uint32_t word = 0; word < 4; ++word) shared_words[4 * lane + word] = 4 * lane + word;
+    __syncthreads();
+    uint32_t registers[4];
+    emu::ldmatrix_x4(registers, &shared_words[4 * lane]);
+    for (uint32_t matrix = 0; matrix < 4; ++matrix)
+      check(registers[matrix] == 4 * (8 * matrix + lane / 4) + lane % 4, "ldmatrix chose the wrong fragment word");
+
+    const uint32_t fp16_a[4] = {0x3C003C00u, 0x3C003C00u, 0x3C003C00u, 0x3C003C00u};
+    const uint32_t fp16_b[2] = {0x40004000u, 0x40004000u};
+    float fp16_out[4] = {1, 1, 1, 1};
+    emu::mma_fp16(fp16_out, fp16_a, fp16_b);
+    for (float value : fp16_out) check(value == 33.0f, "FP16 matrix instruction gave the wrong dot product");
+
+    const uint32_t fp4_a[4] = {0x22222222u, 0x22222222u, 0x22222222u, 0x22222222u};
+    const uint32_t fp4_b[2] = {0x44444444u, 0x44444444u};
+    float fp4_out[4] = {1, 1, 1, 1};
+    p1::mma_mxf4_fragments<0, 0, 0, 0>(fp4_out, fp4_a, fp4_b, 0x7F7F7F7Fu, 0x7F7F7F7Fu);
+    for (float value : fp4_out) check(value == 129.0f, "MXFP4 matrix instruction gave the wrong dot product");
+  });
+}
+
+void expect_rejection(const char* mode) {
+  emu::run_grid(1, 64, 32 * sizeof(uint32_t), [mode] {
+    if (std::strcmp(mode, "partial_barrier") == 0 && threadIdx.x < 32) __syncthreads();
+    if (std::strcmp(mode, "divergent_warp") == 0) {
+      if (threadIdx.x % 2 == 0) (void)__shfl_xor_sync(0xFFFFFFFFu, threadIdx.x, 1);
+      else (void)__ballot_sync(0xFFFFFFFFu, true);
+    }
+    if (std::strcmp(mode, "unwaited_copy") == 0 && threadIdx.x == 0) emu::copy_async(shared_words, input, 4);
+    if (std::strcmp(mode, "shared_overrun") == 0 && threadIdx.x == 0) shared_words[32] = 0;
+    if (std::strcmp(mode, "plain_ptx") == 0) asm("unsupported");
+    if (std::strcmp(mode, "volatile_ptx") == 0) asm volatile("unsupported");
+  });
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  check(argc == 2, "supply one test mode");
+  const char* mode = argv[1];
+  emu::shared_region(shared_words, sizeof shared_words);
+  if (std::strcmp(mode, "scalar") == 0) scalar();
+  else if (std::strcmp(mode, "grid") == 0) grid();
+  else if (std::strcmp(mode, "tensor") == 0) tensor();
+  else expect_rejection(mode);
+}

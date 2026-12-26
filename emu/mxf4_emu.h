@@ -1,9 +1,11 @@
-/* mxf4_emu.h — the device instructions of ../../p1_mxf4/mxf4.cuh on the CPU. Included by it.
+/* mxf4_emu.h — the MXFP4 device instruction on the CPU.
  *
  * What an operand register holds is written here from CUTLASS's sm120 traits, not from the maps of
  * mxf4.cuh, which come from the text of the PTX ISA: a mistake in either shows as a difference. */
 #ifndef SPARKPLUG_MXF4_EMU_H
 #define SPARKPLUG_MXF4_EMU_H
+
+#include "cuda_emu.h"
 
 namespace p1 {
 
@@ -69,15 +71,15 @@ void mxf4_warp(emu::Lane* const l[32]) {
     for (uint32_t r = 0; r < 4; r++) memcpy(&l[t]->out[r], &d[t / 4 + 8 * (r / 2)][2 * (t % 4) + r % 2], 4);
 }
 
-template <uint32_t S>
-void mma_mxf4(float c[4], const uint32_t a[4], const uint32_t b[2], uint32_t sa, uint32_t sb) {
+template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
+void mma_mxf4_fragments(float c[4], const uint32_t a[4], const uint32_t b[2], uint32_t sa, uint32_t sb) {
   uint32_t in[12];
   memcpy(in, c, 16);
   memcpy(in + 4, a, 16);
   memcpy(in + 8, b, 8);
   in[10] = sa;
   in[11] = sb;
-  memcpy(c, emu::warp_op(mxf4_warp<a_byte(S), a_thread(S), b_byte(S), b_thread(S)>, in, 12).out, 16);
+  memcpy(c, emu::warp_op(mxf4_warp<BYTE_A, THREAD_A, BYTE_B, THREAD_B>, in, 12).out, 16);
 }
 
 inline void ldmatrix_x4(uint32_t r[4], const void* p) { emu::ldmatrix_x4(r, p); }

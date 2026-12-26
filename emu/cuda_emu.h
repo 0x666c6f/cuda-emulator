@@ -1,9 +1,7 @@
-/* cuda_emu.h — enough of CUDA to run a prototype's own kernel source on the CPU.
+/* cuda_emu.h — enough of CUDA to run supported kernel source on the CPU.
  *
- * PROTOTYPE, a test aid: no GPU, no CUDA runtime call. See ../../README.md.
- *
- * The .cu file is compiled a second time, by the host compiler, with production's common.cuh: number
- * formats, the Groups view and the launch macros are the real ones. What only a device has is below.
+ * CPU test aid; requires neither a GPU nor the CUDA runtime. The Sparkplug adapter
+ * compiles the consumer's kernel sources with its own common.cuh.
  *
  * A grid runs block by block. A block's threads are fibers; one runs until it reaches a barrier, or an
  * instruction that its whole warp executes together (shuffle, ldmatrix, mma), hands in its operands
@@ -29,20 +27,20 @@
 
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <cuda_runtime.h> /* include/cuda_runtime.h, not the toolkit's: dim3, uint2 and the like, and the qualifiers */
 
 #include "arith.h"
 
-/* ---- what common.cuh needs declared ---------------------------------------------------------------- */
+/* ---- scalar intrinsics ---------------------------------------------------------------- */
 
 static inline float __uint_as_float(uint32_t v) { return emu::bits<float>(v); }
 static inline uint32_t __float_as_uint(float f) { return emu::bits<uint32_t>(f); }
 static inline float __fmul_rn(float a, float b) { return emu::mul_rn(a, b); }
 static inline float __fadd_rn(float a, float b) { return emu::add_rn(a, b); }
 static inline float __fmaf_rn(float a, float b, float c) { return emu::fma_rn(a, b, c); }
-#define fmaf __fmaf_rn /* the same instruction to nvcc, and whatever the C library has here */
 static inline int __float2int_rn(float x) { return emu::int_rn(x); }
 namespace emu {
 /* The call's weights, which no kernel writes: all that may be loaded with `.nc` (check_weight). */
@@ -72,16 +70,10 @@ static inline T max(T a, T b) {
 static inline uint32_t min(uint32_t a, uint64_t b) { return b < a ? (uint32_t)b : a; }
 static inline int __popc(uint32_t v) { return __builtin_popcount(v); }
 
-/* PTX that is not here: `asm(…)` and `asm volatile(…)`, in common.cuh and in the kernel files behind this one, stop the
- * process where they run. The second stays one statement: an empty asm whose operand does it. */
 namespace emu {
 [[noreturn]] void stop(const char* what);
 [[noreturn]] inline void no_instruction() { stop("an instruction the emulator does not have"); }
 }  // namespace emu
-#define asm(...) emu::no_instruction()
-#define volatile(...) ("" : : "r"((emu::no_instruction(), 0)))
-
-#include "common.cuh"
 
 /* ---- the block ----------------------------------------------------------------------------------------- */
 
@@ -226,8 +218,8 @@ inline void mma_fp16_warp(Lane* const l[32]) {
   double a[16][16], b[8][16];
   for (uint32_t t = 0; t < 32; t++) {
     const uint32_t *in = l[t]->in, q = 2 * (t % 4);
-    for (uint32_t e = 0; e < 8; e++) a[t / 4 + 8 * (e / 2 % 2)][q + e % 2 + 8 * (e / 4)] = f16_to_f32((uint16_t)(in[4 + e / 2] >> (16 * (e % 2))));
-    for (uint32_t e = 0; e < 4; e++) b[t / 4][8 * (e / 2) + q + e % 2] = f16_to_f32((uint16_t)(in[8 + e / 2] >> (16 * (e % 2))));
+    for (uint32_t e = 0; e < 8; e++) a[t / 4 + 8 * (e / 2 % 2)][q + e % 2 + 8 * (e / 4)] = float_of_half((uint16_t)(in[4 + e / 2] >> (16 * (e % 2))));
+    for (uint32_t e = 0; e < 4; e++) b[t / 4][8 * (e / 2) + q + e % 2] = float_of_half((uint16_t)(in[8 + e / 2] >> (16 * (e % 2))));
   }
   for (uint32_t t = 0; t < 32; t++) {
     for (uint32_t e = 0; e < 4; e++) {
@@ -248,44 +240,6 @@ inline void mma_fp16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
   memcpy(c, warp_op(mma_fp16_warp, in, 10).out, 16);
 }
 
-template <class... K, class... A>
-void launch(SpkRt*, void (*kernel)(K...), dim3 grid, dim3 block, size_t smem, A&&... args) {
-  run_grid(grid, block, smem, [&] { kernel(args...); });
-}
-
-/* A runtime for launchers: `sms` SMs, nothing of CUDA. Never freed: a test's process is short. */
-SpkRt* runtime(int sms);
-
 }  // namespace emu
-
-/* ---- the names device code uses ------------------------------------------------------------------------------ */
-
-#define threadIdx (emu::B.cur->tid)
-#define blockIdx (emu::B.idx)
-#define gridDim (emu::B.grid)
-#define blockDim (emu::B.dims)
-#define __syncthreads() emu::yield(emu::BLOCK)
-#define __syncwarp() ((void)emu::warp_op(emu::sync_warp, nullptr, 0))
-#define __shfl_xor_sync(mask, v, o) emu::shuffle<0>((mask), (v), (uint32_t)(o))
-#define __shfl_up_sync(mask, v, o) emu::shuffle<1>((mask), (v), (uint32_t)(o))
-static inline uint32_t __ballot_sync(uint32_t mask, bool p) {
-  if (mask != 0xFFFFFFFFu) emu::stop("a ballot over part of a warp");
-  const uint32_t in = p;
-  return emu::warp_op(emu::ballot_warp, &in, 1).out[0];
-}
-
-/* common.cuh defines these as PTX; every call below this line is the emulated one. */
-#define cp_async16(dst, src) emu::copy_async((dst), (src), 16u)
-#define cp_async4(dst, src) emu::copy_async((dst), (src), 4u)
-#define cp_commit emu::copies_commit
-#define cp_wait emu::copies_wait
-#define mma_m16n8k16 emu::mma_fp16
-#define spk_pdl_entry() ((void)0)
-#define spk_pdl_wait() ((void)0)
-#define spk_pdl_trigger() ((void)0)
-#define spk_prefetch_l2(...) ((void)0)
-#define spk_launch emu::launch
-#undef SPK_CUDA
-#define SPK_CUDA(rt, call) ((void)0)
 
 #endif

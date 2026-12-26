@@ -1,7 +1,5 @@
-/* cuda_emu.cpp — the scheduler of cuda_emu.h, and the parts of the shim a launcher calls. */
+/* cuda_emu.cpp — the scheduler and scalar instruction exports. */
 #include "cuda_emu.h"
-
-#include <stdarg.h>
 
 namespace emu {
 
@@ -139,34 +137,14 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
       }
 }
 
-SpkRt* runtime(int sms) {
-  SpkRt* rt = new SpkRt();
-  rt->sm_count = sms;
-  rt->expert_next = calloc(4, SPK_EXPERT_NEXT_BYTES);
-  return rt;
-}
-
 }  // namespace emu
-
-SpkStatus spk_fail(SpkRt* rt, SpkStatus st, const char* fmt, ...) {
-  va_list v;
-  va_start(v, fmt);
-  if (rt) vsnprintf(rt->err, sizeof rt->err, fmt, v);
-  va_end(v);
-  return st;
-}
-
-SpkStatus spk_launched(SpkRt*, const char*) { return SPK_OK; }
-
-extern "C" SpkRt* emu_runtime(int sms) { return emu::runtime(sms); }
-extern "C" const char* emu_last_error(const SpkRt* rt) { return rt->err; }
 
 /* The scalar instructions by the names the kernels call them by, FP32 as its bits (tests/arith.rs). */
 extern "C" {
 uint32_t emu_fma(uint32_t a, uint32_t b, uint32_t c) { return __float_as_uint(__fmaf_rn(__uint_as_float(a), __uint_as_float(b), __uint_as_float(c))); }
-uint32_t emu_fmaf(uint32_t a, uint32_t b, uint32_t c) { return __float_as_uint(fmaf(__uint_as_float(a), __uint_as_float(b), __uint_as_float(c))); }
+uint32_t emu_fmaf(uint32_t a, uint32_t b, uint32_t c) { return __float_as_uint(__fmaf_rn(__uint_as_float(a), __uint_as_float(b), __uint_as_float(c))); }
 uint32_t emu_mul_add(uint32_t a, uint32_t b, uint32_t c) { return __float_as_uint(__fadd_rn(__fmul_rn(__uint_as_float(a), __uint_as_float(b)), __uint_as_float(c))); }
 int32_t emu_float2int(uint32_t v) { return __float2int_rn(__uint_as_float(v)); }
-uint16_t emu_float2half(uint32_t v) { return f32_to_f16(__uint_as_float(v)); }
-uint32_t emu_half2float(uint16_t h) { return __float_as_uint(f16_to_f32(h)); }
+uint16_t emu_float2half(uint32_t v) { return emu::half_rn(__uint_as_float(v)); }
+uint32_t emu_half2float(uint16_t h) { return __float_as_uint(emu::float_of_half(h)); }
 }
