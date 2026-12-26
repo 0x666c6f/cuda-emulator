@@ -1,25 +1,70 @@
-# sparkplug-cuda-sim
+# Sparkplug CUDA Functional Emulator
 
-A CPU library for the CUDA operations already emulated by Sparkplug's hosttest.
-It runs blocks and warps as fibers, including selected shuffles, barriers, shared
-loads, async copies, FP16 and MXFP4 operations. Its checks use synthetic inputs.
+Runs supported CUDA kernels on a CPU and checks what they compute. No GPU, CUDA
+toolkit or model is needed. It says nothing about speed: it models neither
+timing, caches nor occupancy.
 
-## Build and test
+Blocks and warps run as fibers, with selected shuffles, barriers, shared
+memory, async copies, FP16 and MXFP4 operations. [Supported CUDA](docs/CUDA_SCOPE.md)
+has the list and its limits. A kernel that needs more does not compile, or stops with
+a message.
 
-Use Linux with GNU C++, CMake 3.16 or newer and a native build tool such as Make.
-The standalone target uses C++17 and the system C and C++ libraries.
+## Quickstart
+
+Use Linux with GNU C++, CMake 3.16 or newer and Make.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel 1
+cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
+build/quickstart
 ```
 
-The CMake target is `sparkplug_cuda_sim`. A CMake consumer can use
-`add_subdirectory` and link to it. Set `BUILD_TESTING=OFF` for the library alone.
-With a different build system, use the same floating-point, aliasing and fiber
-flags as the CMake target. The `cuda_runtime.h` and `cuda_fp16.h` stubs belong
-on the include path only for emulator translation units.
+[examples/quickstart](examples/quickstart) runs
+[a small kernel](examples/quickstart/block_sum.cu) from its `.cu` file and
+compares every result.
+
+## Use it in a project
+
+Install the package, then build the same example against it:
+
+```sh
+cmake --install build --prefix "$PWD/build/package"
+cmake -S examples/quickstart -B build/example -DCMAKE_PREFIX_PATH="$PWD/build/package"
+cmake --build build/example
+build/example/quickstart
+```
+
+`find_package(sparkplug_cuda_emulator)` gives the target `sparkplug::cuda_emulator`.
+`add_subdirectory` gives the same target; set `BUILD_TESTING=OFF` for the library
+alone. With a different build system, use the floating-point, aliasing and fiber
+flags of the CMake target. The `cuda_runtime.h` and `cuda_fp16.h` stubs belong on
+the include path only for emulator translation units.
+
+The project was first called `sparkplug-cuda-sim`. The CMake target
+`sparkplug_cuda_sim` and the names in the sources keep working.
+
+## API and ABI
+
+[emu/api.h](emu/api.h) has both numbers. They are separate from the adapter's below.
+
+- **API 1** is [this list](docs/CUDA_SCOPE.md), checked by [tests/api.cpp](tests/api.cpp). A new name keeps the
+  number. A removed name, or another type or meaning, takes the next one.
+- **ABI 1** is the memory that a caller shares with the built library. Call
+  `emu::require_build()` before the first `run_grid`, in every source file that
+  includes a kernel: each call checks only the file it is in.
+
+`require_build()` stops the program if that file and the library differ in the API or
+ABI number, or in the sizes and offsets listed in `emu/api.h`, or if the file fuses a
+product and a sum. It sees nothing else. Headers that differ in another way pass, and
+so does a file built without `-fno-strict-aliasing`, `-U_FORTIFY_SOURCE` or
+`-fno-extern-tls-init`. The CMake target sets all four flags.
+
+[The CPU workflow](.github/workflows/cpu.yml) runs the commands above in Release and
+Debug, on x86-64 and Arm. Nothing is released yet: see [the plan](docs/RELEASES.md).
+
+The package certifies nothing about a consumer's kernels. Its own tests cover only the
+emulator, and it has no tool that accepts a proof or counts one.
 
 ## Sparkplug adapter API 1
 
@@ -67,7 +112,11 @@ for each extracted source and each consumer wrapper. The first local commit
 imports the license, notice and six emulator files byte for byte. The next
 commit makes the boundary explicit and adds the standalone build and tests.
 
-[LICENSE](LICENSE) is Apache-2.0. [NOTICE](NOTICE) preserves the upstream
-attributions, including the attribution for the MXFP4 operand layout from
-CUTLASS. The [BSD-3-Clause terms](LICENSES/BSD-3-Clause-CUTLASS.txt) accompany
-that attribution.
+[LICENSE](LICENSE) is Apache-2.0. [NOTICE](NOTICE) is Sparkplug's, unchanged, so it
+also names files that are not here. The one that applies to a file here is CUTLASS,
+for the MXFP4 operand layout. It has that file's old path,
+`crates/sparkplug-cuda/prototypes/hosttest/emu/mxf4_emu.h`; here the layout is in
+`emu/mxf4_emu.h` and `adapters/sparkplug/mxf4_emu.h`. The [BSD-3-Clause terms](LICENSES/BSD-3-Clause-CUTLASS.txt) accompany
+that attribution. `python3 tools/check_core.py` compares the unchanged files with
+their recorded hashes and checks that the core includes nothing from outside itself
+but the C and C++ libraries.

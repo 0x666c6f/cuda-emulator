@@ -1,0 +1,65 @@
+# Supported CUDA
+
+These are the names of API 1. [tests/api.cpp](../tests/api.cpp) holds each to its type, and does not compile when one is
+gone. All other names in the headers are internal: they can change without a new API number.
+
+| Header | Names |
+|---|---|
+| `cuda_emu.h`, launch | `emu::run_grid`, `emu::shared_region`, `emu::weights`, `emu::stop` |
+| `cuda_emu.h`, for PTX wrappers | `emu::copy_async`, `emu::copies_commit`, `emu::copies_wait`, `emu::ldmatrix_x4`, `emu::mma_fp16` |
+| `cuda_emu.h`, device | `__fmul_rn`, `__fadd_rn`, `__fmaf_rn`, `__float2int_rn`, `__uint_as_float`, `__float_as_uint`, `__byte_perm`, `__popc`, `__ldg`, `__cvta_generic_to_shared`, `min`, `max` |
+| `cuda_builtins.h` | `threadIdx`, `blockIdx`, `gridDim`, `blockDim`, `__syncthreads`, `__syncwarp`, `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` |
+| `cuda_fp16.h` | `half`, `__float2half_rn`, `__half2float`, `__ushort_as_half`, `__half_as_ushort` |
+| `cuda_runtime.h`, types | `uint2`, `uint3`, `uint4`, `float2`, `float4`, `dim3`, `make_uint2`, `make_float2` |
+| `cuda_runtime.h`, qualifiers | `__host__`, `__device__`, `__forceinline__`, `__launch_bounds__`, `__global__`, `__shared__` |
+| `cuda_runtime.h`, for launchers | `cudaStream_t`, `cudaEvent_t`, `cudaLaunchAttribute`, `cudaLaunchConfig_t`, `cudaLaunchAttributePriority`, `cudaLaunchAttributeProgrammaticStreamSerialization` |
+| `mxf4_emu.h` | `p1::mma_mxf4_fragments`, `p1::emu_rounding` |
+| `ptx_traps.h` | `asm`, `asm volatile` |
+| `api.h` | `emu::require_build`, `SPARKPLUG_CUDA_EMULATOR_API`, `SPARKPLUG_CUDA_EMULATOR_ABI` |
+
+`gridDim` and `blockDim` are macros. A file that also fills in a `cudaLaunchConfig_t` must do so before it includes
+`cuda_builtins.h`.
+
+## What they do
+
+| Part | Supported | Limits |
+|---|---|---|
+| Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, with y and z 1. At most 101,376 bytes of shared memory. |
+| Blocks | One after the other | Blocks never overlap in time, so a kernel whose blocks wait for each other is not supported. |
+| Threads | Fibers on one host thread. The warp order between barriers is drawn anew each time. | A wrong order can be found, but one run does not show that there is no race. |
+| Barriers | `__syncthreads`, `__syncwarp` | Stops if only some of the threads reach it. |
+| Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
+| Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Copy alignment and shared bounds are checked. Bounds of global memory are not. |
+| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | No other shapes or formats. |
+| Numbers | FP32 multiply, add, fused multiply-add and round to integer; FP16 conversion | Round to nearest even. The caller must be built with `-ffp-contract=off`. |
+| Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
+
+Not supported: `__shfl_sync`, atomics such as `atomicAdd`, `make_uint4`, textures, streams, events and the CUDA runtime
+itself. The stub `cuda_runtime.h` has types and qualifiers, and nothing to call.
+
+## The MXFP4 `mma` needs a definition from you
+
+`mxf4_emu.h` declares `p1::emu_rounding`, and the library does not define it. A program that uses
+`p1::mma_mxf4_fragments` must define it in exactly one of its source files, or it does not link:
+
+```cpp
+#include "mxf4_emu.h"
+
+thread_local int p1::emu_rounding = 0;
+```
+
+NVIDIA's instruction set leaves the rounding of this sum open. Use one of these two values and no other:
+
+- 0 adds the two halves of the sum and then C in FP64, and rounds the result to FP32. Each half is exact, but both
+  additions can round.
+- 1 adds the 64 products to C one by one in FP32, and rounds after each.
+
+So 0 is not always the exact sum rounded once. With C = 1 and halves of 2^-24 and 2^-60 it gives 1, because FP64
+loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23. `emu::mma_fp16` also adds in FP64 and then
+rounds to FP32, with the same limit. The comments in the two headers that say "one rounding" and "rounded once" do not
+mention it.
+
+## Limits of a result
+
+The emulator does not model time, caches, occupancy or the memory order of a device. Equal bytes here show what the
+kernel computed on the CPU. They do not show what a GPU computes.

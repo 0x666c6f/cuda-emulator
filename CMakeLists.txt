@@ -5,7 +5,9 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL 
   message(FATAL_ERROR "The hosttest fiber implementation requires Linux and GNU C++.")
 endif()
 
-add_library(sparkplug_cuda_sim STATIC emu/cuda_emu.cpp)
+# The target keeps its first name; sparkplug::cuda_emulator is the one to link, here and from the installed package.
+add_library(sparkplug_cuda_sim STATIC emu/api.cpp emu/cuda_emu.cpp)
+add_library(sparkplug::cuda_emulator ALIAS sparkplug_cuda_sim)
 target_compile_features(sparkplug_cuda_sim PUBLIC cxx_std_17)
 target_compile_options(sparkplug_cuda_sim PUBLIC
   -fno-strict-aliasing
@@ -13,7 +15,29 @@ target_compile_options(sparkplug_cuda_sim PUBLIC
   -fno-extern-tls-init
   -ffp-contract=off
 )
-target_include_directories(sparkplug_cuda_sim PUBLIC emu emu/include)
+include(GNUInstallDirs)
+set(package_include "${CMAKE_INSTALL_INCLUDEDIR}/sparkplug-cuda-emulator")
+target_include_directories(sparkplug_cuda_sim PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/emu>"
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/emu/include>"
+  "$<INSTALL_INTERFACE:${package_include}>"
+  "$<INSTALL_INTERFACE:${package_include}/include>"
+)
+
+# The package is the core alone: the Sparkplug adapter is no part of it.
+include(CMakePackageConfigHelpers)
+set(package_cmake "${CMAKE_INSTALL_LIBDIR}/cmake/sparkplug_cuda_emulator")
+set_target_properties(sparkplug_cuda_sim PROPERTIES EXPORT_NAME cuda_emulator)
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/sparkplug_cuda_emulator-config-version.cmake"
+  COMPATIBILITY SameMinorVersion)
+install(TARGETS sparkplug_cuda_sim EXPORT sparkplug_cuda_emulator ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+install(EXPORT sparkplug_cuda_emulator NAMESPACE sparkplug:: FILE sparkplug_cuda_emulator-targets.cmake
+  DESTINATION "${package_cmake}")
+install(FILES cmake/sparkplug_cuda_emulator-config.cmake
+  "${CMAKE_CURRENT_BINARY_DIR}/sparkplug_cuda_emulator-config-version.cmake" DESTINATION "${package_cmake}")
+install(DIRECTORY emu/ DESTINATION "${package_include}" FILES_MATCHING PATTERN "*.h")
+install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/sparkplug-cuda-emulator")
 
 include(CTest)
 if(BUILD_TESTING)
@@ -23,10 +47,23 @@ if(BUILD_TESTING)
   add_test(NAME warp_block_and_async COMMAND hosttest_smoke grid)
   add_test(NAME tensor_fragments COMMAND hosttest_smoke tensor)
 
+  add_executable(quickstart examples/quickstart/main.cpp)
+  target_link_libraries(quickstart PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME quickstart COMMAND quickstart)
+
+  add_executable(api tests/api.cpp)
+  target_link_libraries(api PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME api_and_abi COMMAND api)
+
+  # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
   function(add_abort_test mode diagnostic)
+    set(program hosttest_smoke)
+    if(ARGC GREATER 2)
+      set(program "${ARGV2}")
+    endif()
     add_test(NAME "reject_${mode}"
       COMMAND "${CMAKE_COMMAND}"
-        "-DTEST_BINARY=$<TARGET_FILE:hosttest_smoke>"
+        "-DTEST_BINARY=$<TARGET_FILE:${program}>"
         "-DMODE=${mode}"
         "-DDIAGNOSTIC=${diagnostic}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_abort.cmake")
@@ -38,4 +75,26 @@ if(BUILD_TESTING)
   add_abort_test(shared_overrun "a write past the block's shared memory")
   add_abort_test(plain_ptx "an instruction the emulator does not have")
   add_abort_test(volatile_ptx "an instruction the emulator does not have")
+
+  # Callers that are not built like the library.
+  function(add_build_test mode diagnostic option)
+    set(source "${CMAKE_CURRENT_BINARY_DIR}/${mode}.cpp")
+    configure_file(tests/api.cpp "${source}" COPYONLY)
+    add_executable("${mode}" "${source}")
+    set_source_files_properties("${source}" PROPERTIES COMPILE_OPTIONS "${option}") # behind the library's own
+    target_link_libraries("${mode}" PRIVATE sparkplug::cuda_emulator)
+    add_abort_test("${mode}" "${diagnostic}" "${mode}")
+  endfunction()
+
+  add_build_test(other_layout "the library was built with other headers or another C++ library layout than its caller"
+    -D_GLIBCXX_DEBUG)
+  file(READ emu/api.h next_abi)
+  string(REPLACE "EMULATOR_ABI 1" "EMULATOR_ABI 2" next_abi "${next_abi}")
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/next_abi/api.h" "${next_abi}")
+  add_build_test(other_abi_number "the library was built with other headers or another C++ library layout than its caller"
+    "")
+  target_include_directories(other_abi_number BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/next_abi")
+  if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64") # its base instructions have a fused one; those of x86-64 do not
+    add_build_test(fused_sums "the caller is built without -ffp-contract=off" "-O2;-ffp-contract=fast")
+  endif()
 endif()
