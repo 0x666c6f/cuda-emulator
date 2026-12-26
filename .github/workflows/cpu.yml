@@ -1,0 +1,42 @@
+name: CPU
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        build: [Release, Debug]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      BUILD_TYPE: ${{ matrix.build }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Sources and tools
+        run: |
+          python3 tools/check_core.py
+          python3 -B -m unittest tests/test_tools.py
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
+          cmake --build build --parallel 2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Quickstart from the installed package
+        run: |
+          cmake --install build --prefix "$PWD/build/package"
+          cmake -S examples/quickstart -B build/example -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_PREFIX_PATH="$PWD/build/package"
+          cmake --build build/example
+          build/example/quickstart
+          python3 tools/check_core.py --package build/package
