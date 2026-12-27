@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+import copy
 from fractions import Fraction as Q
 from functools import lru_cache
 import hashlib
@@ -17,6 +18,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from k14_weights.check import PIN, ROOT, oracle, require, run
+from l1_mma_route.check import Case as Wide
 from l1_route.check import CHEVRONS, SOURCES, Case as Screen
 
 rn, bits, value = oracle.rn, oracle.bits, oracle.value
@@ -93,6 +95,37 @@ def draw(dist, seed, position, fault=''):
     return len(dist) - 1
 
 
+class Head(Wide):
+    """A head of tests/l1_mma_route with its INT4 scales divided by 64: logits a sampler can choose between, and still
+    exact in binary32 in any order. One row of activations may be NaN and one zero, as in the consumer's row."""
+
+    def __init__(self, *shape, nan_row=None, zero_row=None):
+        super().__init__(*shape)
+        self.nan_row = nan_row
+        if zero_row is not None:
+            self.x[zero_row] = [0] * self.d
+
+    @lru_cache(None)
+    def inputs(self):
+        """tests/l1_route's header, then what tests/l1_mma_route packs"""
+        packed = copy.copy(self)  # runs share this head
+        packed.scale = [[s / 64 for s in row] for row in self.scale]
+        packed.x = [[math.nan] * self.d if m == self.nan_row else row for m, row in enumerate(self.x)]
+        return struct.pack('<3If3I', self.v, self.d, self.cap, self.margin, 0, 0, 0) + Wide.inputs(packed)[32:]
+
+    def exact(self, m, i):
+        return super().exact(m, i) / 64
+
+    @lru_cache(None)
+    def solve(self, m):
+        return ([], [], []) if m == self.nan_row else super().solve(m)
+
+    def unzeroed(self, m, i):
+        """exact() of a rescore that forgets the zero points"""
+        return sum(s * sum(w * a for w, a in zip(self.int4[i][32 * g:32 * g + 32], self.x[m][32 * g:32 * g + 32]))
+                   for g, s in enumerate(self.scale[i])) / 2**14
+
+
 class Row:
     """An entry: its candidates (head id, logit or its bits), and what its control block asks for."""
 
@@ -113,9 +146,9 @@ class Row:
 class Call:
     """Consecutive drafts of one window per row, and the image after each: windows, fault blocks, records."""
 
-    def __init__(self, name, rows, shortlist=None, first=1, drafts=1, faults=False, cap=None, screen=None):
+    def __init__(self, name, rows, shortlist=None, first=1, drafts=1, faults=False, cap=None, screen=None, unzeroed=None):
         self.name, self.rows, self.shortlist, self.first, self.drafts = name, rows, shortlist, first, drafts
-        self.faults, self.screen = faults, screen
+        self.faults, self.screen, self.unzeroed = faults, screen, unzeroed
         self.cap = cap or max(1, *(len(r.cands) for r in rows))
 
     def payload(self, fill):
@@ -151,15 +184,22 @@ class Call:
         at = draw(dist, row.seed, row.position + 1 + j, fault)
         return dist[at][0], dist, 'best' if at == 0 else 'other', sure
 
+    def launches(self, fault):
+        """The launcher's kernels in order: screen, selection, INT4 rescore or tensor core rescore, draw or pick"""
+        if not self.screen:
+            return bytes(4)
+        return b'SC' + (b'M' if self.screen.d // 32 % 16 else b'U') + (b'P' if fault == 'dispatch' else b'D')
+
     def images(self, fill, fault=''):
         """(image of every launch, offsets of confidences without a value here, outcome of every row)"""
-        n, how, unsure = len(self.rows), [], []
-        windows = [r.window(fill) for r in self.rows]
-        flags = [bytearray(512) for _ in self.rows]
+        rows = self.unzeroed if fault == 'unzeroed' else self.rows
+        n, how, unsure = len(rows), [], []
+        windows = [r.window(fill) for r in rows]
+        flags = [bytearray(512) for _ in rows]
         records = bytearray([fill]) * ((n + 1) * 2 * GEN)
         out = bytearray()
         for j in range(self.first - 1, self.first - 1 + self.drafts):
-            for m, (row, w) in enumerate(zip(self.rows, windows)):
+            for m, (row, w) in enumerate(zip(rows, windows)):
                 token, dist, outcome, sure = self.pick(row, j, fault)
                 how.append(outcome)
                 struct.pack_into('<I', w, 28 + 4 * j, token)
@@ -182,12 +222,12 @@ class Call:
                     if fault != 'flip' or not row.cands:
                         struct.pack_into('<I', w, 252, (gen ^ 1) & 1)
                 at += 16 + j * DRAFT
-                struct.pack_into('<II', records, at, token, len(dist))
+                struct.pack_into('<II', records, at, 0 if fault == 'unnamed' and not row.cands else token, len(dist))
                 for i, (token, weight) in enumerate(dist):
                     struct.pack_into('<I', records, at + 8 + 4 * i, token)
                     struct.pack_into('<I', records, at + 8 + 4 * KEEP + 4 * i, bits(float(weight), 32))
             guard = bytes([fill]) * 512
-            out += guard + b''.join(windows) + guard + b''.join(flags) + records
+            out += guard + b''.join(windows) + guard + b''.join(flags) + records + self.launches(fault)
         return bytes(out), unsure, how
 
 
@@ -316,10 +356,22 @@ def calls():
             rows.append(Row([(i, float(x)) for i, x in zip(chosen, exact)], t, seed=key ^ m, position=1000 + 77 * m, gen=m,
                             records=name != 'screen/cap' or m == 0, confidence=m == 0))
         yield Call(name, rows, screen.shortlist, drafts=3, cap=screen.cap, screen=screen)
+    # The consumer's row: its seven shapes, caps, temperatures, floors, seeds and entries. The heads, and margins eight times
+    # the row's, are the fixture's.
+    for v, d, rows, cap, margin, seed, t, min_p, *odd in SHAPES:
+        head = Head(seed, v, d, rows, cap, 8 * margin, **dict(*odd))
+        solved = [head.solve(m)[1:] for m in range(rows)]
+        entries = [[Row(list(zip(ids, xs)), t, min_p, key ^ (seed + e), 1000 + 77 * e, int(e == 1), e + 1 < rows or rows == 1, e == 0)
+                    for e, (ids, xs) in enumerate(lists)]
+                   for lists in (solved, [(ids, [head.unzeroed(m, i) for i in ids]) for m, (ids, _) in enumerate(solved)])]
+        yield Call(f'shape/{v}x{d}/{rows}', entries[0], None if d == 576 else head.shortlist, drafts=3, cap=cap, screen=head, unzeroed=entries[1])
 
 
-CENSUS = {'other': 187, 'best': 104, 'empty': 6, 'unsound': 27, 'plain': 33, 'none': 13}
-L1, MATH = 'kernels/l1_draft_screen.cu', 'kernels/sampler_math.cuh'
+SHAPES = [(1024, 1024, 4, 64, 2., 41, .8, .005), (2048, 512, 2, 512, 3., 42, 1., .005), (2048, 512, 3, 512, 3., 43, .48, .02),
+          (1024, 576, 4, 64, 2., 44, .8, .005), (512, 512, 2, 8, 100., 45, .25, .3),
+          (256, 512, 4, 16, 2., 46, .8, .005, {'nan_row': 1, 'zero_row': 2}), (512, 1024, 1, 64, 2., 47, .8, 1.)]
+CENSUS = {'other': 198, 'best': 132, 'empty': 6, 'unsound': 27, 'plain': 51, 'none': 16}
+L1, RESCORE = 'kernels/l1_draft_screen.cu', 'kernels/head_rescore.cuh'
 FAULTS = [  # case, source text, edit, oracle fault
     ('min_p/one', '>= (double)min_p)) continue;', '> (double)min_p)) continue;', 'strict'),
     ('min_p/floor', 'fmaxf(window->min_p, 0.005f)', 'window->min_p', 'floor'),
@@ -334,6 +386,9 @@ FAULTS = [  # case, source text, edit, oracle fault
     ('generation', 'rec->n = kept;\n      if (j == 0u) window->draft_gen = (window->draft_gen ^ 1u) & 1u;', 'rec->n = kept;', 'flip'),
     ('row/1', 'g->drafts[later].n = 0u;', '(void)0;', 'later'),
     ('screen', 'if ((a->ops & SPK_HEAD_DRAW) && a->draft_index) {', 'if (false) {', 'dispatch'),
+    ('shape/1024x576/4', 'const float sxm = sx[g];', 'const float sxm = 0.0f * sx[g];', 'unzeroed'),
+    ('shape/1024x1024/4', '& 15u) - zp;', '& 15u) - 0 * zp;', 'unzeroed'),
+    ('shape/256x512/4', 'rec->token = SPK_NO_DRAFT;', 'rec->token = 0u;', 'unnamed'),
 ]
 
 
@@ -348,7 +403,7 @@ def check(args, tmp):
     for file, old, new in CHEVRONS:
         require(source[f'kernels/{file}'].count(old) == 1, 'launch site drift')
         source[f'kernels/{file}'] = source[f'kernels/{file}'].replace(old, new)
-    require('>>>(' not in source[L1] + source['kernels/head_rescore.cuh'], 'another launch site')
+    require('>>>(' not in source[L1] + source[RESCORE], 'another launch site')
     adapter, core = ROOT / 'adapters/sparkplug', ROOT / 'emu'
     flags = [args.compiler, '-std=c++17', args.optimize, '-fno-fast-math', '-ffp-contract=off', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE',
              '-I', adapter, '-I', core, '-I', core / 'include']
@@ -359,9 +414,9 @@ def check(args, tmp):
 
     def unpack(at, edit=None):
         """A private copy of the pinned files for each build, so builds can overlap."""
+        require(not edit or source[L1].count(edit[0]) + source[RESCORE].count(edit[0]) == 1, f'mutation site drift: {edit}')
         for file, text in source.items():
-            if edit and file == L1:
-                require(text.count(edit[0]) == 1, f'mutation site drift: {edit[0]}')
+            if edit and file in (L1, RESCORE):
                 text = text.replace(*edit)
             (at / file).parent.mkdir(parents=True, exist_ok=True)
             (at / file).write_text(text)
@@ -403,8 +458,10 @@ def check(args, tmp):
         objects = [tmp / (src.stem + '.o') for src in parts]
         list(pool.map(lambda src, obj: run(*flags, *includes, '-c', src, '-o', obj), parts, objects))
         plain = pool.submit(build, 'plain')
-        wrong = [(f, pool.submit(build, f[3], f[1:3])) for f in FAULTS] if args.mutate else []
+        wrong = [(f, pool.submit(build, f'{i}-{f[3]}', f[1:3])) for i, f in enumerate(FAULTS)] if args.mutate else []
         cases = {c.name: c for c in calls()}
+        for c in cases.values():  # pack every head once, before runs overlap
+            c.payload(FILLS[0])
         census = Counter(h for c in cases.values() for h in images(c, FILLS[0])[2])
         for name, gap in (('under', -1), ('on', 0), ('over', 1)):
             dist = cases[f'prefix/{name}'].pick(cases[f'prefix/{name}'].rows[0], 0, '')[1]
@@ -414,9 +471,11 @@ def check(args, tmp):
             require((u > prefix) - (u < prefix) == gap, f'prefix/{name} is not {name}')
             print(f'prefix/{name}: variate {bits(float(u)):016x}, prefix {bits(float(prefix)):016x}, {len(dist)} weights, total {float(total)}')
         print(f'{len(cases)} calls, {sum(c.drafts for c in cases.values())} launches, {sum(census.values())} drafts', dict(census))
-        require(census == CENSUS and len(cases) == 50, 'case drift')
+        require(census == CENSUS and len(cases) == 57, 'case drift')
         exe = plain.result()
-        list(pool.map(lambda way: compare(exe, list(cases.values()), *way), [(s, f) for s in SEEDS for f in FILLS]))
+        # The large heads run on their own, so runs can overlap.
+        shares = [[c for c in cases.values() if not c.name.startswith('shape/')]] + [[c] for c in cases.values() if c.name.startswith('shape/')]
+        list(pool.map(lambda way: compare(exe, *way), [(share, s, f) for share in shares for s in SEEDS for f in FILLS]))
         print(f'PASS {len(SOURCES)} pins, {len(SEEDS)} schedules, {len(FILLS)} fills, every byte')
         for (name, _, _, fault), exe in wrong:
             c = cases[name]
