@@ -41,6 +41,14 @@ void scalar() {
   check(emu_div(0x80000000u, 0x3F800000u) == 0x80000000u, "division lost the sign of zero");
   check(emu_div(0xBF800000u, 0x00000000u) == 0xFF800000u, "division by zero lost sign of infinity");
   check(emu_div(0x80000000u, 0x00000000u) == 0x7FFFFFFFu, "zero over zero must return canonical NaN");
+  check(emu_div(0x7F800000u, 0x7F800000u) == 0x7FFFFFFFu, "infinity over infinity must return canonical NaN");
+  check(emu_div(0xFF800001u, 0x3F800000u) == 0x7FFFFFFFu, "division must not keep the sign of a NaN");
+  check(emu_div(0x3F800000u, 0x80000000u) == 0xFF800000u, "division lost the sign of the divisor");
+  check(emu_div(0x3FC00004u, 0x3FC00000u) == 0x3F800003u, "division lost the remainder");
+  check(emu_div(0x00000001u, 0x3FFFFFFFu) == 0x00000001u, "division lost what underflow shifts out");
+  check(emu_div(0x00000001u, 0x40000000u) == 0x00000000u, "a division tie must go to even");
+  check(emu_div(0x00000001u, 0x00000001u) == 0x3F800000u, "division flushed subnormal operands");
+  check(emu_div(0x7F7FFFFFu, 0x3F7FFFFFu) == 0x7F800000u, "division must overflow to infinity");
   check(__float2int_rn(2.5f) == 2, "integer ties round to even");
   check(__half_as_ushort(__float2half_rn(0x1p-24f)) == 1, "FP16 subnormal underflowed");
   check(emu::bits<uint32_t>(__half2float(__ushort_as_half(0x8000))) == 0x80000000u, "FP16 negative zero lost its sign");
