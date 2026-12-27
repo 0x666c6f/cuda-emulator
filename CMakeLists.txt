@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(sparkplug_cuda_sim VERSION 0.1.0 LANGUAGES CXX)
+project(sparkplug_cuda_sim VERSION 0.2.0 LANGUAGES CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   message(FATAL_ERROR "The hosttest fiber implementation requires Linux and GNU C++.")
@@ -45,6 +45,7 @@ if(BUILD_TESTING)
   target_link_libraries(hosttest_smoke PRIVATE sparkplug_cuda_sim)
   add_test(NAME scalar_arithmetic COMMAND hosttest_smoke scalar)
   add_test(NAME warp_block_and_async COMMAND hosttest_smoke grid)
+  add_test(NAME common_barriers COMMAND hosttest_smoke barriers)
   add_test(NAME tensor_fragments COMMAND hosttest_smoke tensor)
 
   add_executable(quickstart examples/quickstart/main.cpp)
@@ -78,6 +79,9 @@ if(BUILD_TESTING)
   endfunction()
 
   add_abort_test(partial_barrier "some threads left the kernel, others wait at a barrier")
+  foreach(mode split_barrier split_warp one_lane_barrier skipped_barrier called_barrier)
+    add_abort_test(${mode} "threads of a block are at different barriers")
+  endforeach()
   add_abort_test(divergent_warp "the lanes of a warp are at different instructions")
   add_abort_test(unwaited_copy "a thread ends with a cp.async it never waited for")
   add_abort_test(shared_overrun "a write past the block's shared memory")
@@ -97,7 +101,7 @@ if(BUILD_TESTING)
   add_build_test(other_layout "the library was built with other headers or another C++ library layout than its caller"
     -D_GLIBCXX_DEBUG)
   file(READ emu/api.h next_abi)
-  string(REPLACE "EMULATOR_ABI 1" "EMULATOR_ABI 2" next_abi "${next_abi}")
+  string(REPLACE "EMULATOR_ABI 2" "EMULATOR_ABI 3" next_abi "${next_abi}")
   file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/next_abi/api.h" "${next_abi}")
   add_build_test(other_abi_number "the library was built with other headers or another C++ library layout than its caller"
     "")

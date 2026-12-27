@@ -50,7 +50,7 @@ The project was first called `sparkplug-cuda-sim`. The CMake target
 
 - **API 1** is [this list](docs/CUDA_SCOPE.md), checked by [tests/api.cpp](tests/api.cpp). A new name keeps the
   number. A removed name, or another type or meaning, takes the next one.
-- **ABI 1** is the memory that a caller shares with the built library. Call
+- **ABI 2** is the memory that a caller shares with the built library. Call
   `emu::require_build()` before the first `run_grid`, in every source file that
   includes a kernel: each call checks only the file it is in.
 
@@ -100,8 +100,8 @@ For a Sparkplug consumer build:
    updating either pin.
 
 Supported behavior is the hosttest's functional subset. It models neither timing,
-L2, occupancy nor device memory ordering. The original barrier scheduler can
-detect partial participation, but it does not distinguish static barrier sites.
+L2, occupancy nor device memory ordering. A block stops when only some of its threads
+reach a barrier, or when they wait at different ones.
 The P1 host wrapper continues to use its existing host reduction shim.
 
 ## Provenance and license

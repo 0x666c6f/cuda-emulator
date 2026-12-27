@@ -11,9 +11,9 @@
  * a pattern, and a pattern behind the launch's size must be intact at the end of every block.
  *
  * It stops the process, with a message, on: a warp instruction not all 32 lanes take part in, lanes at
- * different instructions, a barrier only some threads reach, shared addresses out of bounds or not
- * aligned as the instruction asks, an __ldg of anything but the call's weights. It does not model time, L2 or
- * the memory order of the device. */
+ * different instructions, a barrier only some threads reach, threads at different barriers, shared addresses
+ * out of bounds or not aligned as the instruction asks, an __ldg of anything but the call's weights. It does
+ * not model time, L2 or the memory order of the device. */
 #ifndef SPARKPLUG_CUDA_EMU_H
 #define SPARKPLUG_CUDA_EMU_H
 
@@ -105,6 +105,7 @@ struct Fiber {
   Lane lane;
   std::vector<Copy> copies;
   uint32_t group = 0; /* cp.async groups committed so far */
+  const void* barrier = nullptr; /* the block barrier it waits at: one address for each in the source */
 };
 
 struct Block {
@@ -127,6 +128,10 @@ extern thread_local Block B;
 void shared_region(void* base, size_t capacity);
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
 void yield(State s);
+inline void block_sync(const void* barrier) {
+  B.cur->barrier = barrier;
+  yield(BLOCK);
+}
 
 /* p … p + n lies in the launch's shared memory, at a multiple of `align`. */
 inline void check_shared(const void* p, size_t n, size_t align, const char* what) {
