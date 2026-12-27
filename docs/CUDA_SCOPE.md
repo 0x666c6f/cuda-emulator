@@ -35,11 +35,19 @@ gone. All other names in the headers are internal: they can change without a new
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Copy alignment and shared bounds are checked. Bounds of global memory are not. |
 | Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | No other shapes or formats. |
-| Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Round to nearest even. The caller must be built with `-ffp-contract=off`. |
+| Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-The emulator does not support atomics such as `atomicAdd`, `make_uint4`, textures, streams, events or the CUDA runtime
+The emulator does not support atomics such as `atomicAdd`, textures, streams, events or the CUDA runtime
 itself. The stub `cuda_runtime.h` has types and qualifiers, and nothing to call.
+
+## Opt-in unsigned vector constructor
+
+Define `SPARKPLUG_EMU_MAKE_UINT4` before the first emulator include to enable
+`make_uint4(x, y, z, w)` in `cuda_emu.h`. The four 32-bit unsigned words go into
+the corresponding fields unchanged. The result has size and alignment 16.
+Leave this switch off for translation units with their own constructor. It
+is independent of the indexed shuffle switch and outside API 1.
 
 ## Opt-in indexed shuffle
 
@@ -71,6 +79,13 @@ So 0 is not always the exact sum rounded once. With C = 1 and halves of 2^-24 an
 loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23. `emu::mma_fp16` also adds in FP64 and then
 rounds to FP32, with the same limit. The comments in the two headers that say "one rounding" and "rounded once" do not
 mention it.
+
+## Finite tensor reference
+
+Include [mma_exact.h](../emu/mma_exact.h) explicitly for the experimental
+[FP16 and BF16 mathematical reference](../tests/mma_exact/README.md).
+It sums finite products and the FP32 bias exactly, then rounds once to FP32.
+It is outside API 1. Existing kernel wrappers and inline PTX traps are unchanged.
 
 ## Limits of a result
 

@@ -8,9 +8,11 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#define SPARKPLUG_EMU_MAKE_UINT4
 #include "cuda_builtins.h"
 #include "cuda_fp16.h"
 #include "fsub_rn.h"
+#include "mma_exact.h"
 #include "mxf4_emu.h"
 #include "ptx_traps.h"
 
@@ -79,6 +81,14 @@ void scalar() {
 }
 
 void grid() {
+  static_assert(sizeof(uint4) == 16 && alignof(uint4) == 16, "uint4 size and alignment");
+  const uint4 zero = make_uint4(0, 0, 0, 0);
+  check(!(zero.x | zero.y | zero.z | zero.w), "make_uint4 failed to zero a masked load");
+  const uint32_t pairs[] = {0x80000000u, 0x3c00bc00u, 0xffffffffu, 0x00018001u};
+  const uint4 packed = make_uint4(pairs[0], pairs[1], pairs[2], pairs[3]);
+  check(packed.x == pairs[0] && packed.y == pairs[1] && packed.z == pairs[2] && packed.w == pairs[3] &&
+            !std::memcmp(&packed, pairs, sizeof packed), "make_uint4 changed the packed word order");
+
   constexpr uint32_t lanes = 64;
   for (uint64_t seed : {1ull, 2ull, 0x9E3779B97F4A7C15ull}) {
     emu::B.rng = seed;
@@ -153,6 +163,19 @@ void tensor() {
     float fp16_out[4] = {1, 1, 1, 1};
     emu::mma_fp16(fp16_out, fp16_a, fp16_b);
     for (float value : fp16_out) check(value == 33.0f, "FP16 matrix instruction gave the wrong dot product");
+
+    // Two products +2^30 and -2^30 cancel without losing the FP32 bias.
+    const uint32_t pair = lane % 4 == 0 ? 0xF8007800u : 0u;
+    const uint32_t a[4] = {pair, pair, 0, 0}, b[2] = {0x78007800u, 0};
+    float out[4] = {0x1p-30f, 0x1p-30f, 0x1p-30f, 0x1p-30f};
+    emu::mma_exact::fp16(out, a, b);
+    for (float value : out) check(value == 0x1p-30f, "exact FP16 lost the bias");
+    const uint32_t ones[4] = {0x3F803F80u, 0x3F803F80u, 0x3F803F80u, 0x3F803F80u};
+    for (float& value : out) value = 99;
+    emu::mma_exact::mma_bf16(out, ones, ones[0], 0);
+    for (float value : out) check(value == 8, "BF16 used the old destination");
+    emu::mma_exact::mma_bf16_acc(out, ones, 0, ones[0]);
+    for (float value : out) check(value == 16, "BF16 lost the accumulator");
 
     const uint32_t fp4_a[4] = {0x22222222u, 0x22222222u, 0x22222222u, 0x22222222u};
     const uint32_t fp4_b[2] = {0x44444444u, 0x44444444u};
