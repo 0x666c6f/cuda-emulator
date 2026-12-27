@@ -76,6 +76,24 @@ static inline uint32_t atomicAdd(uint32_t* word, uint32_t increment) {
 }
 #endif
 
+#ifdef SPARKPLUG_EMU_ATOMIC_OR_U32
+template <class T>
+static uint32_t atomicOr(uint32_t*, T) = delete;
+
+static inline uint32_t atomicOr(uint32_t* word, uint32_t mask) {
+  const auto& b = emu::B;
+  if (!b.cur) emu::stop("atomicOr outside a running fiber");
+  const auto address = reinterpret_cast<uintptr_t>(word);
+  if (!word || address % alignof(uint32_t)) emu::stop("atomicOr needs an aligned word");
+  const auto offset = address - reinterpret_cast<uintptr_t>(b.sm);
+  if (offset < b.sm_cap && offset + sizeof(*word) > b.sm_size) emu::stop("atomicOr outside launch shared memory");
+  const auto weights = reinterpret_cast<uintptr_t>(b.weights);
+  if (b.weight_bytes && (address - weights < b.weight_bytes || weights - address < sizeof(*word)))
+    emu::stop("atomicOr to read-only weights");
+  return __atomic_fetch_or(word, mask, __ATOMIC_RELAXED);
+}
+#endif
+
 #ifdef SPARKPLUG_EMU_ENABLE_CLZ
 static inline constexpr uint32_t __clz(uint32_t v) noexcept { return emu::clz(v); }
 #endif

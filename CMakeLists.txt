@@ -104,6 +104,16 @@ if(BUILD_TESTING)
   add_abort_test(atomic_guard "atomicAdd outside launch shared memory" atomic_add_u32)
   add_abort_test(atomic_weights "atomicAdd to read-only weights" atomic_add_u32)
 
+  add_executable(atomic_or_u32 tests/atomic_or/check.cpp)
+  target_link_libraries(atomic_or_u32 PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME atomic_or_scalar COMMAND atomic_or_u32 scalar)
+  add_test(NAME atomic_or_values COMMAND atomic_or_u32 values)
+  add_abort_test(atomic_or_host "atomicOr outside a running fiber" atomic_or_u32)
+  add_abort_test(atomic_or_null "atomicOr needs an aligned word" atomic_or_u32)
+  add_abort_test(atomic_or_unaligned "atomicOr needs an aligned word" atomic_or_u32)
+  add_abort_test(atomic_or_guard "atomicOr outside launch shared memory" atomic_or_u32)
+  add_abort_test(atomic_or_weights "atomicOr to read-only weights" atomic_or_u32)
+
   # Callers that are not built like the library.
   function(add_build_test mode diagnostic option)
     set(source "${CMAKE_CURRENT_BINARY_DIR}/${mode}.cpp")

@@ -38,7 +38,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-Only the unsigned add below is supported among atomics. The emulator does not support textures, streams,
+Only unsigned 32-bit add and OR are supported among atomics. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
 ## Opt-in 32-bit unsigned atomic add
@@ -49,6 +49,14 @@ A running fiber gets the old word and adds modulo 2³² without yielding. The in
 misaligned words, registered weights and writes into the unused part of the shared region. As with ordinary
 global accesses, the caller must supply live, writable storage of sufficient size. Lane order is unspecified.
 The host operation models neither device memory ordering nor concurrent blocks.
+
+## Opt-in 32-bit unsigned atomic OR
+
+Define `SPARKPLUG_EMU_ATOMIC_OR_U32` before including `cuda_builtins.h` for
+`uint32_t atomicOr(uint32_t*, uint32_t)`. This separate opt-in is outside API 1.
+A running fiber returns the previous word and stores its bitwise OR with the mask without yielding.
+The pointer must refer to an aligned, writable global or launch-shared word. The same access limits
+and ordering restrictions as for unsigned add apply. See the [OR tests](../tests/atomic_or/README.md).
 
 ## Opt-in unsigned vector constructor
 
