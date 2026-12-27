@@ -67,6 +67,38 @@ void grid() {
   }
 }
 
+void meet() { __syncthreads(); }
+
+/* Barriers that all threads share: in a loop, behind the same condition, in a function called from two places, two on
+ * one line. After each, a thread reads what the other warp wrote before it. */
+void barriers() {
+  for (uint64_t seed = 1; seed <= 16; ++seed) {
+    emu::B.rng = seed;
+    emu::run_grid(3, 64, 64 * sizeof(uint32_t), [] {
+      const uint32_t lane = threadIdx.x;
+      uint32_t step = 0;
+      const auto put = [&] { shared_words[lane] = 1000 * blockIdx.x + 100 * ++step + lane; };
+      const auto get = [&] {
+        check(shared_words[lane ^ 32u] == 1000 * blockIdx.x + 100 * step + (lane ^ 32u), "a common barrier did not order the warps");
+      };
+      for (uint32_t round = 0; round < 3; ++round) {
+        put();
+        __syncthreads();
+        get();
+        __syncthreads();
+      }
+      put();
+      if (blockIdx.x == 1) __syncthreads();
+      else meet();
+      get();
+      __syncthreads(); __syncthreads();
+      put();
+      lane < 32 ? meet() : meet();
+      get();
+    });
+  }
+}
+
 void tensor() {
   emu::run_grid(1, 32, 32 * 16, [] {
     const uint32_t lane = threadIdx.x;
@@ -134,6 +166,26 @@ void bad_rows() {
 void expect_rejection(const char* mode) {
   emu::run_grid(1, 64, 32 * sizeof(uint32_t), [mode] {
     if (std::strcmp(mode, "partial_barrier") == 0 && threadIdx.x < 32) __syncthreads();
+    const uint32_t lane = threadIdx.x;
+    if (std::strcmp(mode, "split_barrier") == 0) {
+      if (lane < 32) __syncthreads();
+      else __syncthreads();
+    }
+    if (std::strcmp(mode, "split_warp") == 0) lane % 2 ? __syncthreads() : __syncthreads();
+    if (std::strcmp(mode, "one_lane_barrier") == 0) {
+      __syncthreads();
+      if (lane == 63) __syncthreads();
+      else __syncthreads();
+    }
+    if (std::strcmp(mode, "skipped_barrier") == 0) {  // one warp is a barrier ahead, and the counts are the same
+      if (lane < 32) __syncthreads();
+      __syncthreads();
+      if (lane >= 32) __syncthreads();
+    }
+    if (std::strcmp(mode, "called_barrier") == 0) {
+      if (lane < 32) meet();
+      else __syncthreads();
+    }
     if (std::strcmp(mode, "divergent_warp") == 0) {
       if (threadIdx.x % 2 == 0) (void)__shfl_xor_sync(0xFFFFFFFFu, threadIdx.x, 1);
       else (void)__ballot_sync(0xFFFFFFFFu, true);
@@ -153,6 +205,7 @@ int main(int argc, char** argv) {
   emu::shared_region(shared_words, sizeof shared_words);
   if (std::strcmp(mode, "scalar") == 0) scalar();
   else if (std::strcmp(mode, "grid") == 0) grid();
+  else if (std::strcmp(mode, "barriers") == 0) barriers();
   else if (std::strcmp(mode, "tensor") == 0) {
     tensor();
     bad_rows();

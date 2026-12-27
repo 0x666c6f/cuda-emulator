@@ -71,7 +71,8 @@ HAS(__ushort_as_half, half (*)(uint16_t));
 HAS(__half_as_ushort, uint16_t (*)(half));
 GIVES(__shfl_xor_sync(0u, 1.0f, 1), float);
 GIVES(__shfl_up_sync(0u, 1u, 1), uint32_t);
-GIVES(__syncthreads(), void);
+inline auto call_syncthreads() { return __syncthreads(); }
+GIVES(call_syncthreads(), void);
 GIVES(__syncwarp(), void);
 GIVES(threadIdx, uint3&);
 GIVES(blockIdx, uint3&);

@@ -9,7 +9,12 @@
 #define blockIdx (emu::B.idx)
 #define gridDim (emu::B.grid)
 #define blockDim (emu::B.dims)
-#define __syncthreads() emu::yield(emu::BLOCK)
+/* Each expansion has a variable of its own, and its address is the same for all threads. */
+#define __syncthreads()        \
+  ([] {                        \
+    static char here;          \
+    emu::block_sync(&here);    \
+  }())
 #define __syncwarp() ((void)emu::warp_op(emu::sync_warp, nullptr, 0))
 #define __shfl_xor_sync(mask, v, o) emu::shuffle<0>((mask), (v), (uint32_t)(o))
 #define __shfl_up_sync(mask, v, o) emu::shuffle<1>((mask), (v), (uint32_t)(o))

@@ -11,7 +11,7 @@ Nothing has been released. This is the plan.
 | ABI | `emu/api.h` | The memory shared by a caller and the library changes. |
 | Adapter API | `README.md` | The adapter's headers or entry points change for Sparkplug. |
 
-`find_package(sparkplug_cuda_emulator 0.1)` accepts every 0.1 version and no 0.2. A consumer pins the commit, not just
+`find_package(sparkplug_cuda_emulator 0.2)` accepts every 0.2 version and no 0.3. A consumer pins the commit, not just
 the version.
 
 ## Before a tag
@@ -27,7 +27,8 @@ A release has source only. A library is built with the compiler of its caller.
 | Version | Content |
 |---|---|
 | 0.1.0 | The core as it is, the CMake package, the API and ABI numbers, the CPU workflow |
-| 0.2.0, ABI 2 | `__shfl_sync`, `atomicAdd`, `make_uint4`, and blocks that take turns, each with tests that must fail |
+| 0.2.0, ABI 2 | Threads of a block that wait at different barriers stop the process |
+| 0.3.0, ABI 3 | `__shfl_sync`, `atomicAdd`, `make_uint4`, and blocks that take turns, each with tests that must fail |
 
 ## The Sparkplug adapter
 
