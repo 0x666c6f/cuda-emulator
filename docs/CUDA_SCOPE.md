@@ -104,6 +104,27 @@ Include [mma_exact.h](../emu/mma_exact.h) explicitly for the experimental
 It sums finite products and the FP32 bias exactly, then rounds once to FP32.
 It is outside API 1. Existing kernel wrappers and inline PTX traps are unchanged.
 
+## Launch through a configuration
+
+Include [launch_ex.h](../emu/launch_ex.h) explicitly, before or after `cuda_builtins.h`, for `cudaLaunchKernelEx`. It is
+outside API 1. A launcher that fills in a `cudaLaunchConfig_t`, such as `spk_launch_alone` in Sparkplug's `common.cuh`,
+then runs unchanged. The rest of the CUDA runtime is still missing.
+
+| Part | What it does |
+|---|---|
+| Geometry | The grid, the block and the dynamic shared memory go to `emu::run_grid` as they are, with its limits. |
+| Arguments | Each is converted to its parameter's type once. Every thread has its own copy. Parameters must be trivially copyable values. |
+| Order | The grid is complete when the call returns, whatever the stream. |
+| Attributes | Programmatic serialization and priority are accepted and change nothing. |
+| Result | 0, or the process stops. An error code could go unseen, because launchers may discard it. |
+
+It stops on: no configuration or kernel, attributes counted and not given, any other attribute, an empty grid, a grid over
+2147483647 x 65535 x 65535, a block over 1024 threads, a launch from inside a kernel, and all that `emu::run_grid` stops on.
+
+It does not find a missing `spk_pdl_wait`, a missing dependency between streams, a block over the kernel's
+`__launch_bounds__`, shared memory over 48 KiB without `cudaFuncSetAttribute`, or parameters over the device's size limit.
+[Its check](../tests/launch_ex/README.md) has the details.
+
 ## Limits of a result
 
 The emulator does not model time, caches, occupancy or the memory order of a device. Equal bytes here show what the
