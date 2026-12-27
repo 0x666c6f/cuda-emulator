@@ -199,6 +199,55 @@ static inline double __longlong_as_double(long long v) {
 }
 #endif
 
+#ifdef SPARKPLUG_EMU_ENABLE_DSUB_RN
+// Exact binary64 subtraction, independent of host rounding and of the optional double add and multiply.
+static inline double __dsub_rn(double x, double y) {
+  static_assert(sizeof(double) == 8 && FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 && DBL_MIN_EXP == -1021,
+                "binary64 required");
+  using Wide = unsigned __int128;
+  constexpr uint64_t sign = 1ull << 63, hidden = 1ull << 52, inf = 0x7ff0000000000000ull;
+
+  // Order the two terms of x + (-y) by magnitude. The larger one supplies the result sign.
+  uint64_t a = emu::bits<uint64_t>(x), b = emu::bits<uint64_t>(y) ^ sign;
+  if ((a & ~sign) < (b & ~sign)) std::swap(a, b);
+  const uint64_t ma = a & ~sign, mb = b & ~sign;
+  const bool cancel = ((a ^ b) & sign) != 0;
+  if (ma > inf || (ma == inf && mb == inf && cancel)) emu::stop("dsub_rn has no exact NaN encoding");
+  if (ma == inf) return emu::bits<double>(a);
+  if (!ma) return emu::bits<double>(a & b);  // Only -0 minus +0 gives -0.
+  if (!mb) return emu::bits<double>(a);
+  if (ma == mb && cancel) return 0.0;
+
+  // Subnormals have the spacing of exponent field 1, without the hidden bit.
+  const int ea = ma < hidden ? 1 : int(ma >> 52);
+  const int eb = mb < hidden ? 1 : int(mb >> 52);
+  const int gap = ea - eb;
+  // Even just below a power of two, a gap above 54 is strictly short of the midpoint.
+  if (gap > 54) return emu::bits<double>(a);
+  const Wide big = Wide((ma & (hidden - 1)) | (ma >= hidden ? hidden : 0)) << gap;
+  const Wide small = (mb & (hidden - 1)) | (mb >= hidden ? hidden : 0);
+  const Wide v = cancel ? big - small : big + small;
+
+  // Nonzero, at most 107 bits. Cancellation can normalize left only as far as the subnormal spacing.
+  const uint64_t hi = uint64_t(v >> 64);
+  const int top = hi ? 127 - __builtin_clzll(hi) : 63 - __builtin_clzll(uint64_t(v));
+  int shift = top - 52;
+  if (eb + shift < 1) shift = 1 - eb;
+  uint64_t kept;
+  if (shift > 0) {
+    kept = uint64_t(v >> shift);
+    const Wide remainder = v - (Wide(kept) << shift);
+    const Wide half = Wide(1) << (shift - 1);
+    if (remainder > half || (remainder == half && (kept & 1))) ++kept;
+  } else {
+    kept = uint64_t(v << -shift);
+  }
+  // The hidden bit supplies one exponent unit. A carry can also round the largest finite value to infinity.
+  const uint64_t magnitude = eb + shift >= 2047 ? inf : (uint64_t(eb + shift - 1) << 52) + kept;
+  return emu::bits<double>((a & sign) | magnitude);
+}
+#endif
+
 // A device ends the kernel here and reports an error; the process stops instead.
 #ifdef SPARKPLUG_EMU_TRAP
 [[noreturn]] static inline void __trap() { emu::stop("the kernel called __trap"); }
