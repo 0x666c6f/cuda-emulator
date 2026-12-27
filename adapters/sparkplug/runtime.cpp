@@ -8,7 +8,7 @@ namespace emu {
 SpkRt* runtime(int sms) {
   SpkRt* rt = new SpkRt();
   rt->sm_count = sms;
-  rt->expert_next = calloc(4, SPK_EXPERT_NEXT_BYTES);
+  rt->expert_next = calloc(1, 4u * SPK_EXPERT_NEXT_BYTES + SPK_EXPERT_RING_BYTES);
   return rt;
 }
 
