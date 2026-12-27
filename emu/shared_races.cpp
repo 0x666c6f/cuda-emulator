@@ -11,8 +11,10 @@
 #define SPARKPLUG_EMU_NO_KERNEL
 #include "cuda_emu.h"
 
-/* The marks of the files that were not compiled for the check, and a function of the compiler's own runtime. */
+/* The marks of the files that were not compiled for the check, what the trial stores of the others write, and a
+ * function of the compiler's own runtime. */
 extern "C" __attribute__((weak, visibility("hidden"))) const char __start_emu_unchecked[], __stop_emu_unchecked[];
+extern "C" __attribute__((weak, visibility("hidden"))) const volatile char __start_emu_checked[], __stop_emu_checked[];
 extern "C" __attribute__((weak)) void __tsan_acquire(void*);
 
 namespace emu {
@@ -37,6 +39,10 @@ struct State {
   uint64_t now = 1, block = 0, checked = 0;
 };
 thread_local State S;
+
+/* The trial store of a file compiled for the check, until it arrives, and whether one did not. */
+const volatile void* trial = nullptr;
+bool silent = false;
 
 bool ordered(const Access& a, uint32_t thread) {
   return a.when <= S.block || a.thread == thread || (a.thread / 32u == thread / 32u && a.when <= S.warps[thread / 32u]);
@@ -106,6 +112,7 @@ inline void access(const void* p, size_t n, Kind kind, const void* code) {
 }
 /* The same from a file compiled for the check. */
 inline void compiled(const void* p, size_t n, Kind kind, const void* code) {
+  if (!B.cur && p == trial) trial = nullptr;
   if (B.cur && B.cur->state == RUN && (uintptr_t)p - (uintptr_t)B.sm < B.sm_size) ++S.checked;
   access(p, n, kind, code);
 }
@@ -113,12 +120,19 @@ inline void compiled(const void* p, size_t n, Kind kind, const void* code) {
 }  // namespace
 
 uint64_t shared_accesses_checked() { return S.checked; }
-extern const char races_library = 0;
+void races_expect(const volatile char* p) { trial = p; }
+void races_arrived() {
+  if (trial) silent = true;
+  trial = nullptr;
+}
 
 /* The scheduler's calls, weak there. A launch starts: */
 void races_launch() {
   if (__tsan_acquire) stop("the race check does not work with -fsanitize=thread given to the linker");
-  if (__start_emu_unchecked != __stop_emu_unchecked) stop("a file of this program was not compiled for the race check it links");
+  if (silent) stop("the compiler does not report the accesses of a file to the race check, as with -flto");
+  for (const volatile char* p = __start_emu_checked; p != __stop_emu_checked; p++)
+    if (!*p) stop("a launch before the race check has tried every file of the program");
+  if (&__start_emu_unchecked[0] != &__stop_emu_unchecked[0]) stop("a file of this program was not compiled for the race check it links");
   if (S.bytes.size() < B.sm_size) S.bytes.resize(B.sm_size);
   if (S.warps.size() < B.dims.x / 32u) S.warps.resize(B.dims.x / 32u);
   S.checked = 0;
@@ -152,12 +166,12 @@ void races_rows(Fiber* const lanes[32]) {
 #define LOAD(bits)                                                                             \
   uint##bits##_t __tsan_atomic##bits##_load(const volatile uint##bits##_t* p, int) {           \
     emu::compiled((const void*)p, bits / 8, emu::ATOMIC, CODE);                                \
-    return __atomic_load_n(p, __ATOMIC_ACQUIRE);                                               \
+    return __atomic_load_n(p, __ATOMIC_SEQ_CST);                                               \
   }
 #define UPDATE(op)                                                                             \
   uint32_t __tsan_atomic32_fetch_##op(volatile uint32_t* p, uint32_t v, int) {                 \
     emu::compiled((const void*)p, 4, emu::ATOMIC, CODE);                                       \
-    return __atomic_fetch_##op(p, v, __ATOMIC_RELAXED);                                        \
+    return __atomic_fetch_##op(p, v, __ATOMIC_SEQ_CST);                                        \
   }
 
 extern "C" {
@@ -181,7 +195,7 @@ LOAD(32)
 LOAD(64)
 int __tsan_atomic32_compare_exchange_strong(volatile uint32_t* p, uint32_t* old, uint32_t v, int, int) {
   emu::compiled((const void*)p, 4, emu::ATOMIC, CODE);
-  return __atomic_compare_exchange_n(p, old, v, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+  return __atomic_compare_exchange_n(p, old, v, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 }
 
 /* The compiler makes no such call for these three, so the program gets them from here. The options of the library keep it from

@@ -155,8 +155,8 @@ The check is a library of its own. Link it in place of `sparkplug::cuda_emulator
 target_link_libraries(my_checked_program PRIVATE sparkplug::cuda_emulator_races)
 ```
 
-CMake then compiles the target's files with `-fsanitize=thread`, `-fno-builtin-memcpy`, `-fno-builtin-memmove` and
-`-fno-builtin-memset`, and defines `SPARKPLUG_EMU_SHARED_RACES`. The program also gets its `memcpy`, `memmove` and `memset` from
+CMake then compiles the target's files with `-fsanitize=thread`, `-fno-lto`, `-fno-builtin-memcpy`, `-fno-builtin-memmove`
+and `-fno-builtin-memset`, and defines `SPARKPLUG_EMU_SHARED_RACES`. The program also gets its `memcpy`, `memmove` and `memset` from
 the library. A program that links only `sparkplug::cuda_emulator` has no part of this and runs as before.
 
 The process then stops at the second of two accesses to a byte of the launch's shared memory if two threads make them, at
@@ -170,7 +170,7 @@ there is a race does not depend on the seed. Which pair of accesses is named fir
 | Checked | Not checked |
 |---|---|
 | Loads, stores and copies in the launch's dynamic shared memory | Global memory, and `__shared__` arrays with a size of their own |
-| `memcpy`, `memmove` and `memset`, also of a fixed size | `__builtin_memcpy` and its like by that name, inline assembly, and functions marked `no_sanitize` |
+| `memcpy`, `memmove` and `memset`, also of a fixed size | Other library functions, such as `memcmp`. `__builtin_memcpy` and its like by that name, inline assembly, and functions marked `no_sanitize` |
 | The rows of `emu::ldmatrix_x4`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | A load by another thread between the two. It finds the pattern, as without the check |
 | The unsigned atomics above, which do not race among themselves | Fences and other atomics: a file with one does not link |
@@ -178,10 +178,18 @@ there is a race does not depend on the seed. Which pair of accesses is named fir
 Accesses that the host compiler removes are not seen, nor are paths that the run does not take. So a run without a stop is no
 proof that a kernel has no race, and a stop does not say what a device would compute.
 
-A program is checked as a whole or not at all. If it links the check and one of its files includes the emulator's headers
-without these options, or if `-fsanitize=thread` was given to the linker too, its first launch stops. With the latter the
-compiler's own runtime can end the program before that. A file with the options does not link without the library. Kernel code in
-a shared library is not looked for. `emu::shared_accesses_checked()` in [shared_races.h](../emu/shared_races.h) returns the number
+A launch stops instead of running unchecked in these cases:
+
+- One of the program's files includes the emulator's headers without these options.
+- `-fsanitize=thread` was given to the linker too. The compiler's own runtime can end the program before the launch.
+- The compiler does not report the accesses of a file, as when a later `-flto` wins over `-fno-lto`. Each file with the options and
+  the emulator's headers makes a store of its own at program start, and the check did not see it.
+- One of these stores was not made yet. They are made at constructor priority 101. So launch from `main`, from a global object, or
+  from a constructor with a higher priority number or none. Any earlier launch is refused, also one without a race.
+
+Two kinds of kernel code are not looked for, and a race there can go unseen: code in a shared library, and code in a file that does
+not include the emulator's headers. A file with the options does not link without the library. A checked program linked with `-static`
+crashes at its start. `emu::shared_accesses_checked()` in [shared_races.h](../emu/shared_races.h) returns the number
 of accesses checked in the last launch. Outside API 1. See the [tests](../tests/shared_races/README.md).
 
 ## The MXFP4 `mma` needs a definition from you

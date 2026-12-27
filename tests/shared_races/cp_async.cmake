@@ -1,8 +1,13 @@
-# The program without the check runs to the end, the one with it stops, and so does one with a file that is not compiled for it.
+# The program without the check runs to the end and the one with it stops, also with link-time optimization asked for. So does
+# one with a file that is not compiled for the check, or whose accesses do not reach it.
 set(row_checked "a data race in shared memory at byte [0-9]+: no barrier orders this ldmatrix and the write ")
 set(issue_checked "a data race in shared memory at byte [0-9]+: no barrier orders this write .* and the read ")
 set(row_partly "a file of this program was not compiled for the race check it links ")
 set(issue_partly "${row_partly}")
+set(row_lto "${row_checked}")
+set(issue_lto "${issue_checked}")
+set(row_silent "the compiler does not report the accesses of a file to the race check, as with -flto ")
+set(issue_silent "${row_silent}")
 foreach(mode row issue)
   execute_process(COMMAND "${PROGRAM}" ${mode} RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
   if(KIND STREQUAL "plain")

@@ -21,6 +21,7 @@ add_library(sparkplug_cuda_emulator_races STATIC emu/shared_races.cpp)
 add_library(sparkplug::cuda_emulator_races ALIAS sparkplug_cuda_emulator_races)
 target_link_libraries(sparkplug_cuda_emulator_races PUBLIC sparkplug_cuda_sim)
 target_compile_options(sparkplug_cuda_emulator_races
+  PUBLIC -fno-lto # with it the compiler leaves its calls to the link, which makes none
   PRIVATE -fno-sanitize=thread
   INTERFACE -fsanitize=thread -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
 target_compile_definitions(sparkplug_cuda_emulator_races INTERFACE SPARKPLUG_EMU_SHARED_RACES)
@@ -133,7 +134,8 @@ if(BUILD_TESTING)
   add_executable(shared_races_off tests/shared_races/check.cpp)
   target_link_libraries(shared_races_off PRIVATE sparkplug::cuda_emulator)
   add_test(NAME shared_races_off COMMAND shared_races_off)
-  # One source, linked with and without the check, and with the check but one file without it.
+  # One source, linked with and without the check, with link-time optimization asked for, and with the check but one file
+  # without it, or with one whose accesses the compiler does not report because -flto came last.
   add_executable(cp_async_plain tests/shared_races/cp_async.cpp)
   target_link_libraries(cp_async_plain PRIVATE sparkplug::cuda_emulator)
   add_executable(cp_async_checked tests/shared_races/cp_async.cpp)
@@ -143,10 +145,35 @@ if(BUILD_TESTING)
   target_compile_definitions(cp_async_object PRIVATE main=other_main)
   add_executable(cp_async_partly tests/shared_races/cp_async.cpp $<TARGET_OBJECTS:cp_async_object>)
   target_link_libraries(cp_async_partly PRIVATE sparkplug::cuda_emulator_races)
-  foreach(kind plain checked partly)
+  add_executable(cp_async_lto tests/shared_races/cp_async.cpp)
+  target_link_libraries(cp_async_lto PRIVATE sparkplug::cuda_emulator_races)
+  set_target_properties(cp_async_lto PROPERTIES INTERPROCEDURAL_OPTIMIZATION ON)
+  add_library(cp_async_silent_object OBJECT tests/shared_races/cp_async.cpp)
+  target_link_libraries(cp_async_silent_object PRIVATE sparkplug::cuda_emulator)
+  target_compile_options(cp_async_silent_object PRIVATE
+    $<TARGET_PROPERTY:sparkplug_cuda_emulator_races,INTERFACE_COMPILE_OPTIONS> -flto)
+  target_compile_definitions(cp_async_silent_object PRIVATE SPARKPLUG_EMU_SHARED_RACES main=other_main)
+  add_executable(cp_async_silent tests/shared_races/cp_async.cpp $<TARGET_OBJECTS:cp_async_silent_object>)
+  target_link_libraries(cp_async_silent PRIVATE sparkplug::cuda_emulator_races)
+  foreach(kind plain checked lto partly silent)
     add_test(NAME shared_races_${kind} COMMAND "${CMAKE_COMMAND}" -DKIND=${kind} "-DPROGRAM=$<TARGET_FILE:cp_async_${kind}>"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_races/cp_async.cmake")
   endforeach()
+  # Launches in main, in constructors and before them. In the last program -flto came last.
+  foreach(kind plain checked silent)
+    add_executable(races_start_${kind} tests/shared_races/start.cpp)
+    add_test(NAME shared_races_start_${kind} COMMAND "${CMAKE_COMMAND}" -DKIND=${kind} "-DPROGRAM=$<TARGET_FILE:races_start_${kind}>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_races/start.cmake")
+  endforeach()
+  target_link_libraries(races_start_plain PRIVATE sparkplug::cuda_emulator)
+  target_link_libraries(races_start_checked PRIVATE sparkplug::cuda_emulator_races)
+  add_library(races_lto_last INTERFACE)
+  target_compile_options(races_lto_last INTERFACE -flto)
+  target_link_libraries(races_start_silent PRIVATE sparkplug::cuda_emulator_races races_lto_last)
+  # Another project uses the installed package, in Release with link-time optimization.
+  add_test(NAME shared_races_package COMMAND "${CMAKE_COMMAND}" "-DEMULATOR_BUILD=${CMAKE_BINARY_DIR}"
+    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/shared_races_package" "-DCXX=${CMAKE_CXX_COMPILER}" "-DNM=${CMAKE_NM}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_races/package.cmake")
 
   add_executable(block_order tests/block_order.cpp)
   target_link_libraries(block_order PRIVATE sparkplug::cuda_emulator)

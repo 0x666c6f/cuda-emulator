@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
       __shfl_xor_sync(0xFFFFFFFFu, t, 1);
       uint32_t r[4];
       emu::ldmatrix_x4(r, s + 4 * peer);
-      for (uint32_t m = 0; m < 4; m++) wrong += r[m] != from[(t % 32 / 4 + 8 * m) ^ 1 | (t & 32)][t % 4];
+      for (uint32_t m = 0; m < 4; m++) wrong += r[m] != from[((t % 32 / 4 + 8 * m) ^ 1) | (t & 32)][t % 4];
     });
   }
   printf("%u wrong\n", wrong);
