@@ -1,3 +1,4 @@
+#include <cfenv>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -29,7 +30,30 @@ void check(bool pass, const char* message) {
   }
 }
 
+void division_under_downward_rounding() {
+  std::fenv_t saved;
+  const int original = std::fegetround();
+  check(original >= 0 && std::fegetenv(&saved) == 0, "cannot save floating-point environment");
+
+  // A host division rounds 1/3 down by one ULP here. emu_div must still round to nearest.
+  const bool downward = std::fesetround(FE_DOWNWARD) == 0 && std::fegetround() == FE_DOWNWARD;
+  const volatile uint32_t one = 0x3F800000u;
+  const volatile uint32_t three = 0x40400000u;
+  const uint32_t got = downward ? emu_div(one, three) : 0u;
+  const int after = std::fegetround();
+
+  // check() exits on failure, so restore the full environment before reporting any failure.
+  check(std::fesetenv(&saved) == 0 && std::fegetround() == original, "cannot restore floating-point environment");
+  check(downward, "cannot set FE_DOWNWARD");
+  check(after == FE_DOWNWARD, "emu_div changed the host rounding mode");
+  if (got != 0x3EAAAAABu) {
+    std::fprintf(stderr, "emu_div(1, 3) under FE_DOWNWARD expected 0x3eaaaaab, got 0x%08x\n", unsigned(got));
+    std::exit(1);
+  }
+}
+
 void scalar() {
+  division_under_downward_rounding();
   const float value = 1.0f + 0x1p-12f;
   const float correction = -(1.0f + 0x1p-11f);
   check(__fmaf_rn(value, value, correction) == 0x1p-24f, "FMA must round once");
