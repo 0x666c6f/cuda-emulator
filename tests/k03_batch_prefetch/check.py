@@ -115,7 +115,88 @@ def advanced(result, name):
     return written["shared"]
 
 
-def main(repo):
+# The digest covers all four lines, including constraints, C pairing and final LF.
+ASM_SHA = "c1b17df9da0750460877399d97842f92daf1e7d55275bfb2a30029804a1fc7a0"
+BIND = "  emu::mma_m16n8k32_s8s8(d, a, b0, b1, c_lo, c_hi);\n  k03_probe::observe(d);\n\n\n"
+MARK = "K03 s8 first group: 384 registers checked\n"
+
+
+def lower(text):
+    asm = "".join(text.splitlines(keepends=True)[50:54])
+    need(hashlib.sha256(asm.encode()).hexdigest() == ASM_SHA and text.count(asm) == 1, "unsupported s8 site")
+    need(text.count(RAW) == 1 and hashlib.sha256(text.encode()).hexdigest() == SOURCES[f"{CRATE}/kernels/{MMA[0]}"],
+         "different batch source")
+    return text.replace(RAW, CHECKED).replace(asm, BIND)
+
+
+def s8_ladder(out, consumer, program, rest):
+    path = f"{CRATE}/kernels/{MMA[0]}"
+    batch = consumer / path
+    original = batch.read_bytes()
+    text = original.decode()
+    bound = lower(text)
+    name = "<2, 24>"
+    shape = CALLS[name][:3]
+
+    def build(label, data):
+        batch.write_bytes(data.encode())
+        try:
+            exe = program(label, MMA[0], "-include", "prefetch_l2.h", "-include", Path(__file__).with_name("s8_observer.h"))
+            digest = hashlib.sha256(batch.read_bytes()).hexdigest()
+            closure([out / f"{label}_batch.d", *(obj.with_suffix(".d") for obj in rest)], consumer, {**SOURCES, path: digest})
+            print(f"{label} staged SHA-256 {digest}", flush=True)
+            return exe
+        finally:
+            batch.write_bytes(original)
+
+    def check(exe, seed, fault=None):
+        result = call(exe, *shape, seed)
+        code, message, written, site, kernel = result
+        print(exe.name, shape, seed, result, flush=True)
+        need(code == -signal.SIGABRT and kernel == name and written["shared"] > 0
+             and not any(written[k] for k in ("inputs", "parts", "y")), f"wrong termination or changes: {result}")
+        if fault == "bias":
+            need(message.startswith("cuda_emu: K03 s8 register mismatch (") and site == (MMA[0], 52), "missed C fault")
+            return
+        need(message.startswith(MARK) == (fault is None), "wrong progress through first group")
+        race = re.match(r"cuda_emu: a data race in shared memory at byte \d+: no barrier orders this (read|write) "
+                        r"\(code (0x[0-9a-f]+)\) and the (read|write) \(code (0x[0-9a-f]+)\) by thread \d+ ",
+                        message.removeprefix(MARK))
+        need(race, "missing race diagnosis")
+        frames = tool("addr2line", "-e", exe, race[2], race[4])
+        lines = re.findall(r"/k03_batch\.cu:(\d+)", frames)
+        need(len(lines) == 2 and site == (MMA[0], int(lines[0])), f"unexpected accesses: {frames}")
+        pair = {race[1]: int(lines[0]), race[3]: int(lines[1])}
+        print("accesses", pair, flush=True)
+        allowed = [(209, 197)] if fault is None else [(208, 198), (209, 197)]
+        need((pair.get("read"), pair.get("write")) in allowed, f"wrong race: {pair}")
+
+    sat = text.replace("row.col.s32.s8", "row.col.satfinite.s32.s8")
+    for variant in (sat, text.replace(".s8.s8.", ".u8.s8."), text.replace("%10,%10", "%10,%11"),
+                    text.replace('"r"(b1)', '"r"(b0)'), text + "\n"):
+        try:
+            lower(variant)
+        except Wrong as why:
+            print("ok refused", why)
+        else:
+            raise Wrong("accepted changed instruction or source")
+
+    # Leave the unsupported instruction raw and require the ordinary PTX trap.
+    raw = build("satfinite", sat.replace(RAW, CHECKED))
+    result = call(raw, *shape, SEEDS[0])
+    print("satfinite", result, flush=True)
+    advanced(result, name)
+    exe = build("s8", bound)
+    for seed in SEEDS:
+        check(exe, seed)
+    check(build("bias", bound.replace("b1, c_lo, c_hi);", "b1, 0, 0);")), SEEDS[0], "bias")
+    # A shuffle brings lanes together, but cannot publish the scratch stores.
+    for label, sync in (("missing", ""), ("shuffle", "(void)__shfl_xor_sync(0xffffffffu, lane, 1);")):
+        check(build(label, bound.replace("__syncwarp();", sync)), SEEDS[0], label)
+    print("ok K03 s8 first-stop ladder only", flush=True)
+
+
+def main(repo, s8_only=False):
     with tempfile.TemporaryDirectory(prefix="k03-prefetch-") as temp:
         out = Path(temp).resolve()
         consumer = out / "sparkplug"
@@ -131,12 +212,27 @@ def main(repo):
         kernel = ROOT / "tests/k03_primitives/kernel.cpp"
 
         def compile(name, source, *defines):
+            if s8_only:
+                if name == "stop":  # host only, including the post-abort inspection of shared bytes
+                    defines += ("-DSPARKPLUG_EMU_NO_KERNEL",)
+                elif name not in ("emu", "races"):
+                    defines += ("-DSPARKPLUG_EMU_SHARED_RACES", "-fsanitize=thread", "-fno-lto",
+                                "-fno-builtin-memcpy", "-fno-builtin-memmove", "-fno-builtin-memset")
             tool("g++", *FLAGS, *include, *defines, "-MD", "-MF", out / f"{name}.d", "-c", source, "-o", out / f"{name}.o")
             return out / f"{name}.o"
 
         rest = [compile("linear", kernel, '-DSOURCE="k03_linear.cu"', "-DREGION=linear_region"),
                 compile("fp8", kernel, "-DFP8", '-DSOURCE="k04_fp8.cu"', "-DREGION=fp8_region"), compile("stop", ROOT / "tests/k03_batch_prefetch/stop.cpp"),
                 compile("runtime", ROOT / "adapters/sparkplug/runtime.cpp"), compile("emu", ROOT / "emu/cuda_emu.cpp")]
+
+        def program(name, source, *extra):
+            exe = out / name
+            tool("g++", "-no-pie", "-Wl,--no-undefined", compile(f"{name}_batch", kernel, "-DBATCH", *extra, f'-DSOURCE="{source}"', "-DREGION=batch_region"), *rest, "-o", exe)
+            return exe
+
+        if s8_only:
+            rest.append(compile("races", ROOT / "emu/shared_races.cpp"))
+            return s8_ladder(out, consumer, program, rest)
 
         probe = out / "range"
         tool("g++", *FLAGS, *include, ROOT / "tests/k03_batch_prefetch/range.cpp", out / "emu.o", "-o", probe)
@@ -146,11 +242,6 @@ def main(repo):
             need(r.returncode == -signal.SIGABRT and r.stderr.startswith("cuda_emu: prefetch.global.L2: outside the bound global buffer "),
                  f"bad address control {k}: {r.stderr}")
         print("ok 32 in-range addresses and guards intact, six address/context refusals")
-
-        def program(name, source, *extra):
-            exe = out / name
-            tool("g++", "-no-pie", "-Wl,--no-undefined", compile(f"{name}_batch", kernel, "-DBATCH", *extra, f'-DSOURCE="{source}"', "-DREGION=batch_region"), *rest, "-o", exe)
-            return exe
 
         exe = program("unchanged", "k03_batch.cu")
         depfiles = [out / f"{n}.d" for n in ("unchanged_batch", "linear", "fp8", "stop", "runtime", "emu")]
@@ -219,9 +310,9 @@ def main(repo):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: check.py SPARKPLUG_GIT_REPOSITORY")
+    if len(sys.argv) != 2 and sys.argv[2:] != ["--s8-only"]:
+        sys.exit("usage: check.py SPARKPLUG_GIT_REPOSITORY [--s8-only]")
     try:
-        main(Path(sys.argv[1]).resolve(strict=True))
+        main(Path(sys.argv[1]).resolve(strict=True), len(sys.argv) == 3)
     except Wrong as wrong:
         sys.exit(f"FAIL {wrong}")
