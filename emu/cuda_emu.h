@@ -40,6 +40,16 @@
 static inline uint4 make_uint4(uint32_t x, uint32_t y, uint32_t z, uint32_t w) { return {x, y, z, w}; }
 #endif
 
+// Define SPARKPLUG_EMU_SHORT2 before the first include. In the packed word
+// x occupies bits 0..15 and y bits 16..31, both signed two's-complement.
+#ifdef SPARKPLUG_EMU_SHORT2
+static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && sizeof(short) == 2 && __SHRT_MAX__ == 32767,
+              "short2 requires little-endian 16-bit shorts");
+struct alignas(4) short2 { short x, y; };
+static_assert(sizeof(short2) == 4 && alignof(short2) == 4);
+static inline short2 make_short2(short x, short y) { return {x, y}; }
+#endif
+
 /* ---- scalar intrinsics ---------------------------------------------------------------- */
 
 static inline float __uint_as_float(uint32_t v) { return emu::bits<float>(v); }
