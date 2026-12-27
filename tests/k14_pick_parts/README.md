@@ -15,6 +15,12 @@ Python 3.9 or later. The pins of the eight source files come from `k14_weights`.
 
 ## What is compared
 
+This fixture extends [k14_ids](../k14_ids/README.md). Both exercise the same greedy-pick test in
+`sample.rs` (lines 475–522), using seed 77 for 36 calls and 72 rows. These calls count toward the same
+consumer test. The earlier fixture checks the Rust reference result and which scratch slots were written.
+This extension checks the id and value of each slice pick across three schedules and adds 221 edge calls,
+including eight direct calls with empty slices. Both fixtures test loss of first-NaN preference.
+
 For each call, in three orders of blocks and threads, every bit of:
 
 - the eight token slots: a row's pick, or untouched behind the last row;
@@ -44,6 +50,12 @@ smaller stride between rows, the last slice forgotten, the NaN rule applied to e
 Two more leave out a barrier of `block_fold_pick`. The result then depends on the order of the threads, so
 only a wrong token in each of the three orders is asked for. The second barrier matters here only with more
 than 32 slices and more than one row, thus on more than 64 SMs.
+
+## Evidence for this proposal
+
+The #132 batch ran only two K14 checks, `frozen.py` and `check.py --mutate`. The latter used the default `-O2`.
+The fixture owner reported passing `--sanitize`, `-O0` and `-O3` runs on #128 and #131.
+The #133 replay reused the #132 results after verifying identical executable sources and dependencies.
 
 ## What this does not show
 

@@ -26,6 +26,17 @@ of the 13 shapes runs on full states and under factor commit.
 - **What 2e-6 is relative to:** the largest value of a vector. A gated read can be a small sum of large terms, so there it is the
   largest sum of the terms' sizes. A decay `exp(-t)` may be off by `(4 + t) / 2^22` of itself.
 
+### How the oracle bound was chosen
+
+The first run failed the original 2e-6 relative bound before any fault was judged. Errors reached 1.8e-5 for
+reads and 4.1e-6 for decays. Large terms can nearly cancel in a read, and relative error in a decay grows
+with its exponent. The fixture owner changed the scaling of those two checks as described above, keeping
+the inputs, reference answers, kernel and faults fixed. A diagnostic run measured a maximum of 1.5e-6
+on the revised scale, so the second run confirmed a result already observed. The separate bitwise comparison
+between batch and single-slot launches passed on the first run in all 26 cases and all three orders.
+
+### Fault predictions
+
 | Fault | Wrong in | One a slot |
 | --- | --- | --- |
 | `control`: slot 0's control block for all | all 26 cases | right |
