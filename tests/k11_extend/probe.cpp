@@ -4,6 +4,7 @@
 #define SPARKPLUG_EMU_MAKE_UINT4      // the rest of the file has to compile; none of it is launched
 #define SPARKPLUG_EMU_ATOMIC_ADD_U32
 #define SPARKPLUG_EMU_ENABLE_CLZ
+#define SPARKPLUG_EMU_K11_FMAXF
 #include "cuda_emu.h"
 #include "api.h"
 #include "fsub_rn.h"
