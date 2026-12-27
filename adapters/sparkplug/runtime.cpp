@@ -26,3 +26,7 @@ SpkStatus spk_launched(SpkRt*, const char*) { return SPK_OK; }
 
 extern "C" SpkRt* emu_runtime(int sms) { return emu::runtime(sms); }
 extern "C" const char* emu_last_error(const SpkRt* rt) { return rt->err; }
+
+/* Match the hosttest packed conversion ABI from Sparkplug #254. */
+extern "C" uint32_t emu_pack_f16(uint32_t lo, uint32_t hi) { return pack_f16(__uint_as_float(lo), __uint_as_float(hi)); }
+extern "C" uint32_t emu_pack_bf16(uint32_t lo, uint32_t hi) { return pack_bf16(__uint_as_float(lo), __uint_as_float(hi)); }
