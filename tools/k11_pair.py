@@ -1,11 +1,12 @@
 """Checks the CPU packet of one test, the K11 scan and selection, for one exact pair of commits (tests/k11_pair/README.md).
 
-    python3 -I tools/k11_pair.py MANIFEST.json --ledger LEDGER.json --artifacts DIR --consumer CHECKOUT --emulator CHECKOUT --author NAME
+    python3 -I tools/k11_pair.py MANIFEST.json --ledger LEDGER.json --artifacts DIR --consumer CHECKOUT --emulator CHECKOUT --author NAME [--scores-only]
 
 tools/proof_manifest.py checks the form of any proof and cannot know what a test should have launched. This adds what the
 sources of the pair say: the 24 calls, their 48 launches, every argument, the inputs, the scores and the selections, all
 computed here, and that the build read the files of these two commits. It runs no kernel, signs nothing and grants no
-coverage. The least that is missing, stale or different refuses the packet."""
+coverage. The least that is missing, stale or different refuses the packet. With --scores-only the outputs are the scores alone,
+and nothing is said about the selections."""
 import argparse, datetime, functools, json, math, os, posixpath, re, struct, subprocess, sys
 from array import array
 from pathlib import Path
@@ -31,7 +32,7 @@ PINNED = (SOURCE, KERNEL, GENERATOR, WRAPPER, PIN, *(PIN.replace('build.rs', n) 
 OLD_EMULATOR = CUDA + 'prototypes/hosttest/emu/'  # beside the units: the emulator that the pinned one replaces
 CORE, UNITS = 'emu/cuda_emu.h', ('emu/cuda_emu.cpp', 'adapters/sparkplug/runtime.cpp')
 REFERENCE, MUTANT = 'REFERENCE', 'MUTANT'
-PROGRAMS = (REFERENCE, pm.CPU, MUTANT)  # the last only with a compiled mutant
+PROGRAMS = (REFERENCE, pm.CPU, MUTANT)
 
 ELF, CLEAN, SELECTOR, TOOLCHAIN, CLOSURE = (next(k for k in pm.BUILD if k.startswith(s)) for s in (
     'CPU_and', 'clean_', 'pinned_', 'target_', 'transitive_'))
@@ -211,8 +212,10 @@ class Packet:
         return v
 
 
-def calls(p, packet, runs):
-    """Every call, its launches and each byte it read or wrote. What the packet shows of the outputs before the run."""
+def calls(p, packet, runs, scores_only=False):
+    """Every call, its launches and each byte it read or wrote. What the packet shows of the outputs before the run.
+
+    With `scores_only` the selections may not be outputs. Their buffers are inputs, as they were before the run."""
     need(len(p['cases']) == len(CALLS) and len(p['launches']) == 2 * len(CALLS), f'{len(p["cases"])} calls and {len(p["launches"])} launches, not 24 and 48')
     streams, roles = {s['name']: s for s in p['inputs'] + p['outputs']}, {}
     outputs, saved, kept, slots, starts = {s['name'] for s in p['outputs']}, {'scores': 0, 'sel': 0}, 0, 0, set()
@@ -245,7 +248,7 @@ def calls(p, packet, runs):
         kinds = {'q_idx': ('bf16', [rows, ih, idim], [ih * idim * 2, idim * 2, 2]), 'head_w': ('f32', [rows, ih], [ih * 4, 4]),
                  'scores': ('f32', [rows, CAPACITY], [CAPACITY * 4, 4]), 'sel': ('i32', [rows, TOPK], [TOPK * 4, 4])}
         for n, name in own_streams.items():
-            s, output = streams[name], n in ('scores', 'sel')
+            s, output = streams[name], n == 'scores' or n == 'sel' and not scores_only
             need((name in outputs) == output and (output or s['alias'] is None), f'{at}: {name} is no buffer of its own for {n}')
             if n in kinds:
                 need(same([s['dtype'], s['shape'], s['strides']], list(kinds[n])), f'{at}: {name} is laid out as {s["dtype"]} {s["shape"]} {s["strides"]}')
@@ -266,6 +269,10 @@ def calls(p, packet, runs):
                     starts.add(body[:1].hex())
                     slots += len(body) // 4
                     kept += sum(want[n][i:i + 4] == body[i:i + 4] for i in range(0, len(body), 4))
+            if n == 'sel' and scores_only:
+                b = (packet.folder / s['sha256']).read_bytes()
+                need(b == SEL_FILL * (len(want[n]) + 2 * EDGE), f'{at}: {name} is not the buffer of the selections before the run')
+                continue
             full = guard + want[n] + guard
             got = [(f'{k} capture', packet.folder / 'runs' / h / name) for k, h in runs.items()] if output else [('input', packet.folder / s['sha256'])]
             for side, f in got:
@@ -274,6 +281,9 @@ def calls(p, packet, runs):
                     i = next((i for i, (x, y) in enumerate(zip(b, full)) if x != y), min(len(b), len(full)))
                     raise Wrong(f'{at}: {name}, {side}: byte {i} is not what the sources give for {n}')
     fill = {n: 'saved' if i == len(CALLS) else f'unverified: declared, and saved for {i} of {len(CALLS)} calls' for n, i in saved.items()}
+    if scores_only:
+        need(saved['scores'] == len(CALLS), f'only {saved["scores"]} of {len(CALLS)} calls have their scores before the run')
+        return {'scores': fill['scores'], 'sel': 'not checked: the packet has these buffers only before the run'}
     if kept and saved['sel'] == len(CALLS):
         fill['sel'] = f'unverified: saved, but {kept} of {slots} selected positions have their right value before the run'
     return {**fill, 'selection fill in the saved bytes': sorted(starts),
@@ -290,11 +300,13 @@ def controls(p, packet, pair, run, programs, now):
     """The faults that were put in. Each record is what the changed run read or wrote, so it can be compared again. Which kinds changed an output."""
     good = {s['name']: packet.folder / s['sha256'] for s in p['inputs']} | {s['name']: packet.folder / 'runs' / run / s['name'] for s in p['outputs']}
     kinds, before = set(), {s['alias']['stream'] for s in p['outputs'] if s['alias']}
+    before |= {a['stream'] for l in p['launches'] for a in l['args'] if a['name'] == 'sel'} - {s['name'] for s in p['outputs']}
     for f in p['falsifiers']:
         at, w = f'falsifier {f["name"]}', f['observed']
         need(when(f['observed_utc'], at) <= now, f'{at} is from the future')
         b = packet.receipt(f['record_sha256'], at)
         need(w['where'] not in before, f'{at}: {w["where"]} is an output before the run, not an input')
+        need(f['kind'] != 'compiled_mutant' or f['breaks'] == 'outputs', f'{at}: a compiled mutant that breaks {f["breaks"]}, not outputs')
         kinds.add((f['kind'], f['breaks']))
         if f['breaks'] == 'dispatch':
             v = load(b, at)
@@ -303,13 +315,12 @@ def controls(p, packet, pair, run, programs, now):
             need(changed and changed[0] == w['index'], f'{at}: its record does not first differ at launch {w["index"]}')
         else:
             first_difference(good[w['where']].read_bytes(), b, w, at)
-    # Without a compiled mutant, an altered input has to change an output. A mutant that is listed has to do it itself.
-    strong = 'compiled_mutant' if any(kind == 'compiled_mutant' for kind, _ in kinds) else 'altered_input'
-    for want in (('altered_input', 'inputs'), (strong, 'outputs')):
+    # Stricter than proof_manifest.py: here an altered input that changes an output does not replace the compiled mutant.
+    for want in (('altered_input', 'inputs'), ('compiled_mutant', 'outputs')):
         need(want in kinds, f'no {want[0]} that breaks {want[1]}')
 
     v = packet.json(p, CONTROLS, 'mutant_sha256 guard wrong_commit')
-    need(v['mutant_sha256'] == programs.get(MUTANT), 'the controls are of another mutant')
+    need(v['mutant_sha256'] == programs[MUTANT], 'the controls are of another mutant')
 
     def failed(c, what):
         need(type(c['exit']) is int and c['exit'] != 0 and same(c['control_exit'], 0), f'{what}: the changed one must fail and the unchanged one pass')
@@ -391,7 +402,7 @@ def closure(p, packet, repos, programs):
             used.update(files)
     need(used == set(v['files']), f'closure: no unit read {sorted(set(v["files"]) - used)[:3]}')
 
-    need(not objects[REFERENCE] & (objects[pm.CPU] | objects.get(MUTANT, set())), 'the reference shares an object with the emulator run')
+    need(not objects[REFERENCE] & (objects[pm.CPU] | objects[MUTANT]), 'the reference shares an object with the emulator run')
     of = {role: set().union(*units.values()) for role, units in read.items()}
     for path in private:
         b, name = private[path], path.rsplit('/', 1)[-1]
@@ -400,15 +411,14 @@ def closure(p, packet, repos, programs):
     need(not any(side == 'emulator' or rel.endswith('/k11_dsa.cu') for side, rel in of[REFERENCE]), 'the reference is compiled with the emulator or the kernel')
     need(p['reference']['sha256'] in [v['files'][f] for f in v['files'] if place(f) in of[REFERENCE]], 'the named reference is not in its program')
     need(('consumer', KERNEL) in of[pm.CPU], 'the emulator run is compiled without the pinned kernel')
-    for role in [r for r in programs if r != REFERENCE]:
+    for role in (pm.CPU, MUTANT):
         for unit in UNITS:
             need(roots['emulator'] + '/' + unit in read[role], f'{role} is linked without the pinned {unit}')
         need(any(('emulator', CORE) in unit and any(rel.endswith('/k11_dsa.cu') for _, rel in unit) for unit in read[role].values()),
              f'{role}: no kernel compiled with the pinned emulator')
-    if MUTANT in programs:
-        extra = of[MUTANT] - of[pm.CPU]
-        need(extra and all(side == 'private' for side, _ in extra), 'the mutant is not compiled from a changed private file')
-        need(any(private[path] not in (repos['consumer'].read(KERNEL), *(private[f] for s, f in of[pm.CPU] if s == 'private')) for _, path in extra), 'the mutant changes no byte')
+    extra = of[MUTANT] - of[pm.CPU]
+    need(extra and all(side == 'private' for side, _ in extra), 'the mutant is not compiled from a changed private file')
+    need(any(private[path] not in (repos['consumer'].read(KERNEL), *(private[f] for s, f in of[pm.CPU] if s == 'private')) for _, path in extra), 'the mutant changes no byte')
     return sorted(private)
 
 
@@ -424,9 +434,7 @@ def build(p, packet, repos, runs, records, now):
         for side, repo in repos.items():
             want = {'commit': repo.commit, 'tree': repo.git('rev-parse', repo.commit + '^{tree}').decode().strip(), 'changed': []}
             need(same(c[side], want), f'{k} the build: the {side} checkout was not the clean pinned commit')
-    # A mutant that is listed needs its program. One that is only attached is checked just as much.
-    mutant = MUTANT in v['producers'] or any(f['kind'] == 'compiled_mutant' for f in p['falsifiers'])
-    programs = obj(v['producers'], ' '.join(PROGRAMS if mutant else PROGRAMS[:2]), 'producers')
+    programs = obj(v['producers'], ' '.join(PROGRAMS), 'producers')
     need(len(set(programs.values())) == len(programs), 'two of the programs are the same')
     for role in programs:
         need(packet.open(programs[role], f'program {role}')[:4] == b'\x7fELF', f'program {role} is no ELF file')
@@ -461,7 +469,7 @@ def build(p, packet, repos, runs, records, now):
     return programs
 
 
-def check(m, ledger, artifacts, consumer, emulator, author, pair, now=None):
+def check(m, ledger, artifacts, consumer, emulator, author, pair, now=None, scores_only=False):
     """What the packet shows and what it does not. Raises Wrong."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     need(isinstance(m, dict), 'the manifest is no object')
@@ -490,17 +498,17 @@ def check(m, ledger, artifacts, consumer, emulator, author, pair, now=None):
     runs = {REFERENCE: p['reference_run_sha256'], pm.CPU: x['labels'][pm.CPU]['receipt_sha256']}
     records = {k: load(packet.receipt(h, k), k) for k, h in runs.items()}
 
-    initial = calls(p, packet, runs)
+    initial = calls(p, packet, runs, scores_only)
     programs = build(p, packet, repos, runs, records, now)
     private = closure(p, packet, repos, programs)
     changed = controls(p, packet, pair, runs[pm.CPU], programs, now)
     return {'result': 'cpu_match of this packet only', 'certified': 0, 'id': ID, 'consumer': pair['consumer']['commit'], 'emulator': pair['emulator']['commit'],
-            'manifest_sha256': None, 'calls': len(CALLS), 'launches': 2 * len(CALLS),
+            'scope': 'scores only' if scores_only else 'scores and selections', 'manifest_sha256': None, 'calls': len(CALLS), 'launches': 2 * len(CALLS),
             'scores_sha256': hashed(b''.join(expected(c)['scores'] for c in range(len(CALLS)))),
-            'selection_sha256': hashed(b''.join(expected(c)['sel'] for c in range(len(CALLS)))),
+            'selection_sha256': None if scores_only else hashed(b''.join(expected(c)['sel'] for c in range(len(CALLS)))),
             'outputs_before_the_run': initial,
             'controls_that_change_an_output': changed,
-            'missing': [*MISSING, 'signed independent decision'],
+            'missing': [*MISSING, 'signed independent decision', *['the selections of all calls'] * scores_only],
             'to_read': {'private files of the build, which no commit has': private,
                         'recorded and not checked': ['system headers', 'loaded libraries', 'compiler and flags', 'link', 'that the programs were run']}}
 
@@ -511,10 +519,11 @@ def main(argv=None):
     for n in ('ledger', 'artifacts', 'consumer', 'emulator'):
         a.add_argument('--' + n, type=Path, required=True)
     a.add_argument('--author', required=True, help='who was assigned the proof, from the assignment and not from the packet')
+    a.add_argument('--scores-only', action='store_true', help='the scores are the only outputs of the packet; the selections stay unchecked')
     a = a.parse_args(argv)
     try:
         b = a.manifest.read_bytes()
-        r = check(load(b, 'the manifest'), a.ledger.read_bytes(), a.artifacts, a.consumer, a.emulator, a.author, PAIR)
+        r = check(load(b, 'the manifest'), a.ledger.read_bytes(), a.artifacts, a.consumer, a.emulator, a.author, PAIR, scores_only=a.scores_only)
     except (Wrong, OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError) as w:
         print(f'refused: {w if isinstance(w, Wrong) else repr(w)}')
         return 1
