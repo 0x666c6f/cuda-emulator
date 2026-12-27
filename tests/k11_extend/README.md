@@ -25,7 +25,8 @@ shows. Inputs, page tables, control blocks, slot records and the guards around t
 - **Place:** flat slots, page tables, both sides of a page boundary, a record number past 32 bits, the last KV layer and the last
   position of the capacity, batches of 1, 2 and 16 entries.
 - **Values:** head dimensions 4 to 256 (one and two scale groups), the largest magnitude in each warp and on each side of
-  448 x 2^n, ties, E4M3 and BF16 subnormals, both zeros, NaN and infinity.
+  448 x 2^n, ties, E4M3 and BF16 subnormals, both zeros, quiet NaNs and infinity.
+  The 35 cases use quiet NaNs only. Signaling NaNs are tested separately in [float_extrema](../float_extrema/README.md).
 
 The oracle takes the smallest normal power of two at or above the largest magnitude / 448, then the nearest entry of a table of
 the 127 finite E4M3 magnitudes, ties to the even code. It works on rationals. There is no tolerance. The rule was read from

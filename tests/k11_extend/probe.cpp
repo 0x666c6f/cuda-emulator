@@ -7,6 +7,7 @@
 #include "cuda_emu.h"
 #include "api.h"
 #include "fsub_rn.h"
+#include "float_extrema.h"
 #include <cstring>
 #include <memory>
 #include <string>
@@ -15,6 +16,8 @@
 #define __align__(n) __attribute__((aligned(n)))
 
 namespace {
+
+using emu::extrema::fmaxf;  // warp_max and put_kv in the included kernel namespace
 
 struct Launch { uint32_t blocks, threads; };
 std::vector<Launch> launches;
