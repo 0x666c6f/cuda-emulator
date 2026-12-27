@@ -29,7 +29,7 @@ jobs:
           python3 -B -m unittest tests/test_tools.py
       - name: Build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DSPARKPLUG_EMULATOR_FIXTURES=ON
           cmake --build build --parallel 2
       - name: Test
         run: ctest --test-dir build --output-on-failure --no-tests=error
