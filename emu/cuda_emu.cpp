@@ -97,6 +97,50 @@ void check_weight(const void* p, size_t bytes) {
   if (q < B.weights || q + bytes > B.weights + B.weight_bytes) stop("an __ldg of what is no weight: a kernel may have written it, and takes a plain load");
 }
 
+namespace {
+/* A launch-local traversal. Never draw from the warp/lane stream. */
+struct BlockOrder {
+  bool reverse = false;
+  uint64_t count = 0, mask = 0, next = 0, increment = 0;
+
+  explicit BlockOrder(dim3 grid) {
+    const char* mode = getenv("SPARKPLUG_EMU_BLOCK_ORDER");
+    if (!mode || !strcmp(mode, "ascending")) return;
+    if (!strcmp(mode, "descending")) {
+      reverse = true;
+      return;
+    }
+    if (strncmp(mode, "seeded:", 7) || !mode[7]) stop("invalid block order");
+    uint64_t seed = 0;
+    for (const char* p = mode + 7; *p; ++p) {
+      if (*p < '0' || *p > '9') stop("invalid block order");
+      seed = seed * 10 + (*p - '0');
+      if (seed > UINT32_MAX) stop("invalid block order");
+    }
+    const uint64_t plane = uint64_t(grid.x) * grid.y;
+    if (grid.z && plane > UINT64_MAX / grid.z) stop("too many blocks for seeded order");
+    count = plane * grid.z;
+    if (!count) return;
+    while (mask < count - 1) mask = (mask << 1) | 1;
+    next = (seed * 0x9E3779B97F4A7C15ull) & mask;
+    increment = 2 * seed + 1;
+  }
+
+  uint3 index(dim3 grid, uint3 pos) {
+    if (reverse) return {grid.x - 1 - pos.x, grid.y - 1 - pos.y, grid.z - 1 - pos.z};
+    if (!count) return pos;
+    // Odd increment and multiplier 1 mod 4 give a full cycle modulo mask + 1.
+    // Skip padding above the grid. No array proportional to the block count.
+    uint64_t i;
+    do {
+      i = next;
+      next = (6364136223846793005ull * next + increment) & mask;
+    } while (i >= count);
+    return {uint32_t(i % grid.x), uint32_t(i / grid.x % grid.y), uint32_t(i / grid.x / grid.y)};
+  }
+};
+}  // namespace
+
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   const uint32_t threads = dims.x * dims.y * dims.z, warps = threads / 32u;
   B.cur = nullptr;
@@ -105,6 +149,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   constexpr size_t kGuard = 4096;
   if (smem > 101376u) stop("more shared memory than a block of the device may have");
   if (smem + kGuard > B.sm_cap) stop("the test's shared region is too small");
+  BlockOrder blocks(grid);
   while (B.fibers.size() < threads) B.fibers.emplace_back(new Fiber);
   B.grid = grid;
   B.dims = dims;
@@ -112,9 +157,11 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   B.body = std::move(body);
   std::vector<uint32_t> order(warps);
   for (uint32_t i = 0; i < warps; i++) order[i] = i;
-  for (B.idx.z = 0; B.idx.z < grid.z; B.idx.z++)
-    for (B.idx.y = 0; B.idx.y < grid.y; B.idx.y++)
-      for (B.idx.x = 0; B.idx.x < grid.x; B.idx.x++) {
+  uint3 pos{};
+  for (pos.z = 0; pos.z < grid.z; pos.z++)
+    for (pos.y = 0; pos.y < grid.y; pos.y++)
+      for (pos.x = 0; pos.x < grid.x; pos.x++) {
+        B.idx = blocks.index(grid, pos);
         memset(B.sm, 0xCD, smem);
         memset(B.sm + smem, 0x5A, kGuard);
         for (uint32_t t = 0; t < threads; t++) {
@@ -140,6 +187,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
         for (size_t i = 0; i < kGuard; i++)
           if (B.sm[smem + i] != 0x5A) stop("a write past the block's shared memory");
       }
+  B.idx = pos;
 }
 
 }  // namespace emu
