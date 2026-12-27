@@ -205,20 +205,21 @@ inline void ballot_warp(Lane* const l[32]) {
 }
 inline void sync_warp(Lane* const[32]) {}
 
+/* An up shuffle takes the low five bits of its offset, as shfl.sync.up does. An xor shuffle by more than 31 stops. */
 template <int KIND, class T>
 inline T shuffle(uint32_t mask, T v, uint32_t o) {
   static_assert(sizeof(T) == 4, "32-bit shuffles");
   if (mask != 0xFFFFFFFFu) stop("a shuffle over part of a warp");
   uint32_t in[2];
   memcpy(in, &v, 4);
-  in[1] = o;
+  in[1] = KIND == 1 ? o & 31u : o;
   T r;
   memcpy(&r, warp_op(shuffle_warp<KIND>, in, 2).out, 4);
   return r;
 }
 
 /* Each lane names the lane it reads. The checks come before the yield, while the current fiber is the lane at fault. A
- * device takes the source modulo 32; here a source past the warp stops, as in the shuffles above. */
+ * device takes the source modulo 32; here a source past the warp stops, as in the xor shuffle above. */
 inline void shuffle_index_warp(Lane* const l[32]) {
   for (uint32_t i = 0; i < 32; i++) l[i]->out[0] = l[l[i]->in[1]]->in[0];
 }
