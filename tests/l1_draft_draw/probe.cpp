@@ -21,8 +21,31 @@
 
 namespace {
 alignas(128) thread_local float xs[(128u << 10) / sizeof(float)]; /* k_q2_screen's extern __shared__ */
+
+char seen[4];  // the kernels a call of the launcher ran, a letter each
+uint32_t launches;
+char letter(const void* kernel);
+
+/* The adapter's launch, with a note. */
+template <class... K, class... A>
+void observed_launch(SpkRt* rt, void (*kernel)(K...), dim3 grid, dim3 block, size_t smem, A&&... args) {
+  if (launches == 4) emu::stop("L1 draw fixture: a fifth launch");
+  seen[launches++] = letter((const void*)kernel);
+  emu::launch(rt, kernel, grid, block, smem, std::forward<A>(args)...);
 }
+}  // namespace
+#undef spk_launch
+#define spk_launch observed_launch
 #include "l1_draft_screen.cu"
+
+namespace {
+template <int... R>
+bool is_screen(const void* k) { return ((k == (const void*)k_q2_screen<R>) || ...); }
+char letter(const void* k) {
+  return is_screen<1, 2, 3, 4>(k) ? 'S' : k == (const void*)k_q2_select ? 'C' : k == (const void*)k_rescore_mma ? 'M'
+         : k == (const void*)k_rescore_u4 ? 'U' : k == (const void*)k_pick ? 'P' : k == (const void*)k_pick_draw ? 'D' : '?';
+}
+}  // namespace
 
 static_assert(sizeof(SpkStepCtl) == 512 && offsetof(SpkStepCtl, draft_records) == 240 && offsetof(SpkStepCtl, draft_confidence) == 484);
 static_assert(sizeof(SpkDraftGen) == 28800 && SPK_DRAFT_KEEP == 512 && SPK_M2_SCREEN_CAP == 512 && kPickThreads == 128);
@@ -79,7 +102,7 @@ int main(int argc, char** argv) {
     size_t head_bytes = 0, codes_bytes = 0;
     if (h[5] & 2) {
       head = take<Head>(1)[0];
-      need(head.v && head.v <= 256 && head.d && head.d <= 512 && head.cap == cap && rows == 2);
+      need(head.v && head.v <= 2048 && head.d && head.d <= 1024 && head.cap == cap && rows <= 4 && (!mapped || mapped == head.v));
       const size_t stride = spk_up(head.d / 32 * 296, 128);
       head_bytes = head.v / 16 * stride, codes_bytes = (size_t)head.v * head.d / 4;
       weights = take<uint4>((head_bytes + codes_bytes + (size_t)head.v * head.d / 16) / 16);
@@ -97,6 +120,8 @@ int main(int argc, char** argv) {
     const auto x0 = x;
     for (uint32_t index = h[3]; index < h[3] + h[2]; index++) {
       uint32_t* out = &windows[1].window_ids[index];
+      launches = 0;
+      memset(seen, 0, sizeof seen);
       if (h[5] & 2) {
         std::vector<float> approx(rows * (head.v + SPK_M2_SCREEN_BLOCKS)), exact(rows * cap);
         std::vector<uint32_t> chosen(rows * cap);
@@ -113,7 +138,7 @@ int main(int argc, char** argv) {
         a.q2_params.dev = (uint8_t*)weights.data() + head_bytes + codes_bytes;
         a.q2_params.bytes = codes_bytes / 4;
         a.q2_params.format = SPK_FMT_Q2G64_PARAMS;
-        a.shortlist = shortlist.data();
+        a.shortlist = mapped ? shortlist.data() : nullptr;
         a.x = x.data();
         a.approx = approx.data();
         a.cand_ids = chosen.data();
@@ -145,14 +170,15 @@ int main(int argc, char** argv) {
       }
       need(count == count0 && ids == ids0 && logits == logits0 && shortlist == shortlist0 && x == x0);
       need(weights.empty() || !memcmp(weights.data(), weights0.data(), weights.size() * 16));
-      auto seen = windows;
+      auto after = windows;
       for (uint32_t r = 0; r < rows; r++) {
-        need(!named[r] || seen[r + 1].draft_records == (uintptr_t)records.data() + (2 * r + 1) * sizeof(SpkDraftGen));
-        seen[r + 1].draft_records = named[r];
+        need(!named[r] || after[r + 1].draft_records == (uintptr_t)records.data() + (2 * r + 1) * sizeof(SpkDraftGen));
+        after[r + 1].draft_records = named[r];
       }
-      put(seen);
+      put(after);
       put(faults);
       put(records);
+      put(std::vector<char>(seen, seen + 4));
     }
   }
   need(getchar() == EOF && !fflush(stdout));
