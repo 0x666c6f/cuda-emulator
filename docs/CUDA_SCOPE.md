@@ -8,6 +8,7 @@ gone. All other names in the headers are internal: they can change without a new
 | `cuda_emu.h`, launch | `emu::run_grid`, `emu::shared_region`, `emu::weights`, `emu::stop` |
 | `cuda_emu.h`, for PTX wrappers | `emu::copy_async`, `emu::copies_commit`, `emu::copies_wait`, `emu::ldmatrix_x4`, `emu::mma_fp16` |
 | `cuda_emu.h`, device | `__fmul_rn`, `__fadd_rn`, `__fmaf_rn`, `__float2int_rn`, `__uint_as_float`, `__float_as_uint`, `__byte_perm`, `__popc`, `__ldg`, `__cvta_generic_to_shared`, `min`, `max` |
+| `fdiv_rn.h`, included by `cuda_emu.h` | `emu::div_rn`, `__fdiv_rn` |
 | `fsub_rn.h`, which `cuda_emu.h` does not include | `emu::sub_rn`, `__fsub_rn` |
 | `cuda_builtins.h` | `threadIdx`, `blockIdx`, `gridDim`, `blockDim`, `__syncthreads`, `__syncwarp`, `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` |
 | `cuda_fp16.h` | `half`, `__float2half_rn`, `__half2float`, `__ushort_as_half`, `__half_as_ushort` |
@@ -22,6 +23,8 @@ gone. All other names in the headers are internal: they can change without a new
 `cuda_builtins.h`.
 
 ## What they do
+
+[FP32 division](INTEGRATION_FDIV_RN.md) rounds once to nearest even and preserves subnormals.
 
 | Part | Supported | Limits |
 |---|---|---|
