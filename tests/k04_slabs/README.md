@@ -43,6 +43,11 @@ compiled. Exit 0 means that every line below holds.
   kernel that lets blocks past the last row run on, since they write nothing.
 - The inputs are not those of the Sparkplug test, and all sums are exact here in any order. How they round, and what `mma`
   does on a device, is not the subject.
+- Not shown: that the lanes of a warp have finished reading a line of scales before the kernel writes the next one over
+  it. That happens every 128 columns. Every second time a `__syncthreads` comes first. The other times the source has no
+  `__syncwarp`, only `mma`, for which CUDA
+  [documents no order of memory](../../docs/CUDA_SCOPE.md#opt-in-race-check-for-shared-memory). On the emulator the lanes
+  meet there, so these runs cannot show a fault. What a device does is open.
 - One tile group. MXFP8, BF16, the other epilogues, NaN, infinities and the FP8 path are not covered.
 - Launches and blocks run one after the other. This says nothing about the L2 cache, for which the slabs are there, nor
   about device memory order, speed or occupancy.
