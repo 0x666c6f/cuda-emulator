@@ -40,8 +40,12 @@ inline uint32_t pack_bfloat_pair(float lo, float hi) { return f32_to_bf16(lo) | 
 #define spk_pdl_wait() ((void)0)
 #define spk_pdl_trigger() ((void)0)
 #define spk_prefetch_l2(...) ((void)0)
+#ifdef SPARKPLUG_EMU_SYNC_STREAM
+#include "sync_stream.h" /* the consumer's SPK_CUDA and spk_launch stay */
+#else
 #define spk_launch emu::launch
 #undef SPK_CUDA
 #define SPK_CUDA(rt, call) ((void)0)
+#endif
 
 #endif
