@@ -192,6 +192,25 @@ inline T shuffle(uint32_t mask, T v, uint32_t o) {
   return r;
 }
 
+/* Each lane names the lane it reads. The checks come before the yield, while the current fiber is the lane at fault. A
+ * device takes the source modulo 32; here a source past the warp stops, as in the shuffles above. */
+inline void shuffle_index_warp(Lane* const l[32]) {
+  for (uint32_t i = 0; i < 32; i++) l[i]->out[0] = l[l[i]->in[1]]->in[0];
+}
+template <class T>
+inline T shuffle_index(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
+  static_assert(sizeof(T) == 4, "32-bit shuffles");
+  if (mask != 0xFFFFFFFFu) stop("a shuffle over part of a warp");
+  if (width != 32u) stop("a shuffle of another width than the warp");
+  if (from > 31u) stop("a shuffle reads past the warp");
+  uint32_t in[2];
+  memcpy(in, &v, 4);
+  in[1] = from;
+  T r;
+  memcpy(&r, warp_op(shuffle_index_warp, in, 2).out, 4);
+  return r;
+}
+
 /* cp.async and ldmatrix.sync.aligned.m8n8.x4.shared.b16: lanes 8r … 8r + 7 give the addresses of the eight
  * 16-byte rows of matrix r; quad g gets of each matrix word t of row g. */
 inline void ldmatrix_warp(Lane* const l[32]) {
@@ -242,5 +261,13 @@ inline void mma_fp16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
 }
 
 }  // namespace emu
+
+/* Opt-in, as a kernel's host file may bring its own: define SPARKPLUG_EMU_SHFL_SYNC before the first include. */
+#ifdef SPARKPLUG_EMU_SHFL_SYNC
+template <class T>
+static inline T __shfl_sync(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
+  return emu::shuffle_index(mask, v, from, width);
+}
+#endif
 
 #endif
