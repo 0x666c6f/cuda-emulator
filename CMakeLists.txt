@@ -93,6 +93,13 @@ if(BUILD_TESTING)
     add_abort_test(${mode} "threads of a block are at different barriers" syncthreads_or)
   endforeach()
 
+  add_executable(block_order tests/block_order.cpp)
+  target_link_libraries(block_order PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME block_order_values COMMAND block_order)
+  add_abort_test(block_order_name "invalid block order" block_order)
+  add_abort_test(block_order_seed "invalid block order" block_order)
+  add_abort_test(block_order_size "too many blocks for seeded order" block_order)
+
   add_abort_test(partial_barrier "some threads left the kernel, others wait at a barrier")
   foreach(mode split_barrier split_warp one_lane_barrier skipped_barrier called_barrier)
     add_abort_test(${mode} "threads of a block are at different barriers")

@@ -20,6 +20,25 @@ class Fixtures(unittest.TestCase):
                 self.assertEqual(p.returncode, 2)
                 self.assertNotIn(b"Running ", p.stdout)
 
+    @patch("builtins.print")
+    @patch.dict(runner.os.environ, {"SPARKPLUG_EMU_BLOCK_ORDER": "invalid"})
+    @patch.object(runner, "stage")
+    @patch.object(runner.os, "sched_setaffinity")
+    @patch.object(runner.resource, "setrlimit")
+    def test_order(self, *_):
+        key = "SPARKPLUG_EMU_BLOCK_ORDER"
+        for order in (None, "descending", "seeded:0", "seeded:4294967295"):
+            args = ["runner", "--source", ".", "k05_router"]
+            if order:
+                args.extend(["--block-order", order])
+            with patch.object(sys, "argv", args), patch.object(runner, "run") as run:
+                runner.main()
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[2].get(key), order)
+        for value in ("reverse", "seeded:", "seeded:-1", "seeded:0x10", "seeded:4294967296"):
+            with self.assertRaises(runner.argparse.ArgumentTypeError):
+                runner.block_order(value)
+
     def test_wrong_head(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

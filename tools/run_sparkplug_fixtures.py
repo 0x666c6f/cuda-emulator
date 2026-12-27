@@ -81,9 +81,20 @@ def run(name, source, env, timeout):
         raise RuntimeError(f"{name}: expected {expected}, got {seen}")
 
 
+def block_order(value):
+    if value in ("ascending", "descending"):
+        return value
+    match = re.fullmatch(r"seeded:([0-9]+)", value)
+    if not match or int(match[1]) > 0xffffffff:
+        raise argparse.ArgumentTypeError("expected ascending, descending or seeded:UINT32")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--source", required=True, help=f"local Sparkplug checkout at {COMMIT}")
+    parser.add_argument("--block-order", type=block_order, default="ascending",
+                        help="ascending (default), descending or seeded:UINT32")
     parser.add_argument("fixtures", choices=FIXTURES, nargs="+")
     args = parser.parse_args()
     if not args.source.strip() or len(set(args.fixtures)) != len(args.fixtures):
@@ -100,6 +111,9 @@ def main():
         snapshot = Path(tmp) / "source"
         stage(source, snapshot, env)
         print(f"Sparkplug {COMMIT} tree {TREE}, synthetic CPU checks only", flush=True)
+        if args.block_order != "ascending":
+            env["SPARKPLUG_EMU_BLOCK_ORDER"] = args.block_order
+            print(f"Block order {args.block_order}", flush=True)
         for name in args.fixtures:
             before = time.monotonic()
             print(f"Running {name}", flush=True)

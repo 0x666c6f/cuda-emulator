@@ -40,12 +40,26 @@ For example, from the emulator root:
 python3 -B tools/run_sparkplug_fixtures.py --source /path/to/sparkplug k05_router k06_batch
 ```
 
-Other choices are `k06_line`, `k09_gdp` (includes its fault builds) and
+Other fixture names are `k06_line`, `k09_gdp` (includes its fault builds) and
 `k13_head_post` (uses stubs for three other launchers). The runner checks HEAD,
 tree and input bytes, stages tracked files privately and lets K09 read its pinned
 Git blobs locally. It never fetches. Missing or changed inputs, empty selections,
 incomplete case lists and child failures exit nonzero. It runs one family at a
 time on up to two CPUs with a shared ten-minute budget and prints elapsed times.
+
+To vary the order of whole blocks, pass `--block-order descending` or
+`--block-order seeded:17` before the fixture names. The default is `ascending`
+(x changes fastest). The runner sets the order for its children and ignores
+the parent environment's order. For a standalone binary set
+`SPARKPLUG_EMU_BLOCK_ORDER` to any of these three forms before launching.
+Use a decimal unsigned 32-bit seed. Each grid restarts its traversal without
+drawing from the warp and lane random stream. Different seeds can give the
+same order. Invalid settings and seeded grids larger than 2^64 − 1 blocks
+stop the launch.
+
+A later block can hide a stray write by overwriting it with the expected
+value. Compare results with an oracle in each order. Blocks still run one
+at a time, so this cannot check overlap or device memory ordering.
 
 These are synthetic CPU oracle checks. They grant no device parity or certification.
 Neither the package nor hosted CI needs this checkout. Run the runner controls alone
