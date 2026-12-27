@@ -60,6 +60,10 @@ FIXTURES = {
          *(f"many room={room} mode=0 status=0 launches={2 * n + 1} batches={n}" for room, n in K08_ROOMS)],
         git=True),
     "k10_prefill": Fixture(r"^ok case (\d+), .+: [1-9]\d* outputs ", numbers(9), git=True),
+    "k11_extend": Fixture(r"^(.+)$", [
+        "5 source hashes",
+        "35 cases x 3 schedules: every byte of sel and the KV images; 47 KV rows stored, 4 declined",
+        "24 refusals before a launch", "a launch of another kernel stops"], git=True),
     "k12_smqa": Fixture(r"^ok case (\d+), .+: [1-9]\d* outputs, .+; the same bits in 6 runs$", numbers(7), git=True),
     "k13_screen_rows": Fixture(r"^fill (0x\w+, seeds \d and \d): [1-9]\d* bytes match in both runs$",
                                [f"{fill}, seeds {i} and {i+1}" for fill in ("0xee", "0x11") for i in (1, 2)]),
@@ -70,6 +74,11 @@ FIXTURES = {
                           git=True, script="verify.py"),
     "l1_route": Fixture(r"^refused: (.+?): exit -6, ", ["a draft with confidence", "a sampled draft",
                                                        "a head off the 4-bit integer path"]),
+    "l1_mma_route": Fixture(
+        r"^as predicted: (.+), 6 runs, candidates \[[0-9, ]+\]: equal$",
+        [f"{case}, {order}"
+         for case in ("four rows", "one row", "more candidates than blocks", "an infinite scale")
+         for order in ("ascending", "descending", "seeded:7")]),
     # The arithmetic of two helpers that K10 uses. No kernel runs.
     "in_range": Fixture(r"^ok found: (.+?) \(", [
         "rcp_in_range without its correction", "sqrt_in_range without its correction",
@@ -118,6 +127,14 @@ def validate(name, code, output):
     if seen != fixture.expected:
         raise RuntimeError(f"{name}: expected {fixture.expected}, got {seen}")
     lines = output.splitlines()
+    if name == "l1_mma_route":
+        refused = re.findall(r"^as predicted: (.+, seed \d): exit -6, .+l1_mma_route: REFUSED:", output, re.MULTILINE)
+        expected = [f"{case}, seed {seed}" for case in (
+            "a head on the 4-bit integer path", "a draft with confidence", "a sampled draft") for seed in (1, 2, 3)]
+        if (len(lines) != 23 or refused != expected
+                or not lines[-2].startswith("as predicted: scales 16 times larger: no expected bytes, ")
+                or lines[-1] != "L1 MMA ROUTE MATCHES. Synthetic CPU cases only. No device parity and no production coverage."):
+            raise RuntimeError("l1_mma_route: incomplete comparisons or refusals")
     if name == "k13_l1_route":
         check_link_gate(lines)
     if name == "k13_screen_rows":
@@ -239,6 +256,9 @@ def main():
         parser.error("provide a source and select each fixture only once")
     if args.block_order != "ascending" and "k08_storage" in args.fixtures:
         parser.error("k08_storage always runs in ascending block order")
+
+    if args.block_order != "ascending" and "l1_mma_route" in args.fixtures:
+        parser.error("l1_mma_route sets its own three block orders")
 
     start = time.monotonic()
     source = Path(args.source).resolve(strict=True)
