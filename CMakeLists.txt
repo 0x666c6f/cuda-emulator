@@ -110,6 +110,13 @@ if(BUILD_TESTING)
   add_abort_test(smem_region "the test's shared region is too small" launch_ex)
   add_abort_test(nested "a launch from inside a kernel" launch_ex)
 
+  add_executable(dsub_rn tests/dsub_rn/check.cpp)
+  target_link_libraries(dsub_rn PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME dsub_rn_edges COMMAND dsub_rn edges)
+  foreach(mode qnan snan pos_inf_pair neg_inf_pair)
+    add_abort_test(dsub_rn_${mode} "dsub_rn has no exact NaN encoding" dsub_rn)
+  endforeach()
+
   add_executable(tensor_inputs tests/tensor_inputs/check.cpp)
   target_link_libraries(tensor_inputs PRIVATE sparkplug::cuda_emulator)
   add_test(NAME tensor_input_values COMMAND tensor_inputs values)

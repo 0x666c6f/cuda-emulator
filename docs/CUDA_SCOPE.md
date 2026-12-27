@@ -71,6 +71,12 @@ Define `SPARKPLUG_EMU_ATOMIC_AND_U32` before including `cuda_builtins.h` to enab
 of the word and mask, returning the old word. The same access and ordering limits as for
 unsigned add apply. See the [AND tests](../tests/atomic_and/README.md).
 
+## Opt-in binary64 subtraction
+
+Define `SPARKPLUG_EMU_ENABLE_DSUB_RN` before including `cuda_builtins.h` for `__dsub_rn` outside API 1.
+The difference rounds once to nearest, ties to even. NaN inputs and same-sign infinity pairs stop
+the process because the exact NaN bits are unspecified. See the [subtraction checks](../tests/dsub_rn/README.md).
+
 ## Opt-in unsigned vector constructor
 
 Define `SPARKPLUG_EMU_MAKE_UINT4` before the first emulator include to enable
