@@ -43,3 +43,26 @@ describes signaling encodings as quiet on device. Opposite zeros follow
 [PTX max](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#floating-point-instructions-max).
 For two NaNs, `emu::kNan` is a local convention. No GPU payload, exception
 flags, other launch paths or device parity are tested.
+
+## Paired AArch64 control
+
+On little-endian AArch64 Linux with GNU C++17, run from an emulator checkout
+that contains commit `bac1434c8eec47b7cac1f8bb6c4e99e90c07b7d9` (#107).
+
+```sh
+timeout 60s python3 -IB tests/k11_fmax/paired.py SPARKPLUG_GIT_REPOSITORY
+```
+
+Use `--emulator PATH` to read #107 from a separate local Git repository.
+The test compiles the original wrapper against #107 and the current adapter
+with the same compiler and checks that the two unflagged objects are byte
+identical. Only the third wrapper gets `-DSPARKPLUG_EMU_K11_FMAXF`. Both
+executables link the same unflagged driver, runtime and core objects.
+The driver's own scalar maximum must still return a NaN for the
+signaling input paired with 512 in both executables.
+
+The control requires the observed Arm failure on exactly 126 signaling
+inputs (scale 1/256) and scale 2 on all 257 inputs with the flag. It checks
+all stored bytes and selections, including both signs, 128 quiet NaNs, two
+finite ties and a whole NaN warp. A different host result fails this
+specific regression control. This is a CPU observation only.
