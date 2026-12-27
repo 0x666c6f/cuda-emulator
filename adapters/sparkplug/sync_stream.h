@@ -74,8 +74,9 @@ inline size_t pitched_bytes(size_t pitch, size_t width, size_t height) {
 
 }  // namespace emu
 
+/* static: another object may have launch_ex.h's own function of this name and type, and the linker would keep one of the two. */
 template <class... K, class... A>
-inline cudaError_t cudaLaunchKernelEx(const cudaLaunchConfig_t* config, void (*kernel)(K...), A&&... args) {
+static inline cudaError_t cudaLaunchKernelEx(const cudaLaunchConfig_t* config, void (*kernel)(K...), A&&... args) {
   if (config) { /* launch_ex.h refuses a null one */
     const auto& [grid, block, smem, stream, attrs, count] = *config;
     emu::on_stream(stream);
