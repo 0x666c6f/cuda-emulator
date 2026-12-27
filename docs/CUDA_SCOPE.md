@@ -127,6 +127,13 @@ Lane i receives the 32 bits of lane i + delta, or keeps its own where that is pa
 with the full mask, width 32 and the same delta from 0 to 31; anything else stops. Only `int`, `unsigned` and `float`
 compile. See the [tests](../tests/shfl_down_sync/README.md).
 
+## Opt-in fused square of the K06 reduction
+
+Include `adapters/sparkplug/k06_fused_square.h` in place of Sparkplug's `k06_experts.cu` to round `sq += acc * acc` in its
+slot reduction once, with `emu::fma_rn`. All other lines, and all builds without it, are as they were. It is for one pinned
+version of that file, and does not compile if the line has moved. Outside API 1. See the
+[tests](../tests/k06_reduce_fma/README.md).
+
 ## The MXFP4 `mma` needs a definition from you
 
 `mxf4_emu.h` declares `p1::emu_rounding`, and the library does not define it. A program that uses

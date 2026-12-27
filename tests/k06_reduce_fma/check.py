@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Tell a fused `sq += acc * acc` from an unfused one in the slot reduction of Sparkplug's unchanged k06_experts.cu.
+"""Tell a fused `sq += acc * acc` from an unfused one in the slot reduction of Sparkplug's unchanged k06_experts.cu, and
+check adapters/sparkplug/k06_fused_square.h, which fuses it.
 
   check.py SPARKPLUG_ROOT
 
 See README.md. Exit status: 0 pass, 1 fail, 2 a missing prerequisite or a wrong source.
 """
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import os
 from pathlib import Path
 import random
 import shutil
@@ -22,6 +25,7 @@ sys.path.insert(0, str(HERE.parent / "k06_reduce"))
 import check as reduction  # tests/k06_reduce/check.py: its launcher, comparison, pins and flags
 import oracle
 
+LAUNCH = HERE.parent / "k06_reduce/launch.cpp"
 SEED = 86
 WAYS = ("once", "twice", "fp64")  # one rounding; two; the sum rounded to FP64 and then to FP32
 # The two values of one thread, and the FP32 sum of their squares in each of the ways, worked out by hand in README.md
@@ -39,6 +43,30 @@ BUILDS = {
     "fused": ("    sq = fmaf(acc, acc, sq);\n", "once"),
     "summed in FP64": ("    sq = (float)((double)acc * acc + sq);\n", "fp64"),
     "only a thread's first square fused": ("    sq = j < 256u ? fmaf(acc, acc, sq) : sq + acc * acc;\n", "twice"),
+}
+
+SWITCH = reduction.ROOT / "adapters/sparkplug/k06_fused_square.h"
+FMA = "emu::fma_rn(p.a, p.b, sum)"
+# The same for the switch: what takes the place of its fused multiply-add. The kernel file is the unchanged one
+SWITCHES = {
+    "switch": (FMA, "once"),
+    "switch that rounds twice": ("emu::add_rn(sum, emu::mul_rn(p.a, p.b))", "twice"),
+    "switch that sums in FP64": ("(float)((double)p.a * p.b + sum)", "fp64"),
+}
+# What the preprocessor's output has with the switch in place of the kernel's line, but for the switch's own lines
+FUSED_LINE = "    sq += ::k06_fused::factor<1>(acc) * ::k06_fused::factor<2>(acc);"
+MOVED = "does not have its sum of squares on the pinned line"
+# What takes the place of the line, or stands before the file, and why the switch must not compile then
+REFUSED = {
+    "a line more before it": (None, MOVED),
+    "another value squared": ("    sq += sum_s[j] * sum_s[j];\n", MOVED),
+    "two sums on the line": ("    sq += acc * acc; sq += acc * acc;\n", MOVED),
+    "no product": ("    sq += acc;\n", "no match for ‘operator+=’"),
+    "a difference": ("    sq -= acc * acc;\n", "no match for ‘operator-=’"),
+    "three factors": ("    sq += acc * acc * acc;\n", "no match for ‘operator*’"),
+    "another term": ("    sq += acc * acc + p.eps;\n", "no match for ‘operator+’"),
+    "one factor another value": ("    sq += acc * sum_s[j] * acc;\n", "no match for ‘operator*’"),
+    "no sum": ("    sq = acc * acc;\n", "cannot convert"),
 }
 
 
@@ -112,17 +140,23 @@ def main():
         words = [f"{outs['pair'][way][256]:04x}" for way in WAYS]
         expect("column 256 of pair", " ".join(words), "41a1 41a2 41a1")
 
+        kernel, builds, programs = sparkplug / reduction.KERNEL, BUILDS | SWITCHES, {}
+
         def build(item):
             i, (line, way) = item
-            source = sparkplug / reduction.KERNEL
-            if line != LINE:
+            source = kernel
+            if line in (own for own, _ in SWITCHES.values()):
+                source = folder / f"build{i}.h"
+                source.write_text(SWITCH.read_text().replace(FMA, line))
+            elif line != LINE:
                 source = folder / f"build{i}.cu"
                 source.write_text(text.replace(LINE, line))
-            own = reduction.compiled(folder / f"build{i}.o", sparkplug, HERE.parent / "k06_reduce/launch.cpp", f'-DK06_SOURCE="{source}"', "-w")
+            own = reduction.compiled(folder / f"build{i}.o", sparkplug, LAUNCH, f'-DK06_SOURCE="{source}"', "-w")
             subprocess.run(["g++", own, *(x.result() for x in common), "-o", folder / f"build{i}"], check=True, timeout=60)
             return folder / f"build{i}", way
 
-        for name, (program, way) in zip(BUILDS, pool.map(build, enumerate(BUILDS.values()))):
+        for name, (program, way) in zip(builds, pool.map(build, enumerate(builds.values()))):
+            programs[name] = program
             for case_name, case in cases.items():
                 got = []  # the ways of rounding whose y and out the build has, bit for bit
                 for other in WAYS:
@@ -130,7 +164,35 @@ def main():
                     if reduction.judge(program, folder, case_name, case)[0] is None:
                         got.append(other)
                 expect(f"{name}, {case_name}", got, [other for other in WAYS if outs[case_name][other] == outs[case_name][way]])
-    print("FAIL: " + ", ".join(failed) if failed else "PASS: the emulator rounds twice. What a device build does is not tested here")
+
+        def refused(item):
+            i, (line, _) = item
+            source = folder / f"refused{i}.cu"
+            source.write_text("\n" + text if line is None else text.replace(LINE, line))
+            return messages(f'-DSPARKPLUG_K06_EXPERTS="{source}"', f'-DK06_SOURCE="{SWITCH}"', "-fsyntax-only")
+
+        def messages(*options, output=False):
+            includes = [reduction.ROOT / x for x in ("adapters/sparkplug", "emu", "emu/include")] + [sparkplug / reduction.CUDA / x for x in ("kernels", "shim", "include")]
+            run = subprocess.run(["g++", *reduction.FLAGS, *options, "-w", *(f"-I{x}" for x in includes), LAUNCH], capture_output=True, text=True, timeout=180, env=os.environ | {"LC_ALL": "C.UTF-8"})
+            return run.stdout if output else (run.returncode != 0, run.stderr)
+
+        plain, fused = (Counter(messages(f'-DK06_SOURCE="{source}"', "-E", "-P", output=True).splitlines()) for source in (kernel, SWITCH))
+        expect("lines the switch takes away", list((plain - fused).elements()), [LINE.rstrip("\n")])
+        gained = [line for line in (fused - plain).elements() if "acc" in line or "sq" in line.split()]
+        expect("lines of the kernel it puts there", gained, [FUSED_LINE])
+        expect("lines of its own", (fused - plain).total() - len(gained), 10)
+        for (name, (_, why)), (stopped, text_of) in zip(REFUSED.items(), pool.map(refused, enumerate(REFUSED.values()))):
+            expect(f"refused, {name}", stopped and why in text_of, True)
+        # Where fusing changes nothing, the switch must not either: all cases of tests/k06_reduce. Any NaN in out passes for
+        # another, so the bits of those words are not compared
+        nans = 0
+        for name, make in reduction.CASES.items():
+            case = make()
+            (folder / f"{name}.in").write_bytes(case.input())
+            expect(f"switch, tests/k06_reduce {name}", (reduction.judge(programs["switch"], folder, name, case)[0], case.changed), (None, 0))
+            nans += 0 if case.flags & 1 else case.out.count(None)
+        expect("switch, words of out checked only to be NaNs", nans, 717)
+    print("FAIL: " + ", ".join(failed) if failed else "PASS: the emulator rounds twice, and once with the switch. What a device build does is not tested here")
     return 1 if failed else 0
 
 

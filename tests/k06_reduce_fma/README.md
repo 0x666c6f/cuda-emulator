@@ -45,11 +45,26 @@ Each case runs three times, as in `tests/k06_reduce`, and all of `y` and `out` m
 | `sq = (float)((double)acc * acc + sq)` | In FP64, then in FP32 |
 | `fmaf` for a thread's first square only | As if twice |
 
+## The switch
+
+[k06_fused_square.h](../../adapters/sparkplug/k06_fused_square.h) is included in place of `k06_experts.cu` and includes it,
+unchanged, with that one line fused by `emu::fma_rn`. Without it nothing is different. The test also checks:
+
+- With the switch every case rounds once. Two copies of it with a wrong sum round as they are written.
+- After the preprocessor, that line is the only one of the kernels that is not the same.
+- All cases of `tests/k06_reduce`, in which fusing changes nothing, still match the oracle: `y` and the numbers in `out` bit
+  for bit. 717 words of `out` are NaNs there. They are only checked to be NaNs, not for their bits, which may differ with the
+  switch.
+- Nine changed copies of the kernel do not compile with it: the line moved, or is not one square added to a float.
+
+The compiler sees the place of the line and its form, not the digest of the file. Check the digest before you build, as
+`check.py` does: a line of the same form in the same place of another file would be fused too.
+
 ## Limits
 
-- **Not the device:** the emulator is built with `-ffp-contract=off` and rounds twice. For a device build the compiler decides,
+- **Not the device:** the emulator is built with `-ffp-contract=off` and rounds twice without the switch. For a device build the compiler decides,
   and nvcc fuses by default (`-fmad=true`). So the emulator's `out` can be one BF16 step away from a device's. Do not compare
-  the two bit for bit on the strength of this test.
-- **No support for fusing:** the emulator has no way to fuse this line as a device compiler would. The fused build here is a
-  changed copy of the kernel.
-- **One line:** other products and sums in the kernels are not looked at.
+  the two bit for bit on the strength of this test, with the switch or without.
+- **No policy:** the switch is off unless a build asks for it. It copies what one compiler version, nvcc 13.0.88 with its
+  default flags for `sm_121a`, was seen to make of this line. Another version or another flag may differ.
+- **One line:** other products and sums in the kernels are not looked at, and the switch does not fuse them.
