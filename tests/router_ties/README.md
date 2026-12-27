@@ -1,6 +1,6 @@
 # Single-row router tie order
 
-Manual CPU fixture for the unpruned case 2 ID assertion in
+CPU fixture (CTest `router_ties`) for the unpruned case 2 ID assertion in
 `router::single_row_gate_matches_the_bf16_gemm`. The reference is
 `crates/sparkplug-cuda/tests/router.rs` at Sparkplug
 `eff3b1e192c37b7dc3b488ab34ab483c58a8927a`, blob
