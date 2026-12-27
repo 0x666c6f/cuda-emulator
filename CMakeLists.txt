@@ -98,6 +98,11 @@ if(BUILD_TESTING)
     add_abort_test(${mode} "threads of a block are at different barriers" syncthreads_or)
   endforeach()
 
+  add_executable(syncwarp tests/syncwarp/check.cpp)
+  target_compile_options(syncwarp PRIVATE -fsanitize=nonnull-attribute -fno-sanitize-recover=nonnull-attribute)
+  target_link_libraries(syncwarp PRIVATE sparkplug::cuda_emulator -fsanitize=undefined)
+  add_test(NAME syncwarp COMMAND syncwarp)
+
   add_executable(block_order tests/block_order.cpp)
   target_link_libraries(block_order PRIVATE sparkplug::cuda_emulator)
   add_test(NAME block_order_values COMMAND block_order)

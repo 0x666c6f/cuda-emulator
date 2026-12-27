@@ -161,7 +161,7 @@ inline void check_shared(const void* p, size_t n, size_t align, const char* what
 
 inline Lane& warp_op(WarpFn fn, const uint32_t* in, uint32_t n) {
   Fiber* f = B.cur;
-  memcpy(f->lane.in, in, 4 * n);
+  if (n) memcpy(f->lane.in, in, 4 * n);
   f->fn = fn;
   yield(WARP);
   return B.cur->lane;
