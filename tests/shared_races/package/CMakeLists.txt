@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.16)
+project(checked_consumer LANGUAGES CXX)
+
+# One program with the installed emulator, one with the installed race check, and one with it where -flto comes last for a file.
+find_package(sparkplug_cuda_emulator 0.2 CONFIG REQUIRED)
+add_executable(plain main.cpp other.cpp)
+target_link_libraries(plain PRIVATE sparkplug::cuda_emulator)
+add_executable(checked main.cpp other.cpp)
+target_link_libraries(checked PRIVATE sparkplug::cuda_emulator_races)
+add_library(lto_last INTERFACE)
+target_compile_options(lto_last INTERFACE -flto)
+add_library(forced_other OBJECT other.cpp)
+target_link_libraries(forced_other PRIVATE sparkplug::cuda_emulator_races lto_last)
+add_executable(forced main.cpp $<TARGET_OBJECTS:forced_other>)
+target_link_libraries(forced PRIVATE sparkplug::cuda_emulator_races)

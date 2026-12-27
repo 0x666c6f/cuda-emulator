@@ -1,4 +1,5 @@
 /* api.cpp — the layout this library was built with. */
+#define SPARKPLUG_EMU_NO_KERNEL
 #include "api.h"
 
 extern "C" uint32_t sparkplug_cuda_emulator_layout(uint32_t* words, uint32_t n) {

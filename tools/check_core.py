@@ -6,8 +6,8 @@ With --package: that the installed package has the core's headers and licenses, 
 import argparse, csv, hashlib, re, sys
 from pathlib import Path
 
-SYSTEM = set('float.h functional math.h memory setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h type_traits ucontext.h utility vector'.split())
-OWN = {'emu/api.h', 'emu/api.cpp', 'emu/fdiv_rn.h', 'emu/fsub_rn.h', 'emu/launch_ex.h', 'emu/mma_exact.h', 'emu/mma_s8.h', 'emu/tensor_inputs.h'}  # written here, not extracted
+SYSTEM = set('float.h functional link.h math.h memory setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h type_traits ucontext.h utility vector'.split())
+OWN = {'emu/api.h', 'emu/api.cpp', 'emu/fdiv_rn.h', 'emu/fsub_rn.h', 'emu/launch_ex.h', 'emu/mma_exact.h', 'emu/mma_s8.h', 'emu/shared_races.cpp', 'emu/shared_races.h', 'emu/tensor_inputs.h'}  # written here, not extracted
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 
 
@@ -65,7 +65,7 @@ def package(root, prefix):
     have = {str(f.relative_to(prefix)): f for f in prefix.rglob('*') if f.is_file()}
     wrong = [f'the package lacks {n}' for n in sorted(want.keys() - have.keys())]
     wrong += [f'the package has another {n}' for n in sorted(want.keys() & have.keys()) if want[n].read_bytes() != have[n].read_bytes()]
-    built = re.compile(r'lib[^/]*(/[^/]+)?/(libsparkplug_cuda_sim\.a|cmake/sparkplug_cuda_emulator/sparkplug_cuda_emulator-[a-z-]+\.cmake)')
+    built = re.compile(r'lib[^/]*(/[^/]+)?/(libsparkplug_cuda_(sim|emulator_races)\.a|cmake/sparkplug_cuda_emulator/sparkplug_cuda_emulator-[a-z-]+\.cmake)')
     return wrong + [f'the package has {n}, which is not of the core' for n in sorted(have.keys() - want.keys()) if not built.fullmatch(n)]
 
 

@@ -183,9 +183,32 @@ inline Lane& warp_op(WarpFn fn, const uint32_t* in, uint32_t n) {
   return B.cur->lane;
 }
 
+/* The opt-in check of shared_races.h. A file compiled for it needs the library that has it, and tries it at program start with
+ * a store of its own, before constructors with a higher priority number or none. Every other file with this header, except those
+ * without a kernel, leaves a mark. A launch stops if a store was not made yet or did not arrive, or if the program has the check
+ * and a mark. */
+#ifdef SPARKPLUG_EMU_SHARED_RACES
+#ifndef __SANITIZE_THREAD__
+#error "the race check needs the compile options of sparkplug::cuda_emulator_races"
+#endif
+void races_expect(const volatile char* p);
+void races_arrived();
+[[gnu::used, gnu::section("emu_checked")]] static volatile char races_file = 0;
+[[gnu::constructor(101)]] static void races_try() {
+  races_expect(&races_file);
+  races_file = 1;
+  races_arrived();
+}
+#elif !defined(SPARKPLUG_EMU_NO_KERNEL)
+[[gnu::used, gnu::section("emu_unchecked")]] static const char races_file = 0;
+#endif
+/* A store by the running thread. Null in a program without the check. */
+__attribute__((weak)) void races_store(const void* p, size_t n);
+
 inline void copy_async(void* dst, const void* src, uint32_t bytes) {
   check_shared(dst, bytes, bytes, "cp.async: the destination is outside shared memory or not aligned");
   if ((uintptr_t)src & (bytes - 1)) stop("cp.async: the source is not aligned");
+  if (races_store) races_store(dst, bytes);
   memset(dst, 0xA5, bytes);
   B.cur->copies.push_back({dst, src, bytes, B.cur->group});
 }
@@ -196,6 +219,7 @@ inline void copies_wait() {
   size_t keep = 0;
   for (const Copy& c : f->copies) {
     if (c.group + N < f->group) {
+      if (races_store) races_store(c.dst, c.bytes);
       memcpy(c.dst, c.src, c.bytes);
     } else {
       f->copies[keep++] = c;
