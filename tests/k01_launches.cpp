@@ -9,9 +9,8 @@
 #include <iterator>
 #include <string>
 
+#define SPARKPLUG_EMU_MAKE_UINT4
 #include <cuda_emu.h> /* the adapter's */
-
-static inline uint4 make_uint4(uint32_t x, uint32_t y, uint32_t z, uint32_t w) { return {x, y, z, w}; }
 
 #include K01_SOURCE
 

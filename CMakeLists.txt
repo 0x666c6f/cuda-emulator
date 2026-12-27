@@ -95,6 +95,15 @@ if(BUILD_TESTING)
   add_abort_test(width "a shuffle of another width than the warp" indexed_core)
   add_abort_test(source "a shuffle reads past the warp" indexed_core)
 
+  add_executable(atomic_add_u32 tests/atomic_add/check.cpp)
+  target_link_libraries(atomic_add_u32 PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME atomic_add_values COMMAND atomic_add_u32 values)
+  add_abort_test(atomic_host "atomicAdd outside a running fiber" atomic_add_u32)
+  add_abort_test(atomic_null "atomicAdd needs an aligned word" atomic_add_u32)
+  add_abort_test(atomic_unaligned "atomicAdd needs an aligned word" atomic_add_u32)
+  add_abort_test(atomic_guard "atomicAdd outside launch shared memory" atomic_add_u32)
+  add_abort_test(atomic_weights "atomicAdd to read-only weights" atomic_add_u32)
+
   # Callers that are not built like the library.
   function(add_build_test mode diagnostic option)
     set(source "${CMAKE_CURRENT_BINARY_DIR}/${mode}.cpp")

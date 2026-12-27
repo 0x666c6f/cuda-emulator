@@ -57,6 +57,25 @@ inline constexpr uint32_t clz(uint32_t v) noexcept {
 
 }  // namespace emu
 
+// One fiber runs through the whole update. No warp rendezvous or device fence.
+#ifdef SPARKPLUG_EMU_ATOMIC_ADD_U32
+template <class T>
+static uint32_t atomicAdd(uint32_t*, T) = delete;
+
+static inline uint32_t atomicAdd(uint32_t* word, uint32_t increment) {
+  const auto& b = emu::B;
+  if (!b.cur) emu::stop("atomicAdd outside a running fiber");
+  const auto address = reinterpret_cast<uintptr_t>(word);
+  if (!word || address % alignof(uint32_t)) emu::stop("atomicAdd needs an aligned word");
+  const auto offset = address - reinterpret_cast<uintptr_t>(b.sm);
+  if (offset < b.sm_cap && offset + sizeof(*word) > b.sm_size) emu::stop("atomicAdd outside launch shared memory");
+  const auto weights = reinterpret_cast<uintptr_t>(b.weights);
+  if (b.weight_bytes && (address - weights < b.weight_bytes || weights - address < sizeof(*word)))
+    emu::stop("atomicAdd to read-only weights");
+  return __atomic_fetch_add(word, increment, __ATOMIC_RELAXED);
+}
+#endif
+
 #ifdef SPARKPLUG_EMU_ENABLE_CLZ
 static inline constexpr uint32_t __clz(uint32_t v) noexcept { return emu::clz(v); }
 #endif

@@ -38,8 +38,17 @@ gone. All other names in the headers are internal: they can change without a new
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-The emulator does not support atomics such as `atomicAdd`, textures, streams, events or the CUDA runtime
-itself. The stub `cuda_runtime.h` has types and qualifiers, and nothing to call.
+Only the unsigned add below is supported among atomics. The emulator does not support textures, streams,
+events or the CUDA runtime itself.
+
+## Opt-in 32-bit unsigned atomic add
+
+Define `SPARKPLUG_EMU_ATOMIC_ADD_U32` before including `cuda_builtins.h` for
+`uint32_t atomicAdd(uint32_t*, uint32_t)`. This name is outside API 1. Leave it off for existing local shims.
+A running fiber gets the old word and adds modulo 2³² without yielding. The instruction rejects null or
+misaligned words, registered weights and writes into the unused part of the shared region. As with ordinary
+global accesses, the caller must supply live, writable storage of sufficient size. Lane order is unspecified.
+The host operation models neither device memory ordering nor concurrent blocks.
 
 ## Opt-in unsigned vector constructor
 
