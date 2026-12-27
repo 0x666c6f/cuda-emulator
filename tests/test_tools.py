@@ -26,6 +26,28 @@ class Core(unittest.TestCase):
     def test_as_it_is(self):
         self.assertEqual(self.wrong(), '')
 
+    def test_header_missing_from_both_source_and_package(self):
+        import subprocess
+
+        prefix = self.root.parent / 'package'
+        include = prefix / 'include/sparkplug-cuda-emulator'
+        licenses = prefix / 'share/licenses/sparkplug-cuda-emulator'
+        licenses.mkdir(parents=True)
+        for header in (self.root / 'emu').rglob('*.h'):
+            dest = include / header.relative_to(self.root / 'emu')
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(header, dest)
+        for name in ('LICENSE', 'NOTICE', 'LICENSES/BSD-3-Clause-CUTLASS.txt'):
+            shutil.copy(self.root / name, licenses)
+
+        cmd = [sys.executable, '-B', ROOT / 'tools/check_core.py', '--root', self.root, '--package', prefix]
+        subprocess.run(cmd, check=True, capture_output=True)
+        (self.root / 'emu/fsub_rn.h').unlink()
+        (include / 'fsub_rn.h').unlink()
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('emu/fsub_rn.h is missing', result.stdout)
+
     def test_includes_of_a_consumer(self):
         for line in ('#include "common.cuh"', '#include "../adapters/sparkplug/cuda_emu.h"', '#include <cuda.h>', '#  include <sparkplug_cuda.h> // x'):
             with self.subTest(line):
