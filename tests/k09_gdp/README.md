@@ -18,6 +18,9 @@ It reads the six Sparkplug files by blob, checks their SHA-256 and changes none 
 | 4 | `UNRESOLVED DEPENDENCY`: the core lacks `atomicOr` or `cudaLaunchKernelEx`. No case ran. There is no stand-in for either |
 | 1 | Anything else |
 
+`atomicOr` is the core's [opt-in OR](../atomic_or/README.md), and `cudaLaunchKernelEx` is
+[launch_ex.h](../launch_ex/README.md). This directory implements neither.
+
 ## Cases
 
 Each runs through `spk_launch` and through `spk_launch_alone`, with three scheduler seeds.
@@ -47,10 +50,38 @@ inputs and the guards around all buffers must not change.
 - **A ring too small for the step** raises `NUMERIC_FAULT` for its entry and keeps every byte. The contract does not say what
   `out` holds then, so it is not compared.
 - **16 calls outside the kernel's limits** return the published status with nothing written.
-- **24 copies of the kernel with one fault each** must build, finish and differ from the oracle. The output lists the cases
+- **25 copies of the kernel with one fault each** must build, finish and differ from the oracle. The output lists the cases
   that find each. A fault in a curve or an epsilon has to be found by an ordinary case.
 - **The wrapper without either primitive** must fail to build for that reason alone, and an unrelated build error must not
   be reported as a missing primitive.
+
+## PTX and load paths
+
+The adapter replaces the PTX helpers of `common.cuh`. The check puts a trap on each path of K09 and lists the cases it stops,
+so which of them run is measured, plain loads aside. In the third group, a copy of the kernel that uses the instruction must
+stop with the emulator's own message and not give a number.
+
+| Path | On the emulator |
+| --- | --- |
+| **Run by K09** | |
+| `cp.async.cg` 16 bytes, `cp.async.ca` 4 bytes, commit, wait | Emulated. All seven cases run both sizes |
+| Factor records staged at once | Emulated. Cases 2 and 7 |
+| `atomicOr` on the control block | Emulated. Case 4 |
+| Plain loads of the ring, slot and control block | Host loads. Their bounds are not checked |
+| **In K09, run by no case** | |
+| Factor records staged in parts, over x | Not tested |
+| Segments and vectors over `gate_w` and x | Not tested |
+| **Unsupported: stops the process** | K09 uses none of these |
+| `rcp.approx`, `rsqrt.approx`, `ex2.approx`, raw `cvt.rn.bf16x2` | No such instruction |
+| `cp.async` with a byte count (`cp_async16z`, `cp_async4z`) | No such instruction |
+| `createpolicy`, `ld.global` with an L2 hint | No such instruction |
+| `__ldg` outside registered weights | Refused. This wrapper registers none |
+| `cp.async` from an odd source, or never committed or waited for | Refused |
+| **Accepted without effect: a wrong one is not found** | |
+| `griddepcontrol.wait`, `griddepcontrol.launch_dependents`, `prefetch.global.L2` | Nothing happens |
+| `__launch_bounds__`, `cudaFuncSetAttribute` | Nothing is checked |
+
+One last copy has all of the fourth group wrong at once, and has to pass every case. That is a gap, not a feature.
 
 ## Limits
 

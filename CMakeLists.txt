@@ -149,6 +149,23 @@ if(BUILD_TESTING)
   add_abort_test(atomic_or_guard "atomicOr outside launch shared memory" atomic_or_u32)
   add_abort_test(atomic_or_weights "atomicOr to read-only weights" atomic_or_u32)
 
+  add_executable(atomic_and_u32 tests/atomic_and/check.cpp)
+  target_link_libraries(atomic_and_u32 PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME atomic_and_scalar COMMAND atomic_and_u32 scalar)
+  add_test(NAME atomic_and_values COMMAND atomic_and_u32 values)
+  add_abort_test(atomic_and_host "atomicAnd outside a running fiber" atomic_and_u32)
+  add_abort_test(atomic_and_null "atomicAnd needs an aligned word" atomic_and_u32)
+  add_abort_test(atomic_and_unaligned "atomicAnd needs an aligned word" atomic_and_u32)
+  add_abort_test(atomic_and_guard "atomicAnd outside launch shared memory" atomic_and_u32)
+  add_abort_test(atomic_and_weights "atomicAnd to read-only weights" atomic_and_u32)
+  add_abort_test(atomic_and_overlap "atomicAnd to read-only weights" atomic_and_u32)
+
+  add_executable(k03_primitives tests/k03_primitives/check.cpp)
+  target_link_libraries(k03_primitives PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME int_as_float COMMAND k03_primitives int_as_float)
+  add_abort_test(trap_kernel "the kernel called __trap" k03_primitives)
+  add_abort_test(trap_host "the kernel called __trap" k03_primitives)
+
   # Callers that are not built like the library.
   function(add_build_test mode diagnostic option)
     set(source "${CMAKE_CURRENT_BINARY_DIR}/${mode}.cpp")

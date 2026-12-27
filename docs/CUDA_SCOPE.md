@@ -38,7 +38,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-Only unsigned 32-bit add and OR are supported among atomics. The emulator does not support textures, streams,
+Only unsigned 32-bit add, OR and AND are supported among atomics. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
 ## Opt-in 32-bit unsigned atomic add
@@ -58,6 +58,13 @@ A running fiber returns the previous word and stores its bitwise OR with the mas
 The pointer must refer to an aligned, writable global or launch-shared word. The same access limits
 and ordering restrictions as for unsigned add apply. See the [OR tests](../tests/atomic_or/README.md).
 
+## Opt-in 32-bit unsigned atomic AND
+
+Define `SPARKPLUG_EMU_ATOMIC_AND_U32` before including `cuda_builtins.h` to enable
+`uint32_t atomicAnd(uint32_t*, uint32_t)` outside API 1. A running fiber stores the bitwise AND
+of the word and mask, returning the old word. The same access and ordering limits as for
+unsigned add apply. See the [AND tests](../tests/atomic_and/README.md).
+
 ## Opt-in unsigned vector constructor
 
 Define `SPARKPLUG_EMU_MAKE_UINT4` before the first emulator include to enable
@@ -65,6 +72,20 @@ Define `SPARKPLUG_EMU_MAKE_UINT4` before the first emulator include to enable
 the corresponding fields unchanged. The result has size and alignment 16.
 Leave this switch off for translation units with their own constructor. It
 is independent of the indexed shuffle switch and outside API 1.
+
+## Opt-in bit cast and trap
+
+Define either switch before including `cuda_builtins.h`. They are independent and outside API 1. Leave a switch off if the
+caller has its own definition.
+
+| Switch | Name | What it does |
+|---|---|---|
+| `SPARKPLUG_EMU_INT_AS_FLOAT` | `float __int_as_float(int)` | Returns the 32 bits unchanged, also those of a NaN, a subnormal or a negative zero. |
+| `SPARKPLUG_EMU_TRAP` | `void __trap()` | Stops the process and names the thread. A device ends the kernel and reports an error to the host later. |
+
+`__trap` also ends the branch of Sparkplug's `fp8.cuh` for devices without the MXFP8 instruction, which is the one the
+emulator compiles. Such a kernel compiles and links here, and stops when it runs. See the
+[tests](../tests/k03_primitives/README.md).
 
 ## Opt-in indexed shuffle
 
