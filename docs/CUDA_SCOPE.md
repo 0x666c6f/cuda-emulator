@@ -34,12 +34,18 @@ gone. All other names in the headers are internal: they can change without a new
 | Barriers | `__syncthreads`, `__syncwarp` | Stops if only some of the threads reach it, or if threads of a block wait at different `__syncthreads`. Each one in the source counts as another barrier, also where a device would let them match. Different rounds of a loop at the same one are not told apart, nor are two `__syncwarp`. |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Copy alignment and shared bounds are checked. Bounds of global memory are not. |
-| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | No other shapes or formats. |
+| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | For the opt-in signed byte instruction see [m16n8k32](../tests/mma_s8/README.md). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
 Only unsigned 32-bit add, OR and AND are supported among atomics. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
+
+## Opt-in binary64 addition and multiplication
+
+Define `SPARKPLUG_EMU_ENABLE_DOUBLE_RN` before including `cuda_builtins.h` for `__dadd_rn` and
+`__dmul_rn` outside API 1. Each rounds once to nearest, ties to even. Finite operands only.
+NaN or infinity inputs abort. See the [limits and checks](../tests/double_rn/README.md).
 
 ## Opt-in 32-bit unsigned atomic add
 
@@ -73,14 +79,15 @@ the corresponding fields unchanged. The result has size and alignment 16.
 Leave this switch off for translation units with their own constructor. It
 is independent of the indexed shuffle switch and outside API 1.
 
-## Opt-in bit cast and trap
+## Opt-in bit casts and trap
 
-Define either switch before including `cuda_builtins.h`. They are independent and outside API 1. Leave a switch off if the
+Define the desired switches before including `cuda_builtins.h`. They are independent and outside API 1. Leave a switch off if the
 caller has its own definition.
 
 | Switch | Name | What it does |
 |---|---|---|
 | `SPARKPLUG_EMU_INT_AS_FLOAT` | `float __int_as_float(int)` | Returns the 32 bits unchanged, also those of a NaN, a subnormal or a negative zero. |
+| `SPARKPLUG_EMU_LONGLONG_AS_DOUBLE` | `double __longlong_as_double(long long)` | Copies all 64 bits, including the sign and NaN payload. [CPU checks](../tests/longlong_as_double/verify.py) |
 | `SPARKPLUG_EMU_TRAP` | `void __trap()` | Stops the process and names the thread. A device ends the kernel and reports an error to the host later. |
 
 `__trap` also ends the branch of Sparkplug's `fp8.cuh` for devices without the MXFP8 instruction, which is the one the
