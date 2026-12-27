@@ -15,6 +15,25 @@
     static char here;          \
     emu::block_sync(&here);    \
   }())
+#ifdef SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR
+// One site per expansion, one block at a time per host thread. Only the last
+// arrival publishes. It cannot publish again until every fiber read this vote.
+#define __syncthreads_or(predicate)                                        \
+  ([](int p) -> int {                                                      \
+    static thread_local uint32_t arrived = 0;                              \
+    static thread_local int pending = 0, result = 0;                       \
+    if (!emu::B.cur || emu::B.cur->state != emu::RUN)                      \
+      emu::stop("__syncthreads_or outside a running block");               \
+    pending |= (p != 0);                                                   \
+    if (++arrived == blockDim.x) {                                         \
+      result = pending;                                                    \
+      pending = 0;                                                         \
+      arrived = 0;                                                         \
+    }                                                                      \
+    emu::block_sync(&result);                                              \
+    return result;                                                         \
+  }((predicate)))
+#endif
 #define __syncwarp() ((void)emu::warp_op(emu::sync_warp, nullptr, 0))
 #define __shfl_xor_sync(mask, v, o) emu::shuffle<0>((mask), (v), (uint32_t)(o))
 #define __shfl_up_sync(mask, v, o) emu::shuffle<1>((mask), (v), (uint32_t)(o))
@@ -109,6 +128,53 @@ static inline uint32_t atomicAnd(uint32_t* word, uint32_t mask) {
   if (b.weight_bytes && (address - weights < b.weight_bytes || weights - address < sizeof(*word)))
     emu::stop("atomicAnd to read-only weights");
   return __atomic_fetch_and(word, mask, __ATOMIC_RELAXED);
+}
+#endif
+
+#ifdef SPARKPLUG_EMU_ENABLE_DDIV_RN
+// Binary64 division. K14 can divide zero by zero before checking the draft total.
+static inline double __ddiv_rn(double a, double b) {
+  static_assert(sizeof(double) == 8 && FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 && DBL_MIN_EXP == -1021,
+                "binary64 required");
+  constexpr uint64_t sign = 1ull << 63, hidden = 1ull << 52, inf = 0x7ff0000000000000ull;
+  uint64_t x = emu::bits<uint64_t>(a), y = emu::bits<uint64_t>(b);
+  const uint64_t polarity = (x ^ y) & sign;
+  x &= ~sign;
+  y &= ~sign;
+  if (x > inf || y > inf || (x == 0 && y == 0) || (x == inf && y == inf))
+    return emu::bits<double>(uint64_t{0x7fffffffffffffffull});  // Local quiet NaN. CUDA leaves the payload open.
+  if (x == inf || y == 0) return emu::bits<double>(polarity | inf);
+  if (x == 0 || y == inf) return emu::bits<double>(polarity);
+
+  // Finite, nonzero. Normalize to 53 bits and return the exponent with the same bias for both operands.
+  const auto normalize = [](uint64_t& v) {
+    const int field = int(v >> 52);
+    if (field) {
+      v = (v & (hidden - 1)) | hidden;
+      return field;
+    }
+    const int shift = __builtin_clzll(v) - 11;
+    v <<= shift;
+    return 1 - shift;
+  };
+  int exponent = normalize(x) - normalize(y);
+  if (x < y) {
+    x <<= 1;
+    --exponent;
+  }
+  // 1 <= x/y < 2. At exponent -1075 only equality is exactly halfway to the least subnormal.
+  if (exponent > 1023) return emu::bits<double>(polarity | inf);
+  if (exponent < -1074) return emu::bits<double>(polarity | uint64_t(exponent == -1075 && x > y));
+
+  // Divide at the final spacing, including gradual underflow. The numerator needs at most 54 + 52 bits.
+  const int shift = exponent < -1022 ? exponent + 1074 : 52;
+  const auto numerator = static_cast<unsigned __int128>(x) << shift;
+  uint64_t q = uint64_t(numerator / y);
+  const uint64_t twice = 2 * uint64_t(numerator % y);
+  if (twice > y || (twice == y && (q & 1))) ++q;
+  // Adding the significand includes its hidden bit and propagates any carry into the exponent.
+  const uint64_t base = uint64_t(exponent + 1074 - shift) << 52;
+  return emu::bits<double>(polarity | (base + q));
 }
 #endif
 

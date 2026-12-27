@@ -32,6 +32,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Blocks | One after the other | Blocks never overlap in time, so a kernel whose blocks wait for each other is not supported. |
 | Threads | Fibers on one host thread. The warp order between barriers is drawn anew each time. | A wrong order can be found, but one run does not show that there is no race. |
 | Barriers | `__syncthreads`, `__syncwarp` | Stops if only some of the threads reach it, or if threads of a block wait at different `__syncthreads`. Each one in the source counts as another barrier, also where a device would let them match. Different rounds of a loop at the same one are not told apart, nor are two `__syncwarp`. |
+| Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Copy alignment and shared bounds are checked. Bounds of global memory are not. |
 | Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | For the opt-in signed byte instruction see [m16n8k32](../tests/mma_s8/README.md). |
@@ -46,6 +47,14 @@ events or the CUDA runtime itself.
 Define `SPARKPLUG_EMU_ENABLE_DOUBLE_RN` before including `cuda_builtins.h` for `__dadd_rn` and
 `__dmul_rn` outside API 1. Each rounds once to nearest, ties to even. Finite operands only.
 NaN or infinity inputs abort. See the [limits and checks](../tests/double_rn/README.md).
+
+## Opt-in binary64 division
+
+Define `SPARKPLUG_EMU_ENABLE_DDIV_RN` before including `cuda_builtins.h` for
+`double __ddiv_rn(double, double)` outside API 1. This separate switch enables
+nearest-even division with gradual underflow, signed zero and infinity.
+NaN inputs, zero over zero and infinity over infinity produce a quiet NaN.
+Its payload is local to the emulator. See the [division checks](../tests/ddiv_rn/README.md).
 
 ## Opt-in 32-bit unsigned atomic add
 
