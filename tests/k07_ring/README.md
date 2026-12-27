@@ -25,7 +25,7 @@ Linux, GNU C++17 with `_Float16`, Python 3. The kernels and the headers must be 
 
 | Case | Contents | Depends on |
 | --- | --- | --- |
-| `empty` | No route, and 2,686 experts, the most that fit in shared memory | Nothing below |
+| `empty` | No routes and 2,686 declared experts. With 73 rows × 32 slots, the cap is 2,336 groups (95,504 bytes of shared memory). This case does not exercise the 98,304-byte limit. | Nothing below |
 | `closed` | Two chunks, of ten routes and one | Nothing below: the bytes of `h` and `y` are also pinned by digest |
 | `chunks` | An expert of 100 routes, so chunks of 96 and 4, one of nine routes, and a group more than there can be | `tanhf`, order of sums |
 | `wrap` | 27 chunks, so three places get a second tenant. Tokens, slots, experts and counts out of range, a NaN activation, weights below zero and -0, another clamp and mask | `tanhf`, order of sums |
