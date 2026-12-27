@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Sparkplug's unchanged integer K03 batch kernel stops at its own L2 prefetch, before it writes anything.
+"""K03 integer batch stops at the raw L2 hint by default, at s8 MMA with the checked adapter.
 
     python3 -IB tests/k03_batch_prefetch/check.py SPARKPLUG_GIT_REPOSITORY"""
 
@@ -34,11 +34,12 @@ SOURCES = {
     f"{CRATE}/kernels/spk_l2hint.cuh": "4a27605c20cb81b43ee5a03ca976e5394c8f9d37631fd6d00c53e0de7b038e35",
     f"{CRATE}/shim/rt_internal.h": "1bebef28480dd95813df0f0f900f471cf3b083b4939f3288a0be85ab7a514c02",
 }
-# Replacements of emu/ptx_traps.h for the controls, put between the adapter and the unchanged kernel file.
-FALLS = {
-    "the prefetch falls through": '(__builtin_strstr(#__VA_ARGS__, "prefetch.global.L2") ? (void)0 : emu::no_instruction(), 0)',
-    "all inline PTX falls through": "0",
-}
+# Only this expression in the already hash-checked batch source. A macro over
+# arbitrary GNU asm tokens would discard the address along with the constraint.
+ADDRESS = ("lane + 1u < kLines ? tp + (uint64_t)line * 128u : "
+           "tp + (uint64_t)G * 288u + ((g0 + (f - f / span * span)) >> 4) * 128u")
+RAW = f'asm volatile("prefetch.global.L2 [%0];" ::"l"({ADDRESS}));'
+CHECKED = f"emu::PrefetchRange{{emu::B.weights, emu::B.weight_bytes}}.hint({ADDRESS});"
 
 
 class Wrong(Exception):
@@ -61,7 +62,7 @@ def tool(*command):
     return r.stdout
 
 
-def closure(depfiles, consumer):
+def closure(depfiles, consumer, sources=SOURCES):
     """The files behind the program are the pinned Sparkplug sources, files of this repository and system headers."""
     seen = set()
     for depfile in depfiles:
@@ -72,8 +73,8 @@ def closure(depfiles, consumer):
             else:
                 need(any(path.is_relative_to(p) for p in (ROOT / "emu", ROOT / "adapters/sparkplug", ROOT / "tests", "/usr/include", "/usr/lib/gcc")),
                      f"a dependency from elsewhere: {path}")
-    need(seen == set(SOURCES), f"other Sparkplug files than the pinned ones: {sorted(seen ^ set(SOURCES))}")
-    for name, digest in SOURCES.items():
+    need(seen == set(sources), f"other Sparkplug files than the pinned ones: {sorted(seen ^ set(sources))}")
+    for name, digest in sources.items():
         need(hashlib.sha256((consumer / name).read_bytes()).hexdigest() == digest, f"not the pinned bytes: {name}")
 
 
@@ -106,6 +107,14 @@ def closed(result, name, lanes):
     return int(at[1])
 
 
+def advanced(result, name):
+    code, message, written, site, kernel = result
+    need(code == -signal.SIGABRT and re.fullmatch(STOP, message) and site == MMA and kernel == name,
+         f"expected s8 MMA in {name}: {result}")
+    need(written["shared"] and not any(written[k] for k in ("inputs", "parts", "y")), f"wrong writes at s8 MMA: {written}")
+    return written["shared"]
+
+
 def main(repo):
     with tempfile.TemporaryDirectory(prefix="k03-prefetch-") as temp:
         out = Path(temp).resolve()
@@ -129,9 +138,18 @@ def main(repo):
                 compile("fp8", kernel, "-DFP8", '-DSOURCE="k04_fp8.cu"', "-DREGION=fp8_region"), compile("stop", ROOT / "tests/k03_batch_prefetch/stop.cpp"),
                 compile("runtime", ROOT / "adapters/sparkplug/runtime.cpp"), compile("emu", ROOT / "emu/cuda_emu.cpp")]
 
-        def program(name, source):
+        probe = out / "range"
+        tool("g++", *FLAGS, *include, ROOT / "tests/k03_batch_prefetch/range.cpp", out / "emu.o", "-o", probe)
+        tool(probe, 0)
+        for k in range(1, 7):
+            r = run(probe, k)
+            need(r.returncode == -signal.SIGABRT and r.stderr.startswith("cuda_emu: prefetch.global.L2: outside the bound global buffer "),
+                 f"bad address control {k}: {r.stderr}")
+        print("ok 32 in-range addresses and guards intact, six address/context refusals")
+
+        def program(name, source, *extra):
             exe = out / name
-            tool("g++", "-no-pie", "-Wl,--no-undefined", compile(f"{name}_batch", kernel, "-DBATCH", f'-DSOURCE="{source}"', "-DREGION=batch_region"), *rest, "-o", exe)
+            tool("g++", "-no-pie", "-Wl,--no-undefined", compile(f"{name}_batch", kernel, "-DBATCH", *extra, f'-DSOURCE="{source}"', "-DREGION=batch_region"), *rest, "-o", exe)
             return exe
 
         exe = program("unchanged", "k03_batch.cu")
@@ -158,21 +176,46 @@ def main(repo):
             at = [closed(call(exe, rows, n, k, seed), name, lanes) for seed in SEEDS]
             print(f"ok k_linear_u4_batch{name}, {rows} rows, {n} x {k}: {SITE[0]}:{SITE[1]}, lanes {at}, nothing written", flush=True)
 
-        for i, (what, operand) in enumerate(FALLS.items()):
-            (out / f"fall{i}.inc").write_text(f'#undef volatile\n#define volatile(...) ("" : : "r"({operand}))\n#include "k03_batch.cu"\n')
-            fell = call(program(f"fall{i}", out / f"fall{i}.inc"), *CALLS["<6, 16>"][:3], SEEDS[0])
-            code, message, written, site, _ = fell
-            if i == 0:  # the same message and exit as the real stop: only the place and the shared memory tell them apart
-                need(code == -signal.SIGABRT and re.fullmatch(STOP, message) and site == MMA and written["shared"] and not written["parts"] and not written["y"],
-                     f"{what}: {fell}")
-            else:
-                need(code == 0 and not message and written["parts"] and written["y"], f"{what}: {fell}")
+        need(lines[SITE[1] - 1].strip() == RAW, "unsupported prefetch spelling or operand")
+
+        def staged(label, replacement):
+            data = text.replace(RAW, replacement).encode()
+            changed.write_bytes(data)
             try:
-                closed(fell, "<6, 16>", CALLS["<6, 16>"][3])
+                binary = program(label, SITE[0], "-include", "prefetch_l2.h")
+                pins = {**SOURCES, f"{CRATE}/kernels/{SITE[0]}": hashlib.sha256(data).hexdigest()}
+                closure([out / f"{label}_batch.d", *depfiles[1:]], consumer, pins)
+                print(f"ok {label} staged SHA-256 {hashlib.sha256(data).hexdigest()}", flush=True)
+                return binary
+            finally:
+                changed.write_bytes(pinned)
+
+        checked = staged("checked", CHECKED)
+        for name, (rows, n, k, _) in CALLS.items():
+            shared = [advanced(call(checked, rows, n, k, seed), name) for seed in SEEDS]
+            print(f"ok {name} s8 MMA at {MMA}, only shared changed: {shared}", flush=True)
+
+        def sample(binary):
+            return call(binary, *CALLS["<6, 16>"][:3], SEEDS[0])
+
+        bad = sample(staged("empty", CHECKED.replace("emu::B.weight_bytes", "0")))
+        need(bad[0] == -signal.SIGABRT and bad[1].startswith("cuda_emu: prefetch.global.L2: outside the bound global buffer ")
+             and bad[3] == SITE and not any(bad[2].values()), f"empty weight range: {bad}")
+        print("ok empty range refused at prefetch, nothing written")
+        variant = sample(staged("unsupported", RAW.replace("global.L2", "global.L1")))
+        closed(variant, "<6, 16>", 10)
+        # Deliberately disable both traps in this translation unit only.
+        skip = out / "skip.inc"
+        skip.write_text('#undef asm\n#undef volatile\n#define asm(...) ((void)0)\n#define volatile(...) ("")\n#include "k03_batch.cu"\n')
+        fell = sample(program("skip", skip))
+        need(fell[0] == 0 and not fell[1] and fell[2]["parts"] and fell[2]["y"], f"skip all PTX: {fell}")
+        for label, result in (("unsupported L1", variant), ("skip all PTX", fell)):
+            try:
+                advanced(result, "<6, 16>")
             except Wrong as wrong:
-                print(f"ok refused when {what}: {wrong}", flush=True)
+                print(f"ok refused {label}: {wrong}", flush=True)
             else:
-                raise Wrong(f"{what}, and the check does not see it")
+                raise Wrong(f"{label} accepted as s8 MMA")
 
 
 if __name__ == "__main__":

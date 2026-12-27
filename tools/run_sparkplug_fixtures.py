@@ -60,6 +60,12 @@ FIXTURES = {
          *(f"many room={room} mode=0 status=0 launches={2 * n + 1} batches={n}" for room, n in K08_ROOMS)],
         git=True),
     "k10_prefill": Fixture(r"^ok case (\d+), .+: [1-9]\d* outputs ", numbers(9), git=True),
+    "p11_decode": Fixture(
+        r"^ok case (\d+, \d+ rows from \d+ into entry [01]): the oracle's states to [0-9.e+-]+, "
+        r"reads to [0-9.e+-]+, outputs to [01] BF16 step, conv windows exactly$",
+        [f"{i}, {rows} rows from {start} into entry {entry}"
+         for i, (rows, start, entry) in enumerate(((16, 48, 1), (17, 63, 1), (31, 7, 0), (70, 1000001, 0),
+                                                  (70, 15, 1), (40, 33, 0), (33, 0, 1)))], git=True),
     "k11_extend": Fixture(r"^(.+)$", [
         "5 source hashes",
         "35 cases x 3 schedules: every byte of sel and the KV images; 47 KV rows stored, 4 declined",
@@ -86,6 +92,39 @@ FIXTURES = {
         "only the nearest reciprocal allowed", "no reciprocal above the nearest", "a tighter bound for the root",
         "the first answer taken without the others"], git=True),
 }
+
+
+def check_p11(lines):
+    # The child checks the bounds. A different libm may change the answer hash
+    # and cause case 6 to fail without the frozen-answer allowance.
+    setup = ["ok 6 pinned files, unchanged"] * 2
+    setup.extend(f"ok one place for the fault {fault}" for fault in ("early", "swapped", "unfused", "shared"))
+    setup.extend(f"ok builds: {build}" for build in (
+        "good k10", "good k09", "early k10", "swapped k10", "unfused k10", "shared k10", "shared k09"))
+    if (len(lines) < 2 or not re.fullmatch(r"ok inputs [0-9a-f]{64} as frozen", lines[0])
+            or not re.fullmatch(r"ok answers [0-9a-f]{64}(?: as frozen|: not the frozen ones[.].+)", lines[1])
+            or lines[2:2 + len(setup)] != setup):
+        raise RuntimeError("p11_decode: incomplete source or build evidence")
+
+    rest = lines[2 + len(setup):]
+    distance = r"[0-9]+(?:\.[0-9]+)?(?:e[+-][0-9]+)?"
+    for case in FIXTURES["p11_decode"].expected:
+        checks = ("one pass leaves K09's bits", "passes of 15, 2, 13 and 1 rows leave K09's bits",
+                  "a checkpoint only if the pass reaches the grid")
+        metric = rf"case {case}: final state relative L2 raw={distance} tested={distance}"
+        if (len(rest) < 5 or rest[:3] != [f"ok case {case}: {check}" for check in checks]
+                or not re.fullmatch(metric, rest[3])
+                or not rest[4].startswith(f"ok case {case}: the oracle's states to ")):
+            raise RuntimeError(f"p11_decode: incomplete comparisons for {case}")
+        rest = rest[5:]
+
+    controls = ("ok early: only the checkpoint's state differs", "ok swapped: in case 1 only",
+                "ok swapped: case 0 cannot find it", "ok unfused: other bits than K09's",
+                "ok shared: K10 and K09 agree to the bit, and only the oracle finds it")
+    if (len(rest) != len(controls) + 1 or not all(line.startswith(prefix) for line, prefix in zip(rest, controls))
+            or rest[-1] != "K10 against K09, synthetic, on the CPU. The fused kernel does not run. "
+                           "No device parity and no production coverage."):
+        raise RuntimeError("p11_decode: incomplete fault evidence or missing scope")
 
 
 def check_link_gate(lines):
@@ -127,6 +166,8 @@ def validate(name, code, output):
     if seen != fixture.expected:
         raise RuntimeError(f"{name}: expected {fixture.expected}, got {seen}")
     lines = output.splitlines()
+    if name == "p11_decode":
+        check_p11(lines)
     if name == "l1_mma_route":
         refused = re.findall(r"^as predicted: (.+, seed \d): exit -6, .+l1_mma_route: REFUSED:", output, re.MULTILINE)
         expected = [f"{case}, seed {seed}" for case in (
