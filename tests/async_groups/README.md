@@ -1,6 +1,6 @@
 # Async copy groups
 
-Manual CPU fixture for `emu::copy_async`, `emu::copies_commit` and
+CPU fixture (CTest `async_groups`) for `emu::copy_async`, `emu::copies_commit` and
 `emu::copies_wait`. It is synthetic and maps to no consumer test.
 
 One block of 64 lanes (two warps) runs with three scheduler seeds. Each lane

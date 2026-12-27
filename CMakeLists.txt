@@ -55,6 +55,14 @@ if(BUILD_TESTING)
   target_link_libraries(api PRIVATE sparkplug::cuda_emulator)
   add_test(NAME api_and_abi COMMAND api)
 
+  add_executable(async_groups tests/async_groups/check.cpp)
+  target_link_libraries(async_groups PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME async_groups COMMAND async_groups)
+
+  add_executable(router_ties tests/router_ties/check.cpp)
+  target_link_libraries(router_ties PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME router_ties COMMAND router_ties)
+
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
   function(add_abort_test mode diagnostic)
     set(program hosttest_smoke)
