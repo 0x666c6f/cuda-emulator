@@ -9,6 +9,34 @@
 
 #include "../../emu/cuda_builtins.h"
 
+// Opt in only on the K11 translation unit. Its kernel reopens the unnamed
+// namespace after common.cuh. Leave the host library and earlier calls alone.
+#ifdef SPARKPLUG_EMU_K11_FMAXF
+#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__)
+#error "K11 fmaxf requires NaNs and signed zeros"
+#endif
+#include <limits>
+static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559 && FLT_MANT_DIG == 24,
+              "K11 fmaxf requires IEEE binary32");
+namespace emu::k11 {
+inline float fmaxf(float x, float y) {
+  // Avoid host FP operations even for signaling NaNs. Two NaNs use the core policy.
+  const uint32_t a = bits<uint32_t>(x), b = bits<uint32_t>(y);
+  const bool nan_a = (a & 0x7fffffffu) > 0x7f800000u;
+  const bool nan_b = (b & 0x7fffffffu) > 0x7f800000u;
+  if (nan_a) return nan_b ? bits<float>(kNan) : y;
+  if (nan_b) return x;
+
+  // Increasing binary32 order, including subnormals and -0 < +0.
+  auto key = [](uint32_t u) { return u >> 31 ? ~u : u ^ 0x80000000u; };
+  return key(a) > key(b) ? x : y;
+}
+}  // namespace emu::k11
+namespace {
+using emu::k11::fmaxf;
+}
+#endif
+
 namespace emu {
 
 template <class... K, class... A>

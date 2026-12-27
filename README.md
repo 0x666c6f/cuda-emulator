@@ -176,6 +176,11 @@ stream nor a `probe_out`. A launcher that needs them can opt in: define
 `emu::sync_runtime`. [Its tests](tests/s2_stream/README.md) list what it accepts
 and refuses. It is outside API 2.
 
+For the K11 host wrapper only, compile `k11_emu.cpp` with `-DSPARKPLUG_EMU_K11_FMAXF`
+to keep the numeric argument when its neighbor is a signaling NaN. This
+[optional binding](tests/k11_fmax/README.md) is outside API 2. It leaves
+`common.cuh` and the default build unchanged.
+
 ## Provenance and license
 
 The original public Sparkplug tree is
