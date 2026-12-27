@@ -26,3 +26,25 @@ The address must fall inside the declared weights. The check never reads the poi
 The build uses `-O0 -g` to preserve the stop site and `SPK_L2HINT_K03=0` for plain loads. The other cache policy can stop
 earlier at `spk_l2hint.cuh:26`. The FP16 helper route, MMA arithmetic, device behavior and production coverage are outside
 this check.
+
+## Optional signed-byte MMA stop ladder
+
+```sh
+python3 -IB tests/k03_batch_prefetch/check.py SPARKPLUG_GIT_REPOSITORY --s8-only
+```
+
+This separate mode runs only the four-row INT4 case (N = 64, K = 6144, plain loads).
+It checks the whole source and the four lines at 51–54 before binding the one
+non-saturating signed instruction to `emu/mma_s8.h`. It keeps the checked hint.
+Both calls at 215 and 224 use the original operands. The observer checks all four
+returned integers per lane against constants derived from the input bytes. Uniform
+data cannot distinguish all register permutations. See the separate fragment tests.
+
+The [shared race check](../../docs/CUDA_SCOPE.md#opt-in-race-check-for-shared-memory)
+must stop at the scale overwrite at 197 after a peer read at 209. The warp barrier
+at 199 publishes stores but comes too late to protect the old readers on reuse.
+Neither MMA nor shuffle orders them. The diagnostic requires shared changes and
+unchanged inputs, partial sums and output at abort. Controls remove the barrier,
+substitute a shuffle, drop C, and leave an unsupported saturating variant raw.
+No barrier is inserted. This checks the first stop on synthetic CPU inputs only.
+It does not establish a fused kernel result, hardware execution or device ordering.
