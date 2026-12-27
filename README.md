@@ -46,12 +46,31 @@ For example, from the emulator root:
 python3 -B tools/run_sparkplug_fixtures.py --source /path/to/sparkplug k05_router k06_batch
 ```
 
-Other fixture names are `k06_line`, `k09_gdp` (includes its fault builds) and
-`k13_head_post` (uses stubs for three other launchers). The runner checks HEAD,
-tree and input bytes, stages tracked files privately and lets K09 read its pinned
-Git blobs locally. It never fetches. Missing or changed inputs, empty selections,
-incomplete case lists and child failures exit nonzero. It runs one family at a
-time on up to two CPUs with a shared ten-minute budget and prints elapsed times.
+The local runner accepts these selections. No fixture runs by default.
+
+- Conversion and routing: `k04_e4m3` (Python with the tarfile data filter),
+  `k05_router`, `k06_batch`, `k06_line`, `k06_reduce`, `k06_reduce_fma`, `k07_ring`.
+- Column storage: `k08_storage` (always in ascending block order; any other
+  `--block-order` is refused).
+- Attention: `k09_gdp` (includes its fault builds), `k10_prefill`, `k12_smqa`.
+- Arithmetic: `in_range` (two helpers that K10 uses; no kernel runs).
+- Head and sampling: `k13_head_post` (three stub launchers), `k13_screen_rows`,
+  `k13_l1_route`, `k14_weights`, `k14_verify`, `l1_route`.
+
+The runner checks HEAD, tree and input bytes, stages tracked files privately
+and lets Git-backed checks read pinned objects locally. `k08_storage` checks
+and copies its own pinned files from the checkout. The runner never fetches.
+It runs one fixture at a time on up to two CPUs with a shared ten-minute
+budget. The log separates staged source bytes from each child's stdout
+length and SHA-256. Neither measures disk traffic or device parity.
+
+Exit 0 means every selected CPU check passed. The one expected open gate,
+`k13_l1_route`, must report only `spk_linear_launch` missing, complete the
+tagged L1 comparisons and refusal checks, and exit 4. The runner continues
+with the remaining selections and returns 4 separately from passes. Missing
+inputs or binaries, incomplete results, unexpected exits (including 0 for
+the open gate) and timeouts fail the run even if a gate was expected.
+These synthetic checks confer no certification credit.
 
 To vary the order of whole blocks, pass `--block-order descending` or
 `--block-order seeded:17` before the fixture names. The default is `ascending`
