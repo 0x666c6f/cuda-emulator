@@ -7,7 +7,7 @@ import argparse, csv, hashlib, re, sys
 from pathlib import Path
 
 SYSTEM = set('float.h functional math.h memory setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h type_traits ucontext.h utility vector'.split())
-OWN = {'emu/api.h', 'emu/api.cpp', 'emu/fdiv_rn.h', 'emu/fsub_rn.h', 'emu/launch_ex.h', 'emu/mma_exact.h'}  # written here, not extracted
+OWN = {'emu/api.h', 'emu/api.cpp', 'emu/fdiv_rn.h', 'emu/fsub_rn.h', 'emu/launch_ex.h', 'emu/mma_exact.h', 'emu/tensor_inputs.h'}  # written here, not extracted
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 
 
