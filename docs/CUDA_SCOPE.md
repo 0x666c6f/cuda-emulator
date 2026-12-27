@@ -38,8 +38,17 @@ gone. All other names in the headers are internal: they can change without a new
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Round to nearest even. The caller must be built with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-Not supported: `__shfl_sync`, atomics such as `atomicAdd`, `make_uint4`, textures, streams, events and the CUDA runtime
+The emulator does not support atomics such as `atomicAdd`, `make_uint4`, textures, streams, events or the CUDA runtime
 itself. The stub `cuda_runtime.h` has types and qualifiers, and nothing to call.
+
+## Opt-in indexed shuffle
+
+Define `SPARKPLUG_EMU_SHFL_SYNC` before the first include of any emulator header to enable `__shfl_sync` in
+`cuda_emu.h`. Leave it undefined if the caller provides its own implementation. This opt-in name is outside API 1.
+
+Each lane selects its own source lane (0–31) in the same warp. All 32 lanes must participate with the full mask
+(`0xffffffff`) and width 32. The emulator aborts on any other mask or width or an out-of-range source. It does
+not wrap the source. Only 32-bit values compile.
 
 ## The MXFP4 `mma` needs a definition from you
 

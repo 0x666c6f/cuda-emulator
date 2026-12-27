@@ -1,6 +1,6 @@
 # Indexed shuffle in the core
 
-Manual CPU check of `emu::shuffle_index` in `emu/cuda_emu.h`, in which every
+CPU check of `emu::shuffle_index` in `emu/cuda_emu.h`, in which every
 lane names the lane it reads. It is synthetic and maps to no consumer test.
 
 `__shfl_sync` is opt-in, because [head_zero_ties](../head_zero_ties) and other
@@ -40,7 +40,13 @@ that header.
 It runs no consumer kernel or GPU, and says nothing about device parity, memory
 order or timing.
 
-Run from the repository root on Linux with GNU C++17 and Python 3.
+With `BUILD_TESTING=ON`, CTest runs `indexed_core_values` for the first two
+rows and `reject_mask`, `reject_width` and `reject_source` for the third.
+Each rejection requires SIGABRT and the matching diagnostic.
+
+The manual check also verifies the exact thread location, the remaining rows
+and the header dependency. Run it from the repository root on Linux with
+GNU C++17 and Python 3.
 
 ```sh
 python3 tests/indexed_core/check.py

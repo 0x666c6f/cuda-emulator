@@ -88,6 +88,13 @@ if(BUILD_TESTING)
   add_abort_test(plain_ptx "an instruction the emulator does not have")
   add_abort_test(volatile_ptx "an instruction the emulator does not have")
 
+  add_executable(indexed_core tests/indexed_core/check.cpp)
+  target_link_libraries(indexed_core PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME indexed_core_values COMMAND indexed_core values)
+  add_abort_test(mask "a shuffle over part of a warp" indexed_core)
+  add_abort_test(width "a shuffle of another width than the warp" indexed_core)
+  add_abort_test(source "a shuffle reads past the warp" indexed_core)
+
   # Callers that are not built like the library.
   function(add_build_test mode diagnostic option)
     set(source "${CMAKE_CURRENT_BINARY_DIR}/${mode}.cpp")
