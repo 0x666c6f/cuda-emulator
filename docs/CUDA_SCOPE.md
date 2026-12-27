@@ -8,6 +8,7 @@ gone. All other names in the headers are internal: they can change without a new
 | `cuda_emu.h`, launch | `emu::run_grid`, `emu::shared_region`, `emu::weights`, `emu::stop` |
 | `cuda_emu.h`, for PTX wrappers | `emu::copy_async`, `emu::copies_commit`, `emu::copies_wait`, `emu::ldmatrix_x4`, `emu::mma_fp16` |
 | `cuda_emu.h`, device | `__fmul_rn`, `__fadd_rn`, `__fmaf_rn`, `__float2int_rn`, `__uint_as_float`, `__float_as_uint`, `__byte_perm`, `__popc`, `__ldg`, `__cvta_generic_to_shared`, `min`, `max` |
+| `fsub_rn.h`, which `cuda_emu.h` does not include | `emu::sub_rn`, `__fsub_rn` |
 | `cuda_builtins.h` | `threadIdx`, `blockIdx`, `gridDim`, `blockDim`, `__syncthreads`, `__syncwarp`, `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` |
 | `cuda_fp16.h` | `half`, `__float2half_rn`, `__half2float`, `__ushort_as_half`, `__half_as_ushort` |
 | `cuda_runtime.h`, types | `uint2`, `uint3`, `uint4`, `float2`, `float4`, `dim3`, `make_uint2`, `make_float2` |
@@ -31,7 +32,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Copy alignment and shared bounds are checked. Bounds of global memory are not. |
 | Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | No other shapes or formats. |
-| Numbers | FP32 multiply, add, fused multiply-add and round to integer; FP16 conversion | Round to nearest even. The caller must be built with `-ffp-contract=off`. |
+| Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Round to nearest even. The caller must be built with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
 Not supported: `__shfl_sync`, atomics such as `atomicAdd`, `make_uint4`, textures, streams, events and the CUDA runtime

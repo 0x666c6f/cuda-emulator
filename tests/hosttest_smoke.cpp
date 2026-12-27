@@ -4,6 +4,7 @@
 
 #include "cuda_builtins.h"
 #include "cuda_fp16.h"
+#include "fsub_rn.h"
 #include "mxf4_emu.h"
 #include "ptx_traps.h"
 
@@ -26,6 +27,8 @@ void scalar() {
   const float correction = -(1.0f + 0x1p-11f);
   check(__fmaf_rn(value, value, correction) == 0x1p-24f, "FMA must round once");
   check(__fadd_rn(__fmul_rn(value, value), correction) == 0.0f, "multiply then add must round twice");
+  check(__fsub_rn(1.0f, 0x1p-25f) == 1.0f, "subtraction ties round to even");
+  check(emu::bits<uint32_t>(__fsub_rn(-0.0f, 0.0f)) == 0x80000000u, "subtraction lost the sign of zero");
   check(__float2int_rn(2.5f) == 2, "integer ties round to even");
   check(__half_as_ushort(__float2half_rn(0x1p-24f)) == 1, "FP16 subnormal underflowed");
   check(emu::bits<uint32_t>(__half2float(__ushort_as_half(0x8000))) == 0x80000000u, "FP16 negative zero lost its sign");
