@@ -15,6 +15,16 @@ target_compile_options(sparkplug_cuda_sim PUBLIC
   -fno-extern-tls-init
   -ffp-contract=off
 )
+# Opt-in: who links this one gets the race check for shared memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
+# memset in the program, so it is no part of the library above.
+add_library(sparkplug_cuda_emulator_races STATIC emu/shared_races.cpp)
+add_library(sparkplug::cuda_emulator_races ALIAS sparkplug_cuda_emulator_races)
+target_link_libraries(sparkplug_cuda_emulator_races PUBLIC sparkplug_cuda_sim)
+target_compile_options(sparkplug_cuda_emulator_races
+  PRIVATE -fno-sanitize=thread
+  INTERFACE -fsanitize=thread -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
+target_compile_definitions(sparkplug_cuda_emulator_races INTERFACE SPARKPLUG_EMU_SHARED_RACES)
+
 include(GNUInstallDirs)
 set(package_include "${CMAKE_INSTALL_INCLUDEDIR}/sparkplug-cuda-emulator")
 target_include_directories(sparkplug_cuda_sim PUBLIC
@@ -28,9 +38,10 @@ target_include_directories(sparkplug_cuda_sim PUBLIC
 include(CMakePackageConfigHelpers)
 set(package_cmake "${CMAKE_INSTALL_LIBDIR}/cmake/sparkplug_cuda_emulator")
 set_target_properties(sparkplug_cuda_sim PROPERTIES EXPORT_NAME cuda_emulator)
+set_target_properties(sparkplug_cuda_emulator_races PROPERTIES EXPORT_NAME cuda_emulator_races)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/sparkplug_cuda_emulator-config-version.cmake"
   COMPATIBILITY SameMinorVersion)
-install(TARGETS sparkplug_cuda_sim EXPORT sparkplug_cuda_emulator ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+install(TARGETS sparkplug_cuda_sim sparkplug_cuda_emulator_races EXPORT sparkplug_cuda_emulator ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 install(EXPORT sparkplug_cuda_emulator NAMESPACE sparkplug:: FILE sparkplug_cuda_emulator-targets.cmake
   DESTINATION "${package_cmake}")
 install(FILES cmake/sparkplug_cuda_emulator-config.cmake
@@ -113,6 +124,29 @@ if(BUILD_TESTING)
   add_abort_test(scratch_owner "warp scratch used by another warp" warp_scratch)
   add_abort_test(scratch_publish "unordered warp scratch writer" warp_scratch)
   add_abort_test(scratch_reuse "warp scratch reused before peer reads complete" warp_scratch)
+  foreach(level 0 2 3) # what the compiler inlines must not get past the check
+    add_executable(shared_races_O${level} tests/shared_races/check.cpp)
+    target_link_libraries(shared_races_O${level} PRIVATE sparkplug::cuda_emulator_races)
+    target_compile_options(shared_races_O${level} PRIVATE -O${level})
+    add_test(NAME shared_races_O${level} COMMAND shared_races_O${level})
+  endforeach()
+  add_executable(shared_races_off tests/shared_races/check.cpp)
+  target_link_libraries(shared_races_off PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME shared_races_off COMMAND shared_races_off)
+  # One source, linked with and without the check, and with the check but one file without it.
+  add_executable(cp_async_plain tests/shared_races/cp_async.cpp)
+  target_link_libraries(cp_async_plain PRIVATE sparkplug::cuda_emulator)
+  add_executable(cp_async_checked tests/shared_races/cp_async.cpp)
+  target_link_libraries(cp_async_checked PRIVATE sparkplug::cuda_emulator_races)
+  add_library(cp_async_object OBJECT tests/shared_races/cp_async.cpp)
+  target_link_libraries(cp_async_object PRIVATE sparkplug::cuda_emulator)
+  target_compile_definitions(cp_async_object PRIVATE main=other_main)
+  add_executable(cp_async_partly tests/shared_races/cp_async.cpp $<TARGET_OBJECTS:cp_async_object>)
+  target_link_libraries(cp_async_partly PRIVATE sparkplug::cuda_emulator_races)
+  foreach(kind plain checked partly)
+    add_test(NAME shared_races_${kind} COMMAND "${CMAKE_COMMAND}" -DKIND=${kind} "-DPROGRAM=$<TARGET_FILE:cp_async_${kind}>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_races/cp_async.cmake")
+  endforeach()
 
   add_executable(block_order tests/block_order.cpp)
   target_link_libraries(block_order PRIVATE sparkplug::cuda_emulator)
@@ -274,4 +308,19 @@ if(BUILD_TESTING)
     set_tests_properties(layout_prefix vision_norms batch_router launch_link_order
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
   endif()
+
+  # No program has a part of the race check unless it links it.
+  get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  set(plain "")
+  foreach(target IN LISTS targets)
+    get_target_property(type ${target} TYPE)
+    get_target_property(libraries ${target} LINK_LIBRARIES)
+    if(type STREQUAL "EXECUTABLE" AND NOT "sparkplug::cuda_emulator_races" IN_LIST libraries)
+      string(APPEND plain "$<TARGET_FILE:${target}>\n")
+    endif()
+  endforeach()
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/plain_programs.txt" CONTENT "${plain}")
+  add_test(NAME shared_races_absent COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}"
+    "-DPLAIN=${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/plain_programs.txt" "-DCHECKED=$<TARGET_FILE:cp_async_checked>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_races/absent.cmake")
 endif()

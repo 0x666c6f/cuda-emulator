@@ -1,4 +1,5 @@
 /* cuda_emu.cpp — the scheduler and scalar instruction exports. */
+#define SPARKPLUG_EMU_NO_KERNEL
 #include "cuda_emu.h"
 
 namespace emu {
@@ -48,6 +49,12 @@ static void resume(Fiber* f) {
   }
   B.cur = nullptr;
 }
+
+/* In shared_races.cpp, and null in a program that does not link sparkplug::cuda_emulator_races. */
+__attribute__((weak)) void races_launch();
+__attribute__((weak)) void races_block();
+__attribute__((weak)) void races_warp(uint32_t warp);
+__attribute__((weak)) void races_rows(Fiber* const lanes[32]);
 
 static uint32_t draw(uint32_t n) {
   B.rng ^= B.rng << 13;
@@ -118,9 +125,11 @@ static void run_warp(uint32_t w) {
     }
     Lane* lanes[32];
     for (uint32_t i = 0; i < 32; i++) lanes[i] = &f[i]->lane;
+    if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f);
     f[0]->fn(lanes);
     // Operand exchange (including MMA) is not a shared-memory fence.
     if (f[0]->fn == sync_warp && !scratch.empty()) ++phases[w];
+    if (races_warp && f[0]->fn == sync_warp) races_warp(w);
     for (uint32_t i = 0; i < 32; i++) f[i]->state = RUN;
     B.cur = nullptr;
   }
@@ -203,6 +212,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   kernel = std::move(body);
   std::vector<uint32_t> order(warps);
   for (uint32_t i = 0; i < warps; i++) order[i] = i;
+  if (races_launch) races_launch();
   uint3 pos{};
   for (pos.z = 0; pos.z < grid.z; pos.z++)
     for (pos.y = 0; pos.y < grid.y; pos.y++)
@@ -217,6 +227,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
           f->state = RUN;
           f->group = 0;
         }
+        if (races_block) races_block();
         for (;;) {
           for (uint32_t i = warps; i > 1; i--) std::swap(order[i - 1], order[draw(i)]);
           for (uint32_t w : order) run_warp(w);
@@ -232,6 +243,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
           if (!scratch.empty())
             for (auto& phase : phases) ++phase;
           B.cur = nullptr;
+          if (races_block) races_block();
         }
         for (size_t i = 0; i < kGuard; i++)
           if (B.sm[smem + i] != 0x5A) stop("a write past the block's shared memory");
