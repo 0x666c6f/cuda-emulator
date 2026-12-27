@@ -180,7 +180,7 @@ Case wrap() {
               [](uint32_t t, uint32_t i) { return t == 3 && i == 700 ? NAN : (float)(mix(9 + 768 * t + i) % 801) / 100.0f - 4.0f; });
 }
 
-// No route at all, and the most experts whose groups fit the block's shared memory: 98,304 bytes.
+// 73 rows × 32 slots cap the empty case at 2,336 groups (95,504 bytes), below the 98,304-byte limit.
 Case empty() { return make(73, 1, 2686, 0.0f, kMask, 0, {}, dense, ramp); }
 
 // An output with guards. The first word behind the front guard is aligned to a line.
