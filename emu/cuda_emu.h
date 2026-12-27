@@ -159,6 +159,22 @@ inline void check_shared(const void* p, size_t n, size_t align, const char* what
   if (q < B.sm || q + n > B.sm + B.sm_size || ((uintptr_t)(q - B.sm) & (align - 1))) stop(what);
 }
 
+/* Opt-in checks for warp-private, word-written scratch. Instrument every access to the region.
+ * A byte or halfword load consumes the word containing it. These calls never yield. */
+void scratch_access(const void* address, size_t width, bool store);
+inline void scratch_store(uint32_t* p, uint32_t v) {
+  scratch_access(p, 4, true);
+  memcpy(p, &v, 4);
+}
+template <class T>
+inline T scratch_load(const T* p) {
+  static_assert(std::is_same_v<T, uint8_t> || std::is_same_v<T, uint16_t> || std::is_same_v<T, uint32_t>);
+  scratch_access(p, sizeof(T), false);
+  T v;
+  memcpy(&v, p, sizeof v);
+  return v;
+}
+
 inline Lane& warp_op(WarpFn fn, const uint32_t* in, uint32_t n) {
   Fiber* f = B.cur;
   if (n) memcpy(f->lane.in, in, 4 * n);
