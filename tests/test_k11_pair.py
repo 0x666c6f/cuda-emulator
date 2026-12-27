@@ -186,13 +186,30 @@ class K11Pair(unittest.TestCase):
             m = p.seal(Path(d))
             return k.check(m, LEDGER, Path(d), ROOT / 'consumer', ROOT / 'emulator', 'maker', **{'pair': PAIR, 'now': NOW, **more})
 
-    def refused(self, cases):
+    def refused(self, cases, packet=Packet, **more):
         for why, change in cases:
             with self.subTest(why):
-                p = Packet()
+                p = packet()
                 change(p)
                 with self.assertRaisesRegex(k.Wrong, why):
-                    self.check(p)
+                    self.check(p, **more)
+
+    def scores(self):
+        """A packet of the scores alone: the selections are only there as they were before the run."""
+        p = self.saved(Packet(), k.SEL_FILL)
+        for c in range(24):
+            name = f'sel{c:02}'
+            before = p.streams.pop('before_' + name)
+            p.cases[c]['streams'].remove('before_' + name)
+            p.bytes[name] = p.bytes.pop('before_' + name)
+            s = p.streams[name]
+            del s['guard'], s['prefill']
+            s.update(alias=None, bytes=before['bytes'], offset=0)
+            for captures in p.captures.values():
+                del captures[name]
+        p.wrong['guard'] = p.changed('scores00', 127)
+        p.controls['guard'].update(where='scores00', expected='7f', mutated='7e')
+        return p
 
     def test_whole_packet(self):
         r = self.check(Packet())
@@ -248,37 +265,118 @@ class K11Pair(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT) as d, mock.patch.object(pm, 'check'), self.assertRaisesRegex(k.Wrong, 'before_sel00: a guard has not its fill before the run'):
             k.check(p.seal(Path(d)), LEDGER, Path(d), ROOT / 'consumer', ROOT / 'emulator', 'maker', pair=PAIR, now=NOW)
 
-    def test_what_changes_an_output(self):
+    def only_a_guard(self, p):
+        fault, b = p.fault, p.changed('scores00', 126)
+        p.fault = lambda name, kind, breaks, *a: fault(name, kind, breaks, *a) if name != 'kernel' else fault(name, kind, breaks, 'scores00', 126, 'c0', 'c1', b)
+
+    def test_scores_only(self):
+        r = self.check(self.scores(), scores_only=True)
+        self.assertEqual((r['scope'], r['calls'], r['launches'], r['certified'], r['selection_sha256']), ('scores only', 24, 48, 0, None))
+        self.assertEqual(r['outputs_before_the_run'], {'scores': 'saved', 'sel': 'not checked: the packet has these buffers only before the run'})
+        self.assertEqual(r['missing'], [pm.DEVICE, pm.CPU_ROUTE, pm.CUDA_ROUTE, pm.COVERAGE, 'signed independent decision', 'the selections of all calls'])
+        whole = self.check(Packet())
+        self.assertEqual((whole['scope'], whole['scores_sha256']), ('scores and selections', r['scores_sha256']))
+        self.assertIsNotNone(whole['selection_sha256'])
+
+        def one_output(p):
+            p.streams['sel05'].update(guard=[128, 128], prefill='a5', offset=128)
+            p.bytes['sel05'] = k.expected(5)['sel'].join([k.SEL_FILL * 128] * 2)
+            for captures in p.captures.values():
+                captures['sel05'] = p.bytes['sel05']
+
+        def no_start(p):
+            p.streams['scores05']['alias'] = None
+            p.cases[5]['streams'].remove('before_scores05')
+            del p.streams['before_scores05']
+
+        def as_input(p):
+            fault, b = p.fault, p.changed('sel00', 200)
+            p.fault = lambda name, *a: fault(name, *a) if name != 'query' else fault(name, 'altered_input', 'inputs', 'sel00', 200, 'a5', 'a4', b)
+
+        def kernel(**new):
+            def change(p):
+                fault = p.fault
+                p.fault = lambda name, kind, *a: fault(name, new.get('kind', kind) if name == 'kernel' else kind, *a)
+            return change
+
+        def byte(name, i):
+            return lambda p: p.bytes.update({name: p.changed(name, i)})
+
+        def written(i):
+            def change(p):
+                b = p.changed('scores07', i)
+                p.bytes['scores07'] = b
+                for captures in p.captures.values():
+                    captures['scores07'] = b
+            return change
+
+        def no_program(p):
+            for d in (p.clean['producers'], p.elf['programs'], p.units):
+                d.pop(k.MUTANT)
+            kernel(kind='altered_input')(p)
+            p.controls['mutant_sha256'] = None
+        at = lambda p, i, n: next(a for a in p.launches[i]['args'] if a['name'] == n)
+        self.refused([
+            ('call 5: sel05 is no buffer of its own for sel', one_output),
+            ('only 23 of 24 calls have their scores before the run', no_start),
+            ('sel00 is an output before the run, not an input', as_input),
+            ('call 3: sel03 is not the buffer of the selections before the run', byte('sel03', 0)),
+            ('call 3: sel03 is not the buffer of the selections before the run', byte('sel03', 128)),
+            ('call 3: sel03 is not the buffer of the selections before the run', lambda p: p.bytes.update(sel03=k.expected(3)['sel'].join([k.SEL_FILL * 128] * 2))),
+            ('before_scores03: its elements do not start as one fill', byte('before_scores03', 128)),
+            ('scores03: changed alias guard', byte('before_scores03', 127)),
+            ('sel03 is laid out as', lambda p: p.streams['sel03'].update(dtype='u32')),
+            ('sel does not point to its first element', lambda p: at(p, 1, 'sel').update(offset=0)),
+            ('sel is another buffer than in the scan', lambda p: at(p, 1, 'sel').update(stream='scores00')),
+            ('24 calls and 47 launches', lambda p: p.launches.pop()),
+            ('topk is 63, not 64', lambda p: at(p, 11, 'topk').update(value=63)),
+            ('scores07, REFERENCE capture: byte 128 is not', written(128)),
+            ('scores07: a guard was written', written(0)),
+            ('guard control: not in a guard', lambda p: p.controls['guard'].update(where='sel00')),
+            ('no falsifier changes the kernel or its input and breaks outputs', kernel(kind='altered_record')),
+            ('no compiled_mutant that breaks outputs', kernel(kind='altered_input')),
+            ('producers has the fields', no_program),
+            ('falsifier kernel: the difference is outside output elements', self.only_a_guard),
+            ('the mutant must fail', lambda p: p.after.append(lambda proof, _: proof['falsifiers'][1].update(exit=0))),
+            ('of another mutant', lambda p: p.controls.update(mutant_sha256='0' * 64)),
+            ('the mutant changes no byte', lambda p: p.private.update({f'{WORK}/k11_dsa.cu': FILES[f'{SRC}/{k.KERNEL}']})),
+            ('wrong commit controls of', lambda p: p.controls['wrong_commit'].pop()),
+            ('stale or other consumer', lambda p: p.pair['consumer'].update(commit='9' * 40)),
+            ('stale or other emulator', lambda p: p.pair['emulator'].update(tree='9' * 40)),
+            ('checkout was not the clean pinned commit', lambda p: p.clean['after']['emulator'].update(changed=['a'])),
+            ('ran another program than the one built', lambda p: p.run[pm.CPU].update(producer_sha256=p.file(b'\x7fELF another'))),
+            ('ordinary CPU route needs its own review', lambda p: p.after.append(lambda proof, labels: self.route(p, labels))),
+        ], self.scores, scores_only=True)
+        # No packet passes in both ways.
+        nothing = lambda p: None
+        self.refused([('call 0: sel00 is no buffer of its own for sel', nothing)], self.scores)
+        self.refused([('call 0: sel00 is no buffer of its own for sel', nothing)], scores_only=True)
+        self.refused([('call 0: sel00 is no buffer of its own for sel', nothing)], lambda: self.saved(Packet(), k.SEL_FILL), scores_only=True)
+
+    def test_the_compiled_mutant_is_mandatory(self):
         def kinds(p, **new):
             fault = p.fault
             p.fault = lambda name, kind, *a: fault(name, new.get(name, kind), *a)
-            return p
 
         def no_program(p, *kept):
             for name, d in (('clean', p.clean['producers']), ('elf', p.elf['programs']), ('closure', p.units)):
                 if name not in kept:
                     d.pop(k.MUTANT)
-            if 'hash' not in kept:
-                p.controls['mutant_sha256'] = None
-            return p
-        by = lambda p: self.check(p)['controls_that_change_an_output']
-        self.assertEqual(by(Packet()), ['compiled_mutant'])
-        self.assertEqual(by(no_program(kinds(Packet(), kernel='altered_input'))), ['altered_input'])
-        self.assertEqual(by(kinds(Packet(), kernel='altered_input')), ['altered_input'])  # attached, not listed, and checked all the same
-        no_mutant = lambda *kept: lambda p: no_program(kinds(p, kernel='altered_input'), *kept)
-        attached = lambda change: lambda p: (kinds(p, kernel='altered_input'), change(p))
+            p.controls['mutant_sha256'] = None
+        self.assertEqual(self.check(Packet())['controls_that_change_an_output'], ['compiled_mutant'])
+        need = 'no compiled_mutant that breaks outputs'
+        with mock.patch.object(pm, 'check'):  # the rule is this tool's own, whatever proof_manifest.py takes
+            self.refused([(need, lambda p: kinds(p, kernel='altered_input'))])
         self.refused([
-            ('producers has the fields', no_program),  # listed, without its program
+            (need, lambda p: kinds(p, kernel='altered_input')),  # its program is there, but it changed nothing
+            ('grid: a compiled mutant that breaks dispatch, not outputs', lambda p: kinds(p, grid='compiled_mutant')),  # also beside a good one
+            ('falsifier kernel: the difference is outside output elements', self.only_a_guard),
+            ('producers has the fields', lambda p: (kinds(p, kernel='altered_input'), no_program(p))),  # proof_manifest.py takes it
+            ('producers has the fields', no_program),
+            ('ELF receipt is of other programs', lambda p: p.elf['programs'].pop(k.MUTANT)),
             ('closure programs has the fields', lambda p: p.units.pop(k.MUTANT)),
             ('of another mutant', lambda p: p.controls.update(mutant_sha256=None)),
-            ('ELF receipt is of other programs', no_mutant('elf')),
-            ('closure programs has the fields', no_mutant('closure')),
-            ('of another mutant', no_mutant('hash')),
-            ('of another mutant', attached(lambda p: p.controls.update(mutant_sha256=None))),
-            ('closure programs has the fields', attached(lambda p: p.units.pop(k.MUTANT))),
-            ('the mutant changes no byte', attached(lambda p: p.private.update({f'{WORK}/k11_dsa.cu': FILES[f'{SRC}/{k.KERNEL}']}))),
-            ('no compiled_mutant that breaks outputs', lambda p: kinds(p, kernel='altered_input', grid='compiled_mutant')),
-            ('no falsifier changes the kernel or its input and breaks outputs', lambda p: no_program(kinds(p, kernel='altered_record')))])
+            ('no falsifier changes the kernel or its input and breaks outputs', lambda p: kinds(p, kernel='altered_record'))])
 
     def test_header_named_twice(self):
         p = Packet()  # as g++ 13 does in the depfiles of the K08 and P1 units
@@ -309,6 +407,16 @@ class K11Pair(unittest.TestCase):
             with mock.patch.object(k, 'PAIR', PAIR), redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(k.main(a), 0)
             self.assertEqual(json.loads(out.getvalue())['manifest_sha256'], hashed((f / 'm').read_bytes()))
+            (f / 'b').mkdir()
+            (f / 's').write_text(json.dumps(self.scores().seal(f / 'b')))
+            only = [str(f / 's'), *a[1:4], str(f / 'b'), *a[5:]]
+            for more, code, text in (([], 1, 'refused: call 0: sel00 is no buffer of its own'), (['--scores-only'], 0, '"scope": "scores only"'), (['--scores'], None, '')):
+                with mock.patch.object(k, 'PAIR', PAIR), redirect_stdout(io.StringIO()) as out, mock.patch('sys.stderr', io.StringIO()):
+                    if code is None:
+                        self.assertRaises(SystemExit, k.main, only + more)
+                    else:
+                        self.assertEqual(k.main(only + more), code)
+                self.assertIn(text, out.getvalue())
             for text, why in ((None, 'refused: stale or other consumer'), ('{}', 'refused: stale or other'), ('[]', 'refused: the manifest is no object'), ('{', 'refused: the manifest is no JSON')):
                 if text:
                     (f / 'm').write_text(text)
