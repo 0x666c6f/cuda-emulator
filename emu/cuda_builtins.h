@@ -94,8 +94,36 @@ static inline uint32_t atomicOr(uint32_t* word, uint32_t mask) {
 }
 #endif
 
+#ifdef SPARKPLUG_EMU_ATOMIC_AND_U32
+template <class T>
+static uint32_t atomicAnd(uint32_t*, T) = delete;
+
+static inline uint32_t atomicAnd(uint32_t* word, uint32_t mask) {
+  const auto& b = emu::B;
+  if (!b.cur) emu::stop("atomicAnd outside a running fiber");
+  const auto address = reinterpret_cast<uintptr_t>(word);
+  if (!word || address % alignof(uint32_t)) emu::stop("atomicAnd needs an aligned word");
+  const auto offset = address - reinterpret_cast<uintptr_t>(b.sm);
+  if (offset < b.sm_cap && offset + sizeof(*word) > b.sm_size) emu::stop("atomicAnd outside launch shared memory");
+  const auto weights = reinterpret_cast<uintptr_t>(b.weights);
+  if (b.weight_bytes && (address - weights < b.weight_bytes || weights - address < sizeof(*word)))
+    emu::stop("atomicAnd to read-only weights");
+  return __atomic_fetch_and(word, mask, __ATOMIC_RELAXED);
+}
+#endif
+
 #ifdef SPARKPLUG_EMU_ENABLE_CLZ
 static inline constexpr uint32_t __clz(uint32_t v) noexcept { return emu::clz(v); }
+#endif
+
+// The integer's 32 bits as an FP32 value, not its value converted.
+#ifdef SPARKPLUG_EMU_INT_AS_FLOAT
+static inline float __int_as_float(int v) { return emu::bits<float>(v); }
+#endif
+
+// A device ends the kernel here and reports an error; the process stops instead.
+#ifdef SPARKPLUG_EMU_TRAP
+[[noreturn]] static inline void __trap() { emu::stop("the kernel called __trap"); }
 #endif
 
 #endif

@@ -3,7 +3,8 @@
 
     python3 tests/k09_gdp/check.py SPARKPLUG_GIT_REPOSITORY
 
-Exit 0: all cases match, all refusals refuse, all faults are found. Exit 4: the core lacks a primitive K09 needs, and no
+Exit 0: all cases match, all refusals refuse, all faults are found, and PTX and load
+paths behave as listed. Exit 4: the core lacks a primitive K09 needs, and no
 case ran. Exit 1: anything else."""
 
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +14,7 @@ import os
 from pathlib import Path
 import random
 import re
+import signal
 import struct
 import subprocess
 import sys
@@ -390,6 +392,11 @@ def refusals(case):
 
 K, G, C = "kernels/k09_decode.cu", "kernels/k09_gdp.cuh", "kernels/common.cuh"
 LOAD = "load8(S, (const float*)(g.entry(base + g.entries - chain) + soff), tpr);"
+WAIT = "  cp_commit();\n  cp_wait<0>();\n"
+BARRIER = """  /* Every load from the ring precedes the first store to it: the destinations may be sources.
+   * Other blocks own other heads' shares and channels, or other rings. */
+  __syncthreads();
+"""
 # One wrong thing in a copy of the kernel each: its text and the replacement.
 FAULTS = {
     "the norm before the output gate": [
@@ -422,7 +429,44 @@ FAULTS = {
     "a step stored in a ring too small": [(K, "store = rows < g.entries && commit + 2u <= g.entries && commit <= kMaxChain;",
                                               "store = true; if (!(rows < g.entries && commit + 2u <= g.entries) && hh == 0u && tid == 0u) atomicOr(&ctl->flags_out, 4u);")],
     "a ring too small and no flag": [(K, "(uint32_t)SPK_CTL_NUMERIC_FAULT", "0u")],
+    "the wait for the copies behind the barrier": [(K, WAIT + BARRIER, "  __syncthreads();\n" + WAIT)],
 }
+
+TRAP, ALL = "an instruction the emulator does not have", (1, 2, 3, 4, 5, 6, 7)
+LDG = "an __ldg of what is no weight: a kernel may have written it, and takes a plain load"
+A_LOG, RINV = "const float a_log = bf16_to_f32(p.decay_params[hh])", "rinv[r * roles + w] = 1.0f / sqrtf(__fadd_rn(ss, 1e-6f));"
+RECORD = "stage(sm, p.at.fac + t * p.factor_bytes, record(t), p.factor_bytes);"
+PARTS = "for (uint32_t t0 = 0; t0 < chain; t0 += p.fac_n) {"
+# PTX and loads that must stop the emulator, never give a number: the edit, the message and the cases that stop.
+# K09 itself uses none of these.
+STOPS = {
+    "rcp.approx": ([(K, RINV, "rinv[r * roles + w] = rcp_in_range(sqrtf(__fadd_rn(ss, 1e-6f)));")], TRAP, ALL),
+    "rsqrt.approx": ([(K, RINV, "rinv[r * roles + w] = 1.0f / sqrt_in_range(__fadd_rn(ss, 1e-6f));")], TRAP, ALL),
+    "ex2.approx": ([(K, RINV, RINV + " (void)clamp_tanh(ss, ClampP{});")], TRAP, ALL),
+    "cvt.rn.bf16x2, unwrapped": ([(K, "o[a] = f32_to_bf16(__fmul_rn(__fmul_rn(y[a], rn), bf16_to_f32(on[a])));",
+                                      "o[a] = (uint16_t)pack_bf16_finite(__fmul_rn(__fmul_rn(y[a], rn), bf16_to_f32(on[a])), 0.0f);")], TRAP, ALL),
+    "ld.global with an L2 hint": ([(K, A_LOG, "(void)spk_ld_block4((const uint32_t*)p.conv); " + A_LOG)], TRAP, ALL),
+    "createpolicy": ([(K, A_LOG, "(void)spk_l2_policy_evict_first(); " + A_LOG)], TRAP, ALL),
+    "__ldg outside registered weights": ([(K, A_LOG, "(void)__ldg((const uint32_t*)p.conv); " + A_LOG)], LDG, ALL),
+    "a 16-byte cp.async from an odd source": ([(K, "(((uint32_t)(uintptr_t)src | off | bytes) & 15u)", "((off | bytes) & 15u)")],
+                                              "cp.async: the source is not aligned", (1, 2, 4, 7)),
+    "a cp.async nobody waits for": ([(K, WAIT + BARRIER, "  cp_commit();\n" + BARRIER)],
+                                    "a thread ends with a cp.async it never waited for", ALL),
+    "a cp.async waited for before its commit": ([(K, WAIT + BARRIER, "  cp_wait<0>();\n  cp_commit();\n" + BARRIER)],
+                                                "a thread ends with a cp.async it never waited for", ALL),
+}
+# Which of K09's own paths the cases run: a trap on the path stops exactly these.
+PATHS = {
+    "cp.async.cg, 16 bytes": ([(K, "cp_async16(sm + off + o, s + o);", "cp_async16z(sm + off + o, s + o, 16u);")], TRAP, ALL),
+    "cp.async.ca, 4 bytes": ([(K, "cp_async4(sm + off + o, s + o);", "cp_async4z(sm + off + o, s + o, 4u);")], TRAP, ALL),
+    "records staged at once": ([(K, RECORD, "{ emu::no_instruction(); " + RECORD + " }")], TRAP, (2, 7)),
+    "atomicOr on the control block": ([(K, "atomicOr(&ctl->flags_out", "emu::no_instruction(), atomicOr(&ctl->flags_out")], TRAP, (4,)),
+    "records staged in parts, over x": ([(K, PARTS, PARTS + " emu::no_instruction();")], TRAP, ()),
+    "segments and vectors over gate_w and x": ([(K, "    if (p.reuse) {\n", "    if (p.reuse) {\n      emu::no_instruction();\n")], TRAP, ()),
+}
+# Accepted and without effect here: griddepcontrol, the L2 prefetch, __launch_bounds__ and the shared memory attribute. Wrong ones go unseen.
+UNSEEN = [(K, "  spk_pdl_entry();\n", "  spk_prefetch_l2(nullptr, 128u, 0u, 1u);\n"), (K, "__launch_bounds__(kScanThreads)", "__launch_bounds__(1)"),
+          (K, "(int)kSmemLimit)", "0)")]
 
 # The exact cases sit where these curves are flat, so an ordinary one has to find a fault in them.
 CURVES = {"a decay without softplus", "ReLU for SiLU", "no epsilon in the L2 norm", "no epsilon in the RMS norm"}
@@ -524,23 +568,28 @@ def main():
             fits = got["said"] == message if message else "do not fit the shared memory of a block" in got["said"]
             need(got["status"] == status and fits and untouched, f"refused, nothing written: {name}", str(got)[:400])
 
-        def broken(item):
-            i, (name, edits) = item
-            copy_of = out / f"fault{i}/crates/sparkplug-cuda"
+        def changed(name, edits):
+            """A copy of the kernel with these edits, built. Returns the program, or what went wrong."""
+            copy_of = out / name / "crates/sparkplug-cuda"
             for path in PINS:
                 (copy_of / path).parent.mkdir(parents=True, exist_ok=True)
                 (copy_of / path).write_bytes((crate / path).read_bytes())
             for path, old, new in edits:
                 text = (copy_of / path).read_text()
                 if text.count(old) != 1:
-                    return name, f"FAIL {path} has {text.count(old)} places for: {old}"
+                    return None, f"FAIL {path} has {text.count(old)} places for: {old}"
                 (copy_of / path).write_text(text.replace(old, new))
-            built = compile_in(copy_of, HERE / "launch.cpp", out / f"fault{i}/k09", objects)
-            if built.returncode:
-                return name, f"FAIL the copy does not build: {built.stderr}"
+            built = compile_in(copy_of, HERE / "launch.cpp", out / name / "k09", objects)
+            return out / name / "k09", f"FAIL the copy does not build: {built.stderr}" if built.returncode else None
+
+        def broken(item):
+            i, (name, edits) = item
+            program, wrong = changed(f"fault{i}", edits)
+            if wrong:
+                return name, wrong
             found = []
             for number, (case, want) in enumerate(zip(table, expected), 1):
-                got, wrong = play(out / f"fault{i}/k09", [case])
+                got, wrong = play(program, [case])
                 if wrong:
                     return name, f"FAIL {case.name}: it stopped, which is not the difference looked for: {wrong}"
                 wrong = compare(case, want, got[0], dict(values=0, out=0, off=0.0))
@@ -551,11 +600,35 @@ def main():
                 return name, f"FAIL not found: {found}"
             return name, f"cases {' '.join(str(number) for number, _ in found)}; {found[0][1]}"
 
+        def stopped(item):
+            """The cases that a copy stops, all with one message. The others must pass."""
+            i, (name, (edits, message, cases_that_stop)) = item
+            program, wrong = changed(f"stop{i}", edits)
+            if wrong:
+                return name, wrong
+            stops = []
+            for number, (case, want) in enumerate(zip(table, expected), 1):
+                got, wrong = play(program, [case])
+                if wrong and wrong.startswith(f"exit {-signal.SIGABRT} cuda_emu: {message} (block "):
+                    stops.append(number)
+                    continue
+                wrong = wrong or compare(case, want, got[0], dict(values=0, out=0, off=0.0))
+                if wrong:
+                    return name, f"FAIL {case.name}: {wrong}"
+            if tuple(stops) != cases_that_stop:
+                return name, f"FAIL stops cases {stops}, not {cases_that_stop}"
+            return name, "cases " + " ".join(map(str, stops)) if stops else "no case"
+
         for case in table:
             case.room, case.seed = 2, 1
         with ThreadPoolExecutor(4) as pool:
             for name, found in pool.map(broken, enumerate(FAULTS.items())):
                 need(not found.startswith("FAIL"), f"found: {name} ({found})")
+            for name, found in pool.map(stopped, enumerate({**STOPS, **PATHS}.items())):
+                need(not found.startswith("FAIL"), (f"run by {found}: {name}" if name in PATHS else f"stops, {found}: {name}"), found)
+            name, found = stopped((len(STOPS) + len(PATHS), ("unseen", (UNSEEN, TRAP, ()))))
+            need(found == "no case", "not modelled, and a wrong one goes unseen: the wait for the grid before, an L2 prefetch, "
+                                     "the launch bound, the shared memory attribute", found)
 
         # Without either primitive this wrapper must say so, and nothing else may pass for that.
         source = (HERE / "launch.cpp").read_text()
