@@ -58,13 +58,16 @@ The project was first called `sparkplug-cuda-sim`. The CMake target
 ABI number, or in the sizes and offsets listed in `emu/api.h`, or if the file fuses a
 product and a sum. It sees nothing else. Headers that differ in another way pass, and
 so does a file built without `-fno-strict-aliasing`, `-U_FORTIFY_SOURCE` or
-`-fno-extern-tls-init`. The CMake target sets all four flags.
+`-fno-extern-tls-init`. The CMake target sets these three, and `-ffp-contract=off`
+against fused sums.
 
 [The CPU workflow](.github/workflows/cpu.yml) runs the commands above in Release and
 Debug, on x86-64 and Arm. Nothing is released yet: see [the plan](docs/RELEASES.md).
 
-The package certifies nothing about a consumer's kernels. Its own tests cover only the
-emulator, and it has no tool that accepts a proof or counts one.
+The package certifies nothing about a consumer's kernels: its own tests cover only the
+emulator. The repository also has a checker for a consumer's
+[proof manifest](docs/PROOF_MANIFEST.md), which is not installed. It compares records and
+signatures, and runs no kernel.
 
 ## Sparkplug adapter API 1
 
