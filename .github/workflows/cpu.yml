@@ -27,6 +27,7 @@ jobs:
         run: |
           python3 tools/check_core.py
           python3 -B -m unittest tests/test_tools.py
+          python3 -B -m unittest tests/test_k11_pair.py
       - name: Build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DSPARKPLUG_EMULATOR_FIXTURES=ON
