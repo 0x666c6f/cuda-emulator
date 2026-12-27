@@ -6,7 +6,7 @@ With --package: that the installed package has the core's headers and licenses, 
 import argparse, csv, hashlib, re, sys
 from pathlib import Path
 
-SYSTEM = set('float.h functional link.h math.h memory setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h type_traits ucontext.h utility vector'.split())
+SYSTEM = set('algorithm array unordered_map float.h functional link.h math.h memory setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h type_traits ucontext.h utility vector'.split())
 OWN = {'emu/api.h', 'emu/api.cpp', 'emu/fdiv_rn.h', 'emu/fsub_rn.h', 'emu/launch_ex.h', 'emu/mma_exact.h', 'emu/mma_s8.h', 'emu/shared_races.cpp', 'emu/shared_races.h', 'emu/tensor_inputs.h'}  # written here, not extracted
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 

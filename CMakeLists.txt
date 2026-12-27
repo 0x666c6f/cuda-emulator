@@ -15,7 +15,7 @@ target_compile_options(sparkplug_cuda_sim PUBLIC
   -fno-extern-tls-init
   -ffp-contract=off
 )
-# Opt-in: who links this one gets the race check for shared memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
+# Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(sparkplug_cuda_emulator_races STATIC emu/shared_races.cpp)
 add_library(sparkplug::cuda_emulator_races ALIAS sparkplug_cuda_emulator_races)
@@ -130,7 +130,13 @@ if(BUILD_TESTING)
     target_link_libraries(shared_races_O${level} PRIVATE sparkplug::cuda_emulator_races)
     target_compile_options(shared_races_O${level} PRIVATE -O${level})
     add_test(NAME shared_races_O${level} COMMAND shared_races_O${level})
+    add_executable(global_races_O${level} tests/global_races/check.cpp)
+    target_link_libraries(global_races_O${level} PRIVATE sparkplug::cuda_emulator_races)
+    target_compile_options(global_races_O${level} PRIVATE -O${level})
+    add_test(NAME global_races_O${level} COMMAND global_races_O${level})
   endforeach()
+  add_test(NAME global_races_interleaved COMMAND ${CMAKE_COMMAND} -E env SPARKPLUG_EMU_WARP_ORDER=interleaved:17 "$<TARGET_FILE:global_races_O2>")
+  add_test(NAME global_races_reverse COMMAND ${CMAKE_COMMAND} -E env SPARKPLUG_EMU_WARP_ORDER=descending "$<TARGET_FILE:global_races_O2>")
   add_executable(shared_races_off tests/shared_races/check.cpp)
   target_link_libraries(shared_races_off PRIVATE sparkplug::cuda_emulator)
   add_test(NAME shared_races_off COMMAND shared_races_off)
@@ -174,6 +180,34 @@ if(BUILD_TESTING)
   add_test(NAME shared_races_package COMMAND "${CMAKE_COMMAND}" "-DEMULATOR_BUILD=${CMAKE_BINARY_DIR}"
     "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/shared_races_package" "-DCXX=${CMAKE_CXX_COMPILER}" "-DNM=${CMAKE_NM}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_races/package.cmake")
+
+  add_executable(barrier_guard tests/barrier_guard/check.cpp)
+  target_link_libraries(barrier_guard PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME barrier_guard_values COMMAND barrier_guard values)
+  add_abort_test(warp_host "__syncwarp outside a running warp" barrier_guard)
+  add_abort_test(block_host "__syncthreads outside a running block" barrier_guard)
+  foreach(mode warp_nonmember warp_zero)
+    add_abort_test(${mode} "__syncwarp mask does not include the calling lane" barrier_guard)
+  endforeach()
+  foreach(mode warp_missing warp_loop warp_block)
+    add_abort_test(${mode} "__syncwarp named lane did not reach the barrier" barrier_guard)
+  endforeach()
+  add_abort_test(warp_split "__syncwarp named lanes wait at different sites" barrier_guard)
+  add_abort_test(warp_masks "__syncwarp named lanes disagree on the mask" barrier_guard)
+  add_abort_test(warp_exchange "__syncwarp named lanes wait at different instructions" barrier_guard)
+  add_abort_test(legacy_block "block barrier rendezvous missing arrivals; rebuild with the current emulator headers" barrier_guard)
+  add_abort_test(legacy_warp "unlabelled __syncwarp; rebuild with the current emulator headers" barrier_guard)
+  add_abort_test(block_split "threads of a block are at different barriers" barrier_guard)
+  foreach(mode block_missing block_loop)
+    add_abort_test(${mode} "some threads left the kernel, others wait at a barrier" barrier_guard)
+  endforeach()
+  foreach(mode scratch_before scratch_after)
+    add_abort_test(${mode} "warp scratch does not support partial-mask __syncwarp" barrier_guard)
+  endforeach()
+
+  add_executable(adversarial_schedules tests/adversarial_schedules/check.cpp)
+  target_link_libraries(adversarial_schedules PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME adversarial_schedules COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/adversarial_schedules/check.py" "$<TARGET_FILE:adversarial_schedules>")
 
   add_executable(block_order tests/block_order.cpp)
   target_link_libraries(block_order PRIVATE sparkplug::cuda_emulator)

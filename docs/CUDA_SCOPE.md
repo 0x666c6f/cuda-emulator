@@ -29,9 +29,9 @@ gone. All other names in the headers are internal: they can change without a new
 | Part | Supported | Limits |
 |---|---|---|
 | Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, with y and z 1. At most 101,376 bytes of shared memory. |
-| Blocks | One after the other | Blocks never overlap in time, so a kernel whose blocks wait for each other is not supported. |
-| Threads | Fibers on one host thread. The warp order between barriers is drawn anew each time. | A wrong order can be found, but one run does not show that there is no race. For shared memory see the [race check](#opt-in-race-check-for-shared-memory). |
-| Barriers | `__syncthreads`, `__syncwarp` | Stops if only some of the threads reach it, or if threads of a block wait at different `__syncthreads`. Each one in the source counts as another barrier, also where a device would let them match. Different rounds of a loop at the same one are not told apart, nor are two `__syncwarp`. |
+| Blocks | One after the other, in configurable order | Blocks never overlap in time, so a kernel whose blocks wait for each other is not supported. |
+| Threads | Fibers on one host thread. The default warp order is drawn anew at block barriers; opt-in fixed, seeded and interleaved orders are available. | A wrong order can be found, but one run does not show that there is no race. See [adversarial scheduling](#adversarial-scheduling-and-byte-comparison) and the [shared/registered-global race check](#opt-in-race-check-for-shared-memory). |
+| Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Copy alignment and shared bounds are checked. Bounds of global memory are not. |
@@ -141,7 +141,30 @@ slot reduction once, with `emu::fma_rn`. All other lines, and all builds without
 version of that file, and does not compile if the line has moved. Outside API 1. See the
 [tests](../tests/k06_reduce_fma/README.md).
 
+## Adversarial scheduling and byte comparison
+
+The default warp traversal is unchanged. For diagnostic runs set `SPARKPLUG_EMU_WARP_ORDER` to one of:
+
+| Value | Meaning |
+|---|---|
+| `legacy` (or unset) | Existing pseudo-random warp order at block barriers, each warp runs to its next block boundary. |
+| `ascending` / `descending` | Fixed warp order within each block phase, each warp runs to its next block boundary. |
+| `seeded:N` | Deterministic shuffled warp order within each block phase. |
+| `interleaved:N` | Deterministically shuffle the runnable warps each round; each gets one turn to its next emulated collective or block boundary. |
+
+Seeds are unsigned decimal 32-bit integers. `SPARKPLUG_EMU_BLOCK_ORDER=ascending`, `descending` or `seeded:N` independently permutes whole blocks. Interleaving is only between emulated warp rendezvous, not individual scalar instructions or concurrently resident blocks. The schedule changes execution order, **not** memory-order guarantees.
+
+To compare exact output bytes (including registered outputs and guard regions the fixture chooses to capture), use a command which restores identical inputs on each invocation and writes a nonempty raw file to the `{output}` argument:
+
+```sh
+python3 tools/check_schedules.py --report evidence.json -- ./my_fixture '{output}'
+```
+
+The tool runs 15 fixed block/warp combinations in fresh processes, rejects failures, timeouts, missing/empty output and any byte or length difference, and records the output sizes, hashes and first differing offset. The comparison is not an independent numeric oracle: a fixture still needs an expected result or independent reference. These CPU schedules are neither exhaustive nor physical GPU performance/race certification.
+
 ## Opt-in race check for shared memory
+
+Explicitly registered global memory is also supported; see the scope and registration rules below.
 
 In the emulator the lanes of a warp meet at every shuffle, ballot, `ldmatrix` and `mma`, and a lane runs on alone until the
 next one. A kernel that relies on the first, or is hurt by the second, gets values that no document promises. CUDA orders
@@ -159,21 +182,22 @@ CMake then compiles the target's files with `-fsanitize=thread`, `-fno-lto`, `-f
 and `-fno-builtin-memset`, and defines `SPARKPLUG_EMU_SHARED_RACES`. The program also gets its `memcpy`, `memmove` and `memset` from
 the library. A program that links only `sparkplug::cuda_emulator` has no part of this and runs as before.
 
-The process then stops at the second of two accesses to a byte of the launch's shared memory if two threads make them, at
-least one is a store, not both are atomic, and neither a barrier of the block nor a `__syncwarp` of their common warp came
-between them. Two stores of the same value are a race too. The message has both accesses. `addr2line -i -e PROGRAM CODE`
-gives their lines if the file was compiled with `-g`.
+The process then stops at the second of two unordered accesses to the same checked byte if two device threads make them and
+at least one is a store (except compatible supported relaxed atomics on the same aligned object). Same-lane program order,
+completed block barriers, and actual participants of `__syncwarp(mask)` establish ordering, including transitive ordering across
+overlapping masks. A relaxed atomic operation does not order other memory. Two stores of the same value are a race too.
+`addr2line -i -e PROGRAM CODE` gives the reported code locations' lines if the file was compiled with `-g`.
 
 The check adds no wait, changes no value and leaves the order of the lanes as it is. On the path that a run takes, whether
 there is a race does not depend on the seed. Which pair of accesses is named first can.
 
 | Checked | Not checked |
 |---|---|
-| Loads, stores and copies in the launch's dynamic shared memory | Global memory, and `__shared__` arrays with a size of their own |
+| Loads, stores and copies in dynamic shared memory and explicitly registered global ranges | Unregistered global memory, and `__shared__` arrays with a size of their own |
 | `memcpy`, `memmove` and `memset`, also of a fixed size | Other library functions, such as `memcmp`. `__builtin_memcpy` and its like by that name, inline assembly, and functions marked `no_sanitize` |
 | The rows of `emu::ldmatrix_x4`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | A load by another thread between the two. It finds the pattern, as without the check |
-| The unsigned atomics above, which do not race among themselves | Fences and other atomics: a file with one does not link |
+| The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | Fences and other atomics: a file with one does not link; nonrelaxed atomics on checked memory are refused |
 
 Accesses that the host compiler removes are not seen, nor are paths that the run does not take. So a run without a stop is no
 proof that a kernel has no race, and a stop does not say what a device would compute.
@@ -192,7 +216,16 @@ A launch stops instead of running unchecked in these cases:
 Two kinds of kernel code are not looked for, and a race there can go unseen: code in a shared library, and code in a file that does
 not include the emulator's headers. A file with the options does not link without the library. A checked program linked with `-static`
 crashes at its start. `emu::shared_accesses_checked()` in [shared_races.h](../emu/shared_races.h) returns the number
-of accesses checked in the last launch. Outside API 1. See the [tests](../tests/shared_races/README.md).
+of instrumented shared-memory accesses checked in the last launch. Outside API 1. See the [shared tests](../tests/shared_races/README.md).
+
+To check global memory too, call `emu::register_global_memory(base, bytes)` for each disjoint live device allocation before
+`run_grid`; call `emu::clear_global_memory()` when done. Registrations are host-thread-local and persist until cleared. Each
+serial kernel launch resets global history; running blocks serially in the emulator does **not** order different CTAs' accesses
+within that launch. Actual checked ranges and global registration offsets are reported; `emu::global_accesses_checked()` returns
+the last launch's number of intercepted nonempty accesses to registered buffers. Private host/fiber storage and unregistered
+addresses are not checked. An overlapping/invalid registration or access straddling a registered boundary is refused. This
+opt-in check does not discover all device allocations, model concurrent streams or certify hardware scheduling. See the
+[global and masked-clock tests](../tests/global_races/README.md).
 
 ## The MXFP4 `mma` needs a definition from you
 

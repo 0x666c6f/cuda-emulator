@@ -204,6 +204,12 @@ to keep the numeric argument when its neighbor is a signaling NaN. This
 [optional binding](tests/k11_fmax/README.md) is outside API 2. It leaves
 `common.cuh` and the default build unchanged.
 
+## CPU concurrency diagnostics
+
+The emulator can expose scheduling-sensitive functional bugs without a GPU. Strict block and masked-warp rendezvous reject missing participants and inconsistent sites/masks for supported operations. The existing opt-in race-check target also checks byte conflicts in explicitly registered global buffers and dynamic shared memory; atomics do not imply an unrelated memory fence. Adversarial scheduling can compare complete output bytes across fixed and seeded block/warp permutations.
+
+See the [concurrency checks](docs/CUDA_SCOPE.md#adversarial-scheduling-and-byte-comparison) and the [race-check scope](docs/CUDA_SCOPE.md#opt-in-race-check-for-shared-memory). These diagnostics are useful on CPU-only CI but do not establish device timing, physical scheduling, or absence of all hardware data races.
+
 ## Provenance and license
 
 The original public Sparkplug tree is
