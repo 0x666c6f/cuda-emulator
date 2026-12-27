@@ -29,6 +29,12 @@ This enables three more checks on little-endian Linux with glibc, g++ and Python
 without a Sparkplug checkout. Run just these checks after building with
 `ctest --test-dir build -L standalone_fixture --output-on-failure`.
 
+For three additional checks, select [Fast standalone CPU fixtures](.github/workflows/standalone-fixtures.yml)
+in Actions and choose **Run workflow**. One Arm Linux job runs `shadow_draft`,
+`columns_exponent` and `mma_exact` in sequence, with two minutes per step and
+six minutes total. These synthetic checks need only this checkout and give no
+device parity or certification credit. Pushes and pull requests do not start them.
+
 ## Optional local CI with Sparkplug sources
 
 On little-endian Linux with GNU C++17, glibc, Python 3.9+, Git and sha256sum,

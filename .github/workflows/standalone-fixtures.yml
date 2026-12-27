@@ -1,0 +1,47 @@
+name: Fast standalone CPU fixtures
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 6
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Bash uses pipefail. Require the case summaries too, so an empty run fails.
+      - name: Draft logit ranges
+        timeout-minutes: 2
+        run: |
+          log="$RUNNER_TEMP/shadow.log"
+          python3 -IB tests/shadow_draft/check.py | tee "$log"
+          for case_name in zero last scratch ramp; do
+            grep -q "^$case_name: raw, packed and guards exact," "$log"
+          done
+
+      - name: Invalid column exponents
+        timeout-minutes: 2
+        run: |
+          log="$RUNNER_TEMP/columns.log"
+          python3 -IB tests/columns_exponent/check.py | tee "$log"
+          for exponent in 0 255; do
+            grep -q "^exponent=$exponent MATCH capture=" "$log"
+            grep -qx "exponent=$exponent rejected no-launch" "$log"
+            grep -qx "exponent=$exponent rejected no-return" "$log"
+          done
+
+      - name: Exact matrix multiply and accumulate
+        timeout-minutes: 2
+        run: |
+          log="$RUNNER_TEMP/mma.log"
+          python3 -IB tests/mma_exact/check.py | tee "$log"
+          grep -qx '116 tiles, 14848 exact words, 9 controls, 4 refusals' "$log"
