@@ -112,6 +112,75 @@ static inline uint32_t atomicAnd(uint32_t* word, uint32_t mask) {
 }
 #endif
 
+// Finite binary64 operands. Keep the two roundings distinct even in a multiply followed by an add.
+#ifdef SPARKPLUG_EMU_ENABLE_DOUBLE_RN
+namespace emu::double_rn {
+static_assert(sizeof(double) == 8 && FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 && DBL_MIN_EXP == -1021,
+              "binary64 required");
+using Wide = unsigned __int128;
+constexpr uint64_t sign = 1ull << 63;
+constexpr uint64_t hidden = 1ull << 52;
+constexpr uint64_t inf = 0x7ff0000000000000ull;
+
+// Magnitude is mantissa * 2^scale. Subnormals use the smallest normal's scale.
+struct Parts {
+  uint64_t mantissa;
+  int scale;
+};
+
+inline Parts unpack(uint64_t magnitude) {
+  if (magnitude >= inf) stop("double RN requires finite operands");
+  const int field = int(magnitude >> 52);
+  return {(magnitude & (hidden - 1)) | (field ? hidden : 0), field ? field - 1075 : -1074};
+}
+
+// Round once, directly at the subnormal spacing if necessary. The exact integer has at most 107 bits.
+inline double pack(uint64_t polarity, Wide value, int scale) {
+  if (!value) return bits<double>(polarity);
+  const uint64_t hi = uint64_t(value >> 64);
+  const int top = hi ? 127 - __builtin_clzll(hi) : 63 - __builtin_clzll(uint64_t(value));
+  int shift = top - 52;
+  if (scale + shift < -1074) shift = -1074 - scale;
+  if (shift >= 128) return bits<double>(polarity);
+
+  Wide kept;
+  if (shift > 0) {
+    kept = value >> shift;
+    const Wide tail = value - (kept << shift);
+    const Wide half = Wide(1) << (shift - 1);
+    if (tail > half || (tail == half && (kept & 1))) ++kept;
+  } else {
+    kept = value << -shift;
+  }
+  if (scale + shift > 971) return bits<double>(polarity | inf);
+  // Including the hidden bit adds one to the biased exponent for normals and propagates a rounding carry.
+  const uint64_t biased = uint64_t(scale + shift + 1074) << 52;
+  return bits<double>(polarity | (biased + uint64_t(kept)));
+}
+}  // namespace emu::double_rn
+
+static inline double __dmul_rn(double a, double b) {
+  using namespace emu::double_rn;
+  const uint64_t x = emu::bits<uint64_t>(a), y = emu::bits<uint64_t>(b);
+  const Parts p = unpack(x & ~sign), q = unpack(y & ~sign);
+  return pack((x ^ y) & sign, Wide(p.mantissa) * q.mantissa, p.scale + q.scale);
+}
+
+static inline double __dadd_rn(double a, double b) {
+  using namespace emu::double_rn;
+  uint64_t x = emu::bits<uint64_t>(a), y = emu::bits<uint64_t>(b);
+  if ((x & ~sign) < (y & ~sign)) std::swap(x, y);
+  const Parts p = unpack(x & ~sign), q = unpack(y & ~sign);
+  if (!p.mantissa) return emu::bits<double>(x & y);  // Only -0 plus -0 gives -0.
+  const int gap = p.scale - q.scale;
+  // Beyond 54 places the smaller term is strictly below even the half-step just below a power of two.
+  if (gap > 54) return emu::bits<double>(x);
+  const Wide big = Wide(p.mantissa) << gap;
+  const Wide sum = ((x ^ y) & sign) ? big - q.mantissa : big + q.mantissa;
+  return pack(sum ? x & sign : 0, sum, q.scale);
+}
+#endif
+
 #ifdef SPARKPLUG_EMU_ENABLE_CLZ
 static inline constexpr uint32_t __clz(uint32_t v) noexcept { return emu::clz(v); }
 #endif
@@ -119,6 +188,15 @@ static inline constexpr uint32_t __clz(uint32_t v) noexcept { return emu::clz(v)
 // The integer's 32 bits as an FP32 value, not its value converted.
 #ifdef SPARKPLUG_EMU_INT_AS_FLOAT
 static inline float __int_as_float(int v) { return emu::bits<float>(v); }
+#endif
+
+#ifdef SPARKPLUG_EMU_LONGLONG_AS_DOUBLE
+static inline double __longlong_as_double(long long v) {
+  static_assert(sizeof(long long) == 8 && sizeof(double) == 8 && FLT_RADIX == 2 &&
+                DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 && DBL_MIN_EXP == -1021,
+                "__longlong_as_double requires 64-bit long long and binary64");
+  return emu::bits<double>(v);
+}
 #endif
 
 // A device ends the kernel here and reports an error; the process stops instead.

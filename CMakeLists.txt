@@ -166,6 +166,12 @@ if(BUILD_TESTING)
   add_abort_test(trap_kernel "the kernel called __trap" k03_primitives)
   add_abort_test(trap_host "the kernel called __trap" k03_primitives)
 
+  add_executable(double_rn tests/double_rn/check.cpp)
+  target_link_libraries(double_rn PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME double_rn_edges COMMAND double_rn edges)
+  add_abort_test(double_rn_inf "double RN requires finite operands" double_rn)
+  add_abort_test(double_rn_nan "double RN requires finite operands" double_rn)
+
   # Callers that are not built like the library.
   function(add_build_test mode diagnostic option)
     set(source "${CMAKE_CURRENT_BINARY_DIR}/${mode}.cpp")
