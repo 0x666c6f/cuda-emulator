@@ -24,6 +24,11 @@ build/quickstart
 [a small kernel](examples/quickstart/block_sum.cu) from its `.cu` file and
 compares every result.
 
+CPU CI adds `-DSPARKPLUG_EMULATOR_FIXTURES=ON` to the first CMake command.
+This enables three more checks on little-endian Linux with glibc, g++ and Python 3.8+
+without a Sparkplug checkout. Run just these checks after building with
+`ctest --test-dir build -L standalone_fixture --output-on-failure`.
+
 ## Use it in a project
 
 Install the package, then build the same example against it:

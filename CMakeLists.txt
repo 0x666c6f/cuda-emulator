@@ -116,4 +116,21 @@ if(BUILD_TESTING)
   if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64") # its base instructions have a fused one; those of x86-64 do not
     add_build_test(fused_sums "the caller is built without -ffp-contract=off" "-O2;-ffp-contract=fast")
   endif()
+
+  option(SPARKPLUG_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
+  if(SPARKPLUG_EMULATOR_FIXTURES)
+    add_executable(layout_prefix tests/layout_prefix/check.cpp)
+    target_link_libraries(layout_prefix PRIVATE sparkplug::cuda_emulator)
+    add_test(NAME layout_prefix COMMAND layout_prefix)
+
+    add_executable(vision_norms tests/vision_norms/launch.cpp)
+    target_link_libraries(vision_norms PRIVATE sparkplug::cuda_emulator)
+    add_test(NAME vision_norms COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/vision_norms/check.py" "$<TARGET_FILE:vision_norms>")
+
+    # The router checker builds its own temporary launcher with g++.
+    add_test(NAME batch_router COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/batch_router/check.py")
+    set_tests_properties(layout_prefix vision_norms batch_router
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+  endif()
 endif()
