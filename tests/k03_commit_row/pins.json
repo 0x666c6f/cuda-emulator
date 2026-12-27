@@ -1,0 +1,43 @@
+{
+  "emulator": {
+    "head": "3027f5c8b3de9acd27ca841453dba552c14bd560",
+    "tree": "91f118a67c1d13b8a8106d91dfe173db791f2cc3",
+    "sha256": {
+      "adapters/sparkplug/cuda_emu.h": "e73c5c12d614493d8881b7180cc3aacf4d3a84e1d013b3dd4a7a30ceb3ea3798",
+      "adapters/sparkplug/runtime.cpp": "cb800b0d2baf8ec00963c7eebd529da4183a69a8f38dd7a2ac0a2512f850f4c5",
+      "emu/api.cpp": "4824f8e41d03b1bb1b4ea81cb66531e8347844c8eab0d27e478f2d4bbf9ae15e",
+      "emu/api.h": "a960c10a6a78599d6c9e5927700fb9e5b953961723dfd0d9a503fbf7473540b0",
+      "emu/arith.h": "0322d5b7e4f4de13a8ea2075f18c1caa1fa30f39ee9dbda696511334d1636aa3",
+      "emu/cuda_builtins.h": "676bd0ada6286889eb1f960b01ca449b176a3e0f421a95a31423ecd774712afa",
+      "emu/cuda_emu.cpp": "2a45d800752a260bd0cffbf23f14a7113d4b06c3b6bff5a678b6403e5a1805fc",
+      "emu/cuda_emu.h": "e4aa7b710f86f3357e70ddfb55b3ade0ad774817b35153f2570ef09467056d71",
+      "emu/fdiv_rn.h": "7ea2d39bea1fe67a24c7d91099be3ec6abc05b527914f0bbfcece347b60509ee",
+      "emu/fsub_rn.h": "24a841b7f329ce079c3626c8b71178a339a93d9f7843758fce72b888eed42ab0",
+      "emu/include/cuda_fp16.h": "908a8804bae201ab18fbe9144e3f80818797b1df9efd7029a1ad134dd80b4ee1",
+      "emu/include/cuda_runtime.h": "c896e2f4cec90b4b342ebb5eb0cbf2c9937590fea036a8353b19577b8182014f",
+      "emu/launch_ex.h": "cfee128adf7139ca5a806651d1c4036fdaaa86d170116929d3f1e28ad6c85d16",
+      "emu/mma_exact.h": "d73a80c1000b63d6e593a4093f97146b0da06fc9d38bfe8980098e853c9ddde9",
+      "emu/mma_s8.h": "efb51cce552aebaf5b8cd0b8f1da9239965ef87a9d5ccf7c07fc52652ad6db93",
+      "emu/mxf4_emu.h": "462acece59c1b8c9cf877eeeed1b910fa845e897c81cbee05e94521015008f59",
+      "emu/ptx_traps.h": "34aea3c96ac803cb52bebac15dd8109448de56ee3ac0ae60ef1126453faa9ce5",
+      "emu/tensor_inputs.h": "396a2a914048c956f7ebec01ff71fc74326377a1c446ffdab7c6fb6a2ac8466d",
+      "tests/k03_int_mma/int_mma.h": "3ef8f1090f87e6b43fa65019802e56230f831a07b62020eb89c6e07da735dc19"
+    }
+  },
+  "consumer": {
+    "head": "daa208b9142bcdd594e85aae89a371ba24d63e94",
+    "tree": "f688c6de6ebe4e64ac78c69d02832eeffecf7f20",
+    "sha256": {
+      "crates/sparkplug-cuda/tests/linear.rs": "8e3ef3afafc1ee793f6ffa9f11afdecb544e7afee982e8c44e9db5eb2b92f444",
+      "crates/sparkplug-cuda/kernels/k03_linear.cu": "7e4b3d789f3a46974a450074d8395391819084ea055fbc9a60ef8f87f5bc5fe6",
+      "crates/sparkplug-cuda/kernels/k03_linear.cuh": "b3883b421774d56895ffa6b07f4bae4e98afae70841450fc930a4cc00bf009ef",
+      "crates/sparkplug-cuda/kernels/common.cuh": "22fdd146aa135dee962c2cdfe379cacf20c04d55fdba7059667ba1324fa003f0",
+      "crates/sparkplug-cuda/kernels/spk_l2hint.cuh": "4a27605c20cb81b43ee5a03ca976e5394c8f9d37631fd6d00c53e0de7b038e35",
+      "crates/sparkplug-cuda/shim/rt_internal.h": "1bebef28480dd95813df0f0f900f471cf3b083b4939f3288a0be85ab7a514c02",
+      "crates/sparkplug-cuda/include/sparkplug_cuda.h": "ac6ec91d2b887ee69f797f466069d254bc1da47886f20b90f378dffd802b575e",
+      "crates/sparkplug-core/src/layouts.rs": "c21d8f499a902f9ad15c0f77db5134dfc5bc51009ea89429da733742dbd07f87",
+      "crates/sparkplug-format/src/formats/int4.rs": "6f5274423eae55454687a7b98591830ac48fd857c0e179f395c1f13388212adc",
+      "crates/sparkplug-format/src/formats/mod.rs": "6ca75f695767a51533176fe996da6fd673d191d9c3351e6e8fbc4f35b0bb2593"
+    }
+  }
+}
