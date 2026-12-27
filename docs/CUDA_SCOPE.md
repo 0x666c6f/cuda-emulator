@@ -184,8 +184,10 @@ A launch stops instead of running unchecked in these cases:
 - `-fsanitize=thread` was given to the linker too. The compiler's own runtime can end the program before the launch.
 - The compiler does not report the accesses of a file, as when a later `-flto` wins over `-fno-lto`. Each file with the options and
   the emulator's headers makes a store of its own at program start, and the check did not see it.
-- One of these stores was not made yet. They are made at constructor priority 101. So launch from `main`, from a global object, or
-  from a constructor with a higher priority number or none. Any earlier launch is refused, also one without a race.
+- One of these stores was not made yet. They are made at constructor priority 101. So launch from `main`, or from a global object or
+  a constructor of the program itself, with a higher priority number or none. Any earlier launch is refused, also one without a
+  race. That includes a launch from a global object or constructor of a shared library that the program is linked with, because
+  they run before the program's own. `main` can call into that library, or open it with `dlopen` instead.
 
 Two kinds of kernel code are not looked for, and a race there can go unseen: code in a shared library, and code in a file that does
 not include the emulator's headers. A file with the options does not link without the library. A checked program linked with `-static`

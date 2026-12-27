@@ -37,11 +37,13 @@ This separate mode runs only the four-row INT4 case (N = 64, K = 6144, plain loa
 It checks the whole source and the four lines at 51–54 before binding the one
 non-saturating signed instruction to `emu/mma_s8.h`. It keeps the checked hint.
 Both calls at 215 and 224 use the original operands. The observer checks all four
-returned integers per lane against constants derived from the input bytes. Uniform
-data cannot distinguish all register permutations. See the separate fragment tests.
+returned integers per lane against constants derived from the input bytes. With
+uniform inputs, swapping A, B or C operands leaves the checked values unchanged.
+Separate reference runs with randomized inputs detected those swaps.
 
-The [shared race check](../../docs/CUDA_SCOPE.md#opt-in-race-check-for-shared-memory)
-must stop at the scale overwrite at 197 after a peer read at 209. The warp barrier
+The bound kernel stops at the scale overwrite at 197 after a peer read at 209
+only when the [opt-in shared race checker](../../docs/CUDA_SCOPE.md#opt-in-race-check-for-shared-memory)
+is enabled. Without it, the bound F32 integer route returns. The warp barrier
 at 199 publishes stores but comes too late to protect the old readers on reuse.
 Neither MMA nor shuffle orders them. The diagnostic requires shared changes and
 unchanged inputs, partial sums and output at abort. Controls remove the barrier,
