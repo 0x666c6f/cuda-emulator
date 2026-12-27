@@ -56,6 +56,11 @@ if(BUILD_TESTING)
   target_link_libraries(api PRIVATE sparkplug::cuda_emulator)
   add_test(NAME api_and_abi COMMAND api)
 
+  add_executable(generator tests/generator/check.cpp)
+  target_link_libraries(generator PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME generator_default COMMAND generator default)
+  add_test(NAME generator_seed COMMAND generator seed)
+
   add_executable(async_groups tests/async_groups/check.cpp)
   target_link_libraries(async_groups PRIVATE sparkplug::cuda_emulator)
   add_test(NAME async_groups COMMAND async_groups)

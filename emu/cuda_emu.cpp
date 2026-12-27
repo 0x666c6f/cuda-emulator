@@ -4,6 +4,8 @@
 namespace emu {
 
 thread_local Block B;
+static thread_local std::vector<std::unique_ptr<Fiber>> fibers;
+static thread_local std::function<void()> kernel;
 
 constexpr size_t kStack = 96u << 10;
 
@@ -18,7 +20,7 @@ constexpr size_t kStack = 96u << 10;
 /* A fiber's stack is reused by the next block: it runs a body, says so, and waits for the next one. */
 static void fiber_main() {
   for (;;) {
-    B.body();
+    kernel();
     if (!B.cur->copies.empty()) stop("a thread ends with a cp.async it never waited for");
     yield(DONE);
   }
@@ -57,7 +59,7 @@ static uint32_t draw(uint32_t n) {
 /* One warp until every lane is at a block barrier or done. */
 static void run_warp(uint32_t w) {
   Fiber* f[32];
-  for (uint32_t i = 0; i < 32; i++) f[i] = B.fibers[w * 32 + i].get();
+  for (uint32_t i = 0; i < 32; i++) f[i] = fibers[w * 32 + i].get();
   for (;;) {
     const uint32_t first = draw(32), step = 2u * draw(16) + 1u;
     for (uint32_t i = 0; i < 32; i++) {
@@ -150,11 +152,11 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   if (smem > 101376u) stop("more shared memory than a block of the device may have");
   if (smem + kGuard > B.sm_cap) stop("the test's shared region is too small");
   BlockOrder blocks(grid);
-  while (B.fibers.size() < threads) B.fibers.emplace_back(new Fiber);
+  while (fibers.size() < threads) fibers.emplace_back(new Fiber);
   B.grid = grid;
   B.dims = dims;
   B.sm_size = smem;
-  B.body = std::move(body);
+  kernel = std::move(body);
   std::vector<uint32_t> order(warps);
   for (uint32_t i = 0; i < warps; i++) order[i] = i;
   uint3 pos{};
@@ -165,7 +167,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
         memset(B.sm, 0xCD, smem);
         memset(B.sm + smem, 0x5A, kGuard);
         for (uint32_t t = 0; t < threads; t++) {
-          Fiber* f = B.fibers[t].get();
+          Fiber* f = fibers[t].get();
           f->tid = {t, 0, 0};
           f->state = RUN;
           f->group = 0;
@@ -174,12 +176,12 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
           for (uint32_t i = warps; i > 1; i--) std::swap(order[i - 1], order[draw(i)]);
           for (uint32_t w : order) run_warp(w);
           uint32_t waiting = 0, done = 0;
-          for (uint32_t t = 0; t < threads; t++) (B.fibers[t]->state == BLOCK ? waiting : done)++;
+          for (uint32_t t = 0; t < threads; t++) (fibers[t]->state == BLOCK ? waiting : done)++;
           if (waiting == 0) break;
           if (done != 0) stop("some threads left the kernel, others wait at a barrier");
           for (uint32_t t = 0; t < threads; t++) {
-            B.cur = B.fibers[t].get();
-            if (B.cur->barrier != B.fibers[0]->barrier) stop("threads of a block are at different barriers");
+            B.cur = fibers[t].get();
+            if (B.cur->barrier != fibers[0]->barrier) stop("threads of a block are at different barriers");
             B.cur->state = RUN;
           }
           B.cur = nullptr;

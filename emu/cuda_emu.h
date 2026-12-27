@@ -126,12 +126,12 @@ struct Fiber {
 };
 
 struct Block {
-  std::vector<std::unique_ptr<Fiber>> fibers;
+  void* unused_fibers[sizeof(std::vector<std::unique_ptr<Fiber>>) / sizeof(void*)] = {}; /* they keep the layout of ABI 2 */
   Fiber* cur = nullptr;
-  jmp_buf scheduler;
-  std::function<void()> body;
+  jmp_buf scheduler = {};
+  void* unused_body[sizeof(std::function<void()>) / sizeof(void*)] = {};
   dim3 grid, dims;
-  uint3 idx;
+  uint3 idx = {};
   uint64_t rng = 0x9E3779B97F4A7C15ull;
   /* The launch's shared memory. */
   uint8_t* sm = nullptr;
@@ -139,6 +139,9 @@ struct Block {
   const uint8_t* weights = nullptr;
   size_t weight_bytes = 0;
 };
+/* A thread's B has these values from the start, and nothing sets them later: with -fno-extern-tls-init a caller's first
+ * use of B runs no initializer, and one that ran at the library's first use would replace a seed set before it. */
+static_assert((Block(), true) && std::is_trivially_destructible<Block>::value, "B must need no code at the start or end of a thread");
 extern thread_local Block B;
 
 /* Where `extern __shared__` arrays of the kernel file live. */
