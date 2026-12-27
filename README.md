@@ -39,13 +39,21 @@ device parity or certification credit. Pushes and pull requests do not start the
 
 To run the four pinned CPU checks in Actions, select
 [Pinned Sparkplug CPU fixtures](.github/workflows/sparkplug-fixtures.yml)
-and choose **Run workflow**. Only this manual job checks out public Sparkplug
+and choose **Run workflow**. This manual job checks out public Sparkplug
 at the commit below. One Arm Linux runner runs `k05_router` (3 minutes),
 `k12_smqa` (7), `k11_extend` (2) and `l1_mma_route` (4) sequentially.
 These are step limits, with 18 minutes total including checkout. Each step
 requires exit 0 and its expected results. K12 includes its built-in fault
 checks. K11 runs extend only, without `--mutate` or `--sanitize`, and L1
 runs without `--falsify`. Push and pull request jobs stay independent.
+
+For the [seeded K14 sampler](tests/k14_seeded/README.md), select
+[Seeded K14 CPU sampler](.github/workflows/k14-seeded.yml) and choose **Run workflow**.
+This separate Arm Linux job checks out the same public Sparkplug commit and
+installs Rust 1.85.1 with rustup. It runs the synthetic fixture once on up to
+two CPUs, including its built-in ordering and fault checks. The fixture has
+five minutes and the whole job has ten. Automatic CI and CTest stay independent
+of both the Sparkplug checkout and Rust.
 
 ### Local runs
 
