@@ -125,6 +125,13 @@ It does not find a missing `spk_pdl_wait`, a missing dependency between streams,
 `__launch_bounds__`, shared memory over 48 KiB without `cudaFuncSetAttribute`, or parameters over the device's size limit.
 [Its check](../tests/launch_ex/README.md) has the details.
 
+## Finite tensor inputs
+
+[tensor_inputs.h](../emu/tensor_inputs.h) provides opt-in finite E4M3 pair
+conversion and a bounds-checked 16-byte load from a caller-supplied allocation.
+[The K12 fixture](../tests/tensor_inputs/README.md) lists the mappings and
+limits. These helpers are outside API 1 and do not redirect inline PTX.
+
 ## Limits of a result
 
 The emulator does not model time, caches, occupancy or the memory order of a device. Equal bytes here show what the
