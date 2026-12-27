@@ -1,4 +1,4 @@
-/* fsub_rn_oracle.cpp — Standalone verification and red-falsifier suite for `emu::sub_rn` / `__fsub_rn`
+/* fsub_rn_oracle.cpp: Standalone verification and red-falsifier suite for `emu::sub_rn` / `__fsub_rn`
  * (`sub.rn.f32`) in the Sparkplug CUDA Functional Emulator.
  *
  * SPDX-License-Identifier: Apache-2.0
@@ -72,9 +72,6 @@ uint32_t mutant_f3_rtz(uint32_t ua, uint32_t ub) {
   return u32_of(emu::result(r));
 }
 
-/* F4: Inline FP subtraction wrapper susceptible to FMA contraction when caller compiles with -ffp-contract=fast. */
-static inline float mutant_f4_inline_fp_sub(float a, float b) { return emu::result(a - b); }
-
 /* F5: 2-bit Guard+Sticky (`<< 2`) alignment mutant (missing Round bit): when cancellation borrows
  * across a binade boundary at `1.0f - (1.5*2^-24 - 2^-47)`, Sticky shifts into Guard and creates
  * a false tie to even (`0x3F7FFFFEu` instead of `0x3F7FFFFFu`). */
@@ -129,44 +126,44 @@ struct ExactVector {
 std::vector<uint32_t> build_boundary_corpus() {
   std::vector<uint32_t> v = {
       0x00000000u, 0x80000000u, /* +0, -0 */
-      0x00000001u, 0x80000001u, /* ±FLT_TRUE_MIN (2^-149) */
+      0x00000001u, 0x80000001u, /* +-FLT_TRUE_MIN (2^-149) */
       0x00000002u, 0x80000002u,
       0x00000003u, 0x80000003u,
       0x003FFFFFu, 0x803FFFFFu,
       0x00400000u, 0x80400000u,
       0x007FFFFEu, 0x807FFFFEu,
-      0x007FFFFFu, 0x807FFFFFu, /* ±max subnormal */
-      0x00800000u, 0x80800000u, /* ±FLT_MIN (2^-126) */
+      0x007FFFFFu, 0x807FFFFFu, /* +-max subnormal */
+      0x00800000u, 0x80800000u, /* +-FLT_MIN (2^-126) */
       0x00800001u, 0x80800001u,
       0x00FFFFFFu, 0x80FFFFFFu,
       0x01000000u, 0x81000000u,
-      0x33000000u, 0xB3000000u, /* ±2^-25 */
+      0x33000000u, 0xB3000000u, /* +-2^-25 */
       0x337FFFFFu, 0xB37FFFFFu,
-      0x33800000u, 0xB3800000u, /* ±2^-24 */
+      0x33800000u, 0xB3800000u, /* +-2^-24 */
       0x33BFFFFFu, 0xB3BFFFFFu, /* borrow-sticky boundary */
-      0x33C00000u, 0xB3C00000u, /* ±1.5 * 2^-24 */
-      0x34000000u, 0xB4000000u, /* ±2^-23 */
+      0x33C00000u, 0xB3C00000u, /* +-1.5 * 2^-24 */
+      0x34000000u, 0xB4000000u, /* +-2^-23 */
       0x34400000u, 0xB4400000u,
       0x3EFFFFFFu, 0xBEFFFFFFu,
-      0x3F000000u, 0xBF000000u, /* ±0.5 */
+      0x3F000000u, 0xBF000000u, /* +-0.5 */
       0x3F7FFFFEu, 0xBF7FFFFEu,
-      0x3F7FFFFFu, 0xBF7FFFFFu, /* ±(1 - 2^-24) */
-      0x3F800000u, 0xBF800000u, /* ±1.0 */
-      0x3F800001u, 0xBF800001u, /* ±(1 + 2^-23) */
+      0x3F7FFFFFu, 0xBF7FFFFFu, /* +-(1 - 2^-24) */
+      0x3F800000u, 0xBF800000u, /* +-1.0 */
+      0x3F800001u, 0xBF800001u, /* +-(1 + 2^-23) */
       0x3F800002u, 0xBF800002u,
       0x3F801000u, 0x3F802000u, /* contraction operands */
       0x4053FFFFu, 0x40540000u, /* K14 rel_logit boundary */
       0x72FFFFFFu, 0xF2FFFFFFu,
-      0x73000000u, 0xF3000000u, /* ±2^103 (0.5 ULP of FLT_MAX) */
+      0x73000000u, 0xF3000000u, /* +-2^103 (0.5 ULP of FLT_MAX) */
       0x73000001u, 0xF3000001u,
       0x7F7FFFFEu, 0xFF7FFFFEu,
-      0x7F7FFFFFu, 0xFF7FFFFFu, /* ±FLT_MAX */
-      0x7F800000u, 0xFF800000u, /* ±inf */
-      0x7F800001u, 0xFF800001u, /* ±sNaN (min payload) */
-      0x7FBFFFFFu, 0xFFBFFFFFu, /* ±sNaN (max payload) */
-      0x7FC00000u, 0xFFC00000u, /* ±default qNaN */
-      0x7FC01234u, 0xFFC01234u, /* ±payload qNaN */
-      0x7FFFFFFFu, 0xFFFFFFFFu, /* ±all-ones qNaN */
+      0x7F7FFFFFu, 0xFF7FFFFFu, /* +-FLT_MAX */
+      0x7F800000u, 0xFF800000u, /* +-inf */
+      0x7F800001u, 0xFF800001u, /* +-sNaN (min payload) */
+      0x7FBFFFFFu, 0xFFBFFFFFu, /* +-sNaN (max payload) */
+      0x7FC00000u, 0xFFC00000u, /* +-default qNaN */
+      0x7FC01234u, 0xFFC01234u, /* +-payload qNaN */
+      0x7FFFFFFFu, 0xFFFFFFFFu, /* +-all-ones qNaN */
   };
   uint64_t s = 0xD1B54A32D192ED03ull;
   while (v.size() < 512u) {
@@ -180,8 +177,10 @@ __attribute__((noinline)) uint32_t eval_uncontracted_fsub(float v, float corr) {
   return u32_of(__fsub_rn(v * v, corr));
 }
 
+/* F4: Keep `v * v - corr` in a single expression so both GCC and Clang contract it into hardware FMA
+ * when target FMA contraction is enabled. */
 __attribute__((noinline)) uint32_t eval_mutant_f4_inline(float v, float corr) {
-  return u32_of(mutant_f4_inline_fp_sub(v * v, corr));
+  return u32_of(emu::result(v * v - corr));
 }
 
 }  // namespace
@@ -189,6 +188,7 @@ __attribute__((noinline)) uint32_t eval_mutant_f4_inline(float v, float corr) {
 int main(int argc, char** argv) {
   const std::string mode = (argc >= 2) ? argv[1] : "standard";
   const std::string json_out = (argc >= 3) ? argv[2] : "";
+  require(mode == "standard" || mode == "fast_contract" || mode == "fast_contract_no_target_fma", "unknown mode");
 
   std::fesetround(FE_TONEAREST);
 
@@ -274,7 +274,8 @@ int main(int argc, char** argv) {
   }
   std::fesetround(FE_TONEAREST);
 
-  /* 4. Unintended FMA contraction barrier check (even when compiled with -O3 -ffp-contract=fast). */
+  /* 4. Unintended FMA contraction barrier check: uncontracted __fsub_rn assertion is unconditional;
+   * only the F4 single-expression contraction expectation is gated on target FMA availability. */
   volatile float cv_vol = 1.0f + 0x1p-12f;
   volatile float cc_vol = 1.0f + 0x1p-11f;
   const float cv = cv_vol;
@@ -282,10 +283,15 @@ int main(int argc, char** argv) {
   const uint32_t uncontracted_bits = eval_uncontracted_fsub(cv, cc);
   require(uncontracted_bits == 0x00000000u, "__fsub_rn contracted v*v - corr into FMA");
   const uint32_t mutant_f4_bits = eval_mutant_f4_inline(cv, cc);
+  const char* f4_status = "not-applicable-contract-off";
   if (mode == "fast_contract") {
-    /* Under -O3 -ffp-contract=fast, mutant_f4_inline_fp_sub fuses v*v - cc into fmsub -> 0x33800000 (2^-24),
-     * proving our integer-bit __fsub_rn prevented real hardware FMA contraction! */
-    require(mutant_f4_bits == 0x33800000u, "expected mutant_f4_inline_fp_sub to contract under -ffp-contract=fast");
+    require(mutant_f4_bits == 0x33800000u, "expected single-expression v*v - corr to contract when target has FMA");
+    f4_status = "caught-target-FMA";
+  } else if (mode == "fast_contract_no_target_fma") {
+    require(mutant_f4_bits == 0x00000000u, "unexpected contraction when target reported no FMA");
+    f4_status = "skipped-no-target-FMA";
+  } else {
+    require(mutant_f4_bits == 0x00000000u, "unexpected contraction under -ffp-contract=off");
   }
 
   /* 5. Verify all 5 bit-level planted falsifiers (F1, F2, F3, F5, F6) with exact predicted first mismatches. */
@@ -324,6 +330,7 @@ int main(int argc, char** argv) {
     std::fprintf(fp, "  \"fiber_lanes_checked\": 64,\n");
     std::fprintf(fp, "  \"uncontracted_fsub_bits\": \"%08x\",\n", uncontracted_bits);
     std::fprintf(fp, "  \"mutant_f4_inline_bits\": \"%08x\",\n", mutant_f4_bits);
+    std::fprintf(fp, "  \"f4_status\": \"%s\",\n", f4_status);
     std::fprintf(fp, "  \"falsifiers\": {\n");
     std::fprintf(fp, "    \"F1_neg_zero_cancel\": {\"ua\":\"3f800000\",\"ub\":\"3f800000\",\"expected\":\"00000000\",\"got\":\"%08x\"},\n", f1_got);
     std::fprintf(fp, "    \"F2_subnormal_ftz\": {\"ua\":\"00800000\",\"ub\":\"00000001\",\"expected\":\"007fffff\",\"got\":\"%08x\"},\n", f2_got);
@@ -334,8 +341,9 @@ int main(int argc, char** argv) {
     std::fclose(fp);
   }
 
-  std::printf("PASS fsub_rn_oracle (%s): %zu exact + %llu cartesian pairs\n",
+  std::printf("PASS fsub_rn_oracle (%s, f4=%s): %zu exact + %llu cartesian pairs\n",
               mode.c_str(),
+              f4_status,
               sizeof(exact_cases) / sizeof(exact_cases[0]),
               (unsigned long long)pairs_checked);
   return 0;

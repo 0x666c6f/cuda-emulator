@@ -1,14 +1,18 @@
-/* fsub_rn.h — Exact-once IEEE-754 binary32 round-to-nearest-even subtraction (`sub.rn.f32` / `__fsub_rn`)
+/* fsub_rn.h: Exact-once IEEE-754 binary32 round-to-nearest-even subtraction (`sub.rn.f32` / `__fsub_rn`)
  * for the Sparkplug CUDA Functional Emulator.
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Pure integer bit-level implementation:
+ * Pure integer bit-level implementation and scope boundaries:
  *   - Preserves subnormal inputs and gradual underflow (PTX `sub.rn.f32` without `.ftz`).
- *   - Canonicalizes any quiet or signaling NaN operand, and `(±inf) - (±inf)` of equal sign, to `emu::kNan` (`0x7FFFFFFFu`).
+ *   - Canonicalizes any quiet or signaling NaN operand, and `(+-inf) - (+-inf)` of equal sign, to `emu::kNan` (`0x7FFFFFFFu`).
  *   - Preserves IEEE-754 RNE signed-zero rules (`(-0.0f) - (+0.0f) == -0.0f`; all other zero/equal cancellations `+0.0f`).
- *   - Uses 64-bit integer significand alignment (32 guard/round/sticky bits), making it immune to host FPU
- *     rounding modes (`fesetround`), host FTZ/DAZ state, and unintended FMA contraction even under `-ffp-contract=fast`.
+ *   - Protects the subtraction step and call boundary for already-evaluated binary32 `float` operands (`a`, `b`):
+ *     64-bit integer significand alignment (32 guard/round/sticky bits) keeps the subtraction step itself round-to-nearest-even
+ *     regardless of host `fesetround` rounding modes or host FTZ/DAZ state, and prevents FMA contraction across `__fsub_rn`.
+ *   - Caller operand expressions evaluated before entry (such as plain `a * b` instead of `emu::mul_rn` / `__fmul_rn`) can
+ *     still follow the caller's host rounding mode, host FTZ/DAZ state, and compiler contraction flags.
+ *   - Assumes IEEE-754 binary32 `float`, `FLT_EVAL_METHOD == 0` (checked in `emu/arith.h`), and no `-ffast-math`.
  */
 #ifndef SPARKPLUG_EMU_FSUB_RN_H
 #define SPARKPLUG_EMU_FSUB_RN_H
