@@ -24,11 +24,19 @@ The driver checks the SHA-256 of eight Sparkplug files, as they are at
   a pitched copy, and that `SPARKPLUG_EMU_BLOCK_ORDER` reaches the launch. An error
   must come back through `SPK_CUDA`. A build without the opt-in must keep the
   default behavior. Every refusal must stop the process with its own message.
+  It also runs the `link` check below with Sparkplug's own launcher.
 - `s2` runs `spk_rt_s2_pack` and its two kernels from `k08_s2.cu` unchanged. It
   compares the status, statistics, image and all records with the scalar fixture in
   [tests/atomic_max](../atomic_max/README.md). The cases are 1,674 and 1,675 far rows,
   with and without installation, in three block orders. It also checks two error
   returns, two wrong streams and five faults in a private copy of the launcher.
+
+`python3 -IB tests/s2_stream/check.py link` needs no Sparkplug checkout. A second
+object with unchecked launches of the same kernel type must not change the checked
+ones, nor they it, in both link orders at `-O0` and `-O2`. A small
+[stand-in](stand_in/common.cuh) replaces Sparkplug's header. CTest runs this check
+as `launch_link_order` with `-DSPARKPLUG_EMULATOR_FIXTURES=ON`, as CPU CI does.
+The other two modes are run by hand.
 
 Refused: the side stream, a null or foreign stream, any launch attribute, a
 second runtime on a thread, calls from inside a kernel, other copy kinds,

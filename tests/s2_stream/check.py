@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The adapter's opt-in synchronous stream: python3 -IB check.py interface|s2 SPARKPLUG_ROOT NEW_BUILD_DIRECTORY"""
+"""The adapter's opt-in synchronous stream: python3 -IB check.py interface|s2 SPARKPLUG_ROOT NEW_BUILD_DIRECTORY
+Its launches beside unchecked ones, without Sparkplug: python3 -IB check.py link"""
 from hashlib import sha256
 import importlib.util
 import os
@@ -9,6 +10,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 EMU = HERE.parents[1]
@@ -70,6 +72,24 @@ def refuses(result, reason, what):
     print("refused", what)
 
 
+def link_orders(directory, *extra, **units):
+    """Two objects launch one kernel type, one of them unchecked. Without inlining, the linker sees both launches."""
+    units.update(core=EMU / "emu/cuda_emu.cpp", linked=HERE / "linked.cpp", plain=HERE / "plain.cpp")
+    for level in ("-O0", "-O2"):
+        for name, source in units.items():
+            subprocess.run(FLAGS + [*extra, level, "-c", str(source), "-o", name + ".o"], cwd=directory, check=True)
+        for first, second in (("plain", "linked"), ("linked", "plain")):
+            what = f"{level} {first} first"
+            rest = [name + ".o" for name in units if name not in (first, second)]
+            subprocess.run(["g++", first + ".o", second + ".o", *rest, "-o", "linked"], cwd=directory, check=True)
+            got = passes(run(directory, "linked", "values"), what)
+            if got != b"calls 128 busy 1\n":
+                sys.exit(f"{what}: the checked launch was not used: {got!r}")
+            print(what, got.decode().strip())
+            for mode in ("side_lane", "launch_other_stream", "early_read"):
+                refuses(run(directory, "linked", mode), REFUSED[mode], f"{what} {mode}")
+
+
 def interface(directory):
     build(directory, "interface.cpp", "interface")
     build(directory, "interface.cpp", "default", "-DDEFAULT_ADAPTER")
@@ -90,6 +110,7 @@ def interface(directory):
     if early.returncode == 0 or b"its launches would not check the stream" not in early.stderr:
         sys.exit("launch_ex.h before the adapter was not refused")
     print("refused launch_ex.h before the adapter")
+    link_orders(directory, runtime=EMU / "adapters/sparkplug/runtime.cpp")
 
 
 def s2(directory):
@@ -156,13 +177,18 @@ def s2(directory):
 
 
 def main():
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    if sys.argv[1:] == ["link"]:
+        with tempfile.TemporaryDirectory() as directory:
+            link_orders(directory, "-I" + str(HERE / "stand_in"))
+        print("PASS link")
+        return
     if len(sys.argv) != 4 or sys.argv[1] not in ("interface", "s2"):
         sys.exit(__doc__)
     if sys.byteorder != "little":
         sys.exit("requires little endian")
     root, directory = (Path(p).resolve() for p in sys.argv[2:])
     directory.mkdir()
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     for name, digest in PINS.items():
         raw = (root / "crates/sparkplug-cuda" / name).read_bytes()
         if sha256(raw).hexdigest() != digest:

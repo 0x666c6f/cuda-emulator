@@ -247,7 +247,10 @@ if(BUILD_TESTING)
 
     # The router checker builds its own temporary launcher with g++.
     add_test(NAME batch_router COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/batch_router/check.py")
-    set_tests_properties(layout_prefix vision_norms batch_router
+
+    # So does this one, at -O0 and -O2. It tests a header outside the core, which no target here uses.
+    add_test(NAME launch_link_order COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/s2_stream/check.py" link)
+    set_tests_properties(layout_prefix vision_norms batch_router launch_link_order
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
   endif()
 endif()
