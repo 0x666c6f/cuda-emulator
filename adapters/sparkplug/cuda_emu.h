@@ -1,7 +1,7 @@
 #ifndef SPARKPLUG_CUDA_SIM_SPARKPLUG_ADAPTER_H
 #define SPARKPLUG_CUDA_SIM_SPARKPLUG_ADAPTER_H
 
-/* API 1. Compile the consumer header before substituting the launch and device builtins. */
+/* API 2. Compile the consumer header before substituting the launch and device builtins. */
 #include "../../emu/ptx_traps.h"
 
 #define fmaf __fmaf_rn /* the same instruction to nvcc, and whatever the C library has here */
@@ -22,6 +22,15 @@ SpkRt* runtime(int sms);
 }  // namespace emu
 
 /* common.cuh defines these as PTX; every call below this line is the emulated one. */
+namespace emu {
+/* The public packing helpers put the first argument in the low half. pack_bf16
+ * uses the scalar conversion for a NaN in either lane, retaining its payload.
+ * Leave raw pack_bf16_finite and the approximate math instructions trapped. */
+inline uint32_t pack_half_pair(float lo, float hi) { return f32_to_f16(lo) | ((uint32_t)f32_to_f16(hi) << 16); }
+inline uint32_t pack_bfloat_pair(float lo, float hi) { return f32_to_bf16(lo) | ((uint32_t)f32_to_bf16(hi) << 16); }
+}  // namespace emu
+#define pack_f16 emu::pack_half_pair
+#define pack_bf16 emu::pack_bfloat_pair
 #define cp_async16(dst, src) emu::copy_async((dst), (src), 16u)
 #define cp_async4(dst, src) emu::copy_async((dst), (src), 4u)
 #define cp_commit emu::copies_commit

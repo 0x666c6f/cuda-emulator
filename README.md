@@ -69,9 +69,10 @@ emulator. The repository also has a checker for a consumer's
 [proof manifest](docs/PROOF_MANIFEST.md), which is not installed. It compares records and
 signatures, and runs no kernel.
 
-## Sparkplug adapter API 1
+## Sparkplug adapter API 2
 
-This revision supports the Sparkplug hosttest at the commit in
+This revision supports the Sparkplug hosttest at commit
+`6221cc9f16ab75aa72327659076576cb4212065e`, the one in
 [adapters/sparkplug/source.commit](adapters/sparkplug/source.commit).
 Sparkplug owns the K03, K11 and P1 hosttest entry points, their actual `.cu`
 and `.cuh` sources, and the Rust fixtures and scalar reference. The adapter

@@ -1,6 +1,11 @@
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "cuda_builtins.h"
 #include "cuda_fp16.h"
@@ -86,6 +91,46 @@ void tensor() {
   });
 }
 
+/* The process ends at a bad row, so each one has a process of its own. */
+void bad_row(uint32_t thread, uint32_t word, uint64_t seed) {
+  int ends[2];
+  check(pipe(ends) == 0, "no pipe");
+  const pid_t child = fork();
+  check(child >= 0, "no child process");
+  if (child == 0) {
+    dup2(ends[1], STDERR_FILENO);
+    close(ends[0]);
+    close(ends[1]);
+    emu::B.rng = seed;
+    emu::run_grid(1, 64, 64 * 16, [=] {
+      uint32_t registers[4];
+      emu::ldmatrix_x4(registers, &shared_words[threadIdx.x == thread ? word : 4 * threadIdx.x]);
+    });
+    _exit(0);
+  }
+  close(ends[1]);
+  std::string output;
+  char part[256];
+  for (ssize_t n; (n = read(ends[0], part, sizeof part)) > 0;) output.append(part, n);
+  close(ends[0]);
+  int status = 0;
+  check(waitpid(child, &status, 0) == child, "the child process was lost");
+  check(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, "ldmatrix took a bad row");
+  char lane[64];
+  std::snprintf(lane, sizeof lane, "thread %u, warp %u, lane %u)", thread, thread / 32, thread % 32);
+  check(output.find("cuda_emu: ldmatrix: a row is outside shared memory or not aligned (") != std::string::npos &&
+            output.find(lane) != std::string::npos,
+        "ldmatrix did not name the lane of the bad row");
+}
+
+void bad_rows() {
+  for (uint64_t seed : {1ull, 2ull, 0x9E3779B97F4A7C15ull})
+    for (uint32_t thread : {0u, 13u, 45u}) {
+      bad_row(thread, 4 * thread + 1, seed);  // not aligned
+      bad_row(thread, 64 * 4, seed);          // past the block's shared memory
+    }
+}
+
 void expect_rejection(const char* mode) {
   emu::run_grid(1, 64, 32 * sizeof(uint32_t), [mode] {
     if (std::strcmp(mode, "partial_barrier") == 0 && threadIdx.x < 32) __syncthreads();
@@ -108,6 +153,9 @@ int main(int argc, char** argv) {
   emu::shared_region(shared_words, sizeof shared_words);
   if (std::strcmp(mode, "scalar") == 0) scalar();
   else if (std::strcmp(mode, "grid") == 0) grid();
-  else if (std::strcmp(mode, "tensor") == 0) tensor();
+  else if (std::strcmp(mode, "tensor") == 0) {
+    tensor();
+    bad_rows();
+  }
   else expect_rejection(mode);
 }
