@@ -2,7 +2,7 @@
 """Sparkplug's unchanged K10 (gdp_prefill) on the CPU against an independent scalar oracle, for the windows and
 geometries whose kernels use no approximate instruction. The others must stop and give no number.
 
-    python3 tests/k10_prefill/check.py SPARKPLUG_GIT_REPOSITORY
+    python3 tests/k10_prefill/check.py SPARKPLUG_GIT_REPOSITORY [--prefetch-only]
 
 Exit 0: all cases match, all refusals refuse, the fused kernel stops, and all faults are found. Exit 1: anything else."""
 
@@ -480,8 +480,40 @@ def controls(case, want, got):
     }
 
 
+def prefetch_probe(crate, out, objects):
+    # The PTX trap macros cannot evaluate GNU asm operands. Bind only the exact
+    # statement in this pinned temporary copy, leaving common.cuh untouched.
+    path = crate / K
+    original = path.read_bytes()
+    text = original.decode()
+    need(text.count(PREFETCH) == 1 and text.splitlines()[585].strip() == PREFETCH, "exact K10 L2 hint and operand")
+    replacement = "(k == 3u ? record_range : u_range).hint(line);"
+    staged = text.replace(PREFETCH, replacement).encode()
+    binary = out / "checked"
+    path.write_bytes(staged)
+    try:
+        built = compile_in(crate, HERE / "launch.cpp", binary, ["-DCHECK_PREFETCH_L2", *objects])
+        need(built.returncode == 0, f"checked K10 staged SHA-256 {hashlib.sha256(staged).hexdigest()}", built.stderr)
+    finally:
+        path.write_bytes(original)
+    empty = subprocess.run([binary], input=struct.pack("<I", 1) + fused().encode(), capture_output=True, timeout=300,
+                           env={**os.environ, "K10_TEST_EMPTY_RANGES": "1"})
+    need(empty.returncode == -signal.SIGABRT and not empty.stdout and
+         empty.stderr.startswith(b"cuda_emu: prefetch.global.L2: outside the bound global buffer "),
+         "empty ranges stop at the hint, rejecting a skipped prefetch", str(empty.stderr))
+    expected = 'PTX "rcp.approx.ftz.f32 %0, %1;" : "=f"(r) : "f"(y)'
+    for seed in SEEDS:
+        case = fused()
+        case.seed = seed
+        _, wrong = play(binary, case)
+        need(wrong and re.fullmatch(rf"exit {-signal.SIGABRT} cuda_emu: {re.escape(expected)} "
+                                    r"\(block 0\.0\.0, thread \d+, warp [4-7], lane \d+\)", wrong),
+             f"checked prefetch, no output, seed {seed}: {expected}", wrong)
+
+
 def main():
-    if len(sys.argv) != 2:
+    focused = sys.argv[2:] == ["--prefetch-only"]
+    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and focused):
         sys.exit(__doc__)
     with tempfile.TemporaryDirectory(prefix="k10-prefill-") as temp:
         out = Path(temp)
@@ -495,6 +527,13 @@ def main():
         program = out / "k10"
         built = compile_in(crate, HERE / "launch.cpp", program, objects)
         need(built.returncode == 0, "the unchanged K10 builds and links", built.stderr)
+
+        prefetch_probe(crate, out, objects)
+        if focused:
+            _, wrong = play(program, fused())
+            need(wrong and re.fullmatch(rf"exit {-signal.SIGABRT} cuda_emu: {TRAP} \(block .*\)", wrong),
+                 "default raw PTX still traps without output", wrong)
+            return
 
         table = cases()
         expected = [c.expected() for c in table]

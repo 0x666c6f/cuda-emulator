@@ -73,6 +73,8 @@ The local runner accepts these selections. No fixture runs by default.
 - Column storage: `k08_storage` (always in ascending block order; any other
   `--block-order` is refused).
 - Attention: `k09_gdp` (includes its fault builds), `k10_prefill`, `k11_extend`, `k12_smqa`.
+- [`p11_decode`](tests/p11_decode/README.md) compares K10 prefill with single-row K09 decode
+  and an independent CPU reference. It includes four faults and skips the fused K10 path.
 - Arithmetic: `in_range` (two helpers that K10 uses; no kernel runs).
 - Head and sampling: `k13_head_post` (three stub launchers), `k13_screen_rows`,
   `k13_l1_route`, `k14_weights`, `k14_verify`, `l1_route`, `l1_mma_route` (sets its own three block

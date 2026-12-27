@@ -44,7 +44,7 @@ VOFF, RECORD = 4 + NH * DK, 4 + NH * (DK + DV) + DK
 CASES = [(16, 48, 1), (17, 63, 1), (31, 7, 0), (70, 1000001, 0), (70, 15, 1), (40, 33, 0), (33, 0, 1)]  # rows, start, ring_out
 PASSES = 15, 2, 13, 1  # the rows of the short passes, over and over
 ONE, TWO = "k_gdp_prep k_gdp_scan ", "k_gdp_gates k_gdp_prep_rows k_gdp_scan "
-STATE_REL, READS_REL = 1e-4, 1e-5  # the consumer's bounds against its reference
+STATE_REL, READS_REL = 1e-4, 1e-5  # fixture thresholds against expected.cpp, separate from P-11 equality
 # In the last case each head's state decays to nothing. Under FP32's normal range a row may round it by half a step of 2^-149:
 # with the case's own decays, never more than 2.5 steps in all, the oracle's own rounding included.
 TINY = 2.5 * 2.0 ** -149
@@ -62,15 +62,22 @@ FAULTS = {
 }
 
 
-def rel(got, want):
+def rel(got, want, *, allowance=0.0):
     """The L2 norm of the difference over that of the FP32 numbers wanted."""
     d2 = w2 = 0.0
     for g, w in zip(array("f", got), array("f", want), strict=True):
         if not (isfinite(g) and isfinite(w)):
             return float("inf")
-        d2 += (g - w) ** 2 if abs(g - w) > TINY else 0.0
+        d2 += (g - w) ** 2 if abs(g - w) > allowance else 0.0
         w2 += w * w
     return sqrt(d2 / w2) if w2 else 0.0 if d2 == 0 else float("inf")
+
+
+def final_state(case, got, want, frozen):
+    raw = rel(got, want)
+    if case == 6 and frozen:
+        return raw, rel(got, want, allowance=TINY)
+    return raw, raw
 
 
 def steps_apart(got, want):
@@ -244,7 +251,10 @@ def main():
             need(not differ(short, k), f"{title}: passes of 15, 2, 13 and 1 rows leave K09's bits", differ(short, k))
             need((k["checkpoint"] is not None) == (case.grid < case.rows), f"{title}: a checkpoint only if the pass reaches the grid")
             want = lambda name: (numbers / f"{i}-{name}").read_bytes()
-            far = rel(k["state"][:STATE], want("S")), rel(k["reads"], want("reads")), steps_apart(k["out"], want("out"))
+            frozen = digests["answers"].hexdigest() == FROZEN["answers"]
+            raw, tested = final_state(i, k["state"][:STATE], want("S"), frozen)
+            print(f"{title}: final state relative L2 raw={raw:.17g} tested={tested:.17g}", flush=True)
+            far = tested, rel(k["reads"], want("reads")), steps_apart(k["out"], want("out"))
             exact = k["state"][STATE:] == want("window")
             if k["checkpoint"]:
                 far = max(far[0], rel(k["checkpoint"][:STATE], want("grid-S"))), *far[1:]

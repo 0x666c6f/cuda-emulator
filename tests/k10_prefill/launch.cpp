@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // Sparkplug's unchanged k10_prefill.cu on the CPU: cases on stdin, the kernels each one launched and what it left in memory
 // on stdout. It computes and judges nothing: check.py has the inputs, the expected results and the format.
+#ifdef CHECK_PREFETCH_L2
+#include "prefetch_l2.h"
+#include "ptx_traps.h"
+// Keep trapping plain asm, but report the exact statement from common.cuh.
+#undef asm
+#define asm(...) emu::stop("PTX " #__VA_ARGS__)
+namespace {
+emu::PrefetchRange u_range, record_range;
+}
+#endif
 #include "cuda_emu.h"
 #include "fsub_rn.h"
 #define __align__(n) __attribute__((aligned(n)))
@@ -78,6 +88,11 @@ void one() {
   rt->stream = (cudaStream_t)&stream; rt->err[0] = 0;
   emu::B.rng = seed;
   route.clear();
+#ifdef CHECK_PREFETCH_L2
+  u_range = {b[U].at, b[U].size};
+  record_range = {b[RECORDS].at, b[RECORDS].size};
+  if (getenv("K10_TEST_EMPTY_RANGES")) u_range.bytes = record_range.bytes = 0;
+#endif
   const SpkStatus status = spk_k_gdp_prefill(rt, &a);
 
   bool kept = !memcmp(&slot, &before, sizeof slot);

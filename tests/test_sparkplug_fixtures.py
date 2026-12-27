@@ -67,7 +67,7 @@ class Fixtures(unittest.TestCase):
 
     def test_registry(self):
         names = set("""k05_router k06_batch k06_line k09_gdp k13_head_post
-                       k04_e4m3 k06_reduce k06_reduce_fma k07_ring k10_prefill k12_smqa
+                       k04_e4m3 k06_reduce k06_reduce_fma k07_ring k10_prefill p11_decode k12_smqa
                        k13_screen_rows k13_l1_route k14_weights k14_verify l1_route
                        k08_storage in_range k11_extend l1_mma_route""".split())
         self.assertEqual(set(runner.FIXTURES), names)
@@ -117,6 +117,44 @@ class Fixtures(unittest.TestCase):
             for i, line in enumerate(lines):
                 with self.subTest(name=name, line=line), self.assertRaises(RuntimeError):
                     runner.validate(name, 0, text.replace(line, lines[i - 1]))
+
+    def test_p11_decode(self):
+        spec = runner.FIXTURES["p11_decode"]
+        self.assertTrue(spec.git)
+        self.assertEqual(len(spec.expected), 7)
+        lines = [f"ok {kind} {'a' * 64} as frozen" for kind in ("inputs", "answers")]
+        lines += ["ok 6 pinned files, unchanged"] * 2
+        lines += ["ok one place for the fault " + name for name in ("early", "swapped", "unfused", "shared")]
+        lines += ["ok builds: " + name for name in ("good k10", "good k09", "early k10", "swapped k10",
+                                                    "unfused k10", "shared k10", "shared k09")]
+        for case in spec.expected:
+            lines += [f"ok case {case}: {check}" for check in (
+                "one pass leaves K09's bits", "passes of 15, 2, 13 and 1 rows leave K09's bits",
+                "a checkpoint only if the pass reaches the grid")]
+            distances = "raw=0.007393513534694667 tested=0" if case == spec.expected[-1] else "raw=1e-07 tested=1e-07"
+            lines.append(f"case {case}: final state relative L2 {distances}")
+            lines.append(f"ok case {case}: the oracle's states to 1.0e-07, reads to 1.0e-07, "
+                         "outputs to 1 BF16 step, conv windows exactly")
+        lines += ["ok early: only the checkpoint's state differs, and is that of the row before",
+                  "ok swapped: in case 1 only the checkpoint's conv window differs",
+                  "ok swapped: case 0 cannot find it", "ok unfused: other bits than K09's, and too close to the oracle",
+                  "ok shared: K10 and K09 agree to the bit, and only the oracle finds it",
+                  "K10 against K09, synthetic, on the CPU. The fused kernel does not run. "
+                  "No device parity and no production coverage."]
+        text = "\n".join(lines)
+        runner.validate("p11_decode", 0, text)
+        metric = next(line for line in lines if "final state relative L2" in line)
+        for bad in (metric.replace("case 0", "case 1"), metric.replace("tested=1e-07", "tested=nan"),
+                    metric + "\n" + metric):
+            with self.subTest(metric=bad), self.assertRaises(RuntimeError):
+                runner.validate("p11_decode", 0, text.replace(metric, bad))
+        for i in range(len(lines)):
+            with self.subTest(missing=i), self.assertRaises(RuntimeError):
+                runner.validate("p11_decode", 0, "\n".join(lines[:i] + lines[i + 1:]))
+        for code, output in [(1, text), (0, text * 2), (0, text.replace("one pass leaves", "FAIL")),
+                             (0, text.replace("shared:", "early:")), (0, text.replace("1 BF16", "2 BF16"))]:
+            with self.assertRaises(RuntimeError):
+                runner.validate("p11_decode", code, output)
 
     def test_link_gate(self):
         lines = [

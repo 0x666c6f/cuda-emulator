@@ -27,14 +27,16 @@ Exit 0: everything below behaves as described. Exit 1: anything else.
 
 `k_gdp_prep_scan` needs three things, in this order:
 
-1. `prefetch.global.L2`, written in the kernel itself. It is a hint, but the emulator stops at any PTX.
+1. `prefetch.global.L2`, a raw hint that traps by default. The opt-in fixture checks its address and continues.
 2. `rcp.approx.ftz.f32`, in `rcp_in_range`, for SiLU and for the inverse norm.
 3. `rsqrt.approx.ftz.f32`, in `sqrt_in_range`, for the inverse norm.
 
-`ex2.approx` is not among them: only `clamp_tanh` in `common.cuh` uses it, and K10 does not call that. Nothing here replaces or
-approximates any of these. Copies in which each statement stops by name show the order. To reach the next statement a copy drops
-the prefetch or calls the plain function the kernel has for values out of range. Every copy still stops with no output, and the
-one with nothing left to stop at is neither built nor run.
+`ex2.approx` is not among them: only `clamp_tanh` in `common.cuh` uses it, and K10 does not call that. For the focused probe run
+`python3 tests/k10_prefill/check.py SPARKPLUG_GIT_REPOSITORY --prefetch-only`. In a temporary copy it binds only the
+exact volatile L2 statement with its single `"l"(line)` input to a check against the actual U or records buffer.
+No data is loaded or stored by the hint. The original reciprocal in `common.cuh` must abort with its exact statement
+and no output under three lane seeds. The default build still traps raw PTX. Separate diagnostic copies in the full
+test name the first stop and bypass earlier sites to locate later ones. No approximate instruction bits are predicted.
 
 `launch.cpp` defines two names the core lacks, `__popcll` (the number of set bits) and `make_float4` (four floats as a value).
 Neither has a choice in its result.
