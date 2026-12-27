@@ -297,7 +297,8 @@ def compare(case, expected, got, stats):
         if exact:
             return None if seen == f32s(want) else what
         largest = max(abs(w) for w in want)
-        off = max(abs(s - w) for s, w in zip(struct.unpack(f"<{len(want)}f", seen), want)) / largest
+        # The key puts a NaN first: max alone would drop one that is not the first value.
+        off = max((abs(s - w) for s, w in zip(struct.unpack(f"<{len(want)}f", seen), want)), key=lambda t: (t != t, t)) / largest
         stats["off"] = max(stats["off"], off)
         return None if off <= BOUND else f"{what} is {off:.1e} off"
 

@@ -68,9 +68,9 @@ stop with the emulator's own message and not give a number.
 | Factor records staged at once | Emulated. Cases 2 and 7 |
 | `atomicOr` on the control block | Emulated. Case 4 |
 | Plain loads of the ring, slot and control block | Host loads. Their bounds are not checked |
-| **In K09, run by no case** | |
-| Factor records staged in parts, over x | Not tested |
-| Segments and vectors over `gate_w` and x | Not tested |
+| **In K09, run by no case above** | |
+| Factor records staged in parts, over x | [parts.py](#records-in-parts) |
+| Segments and vectors over `gate_w` and x | [parts.py](#records-in-parts), always together with the parts |
 | **Unsupported: stops the process** | K09 uses none of these |
 | `rcp.approx`, `rsqrt.approx`, `ex2.approx`, raw `cvt.rn.bf16x2` | No such instruction |
 | `cp.async` with a byte count (`cp_async16z`, `cp_async4z`) | No such instruction |
@@ -83,12 +83,39 @@ stop with the emulator's own message and not give a number.
 
 One last copy has all of the fourth group wrong at once, and has to pass every case. That is a gap, not a feature.
 
+## Records in parts
+
+```sh
+python3 tests/k09_gdp/parts.py SPARKPLUG_GIT_REPOSITORY
+```
+
+A window of many rows leaves no room for the factor records of a chain beside its other inputs. K09 then stages them where x
+will be, as many at a time as fit there, and replays each part before the next. This second script has the same kernel,
+wrapper and oracle, and shapes that take that path. It exits with 0 or 1.
+
+| | Heads, dk, dv, updates, d_model | Rows | Chains, by entry | Numbers |
+| --- | --- | --- | --- | --- |
+| 1 | 2, 64, 128, 3, 5120 | 3 | 6 + 1, 6, none | Exact |
+| 2 | 2, 32, 256, 3, 512 | 7 | 2 + 2 + 2 + 1, 2 + 2, 2 + 1, a commit row of 8 | Ordinary |
+| 3 | 2, 128, 64, 3, 3072 | 8 | 6 + 1, a ring too small, 3 | Ordinary |
+
+- **The path is measured.** A copy that prints its layout and each part has to agree with this table and with the layout rule,
+  which the script works out on its own.
+- **Case 3** has production's head and d_model, but 2 heads of its 24. The rings of 9 entries overwrite the records they replay.
+- **Two entries must be refused** by the kernel with `NUMERIC_FAULT` and an unchanged ring, beside entries that run.
+- **Five shapes for which no layout fits** are refused with the bytes of the last one tried, and nothing is written.
+- **11 faults**, one a copy, must each be found: wrong, missing or reordered parts, a record more than x has room for, a missing
+  wait or barrier, and segments stored too early. Only case 2 can find the record too many: the others stage the most
+  there can be.
+- **`out`** is compared with what the kernel's own gated reads make of it, since among so many values some are always next to a
+  BF16 tie. Those may go either way. The reads are compared with the oracle as above.
+
 ## Limits
 
 - **Curves:** `expf` and `log1pf` are the host C library's. Nothing here says what a GPU returns for them.
 - **Time:** launches do not overlap, so a missing wait or stream dependency is not found. K09 reads its ring before that wait.
-- **Shapes:** production's shape, more than four rows, the layouts that reuse shared memory and records replayed in parts do
-  not run.
+- **Shapes:** production's 24 heads do not run, and neither does the layout between the two that do: segments over x, but room
+  for all records. Records in parts run in the generic template only.
 - **Not covered:** the prefill kernels of K10, draft trees, weights and captures.
 
 It runs no GPU. It shows no device parity and counts for no production coverage.
