@@ -582,13 +582,16 @@ def main():
             built = compile_in(copy_of, HERE / "launch.cpp", out / name / "k09", objects)
             return out / name / "k09", f"FAIL the copy does not build: {built.stderr}" if built.returncode else None
 
+        # The workers share the input data. Give each play its own Case since
+        # encode() replaces rech and rings, which compare() needs after play.
         def broken(item):
             i, (name, edits) = item
             program, wrong = changed(f"fault{i}", edits)
             if wrong:
                 return name, wrong
             found = []
-            for number, (case, want) in enumerate(zip(table, expected), 1):
+            for number, (template, want) in enumerate(zip(table, expected), 1):
+                case = copy.copy(template)
                 got, wrong = play(program, [case])
                 if wrong:
                     return name, f"FAIL {case.name}: it stopped, which is not the difference looked for: {wrong}"
@@ -607,7 +610,8 @@ def main():
             if wrong:
                 return name, wrong
             stops = []
-            for number, (case, want) in enumerate(zip(table, expected), 1):
+            for number, (template, want) in enumerate(zip(table, expected), 1):
+                case = copy.copy(template)
                 got, wrong = play(program, [case])
                 if wrong and wrong.startswith(f"exit {-signal.SIGABRT} cuda_emu: {message} (block "):
                     stops.append(number)
