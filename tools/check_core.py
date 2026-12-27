@@ -7,7 +7,7 @@ import argparse, csv, hashlib, re, sys
 from pathlib import Path
 
 SYSTEM = set('float.h functional math.h memory setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h ucontext.h utility vector'.split())
-OWN = {'emu/api.h', 'emu/api.cpp'}  # written here, not extracted
+OWN = {'emu/api.h', 'emu/api.cpp', 'emu/fsub_rn.h'}  # written here, not extracted
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 
 
@@ -30,6 +30,9 @@ def includes(root):
 
 def provenance(root):
     wrong, known = [], set(OWN)
+    for name in sorted(OWN):
+        if not (root / name).is_file():
+            wrong.append(f'{name} is missing from the core')
     with open(root / 'SOURCE_MAP.tsv', newline='') as f:
         rows = list(csv.DictReader(f, delimiter='\t'))
     for r in rows:
