@@ -154,7 +154,7 @@ def detect_fma_contraction(
     tdir: Path,
     env: dict[str, str],
 ) -> tuple[bool, list[str], str]:
-    """Return (fma_capable, fast_extra_flags, probe_bits) without failing on non-FMA hosts."""
+    """Return (target_has_fma, fast_extra_flags, probe_bits); pass -mfma on x86 only when compiler+host support it."""
     probe_cpp = tdir / "probe_fma.cpp"
     probe_cpp.write_text(FMA_PROBE_SRC)
 
@@ -299,9 +299,9 @@ def main() -> int:
         fma_capable, fma_flags, probe_bits = detect_fma_contraction(
             cxx_cmd, extra_cxxflags, arch, tdir, env_clean
         )
-        fast_mode = "fast_contract" if fma_capable else "fast_contract_no_fma"
+        fast_mode = "fast_contract" if fma_capable else "fast_contract_no_target_fma"
         log(
-            f"fma_capability: capable={fma_capable} fast_extra_flags={fma_flags} "
+            f"fma_capability: target_has_fma={fma_capable} fast_extra_flags={fma_flags} "
             f"probe_bits={probe_bits} fast_mode={fast_mode}"
         )
 
@@ -405,28 +405,32 @@ def main() -> int:
 
     obs_std = json.loads((out_dir / "obs_standard.json").read_text())
     obs_fast = json.loads((out_dir / "obs_fast_contract.json").read_text())
+    # Uncontracted subtraction assertion is unconditional across all builds and targets
     assert obs_std["uncontracted_fsub_bits"] == "00000000"
     assert obs_fast["uncontracted_fsub_bits"] == "00000000"
     assert obs_std["mutant_f4_inline_bits"] == "00000000"
+    assert obs_std["f4_status"] == "not-applicable-contract-off"
     if fma_capable:
         assert obs_fast["mutant_f4_inline_bits"] == "33800000"
-        f4_status = "CAUGHT_FMA_CONTRACTION"
+        assert obs_fast["f4_status"] == "caught-target-FMA"
+        f4_status = "caught-target-FMA"
         falsifiers_caught = 6
         falsifiers_skipped = 0
         log(
             "contraction_barrier_verified=PASS "
-            f"(standard: 00000000; fast_contract: __fsub_rn=00000000 vs inline_fp_mutant=33800000, "
-            f"fast_extra_flags={fma_flags})"
+            f"(standard: 00000000; fast_contract: __fsub_rn=00000000 vs single_expr_f4=33800000, "
+            f"f4_status={f4_status}, fast_extra_flags={fma_flags})"
         )
     else:
         assert obs_fast["mutant_f4_inline_bits"] == "00000000"
-        f4_status = "SKIPPED_NO_HW_FMA"
+        assert obs_fast["f4_status"] == "skipped-no-target-FMA"
+        f4_status = "skipped-no-target-FMA"
         falsifiers_caught = 5
         falsifiers_skipped = 1
         log(
-            "contraction_barrier_verified=PASS_F4_SKIPPED_NO_HW_FMA "
-            "(standard: 00000000; fast_contract_no_fma: __fsub_rn=00000000, "
-            "inline_fp_mutant=00000000; F4 skipped because this build did not fuse the probe)"
+            "contraction_barrier_verified=PASS_F4_SKIPPED "
+            "(standard: 00000000; fast_contract_no_target_fma: __fsub_rn=00000000, "
+            "single_expr_f4=00000000, f4_status=skipped-no-target-FMA)"
         )
 
     ended_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -437,7 +441,7 @@ def main() -> int:
     log_path.write_text("\n".join(log_lines) + "\n")
 
     summary = {
-        "schema": "sparkplug.fsub-rn-standalone-verification.v2",
+        "schema": "sparkplug.fsub-rn-standalone-verification.v3",
         "started_utc": started_utc,
         "ended_utc": ended_utc,
         "git_provenance": git_prov,
@@ -446,7 +450,7 @@ def main() -> int:
         "compiler_warnings": 0,
         "fma_capability": {
             "arch": arch,
-            "fma_capable": fma_capable,
+            "target_has_fma": fma_capable,
             "fast_extra_flags": fma_flags,
             "fast_mode": fast_mode,
             "f4_control_status": f4_status,
@@ -469,7 +473,7 @@ def main() -> int:
             "dynamic_fesetround_modes": 3,
             "fiber_lanes": 64,
             "red_falsifiers_caught": falsifiers_caught,
-            "red_falsifiers_skipped_no_hw_fma": falsifiers_skipped,
+            "red_falsifiers_skipped_no_target_fma": falsifiers_skipped,
         },
         "obs_standard": obs_std,
         "obs_fast_contract": obs_fast,
