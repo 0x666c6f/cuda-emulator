@@ -29,6 +29,28 @@ This enables three more checks on little-endian Linux with glibc, g++ and Python
 without a Sparkplug checkout. Run just these checks after building with
 `ctest --test-dir build -L standalone_fixture --output-on-failure`.
 
+## Optional local CI with Sparkplug sources
+
+On little-endian Linux with GNU C++17, glibc, Python 3.9+, Git and sha256sum,
+supply a local [public Sparkplug](https://github.com/0x666c6f/sparkplug) checkout
+at `daa208b9142bcdd594e85aae89a371ba24d63e94`. Select one or more checks by name.
+For example, from the emulator root:
+
+```sh
+python3 -B tools/run_sparkplug_fixtures.py --source /path/to/sparkplug k05_router k06_batch
+```
+
+Other choices are `k06_line`, `k09_gdp` (includes its fault builds) and
+`k13_head_post` (uses stubs for three other launchers). The runner checks HEAD,
+tree and input bytes, stages tracked files privately and lets K09 read its pinned
+Git blobs locally. It never fetches. Missing or changed inputs, empty selections,
+incomplete case lists and child failures exit nonzero. It runs one family at a
+time on up to two CPUs with a shared ten-minute budget and prints elapsed times.
+
+These are synthetic CPU oracle checks. They grant no device parity or certification.
+Neither the package nor hosted CI needs this checkout. Run the runner controls alone
+with `python3 -B tests/test_sparkplug_fixtures.py` from the emulator root.
+
 ## Use it in a project
 
 Install the package, then build the same example against it:
