@@ -118,6 +118,15 @@ Each lane selects its own source lane (0–31) in the same warp. All 32 lanes mu
 (`0xffffffff`) and width 32. The emulator aborts on any other mask or width or an out-of-range source. It does
 not wrap the source. Only 32-bit values compile.
 
+## Opt-in down shuffle
+
+Define `SPARKPLUG_EMU_SHFL_DOWN_SYNC` before the first include of any emulator header to enable `__shfl_down_sync` in
+`cuda_emu.h`. The switch is independent of the others, and the name is outside API 1.
+
+Lane i receives the 32 bits of lane i + delta, or keeps its own where that is past lane 31. All 32 lanes must take part
+with the full mask, width 32 and the same delta from 0 to 31; anything else stops. Only `int`, `unsigned` and `float`
+compile. See the [tests](../tests/shfl_down_sync/README.md).
+
 ## The MXFP4 `mma` needs a definition from you
 
 `mxf4_emu.h` declares `p1::emu_rounding`, and the library does not define it. A program that uses

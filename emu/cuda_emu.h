@@ -27,6 +27,7 @@
 
 #include <functional>
 #include <memory>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -232,6 +233,30 @@ inline T shuffle_index(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
   return r;
 }
 
+/* shfl.sync.down.b32: lane i takes the value of lane i + o, or keeps its own where that is past lane 31. A device takes o
+ * modulo 32, and one from each lane; here an o above 31, or lanes that disagree, stop. */
+inline void shuffle_down_warp(Lane* const l[32]) {
+  for (uint32_t i = 0; i < 32; i++) {
+    const uint32_t o = l[i]->in[1];
+    if (o != l[0]->in[1]) stop("a down shuffle's lanes disagree on the offset");
+    l[i]->out[0] = l[i + o <= 31u ? i + o : i]->in[0];
+  }
+}
+template <class T>
+inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
+  static_assert(std::is_same<T, int>::value || std::is_same<T, uint32_t>::value || std::is_same<T, float>::value,
+                "__shfl_down_sync takes int, unsigned or float here");
+  if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp");
+  if (width != 32) stop("a down shuffle of another width than the warp");
+  if (o > 31u) stop("a down shuffle by more than 31 lanes");
+  uint32_t in[2];
+  memcpy(in, &v, 4);
+  in[1] = o;
+  T r;
+  memcpy(&r, warp_op(shuffle_down_warp, in, 2).out, 4);
+  return r;
+}
+
 /* cp.async and ldmatrix.sync.aligned.m8n8.x4.shared.b16: lanes 8r … 8r + 7 give the addresses of the eight
  * 16-byte rows of matrix r; quad g gets of each matrix word t of row g. */
 inline void ldmatrix_warp(Lane* const l[32]) {
@@ -288,6 +313,14 @@ inline void mma_fp16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
 template <class T>
 static inline T __shfl_sync(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
   return emu::shuffle_index(mask, v, from, width);
+}
+#endif
+
+/* Opt-in in the same way, by a switch of its own. */
+#ifdef SPARKPLUG_EMU_SHFL_DOWN_SYNC
+template <class T>
+static inline T __shfl_down_sync(uint32_t mask, T v, uint32_t delta, int width = 32) {
+  return emu::shuffle_down(mask, v, delta, width);
 }
 #endif
 
