@@ -170,6 +170,12 @@ L2, occupancy nor device memory ordering. A block stops when only some of its th
 reach a barrier, or when they wait at different ones.
 The P1 host wrapper continues to use its existing host reduction shim.
 
+By default the adapter drops `SPK_CUDA` calls, and `emu::runtime` has neither a
+stream nor a `probe_out`. A launcher that needs them can opt in: define
+`SPARKPLUG_EMU_SYNC_STREAM` before including the adapter and call
+`emu::sync_runtime`. [Its tests](tests/s2_stream/README.md) list what it accepts
+and refuses. It is outside API 2.
+
 ## Provenance and license
 
 The original public Sparkplug tree is
