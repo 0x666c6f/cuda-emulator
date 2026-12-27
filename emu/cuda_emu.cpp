@@ -56,6 +56,48 @@ static uint32_t draw(uint32_t n) {
   return (uint32_t)((B.rng >> 32) % n);
 }
 
+/* Shadow only explicitly instrumented words. Ownership lasts one block. The publisher's
+ * value survives a barrier, but earlier accesses can no longer conflict with later ones. */
+namespace {
+struct ScratchWord {
+  uint32_t owner = UINT32_MAX;
+  uint32_t readers = 0, writer = 0;
+  uint64_t phase = 0;
+};
+thread_local std::vector<ScratchWord> scratch;
+thread_local std::vector<uint64_t> phases;
+}  // namespace
+
+void scratch_access(const void* address, size_t width, bool store) {
+  if (!B.cur || B.cur->state != RUN) stop("warp scratch outside a running lane");
+  const uintptr_t offset = uintptr_t(address) - uintptr_t(B.sm);
+  if ((width != 4 && (store || (width != 1 && width != 2))) || offset >= B.sm_size || width > B.sm_size - offset ||
+      ((uintptr_t(address) | offset) & (width - 1)) != 0)
+    stop("invalid warp scratch access");
+  if (scratch.empty()) {
+    scratch.resize((B.sm_size + 3) / 4);
+    phases.assign(B.dims.x / 32, 1);
+  }
+  const uint32_t warp = B.cur->tid.x / 32, lane = 1u << (B.cur->tid.x % 32);
+  ScratchWord& word = scratch[offset / 4];
+  if (word.owner == UINT32_MAX) {
+    if (!store) stop("uninitialized warp scratch");
+    word.owner = warp;
+  }
+  if (word.owner != warp) stop("warp scratch used by another warp");
+  if (word.phase != phases[warp]) {
+    word.phase = phases[warp];
+    word.readers = word.writer = 0;
+  }
+  if (word.writer & ~lane) stop("unordered warp scratch writer");
+  if (store) {
+    if (word.readers & ~lane) stop("warp scratch reused before peer reads complete");
+    word.writer = lane;
+  } else {
+    word.readers |= lane;
+  }
+}
+
 /* One warp until every lane is at a block barrier or done. */
 static void run_warp(uint32_t w) {
   Fiber* f[32];
@@ -77,6 +119,8 @@ static void run_warp(uint32_t w) {
     Lane* lanes[32];
     for (uint32_t i = 0; i < 32; i++) lanes[i] = &f[i]->lane;
     f[0]->fn(lanes);
+    // Operand exchange (including MMA) is not a shared-memory fence.
+    if (f[0]->fn == sync_warp && !scratch.empty()) ++phases[w];
     for (uint32_t i = 0; i < 32; i++) f[i]->state = RUN;
     B.cur = nullptr;
   }
@@ -164,6 +208,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
     for (pos.y = 0; pos.y < grid.y; pos.y++)
       for (pos.x = 0; pos.x < grid.x; pos.x++) {
         B.idx = blocks.index(grid, pos);
+        scratch.clear();
         memset(B.sm, 0xCD, smem);
         memset(B.sm + smem, 0x5A, kGuard);
         for (uint32_t t = 0; t < threads; t++) {
@@ -184,6 +229,8 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
             if (B.cur->barrier != fibers[0]->barrier) stop("threads of a block are at different barriers");
             B.cur->state = RUN;
           }
+          if (!scratch.empty())
+            for (auto& phase : phases) ++phase;
           B.cur = nullptr;
         }
         for (size_t i = 0; i < kGuard; i++)
