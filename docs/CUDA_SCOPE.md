@@ -39,7 +39,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-Only unsigned 32-bit add, OR and AND are supported among atomics. The emulator does not support textures, streams,
+Only unsigned 32-bit add, OR, AND and maximum are supported among atomics. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
 ## Opt-in binary64 addition and multiplication
@@ -79,6 +79,13 @@ Define `SPARKPLUG_EMU_ATOMIC_AND_U32` before including `cuda_builtins.h` to enab
 `uint32_t atomicAnd(uint32_t*, uint32_t)` outside API 1. A running fiber stores the bitwise AND
 of the word and mask, returning the old word. The same access and ordering limits as for
 unsigned add apply. See the [AND tests](../tests/atomic_and/README.md).
+
+## Opt-in 32-bit unsigned atomic maximum
+
+Define `SPARKPLUG_EMU_ATOMIC_MAX_U32` before including `cuda_builtins.h` for
+`uint32_t atomicMax(uint32_t*, uint32_t)` outside API 1. A running fiber returns the old word
+and stores the larger unsigned value. The access and ordering limits for unsigned add apply.
+See the [maximum and S2 tests](../tests/atomic_max/README.md).
 
 ## Opt-in binary64 subtraction
 
