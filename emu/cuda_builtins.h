@@ -24,4 +24,41 @@ static inline uint32_t __ballot_sync(uint32_t mask, bool p) {
   return emu::warp_op(emu::ballot_warp, &in, 1).out[0];
 }
 
+namespace emu {
+
+/* 32-bit leading-zero count (`clz.b32` / K11 live masks); 0 gives 32 without UB.
+ * Kept in `emu::` by default so translation units with a local `__clz` (such as
+ * Sparkplug `k11_emu.cpp:23`) do not collide. Define `SPARKPLUG_EMU_ENABLE_CLZ`
+ * before including `cuda_builtins.h` to opt into `uint32_t __clz(uint32_t)`. */
+inline constexpr uint32_t clz(uint32_t v) noexcept {
+  if (v == 0u) return 32u;
+  uint32_t n = 0u;
+  if ((v & 0xFFFF0000u) == 0u) {
+    n += 16u;
+    v <<= 16;
+  }
+  if ((v & 0xFF000000u) == 0u) {
+    n += 8u;
+    v <<= 8;
+  }
+  if ((v & 0xF0000000u) == 0u) {
+    n += 4u;
+    v <<= 4;
+  }
+  if ((v & 0xC0000000u) == 0u) {
+    n += 2u;
+    v <<= 2;
+  }
+  if ((v & 0x80000000u) == 0u) {
+    n += 1u;
+  }
+  return n;
+}
+
+}  // namespace emu
+
+#ifdef SPARKPLUG_EMU_ENABLE_CLZ
+static inline constexpr uint32_t __clz(uint32_t v) noexcept { return emu::clz(v); }
+#endif
+
 #endif
