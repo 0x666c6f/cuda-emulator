@@ -35,7 +35,19 @@ in Actions and choose **Run workflow**. One Arm Linux job runs `shadow_draft`,
 six minutes total. These synthetic checks need only this checkout and give no
 device parity or certification credit. Pushes and pull requests do not start them.
 
-## Optional local CI with Sparkplug sources
+## Optional CI with Sparkplug sources
+
+To run the four pinned CPU checks in Actions, select
+[Pinned Sparkplug CPU fixtures](.github/workflows/sparkplug-fixtures.yml)
+and choose **Run workflow**. Only this manual job checks out public Sparkplug
+at the commit below. One Arm Linux runner runs `k05_router` (3 minutes),
+`k12_smqa` (7), `k11_extend` (2) and `l1_mma_route` (4) sequentially.
+These are step limits, with 18 minutes total including checkout. Each step
+requires exit 0 and its expected results. K12 includes its built-in fault
+checks. K11 runs extend only, without `--mutate` or `--sanitize`, and L1
+runs without `--falsify`. Push and pull request jobs stay independent.
+
+### Local runs
 
 On little-endian Linux with GNU C++17, glibc, Python 3.9+, Git and sha256sum,
 supply a local [public Sparkplug](https://github.com/0x666c6f/sparkplug) checkout
@@ -52,10 +64,11 @@ The local runner accepts these selections. No fixture runs by default.
   `k05_router`, `k06_batch`, `k06_line`, `k06_reduce`, `k06_reduce_fma`, `k07_ring`.
 - Column storage: `k08_storage` (always in ascending block order; any other
   `--block-order` is refused).
-- Attention: `k09_gdp` (includes its fault builds), `k10_prefill`, `k12_smqa`.
+- Attention: `k09_gdp` (includes its fault builds), `k10_prefill`, `k11_extend`, `k12_smqa`.
 - Arithmetic: `in_range` (two helpers that K10 uses; no kernel runs).
 - Head and sampling: `k13_head_post` (three stub launchers), `k13_screen_rows`,
-  `k13_l1_route`, `k14_weights`, `k14_verify`, `l1_route`.
+  `k13_l1_route`, `k14_weights`, `k14_verify`, `l1_route`, `l1_mma_route` (sets its own three block
+  orders and refuses a nondefault `--block-order`).
 
 The runner checks HEAD, tree and input bytes, stages tracked files privately
 and lets Git-backed checks read pinned objects locally. `k08_storage` checks
@@ -87,7 +100,7 @@ value. Compare results with an oracle in each order. Blocks still run one
 at a time, so this cannot check overlap or device memory ordering.
 
 These are synthetic CPU oracle checks. They grant no device parity or certification.
-Neither the package nor hosted CI needs this checkout. Run the runner controls alone
+Neither the package nor automatic CI needs this checkout. Run the runner controls alone
 with `python3 -B tests/test_sparkplug_fixtures.py` from the emulator root.
 
 ## Use it in a project

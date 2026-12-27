@@ -14,7 +14,8 @@ import run_sparkplug_fixtures as runner
 class Fixtures(unittest.TestCase):
     def test_selection(self):
         for args in ([], ["k05_router", "k05_router"], ["unknown"],
-                     ["--block-order", "descending", "k08_storage"]):
+                     ["--block-order", "descending", "k08_storage"],
+                     ["--block-order", "seeded:7", "l1_mma_route"]):
             with self.subTest(args=args):
                 p = subprocess.run([sys.executable, "-B", runner.__file__, "--source", ".", *args],
                                    capture_output=True)
@@ -68,7 +69,7 @@ class Fixtures(unittest.TestCase):
         names = set("""k05_router k06_batch k06_line k09_gdp k13_head_post
                        k04_e4m3 k06_reduce k06_reduce_fma k07_ring k10_prefill k12_smqa
                        k13_screen_rows k13_l1_route k14_weights k14_verify l1_route
-                       k08_storage in_range""".split())
+                       k08_storage in_range k11_extend l1_mma_route""".split())
         self.assertEqual(set(runner.FIXTURES), names)
         for name, spec in runner.FIXTURES.items():
             with self.subTest(name=name):
@@ -93,6 +94,29 @@ class Fixtures(unittest.TestCase):
                 runner.run("k14_verify", tmp, {}, 0.1)
             with self.assertRaises(TimeoutError):
                 runner.run("k14_verify", tmp, {}, 0)
+
+    def test_extend_and_mma_results(self):
+        extend = [
+            "5 source hashes",
+            "35 cases x 3 schedules: every byte of sel and the KV images; 47 KV rows stored, 4 declined",
+            "24 refusals before a launch", "a launch of another kernel stops",
+        ]
+        mma = [f"as predicted: {case}, {order}, 6 runs, candidates [1]: equal"
+               for case in ("four rows", "one row", "more candidates than blocks", "an infinite scale")
+               for order in ("ascending", "descending", "seeded:7")]
+        mma.extend(f"as predicted: {case}, seed {seed}: exit -6, cuda_emu: l1_mma_route: REFUSED: reason"
+                   for case in ("a head on the 4-bit integer path", "a draft with confidence", "a sampled draft")
+                   for seed in range(1, 4))
+        mma.extend(["as predicted: scales 16 times larger: no expected bytes, outside domain",
+                    "L1 MMA ROUTE MATCHES. Synthetic CPU cases only. No device parity and no production coverage."])
+        for name, lines in (("k11_extend", extend), ("l1_mma_route", mma)):
+            text = "\n".join(lines)
+            runner.validate(name, 0, text)
+            with self.assertRaises(RuntimeError):
+                runner.validate(name, 4, text)
+            for i, line in enumerate(lines):
+                with self.subTest(name=name, line=line), self.assertRaises(RuntimeError):
+                    runner.validate(name, 0, text.replace(line, lines[i - 1]))
 
     def test_link_gate(self):
         lines = [
