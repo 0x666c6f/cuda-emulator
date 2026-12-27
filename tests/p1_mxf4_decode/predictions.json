@@ -1,0 +1,78 @@
+{
+  "W1": {
+    "clean": [
+      "7a067889b282d7cd4ff8f87f34e21d1da4904c8c518e0db3035dd3aebdcda901",
+      "663b7df9619fb8a0593651994ccb2aa0a7e81dd80b3acbac084fd056a055edbf",
+      "17da9c6f6417a3a1b6423bb872dc0648282133e90534bbf7f07acdef8fed3329"
+    ],
+    "fault": [
+      "7a067889b282d7cd4ff8f87f34e21d1da4904c8c518e0db3035dd3aebdcda901",
+      "ddd346a8f7dda28211b9d2491d278f2b01eea2c4740676b51862f3cc315f59bc",
+      "f1b7abea5b8bd0ae4ee6151a3dae95d71348e776404d916b146ddc17ad36e8c9"
+    ],
+    "first_byte": 12581891,
+    "word": 3145472,
+    "correct_le": "000080ce",
+    "wrong_le": "000080ab",
+    "changed_words": 226,
+    "elements": 3145728
+  },
+  "W2": {
+    "clean": [
+      "7a067889b282d7cd4ff8f87f34e21d1da4904c8c518e0db3035dd3aebdcda901",
+      "663b7df9619fb8a0593651994ccb2aa0a7e81dd80b3acbac084fd056a055edbf",
+      "17da9c6f6417a3a1b6423bb872dc0648282133e90534bbf7f07acdef8fed3329"
+    ],
+    "fault": [
+      "7a067889b282d7cd4ff8f87f34e21d1da4904c8c518e0db3035dd3aebdcda901",
+      "ddd346a8f7dda28211b9d2491d278f2b01eea2c4740676b51862f3cc315f59bc",
+      "f1b7abea5b8bd0ae4ee6151a3dae95d71348e776404d916b146ddc17ad36e8c9"
+    ],
+    "first_byte": 12581891,
+    "word": 3145472,
+    "correct_le": "000080ce",
+    "wrong_le": "000080ab",
+    "changed_words": 226,
+    "elements": 3145728
+  },
+  "D4": {
+    "clean": [
+      "ae24db0a33e4542a7f2dd9d08ec164d4220708e39b482f302785df32f8ea051f",
+      "ec2e2465ade6e099fec6696a8dfde352c44e3d283a3e8db4e400f9243c6e9d3c",
+      "5d42ec251d83cd0b131970aad110956e04014ab002c348331a25a7c5bc4d6abe",
+      "84891b8a007124737d7b8e91803da1baf34d4ba80d4e42b3be8de9d0970ea065"
+    ],
+    "fault": [
+      "ae24db0a33e4542a7f2dd9d08ec164d4220708e39b482f302785df32f8ea051f",
+      "96bcd7d5311c35168cfafe7d81a57e282349c197482cf3a2c54266eddd03f111",
+      "5d42ec251d83cd0b131970aad110956e04014ab002c348331a25a7c5bc4d6abe",
+      "d2c99fe5b6f338ce1ef2a1677a0b694c13967f849857f52340cabd8234b248cc"
+    ],
+    "first_byte": 786430,
+    "word": 196607,
+    "correct_le": "0000283c",
+    "wrong_le": "0000483c",
+    "changed_words": 1,
+    "elements": 196608
+  },
+  "D3": {
+    "clean": [
+      "ae24db0a33e4542a7f2dd9d08ec164d4220708e39b482f302785df32f8ea051f",
+      "de8fad839ef973a14f1b2395733076d043cd0c89a1629f3b8d8d57bfc6cb3ad7",
+      "5d42ec251d83cd0b131970aad110956e04014ab002c348331a25a7c5bc4d6abe",
+      "ace37f53d879bcb35e90089b376871f4c8ad94e22ac8a996435c8fb6c973948f"
+    ],
+    "fault": [
+      "ae24db0a33e4542a7f2dd9d08ec164d4220708e39b482f302785df32f8ea051f",
+      "692b822455bc2c068eff6c93d32358e52cf65011c5ae0e73def14950d725f2c1",
+      "5d42ec251d83cd0b131970aad110956e04014ab002c348331a25a7c5bc4d6abe",
+      "007f906684b28a2e1f6bb2e42b650fb5103ce8237504de231b5addac7b375375"
+    ],
+    "first_byte": 786430,
+    "word": 196607,
+    "correct_le": "0000403c",
+    "wrong_le": "0000803b",
+    "changed_words": 1,
+    "elements": 196608
+  }
+}
