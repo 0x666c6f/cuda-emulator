@@ -101,8 +101,8 @@ def load_inputs(raw):
     return {'schema': SCHEMA, 'tu': tu, 'headers': headers}
 
 
-def parse_depfile(raw):
-    """Parse a single-rule GNU -MMD/-MD Make dependency file."""
+def parse_depfile(raw, repeats=False):
+    """Parse a single-rule GNU -MMD/-MD Make dependency file. g++ can name a header twice: `repeats` lets a caller that wants the set accept it."""
     try:
         text = raw.decode('utf-8')
     except UnicodeDecodeError:
@@ -186,7 +186,7 @@ def parse_depfile(raw):
     need(seen_colon, 'missing ":" separator in depfile')
     need(len(targets) == 1, f'depfile must name one target, got {len(targets)}')
     need(bool(prereqs), 'depfile rule has no prerequisites')
-    need(len(set(prereqs)) == len(prereqs), 'duplicate prerequisite token in depfile')
+    need(repeats or len(set(prereqs)) == len(prereqs), 'duplicate prerequisite token in depfile')
     need('%' not in targets[0], 'Make pattern target is unsupported')
     need(not any(word.startswith('~') for word in targets + prereqs), 'Make tilde expansion is unsupported')
     return targets[0], prereqs
