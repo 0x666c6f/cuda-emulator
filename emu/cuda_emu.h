@@ -35,6 +35,11 @@
 #include "arith.h"
 #include "fdiv_rn.h"
 
+// Opt in per translation unit. Some callers already supply the CUDA spelling.
+#ifdef SPARKPLUG_EMU_MAKE_UINT4
+static inline uint4 make_uint4(uint32_t x, uint32_t y, uint32_t z, uint32_t w) { return {x, y, z, w}; }
+#endif
+
 /* ---- scalar intrinsics ---------------------------------------------------------------- */
 
 static inline float __uint_as_float(uint32_t v) { return emu::bits<float>(v); }
