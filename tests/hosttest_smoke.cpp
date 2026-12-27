@@ -13,6 +13,8 @@
 #include "mxf4_emu.h"
 #include "ptx_traps.h"
 
+extern "C" uint32_t emu_div(uint32_t, uint32_t);
+
 thread_local int p1::emu_rounding = 0;
 
 namespace {
@@ -34,6 +36,11 @@ void scalar() {
   check(__fadd_rn(__fmul_rn(value, value), correction) == 0.0f, "multiply then add must round twice");
   check(__fsub_rn(1.0f, 0x1p-25f) == 1.0f, "subtraction ties round to even");
   check(emu::bits<uint32_t>(__fsub_rn(-0.0f, 0.0f)) == 0x80000000u, "subtraction lost the sign of zero");
+  check(emu::bits<uint32_t>(__fdiv_rn(5.0f, 3.0f)) == 0x3FD55555u, "division must round once, not multiply by reciprocal");
+  check(emu_div(0x00FFFFFFu, 0x40000000u) == 0x00800000u, "division subnormal-to-normal tie");
+  check(emu_div(0x80000000u, 0x3F800000u) == 0x80000000u, "division lost the sign of zero");
+  check(emu_div(0xBF800000u, 0x00000000u) == 0xFF800000u, "division by zero lost sign of infinity");
+  check(emu_div(0x80000000u, 0x00000000u) == 0x7FFFFFFFu, "zero over zero must return canonical NaN");
   check(__float2int_rn(2.5f) == 2, "integer ties round to even");
   check(__half_as_ushort(__float2half_rn(0x1p-24f)) == 1, "FP16 subnormal underflowed");
   check(emu::bits<uint32_t>(__half2float(__ushort_as_half(0x8000))) == 0x80000000u, "FP16 negative zero lost its sign");

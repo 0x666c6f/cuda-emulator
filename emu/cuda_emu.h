@@ -33,6 +33,7 @@
 #include <cuda_runtime.h> /* include/cuda_runtime.h, not the toolkit's: dim3, uint2 and the like, and the qualifiers */
 
 #include "arith.h"
+#include "fdiv_rn.h"
 
 /* ---- scalar intrinsics ---------------------------------------------------------------- */
 

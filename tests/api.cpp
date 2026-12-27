@@ -23,6 +23,7 @@ static_assert(cudaLaunchAttributeProgrammaticStreamSerialization != cudaLaunchAt
 
 #include "cuda_builtins.h"
 #include "cuda_fp16.h"
+#include "fdiv_rn.h"
 #include "fsub_rn.h"
 #include "mxf4_emu.h"
 #include "ptx_traps.h"
@@ -54,6 +55,8 @@ static_assert(std::is_same<decltype(&p1::mma_mxf4_fragments<0, 0, 0, 0>), Mxfp4>
 /* device names */
 HAS(__fmul_rn, float (*)(float, float));
 HAS(__fadd_rn, float (*)(float, float));
+HAS(emu::div_rn, float (*)(float, float));
+HAS(__fdiv_rn, float (*)(float, float));
 HAS(emu::sub_rn, float (*)(float, float));
 HAS(__fsub_rn, float (*)(float, float));
 HAS(__fmaf_rn, float (*)(float, float, float));
