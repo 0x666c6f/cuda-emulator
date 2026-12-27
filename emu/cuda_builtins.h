@@ -131,6 +131,29 @@ static inline uint32_t atomicAnd(uint32_t* word, uint32_t mask) {
 }
 #endif
 
+#ifdef SPARKPLUG_EMU_ATOMIC_MAX_U32
+template <class T>
+static uint32_t atomicMax(uint32_t*, T) = delete;
+
+static inline uint32_t atomicMax(uint32_t* word, uint32_t value) {
+  const auto& b = emu::B;
+  if (!b.cur || b.cur->state != emu::RUN) emu::stop("atomicMax outside a running fiber");
+  const auto address = reinterpret_cast<uintptr_t>(word);
+  if (!word || address % alignof(uint32_t)) emu::stop("atomicMax needs an aligned word");
+  const auto offset = address - reinterpret_cast<uintptr_t>(b.sm);
+  if (offset < b.sm_cap && offset + sizeof(*word) > b.sm_size) emu::stop("atomicMax outside launch shared memory");
+  const auto weights = reinterpret_cast<uintptr_t>(b.weights);
+  if (b.weight_bytes && (address - weights < b.weight_bytes || weights - address < sizeof(*word)))
+    emu::stop("atomicMax to read-only weights");
+
+  uint32_t old = __atomic_load_n(word, __ATOMIC_RELAXED);
+  for (;;) {
+    const uint32_t next = value > old ? value : old;
+    if (__atomic_compare_exchange_n(word, &old, next, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return old;
+  }
+}
+#endif
+
 #ifdef SPARKPLUG_EMU_ENABLE_DDIV_RN
 // Binary64 division. K14 can divide zero by zero before checking the draft total.
 static inline double __ddiv_rn(double a, double b) {
