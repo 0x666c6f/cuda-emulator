@@ -145,6 +145,64 @@ void test_values() {
   expect(off_rt == 64u, "shared_ptr/shared_offset roundtrip");
 }
 
+void test_device(const char* path) {
+  FILE* fp = fopen(path, "r");
+  if (!fp) emu::stop("cannot open sm89_intrinsics.txt");
+  int n = 0;
+  if (fscanf(fp, "scalar %d", &n) != 1 || n <= 0) emu::stop("bad scalar header");
+  int diffs = 0;
+  for (int i = 0; i < n; ++i) {
+    uint32_t a, b, c, fi, w[14], w_rcp, w_sqrt;
+    unsigned long long u;
+    if (fscanf(fp, "%x %x %x %llx %x", &a, &b, &c, &u, &fi) != 5) emu::stop("bad scalar row");
+    for (int j = 0; j < 14; ++j) if (fscanf(fp, "%x", &w[j]) != 1) emu::stop("bad scalar out");
+    if (fscanf(fp, "%x %x", &w_rcp, &w_sqrt) != 2) emu::stop("bad math out");
+    const uint32_t g[14] = {
+        static_cast<uint32_t>(__dp4a(static_cast<int>(a), static_cast<int>(b), static_cast<int>(c))),
+        static_cast<uint32_t>(emu::dp4a_u8s8(a, b, static_cast<int32_t>(c))),
+        static_cast<uint32_t>(emu::dp4a_s8u8(a, b, static_cast<int32_t>(c))),
+        __dp4a(a, b, c),
+        __vsub4(a, b),
+        __vadd4(a, b),
+        __vabsdiffu4(a, b),
+        __funnelshift_r(a, b, c),
+        __funnelshift_l(a, b, c),
+        static_cast<uint32_t>(__ffs(static_cast<int>(a))),
+        static_cast<uint32_t>(__ffsll(static_cast<long long>(u))),
+        static_cast<uint32_t>(__clzll(static_cast<long long>(u))),
+        static_cast<uint32_t>(__popcll(static_cast<long long>(u))),
+        __brev(a),
+    };
+    for (int j = 0; j < 14; ++j) diffs += (g[j] != w[j]);
+    const float fx = emu::bits<float>(fi);
+    diffs += emu::bits<uint32_t>(__frcp_rn(fx)) != w_rcp;
+    diffs += emu::bits<uint32_t>(__fsqrt_rn(fx)) != w_sqrt;
+  }
+  int nr = 0;
+  if (fscanf(fp, " redux %d", &nr) != 1 || nr != 32) emu::stop("bad redux header");
+  uint32_t rin[32], wred[8], gred[8] = {};
+  for (int i = 0; i < 32; ++i) if (fscanf(fp, "%x", &rin[i]) != 1) emu::stop("bad redux in");
+  for (int i = 0; i < 8; ++i) if (fscanf(fp, "%x", &wred[i]) != 1) emu::stop("bad redux out");
+  fclose(fp);
+  emu::shared_region(shared, sizeof shared);
+  emu::run_grid(1, 32, 0, [&] {
+    const int l = static_cast<int>(threadIdx.x);
+    const int32_t v = static_cast<int32_t>(rin[l]);
+    const uint32_t u = rin[l];
+    gred[0] = static_cast<uint32_t>(__reduce_max_sync(0xFFFFFFFFu, v));
+    gred[1] = static_cast<uint32_t>(__reduce_min_sync(0xFFFFFFFFu, v));
+    gred[2] = static_cast<uint32_t>(__reduce_add_sync(0xFFFFFFFFu, v));
+    gred[3] = __reduce_max_sync(0xFFFFFFFFu, u);
+    gred[4] = __reduce_min_sync(0xFFFFFFFFu, u);
+    gred[5] = __reduce_and_sync(0xFFFFFFFFu, u);
+    gred[6] = __reduce_or_sync(0xFFFFFFFFu, u);
+    gred[7] = __reduce_xor_sync(0xFFFFFFFFu, u);
+  });
+  for (int i = 0; i < 8; ++i) diffs += (gred[i] != wred[i]);
+  printf("intrinsics device: scalar=%d redux=32 diffs=%d\n", n, diffs);
+  expect(diffs == 0, "device parity mismatch vs sm_89");
+}
+
 void reject_mode(const std::string& mode) {
   emu::shared_region(shared, sizeof shared);
   if (mode == "shared_offset_oob") {
@@ -168,6 +226,7 @@ int main(int argc, char** argv) {
   emu::require_build();
   const std::string mode = argc > 1 ? argv[1] : "values";
   if (mode == "values") test_values();
+  else if (mode == "device" && argc == 3) test_device(argv[2]);
   else reject_mode(mode);
   return failures ? 1 : 0;
 }

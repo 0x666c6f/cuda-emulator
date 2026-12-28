@@ -120,6 +120,7 @@ if(BUILD_TESTING)
   add_executable(intrinsics tests/intrinsics/check.cpp)
   target_link_libraries(intrinsics PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME intrinsics_values COMMAND intrinsics values)
+  add_test(NAME intrinsics_device COMMAND intrinsics device "${CMAKE_CURRENT_SOURCE_DIR}/tests/intrinsics/sm89_intrinsics.txt")
 
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
   function(add_abort_test mode diagnostic)
