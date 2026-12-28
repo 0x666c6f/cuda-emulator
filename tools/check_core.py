@@ -10,7 +10,7 @@ SYSTEM = set('algorithm array float.h functional link.h math.h memory setjmp.h s
 CORE = set("""
     emu/api.cpp emu/api.h emu/arith.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
     emu/include/cuda_fp16.h emu/include/cuda_runtime.h emu/launch_ex.h emu/mma_exact.h emu/mma_gb10.h emu/mma_s8.h
-    emu/mxf4_emu.h emu/ptx_traps.h emu/shared_races.cpp emu/shared_races.h emu/tensor_inputs.h emu/tensor_sum.h
+    emu/mxf4_emu.h emu/ptx_traps.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tensor_inputs.h emu/tensor_sum.h
 """.split())  # a new file of the core is added here
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 
