@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run python3 -IB tests/shfl_down_sync/verify.py with GNU C++17. No toolkit and no Sparkplug checkout required.
+"""Run python3 -IB tests/shfl_down_sync/verify.py with GNU C++17. No toolkit required.
 
 Checks __shfl_down_sync against words worked out here, its refusals, and that seeded faults in it are noticed where
 predicted. README.md says what this does and does not show.
@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 CORE = HERE.parents[1] / "emu"
 FLAGS = ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off", "-fno-strict-aliasing", "-U_FORTIFY_SOURCE",
          "-fno-extern-tls-init", "-fdiagnostics-color=never"]
-ON = "-DSPARKPLUG_EMU_SHFL_DOWN_SYNC"
+ON = "-DCUDA_EMU_SHFL_DOWN_SYNC"
 TYPES, THREADS, SEEDS = ("int", "unsigned", "float"), 128, "123"
 FROZEN = "917a83e86c1baf92c167cc89a84ae6b1673821b9459e71cff76a1196c24dc33a"
 STOPS = {
@@ -121,7 +121,7 @@ def verify(folder):
 
     check, own = HERE / "check.cpp", folder / "own.cpp"
     own.write_text('#include "cuda_emu.h"\nfloat __shfl_down_sync(uint32_t, float v, int) { return v; }\n')
-    for switches in ([], ["-DSPARKPLUG_EMU_SHFL_SYNC"]):
+    for switches in ([], ["-DCUDA_EMU_SHFL_SYNC"]):
         report(refuses("'__shfl_down_sync' was not declared", check, *switches), f"no __shfl_down_sync with {switches or 'no switch'}")
         subprocess.run([*compiler(CORE), *switches, "-fsyntax-only", own], check=True)
     for name in ("double", "long long", "short", "uint2"):

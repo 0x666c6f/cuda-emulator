@@ -6,18 +6,18 @@
  * that a caller with another layout reads the wrong bytes without a message. require_build() gives it one where the
  * numbers or kLayout differ, or where the caller fuses a product and a sum. It sees no other difference, and only the
  * source file it is called in. Call it before the first run_grid, in every file that includes a kernel. */
-#ifndef SPARKPLUG_CUDA_EMULATOR_API_H
-#define SPARKPLUG_CUDA_EMULATOR_API_H
+#ifndef CUDA_EMULATOR_API_H
+#define CUDA_EMULATOR_API_H
 
 #include <stddef.h>
 
 #include "cuda_emu.h"
 
-#define SPARKPLUG_CUDA_EMULATOR_API 1
-#define SPARKPLUG_CUDA_EMULATOR_ABI 2
+#define CUDA_EMULATOR_API 1
+#define CUDA_EMULATOR_ABI 2
 
 /* The library's own emu::kLayout: writes the first n words, returns how many it has. */
-extern "C" uint32_t sparkplug_cuda_emulator_layout(uint32_t* words, uint32_t n);
+extern "C" uint32_t cuda_emulator_layout(uint32_t* words, uint32_t n);
 
 namespace emu {
 
@@ -26,7 +26,7 @@ namespace emu {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof" /* GNU C++ has it for these types too */
 static constexpr uint32_t kLayout[] = {
-    SPARKPLUG_CUDA_EMULATOR_API, SPARKPLUG_CUDA_EMULATOR_ABI,
+    CUDA_EMULATOR_API, CUDA_EMULATOR_ABI,
     sizeof(Lane), sizeof(Copy), sizeof(Fiber), sizeof(Block), sizeof(std::function<void()>),
     offsetof(Fiber, state), offsetof(Fiber, tid), offsetof(Fiber, lane), offsetof(Fiber, copies), offsetof(Fiber, group),
     offsetof(Fiber, barrier),
@@ -44,7 +44,7 @@ static inline bool fuses() {
 static inline void require_build() {
   constexpr uint32_t n = sizeof kLayout / sizeof kLayout[0];
   uint32_t built[n] = {};
-  if (sparkplug_cuda_emulator_layout(built, n) != n || memcmp(kLayout, built, sizeof built) != 0)
+  if (cuda_emulator_layout(built, n) != n || memcmp(kLayout, built, sizeof built) != 0)
     stop("the library was built with other headers or another C++ library layout than its caller");
   if (fuses()) stop("the caller is built without -ffp-contract=off");
 }

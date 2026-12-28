@@ -20,11 +20,11 @@ constexpr uint32_t kThreads = kWarps * 32;
 constexpr uint32_t kTileCols = 16;
 constexpr uint32_t kBlockCols = kWarps * kTileCols;  // 256
 constexpr uint32_t kMaxBatches = 8;                  // 64 rows / 8 rows per batch
-constexpr uint32_t kRedRows = 72;                    // matches kGemmRedRows in k03_linear.cu
+constexpr uint32_t kRedRows = 72;                    // 64 live rows and 8 dead ones
 constexpr size_t kDynamicSmem = size_t(kRedRows) * kBlockCols * sizeof(float);  // 73728 bytes
 constexpr size_t kEmuSmemGuard = 4096;
 constexpr size_t kOuterGuard = 128;
-constexpr size_t kAfterGuard = 4;  // matches stored_as trailing 4 bytes in tests/prefill.rs
+constexpr size_t kAfterGuard = 4;  // the bytes right behind the output
 constexpr size_t kFullWords = 65536;
 constexpr size_t kProbeWords = 16;
 
@@ -72,7 +72,7 @@ __device__ __forceinline__ float round_bf16(float x) {
   return bf16_to_f32(f32_to_bf16_rne(x));
 }
 
-// Host/device polynomial and threshold setup from common.cuh::ClampP.
+// Host/device polynomial and threshold setup.
 struct ClampP {
   float ex, two, s, from, c0, c1, c2, c3;
 
@@ -93,7 +93,7 @@ struct ClampP {
   }
 };
 
-// CPU counterpart of common.cuh::clamp_tanh. Inline PTX ex2.approx.ftz.f32 and
+// clamp * tanh(x / clamp) for x > 0. Inline PTX ex2.approx.ftz.f32 and
 // rcp.approx.ftz.f32 are unsupported in the standalone emulator (emu/ptx_traps.h).
 __device__ __forceinline__ float clamp_tanh_cpu(float x, const ClampP& c) {
   x = fmaxf(x, 0.0f);
@@ -136,7 +136,7 @@ __device__ __forceinline__ uint16_t clamped_relu2_general_word(float v, float sc
   return store_rtz ? f32_to_bf16_rtz(sq) : f32_to_bf16_rne(round_bf16(sq));
 }
 
-// Direct register-to-global epilogue from k03_linear.cu::gemm_put.
+// Direct register-to-global epilogue.
 __device__ __forceinline__ void put_direct(
     uint16_t* y, uint32_t m, uint32_t n, const ClampP& clamp, bool store_rtz,
     const float t[4], uint32_t row_base, uint32_t col_base, uint32_t lane) {
@@ -161,7 +161,7 @@ __device__ __forceinline__ void put_direct(
   }
 }
 
-// Staged shared-memory epilogue from k03_linear.cu::gemm_store.
+// Staged shared-memory epilogue.
 __device__ __forceinline__ void store_indirect(
     uint16_t* y, uint32_t m, uint32_t n, float scale, bool store_rtz,
     const float* v, uint32_t row, uint32_t col) {

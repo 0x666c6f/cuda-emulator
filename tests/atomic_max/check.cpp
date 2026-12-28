@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-#define SPARKPLUG_EMU_ATOMIC_MAX_U32
+#define CUDA_EMU_ATOMIC_MAX_U32
 #include "cuda_builtins.h"
 
 namespace {

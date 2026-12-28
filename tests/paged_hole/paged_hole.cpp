@@ -3,7 +3,7 @@
  *
  *   paged_hole INPUTS OUTPUT FILL SEED
  *
- * Built and run by paged_hole.py against emu/api.cpp and emu/cuda_emu.cpp alone (no adapter or engine). */
+ * Built and run by paged_hole.py against emu/api.cpp and emu/cuda_emu.cpp alone. */
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>

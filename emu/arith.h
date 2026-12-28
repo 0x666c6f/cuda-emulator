@@ -1,17 +1,16 @@
 /* arith.h — the device's FP32 and FP16 instructions on the CPU, bit for bit on every host.
  *
  * Nothing here needs a fused multiply-add of the machine or of its C library: a CPU without the instruction, and a
- * library whose fmaf rounds twice, give the same bits. tests/arith.rs holds each function to numbers worked out by
- * hand and to a second implementation.
+ * library whose fmaf rounds twice, give the same bits.
  *
- * Subnormal operands and results are kept, as nvcc does without -ftz (../../../build.rs passes no such option).
- * build.rs turns the host compiler's contraction off. With it g++ may make one instruction of an __fmul_rn and the
+ * Subnormal operands and results are kept, as nvcc does without -ftz.
+ * The CMake target turns the host compiler's contraction off. With it g++ may make one instruction of an __fmul_rn and the
  * __fadd_rn behind it, which nvcc never does, and a plain `a * b + c` would depend on what the machine has.
  *
  * Not the device's bits: a plain `a * b + c`, of which nvcc makes one fma and which has two roundings here; a NaN out of
  * a plain operator; and what is left to the C library (tanhf, expf). */
-#ifndef SPARKPLUG_EMU_ARITH_H
-#define SPARKPLUG_EMU_ARITH_H
+#ifndef CUDA_EMU_ARITH_H
+#define CUDA_EMU_ARITH_H
 
 #include <float.h>
 #include <math.h>

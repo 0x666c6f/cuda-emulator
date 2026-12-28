@@ -5,12 +5,9 @@ standalone emulator core (`emu/api.cpp` and `emu/cuda_emu.cpp`, public API 1 sur
 check multi-row window score staging against independent single-row launches at a `26000`-word
 row stride with `0x7FC01234` untouched tails and `512`-byte buffer guards.
 
-This is a narrow manual fixture under `tests/dsa_window/` for the window-vs-single-row score
-scratch geometry of `dsa::the_rows_of_a_window_have_the_scores_they_have_alone`
-(`crates/sparkplug-cuda/tests/dsa.rs`, commit `eff3b1e192c37b7dc3b488ab34ab483c58a8927a`, Git blob
-`2de84ecba4cbdbe2c994b143423f5b1dac4bbe8d`). `CMakeLists.txt`, `CTest`, `emu/`, `adapters/` and
-`SOURCE_MAP.tsv` are untouched, and the fixture is separate from K12, top-k radix selection and
-the paged-table hole fixture (PR #14).
+This is a narrow manual fixture: the rows of a window that is scored in one launch must have the
+scores that they have alone. `CMakeLists.txt` and CTest do not know it. It is separate from the
+[paged-table hole fixture](../paged_hole/paged_hole.md).
 
 ## Run
 
@@ -19,11 +16,6 @@ Requires little-endian Linux, GNU C++ with C++17 and Python 3.8 or later. From t
 ```sh
 python3 -B tests/dsa_window/dsa_window.py --falsify
 ```
-
-Optionally pass `--sparkplug-root "$SPARKPLUG_ROOT"` to verify the read-only consumer commit
-`eff3b1e192c37b7dc3b488ab34ab483c58a8927a` and `crates/sparkplug-cuda/tests/dsa.rs` blob
-`2de84ecba4cbdbe2c994b143423f5b1dac4bbe8d` (`SHA-256`
-`725f392ecfe3f49f4c846133e7f61827fe233cd7e52ef3e4ceee2ab05bd4691b`) before compiling.
 
 ## What is compared
 
@@ -63,7 +55,6 @@ Offsets are payload-relative bytes per launch `[win_2_3000, alone_2_3000_r0, alo
 
 ## Limits
 
-- Synthetic distinguishable dyadic FP32 scores only (`4` heads × `4` dims + power-of-two scale);
-  proves nothing about K11 `e4m3x2_to_f16x2` decoding, BF16 query conversion, `128`-byte cache-line
-  staging, the remaining seven `(rows, position)` pairs of `dsa.rs`, `k_dsa_select_step`, K12,
-  `CudaBackend`, physical GPU behavior, timing or Sparkplug coverage credit (`0/190`).
+- Synthetic distinguishable dyadic FP32 scores only (`4` heads × `4` dims + power-of-two scale), and
+  two `(rows, position)` pairs. Proves nothing about FP8 or BF16 conversions, a selection of the best
+  rows, physical GPU behavior or timing.

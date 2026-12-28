@@ -1,5 +1,5 @@
-/* fdiv_rn_oracle.cpp: Standalone verification, Sparkplug hosttest `division::*` suite, and red-falsifier
- * checks for `emu::div_rn`, `__fdiv_rn`, and `emu_div` (`div.rn.f32`) in the Sparkplug CUDA Functional Emulator.
+/* fdiv_rn_oracle.cpp: Standalone verification, a three-test division suite, and red-falsifier
+ * checks for `emu::div_rn`, `__fdiv_rn`, and `emu_div` (`div.rn.f32`) in the CUDA Functional Emulator.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -54,7 +54,7 @@ __attribute__((noinline)) uint32_t ref_fp64_div_rn(uint32_t ua, uint32_t ub) {
   return u32_of(emu::result(q));
 }
 
-/* Division-free FP64 binary-search nearest-even oracle matching Sparkplug hosttest `division::nearest`. */
+/* Division-free FP64 binary-search nearest-even oracle. */
 uint32_t nearest_by_exact_products(uint32_t a, uint32_t b) {
   const double da = (double)f32_of(a);
   const double db = (double)f32_of(b);
@@ -232,7 +232,7 @@ int main(int argc, char** argv) {
   }
   std::fesetround(FE_TONEAREST);
 
-  /* 1. C++ port of the Sparkplug hosttest `division::*` three-test suite (on both `emu_div` and `__fdiv_rn`). */
+  /* 1. The three-test division suite (on both `emu_div` and `__fdiv_rn`). */
   /* 1a. division::signs_and_invalid_operations */
   const uint32_t special_triples[][3] = {
       {0u, 0u, emu::kNan},
@@ -275,18 +275,18 @@ int main(int argc, char** argv) {
     const uint32_t mant = (lcg >> 9) ? (lcg >> 9) : 1u;
     return (exp << 23) | mant;
   };
-  uint64_t hosttest_exp_pairs = 0;
+  uint64_t suite_exp_pairs = 0;
   for (uint32_t ea = 0u; ea < 255u; ++ea) {
     for (uint32_t eb = 0u; eb < 255u; ++eb) {
       const uint32_t a = next_operand(ea);
       const uint32_t b = next_operand(eb);
       check_four_signs(a, b, nearest_by_exact_products(a, b));
-      hosttest_exp_pairs += 4u;
+      suite_exp_pairs += 4u;
     }
   }
-  require(hosttest_exp_pairs == 260100ull, "hosttest exponent pair count");
+  require(suite_exp_pairs == 260100ull, "division suite exponent pair count");
 
-  /* 2. Named IEEE-754 / PTX div.rn.f32 edge vectors + Sparkplug sampler_math.cuh rel_logit witness. */
+  /* 2. Named IEEE-754 / PTX div.rn.f32 edge vectors + a divide-and-subtract witness. */
   const ExactVector exact_cases[] = {
       {"pos0_div_pos0_nan", 0x00000000u, 0x00000000u, 0x7FFFFFFFu},
       {"neg0_div_pos0_nan", 0x80000000u, 0x00000000u, 0x7FFFFFFFu},
@@ -328,9 +328,9 @@ int main(int argc, char** argv) {
     require(u32_of(__fdiv_rn(f32_of(c.ua), f32_of(c.ub))) == c.expected, c.name);
   }
 
-  /* Sparkplug sampler_math.cuh:44 witness: rel_logit(logit, t, best_over_t) = __fsub_rn(__fdiv_rn(logit, t), best_over_t). */
+  /* A quotient less the same quotient rounded once: logit / t - best / t must be exactly zero for the best logit. */
   const float best_over_t = f32_of(0x3FD55555u);
-  require(u32_of(__fsub_rn(__fdiv_rn(5.0f, 3.0f), best_over_t)) == 0x00000000u, "sampler_math rel_logit exact zero");
+  require(u32_of(__fsub_rn(__fdiv_rn(5.0f, 3.0f), best_over_t)) == 0x00000000u, "divide-and-subtract exact zero");
 
   /* 3. Exhaustive 512 x 512 = 262,144 boundary Cartesian cross-check against FP64 reference. */
   const std::vector<uint32_t> corpus = build_boundary_corpus();
@@ -415,7 +415,7 @@ int main(int argc, char** argv) {
     require(fp != nullptr, "cannot open json_out");
     std::fprintf(fp, "{\n");
     std::fprintf(fp, "  \"mode\": \"%s\",\n", mode.c_str());
-    std::fprintf(fp, "  \"hosttest_division_exponent_pairs_passed\": %llu,\n", (unsigned long long)hosttest_exp_pairs);
+    std::fprintf(fp, "  \"division_suite_exponent_pairs_passed\": %llu,\n", (unsigned long long)suite_exp_pairs);
     std::fprintf(fp, "  \"exact_named_vectors_passed\": %zu,\n", sizeof(exact_cases) / sizeof(exact_cases[0]));
     std::fprintf(fp, "  \"cartesian_pairs_passed\": %llu,\n", (unsigned long long)pairs_checked);
     std::fprintf(fp, "  \"dynamic_rounding_modes_checked\": 3,\n");
@@ -433,10 +433,10 @@ int main(int argc, char** argv) {
     std::fclose(fp);
   }
 
-  std::printf("PASS fdiv_rn_oracle (%s, f4=%s): %llu hosttest + %zu exact + %llu cartesian pairs\n",
+  std::printf("PASS fdiv_rn_oracle (%s, f4=%s): %llu suite + %zu exact + %llu cartesian pairs\n",
               mode.c_str(),
               f4_status,
-              (unsigned long long)hosttest_exp_pairs,
+              (unsigned long long)suite_exp_pairs,
               sizeof(exact_cases) / sizeof(exact_cases[0]),
               (unsigned long long)pairs_checked);
   return 0;

@@ -8,7 +8,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define SPARKPLUG_EMU_MAKE_UINT4
+#define CUDA_EMU_MAKE_UINT4
 #include "cuda_builtins.h"
 #include "cuda_fp16.h"
 #include "fsub_rn.h"

@@ -1,5 +1,5 @@
 /* fsub_rn_oracle.cpp: Standalone verification and red-falsifier suite for `emu::sub_rn` / `__fsub_rn`
- * (`sub.rn.f32`) in the Sparkplug CUDA Functional Emulator.
+ * (`sub.rn.f32`) in the CUDA Functional Emulator.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -152,7 +152,7 @@ std::vector<uint32_t> build_boundary_corpus() {
       0x3F800001u, 0xBF800001u, /* +-(1 + 2^-23) */
       0x3F800002u, 0xBF800002u,
       0x3F801000u, 0x3F802000u, /* contraction operands */
-      0x4053FFFFu, 0x40540000u, /* K14 rel_logit boundary */
+      0x4053FFFFu, 0x40540000u, /* around 53/16 */
       0x72FFFFFFu, 0xF2FFFFFFu,
       0x73000000u, 0xF3000000u, /* +-2^103 (0.5 ULP of FLT_MAX) */
       0x73000001u, 0xF3000001u,
@@ -233,8 +233,8 @@ int main(int argc, char** argv) {
       /* Overflow boundary around FLT_MAX */
       {"flt_max_below_tie_stays_finite", 0x7F7FFFFFu, 0xF2FFFFFFu, 0x7F7FFFFFu},
       {"flt_max_exact_tie_overflows_inf", 0x7F7FFFFFu, 0xF3000000u, 0x7F800000u},
-      /* Speculative Decode l1_draft_screen.cu:248,287 margin-shrink witness: best - __fmul_rn(margin, factor) */
-      {"m2_l1_margin_shrink_witness", 0x3F801000u, u32_of(emu::mul_rn(f32_of(0x3F800800u), f32_of(0x3F800800u))), 0x00000000u},
+      /* best - __fmul_rn(margin, factor): a fused multiply-subtract would not give zero */
+      {"margin_shrink_witness", 0x3F801000u, u32_of(emu::mul_rn(f32_of(0x3F800800u), f32_of(0x3F800800u))), 0x00000000u},
   };
 
   for (const auto& c : exact_cases) {

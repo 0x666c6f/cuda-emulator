@@ -1,4 +1,4 @@
-/* Standalone CPU fixture for columns::a_pass_with_y_off_a_16_byte_boundary_has_its_bits_too.
+/* A pass whose output lies 8 bytes off a 16-byte boundary, on the CPU emulator.
  * Uses only public API 1 headers from emu/ and standard Linux/C++17 facilities. */
 #include <math.h>
 #include <stdint.h>
@@ -52,8 +52,8 @@ constexpr uint32_t kAbsent = 0x7FC5A17Eu;
 constexpr size_t kGuard = 128u;
 
 enum { O_LINE = 0, O_TILE = 1 };
-constexpr uint32_t SPK_OK = 0u;
-constexpr uint32_t SPK_E_UNSUPPORTED = 2u;
+constexpr uint32_t kOk = 0u;
+constexpr uint32_t kUnsupported = 2u;
 constexpr uint32_t AUX_NONE = 0u;
 constexpr uint32_t AUX_COLUMNS = 1u;
 constexpr uint32_t AUX_CROWDED = 2u;
@@ -937,7 +937,7 @@ uint32_t run_moe_pass(
   const uintptr_t y_addr = reinterpret_cast<uintptr_t>(y);
   if ((reinterpret_cast<uintptr_t>(a) & 3u) != 0u || (reinterpret_cast<uintptr_t>(h) & 15u) != 0u || (y_addr & 7u) != 0u) {
     fprintf(stderr, "%s refuse y_mod16=%zu\n", pass_tag, static_cast<size_t>(y_addr & 15u));
-    return SPK_E_UNSUPPORTED;
+    return kUnsupported;
   }
 
   StageParams p{};
@@ -1012,7 +1012,7 @@ uint32_t run_moe_pass(
   emu::weights(nw, kLat * sizeof(uint16_t));
   fprintf(stderr, "%s reduce grid=%u,1,1 block=32,1,1 smem=64\n", pass_tag, rows);
   emu::run_grid(rows, 32u, 64u, [=] { k_expert_reduce(y, out, nw, kTopK); });
-  return SPK_OK;
+  return kOk;
 }
 
 void read_exact(void* dst, size_t bytes) {
@@ -1108,7 +1108,7 @@ int main(int argc, char** argv) {
                img_ptr + static_cast<size_t>(e) * kW2Bytes,
                kW2Bytes);
       }
-      /* Overwrite scratch image with 0xA5 before any MoE launch (columns.rs:208). */
+      /* Overwrite scratch image with 0xA5 before any MoE launch. */
       memset(img_ptr, 0xA5, img_bytes);
       for (size_t i = 0; i < kGuard; ++i) {
         if (image.aligned_base()[i] != 0x5Au || image.aligned_base()[kGuard + img_bytes + i] != 0x5Au) {
@@ -1160,7 +1160,7 @@ int main(int argc, char** argv) {
   p1_q[0] = rt.q[0];
   p1_q[1] = rt.q[1];
 
-  if (status == SPK_OK && pass_seq) {
+  if (status == kOk && pass_seq) {
     status = run_moe_pass(
         rt, active_rec, active_aux, reinterpret_cast<const uint16_t*>(p2_a.data), g2,
         h2_ptr, y2_ptr, out2_ptr, reinterpret_cast<const uint16_t*>(nw.data),

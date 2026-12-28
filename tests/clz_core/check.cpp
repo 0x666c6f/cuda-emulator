@@ -15,7 +15,7 @@
 #error "clz_core byte-offset predictions require a little-endian host"
 #endif
 
-#if defined(__clz) || defined(clz) || defined(SPARKPLUG_EMU_ENABLE_CLZ)
+#if defined(__clz) || defined(clz) || defined(CUDA_EMU_ENABLE_CLZ)
 #error "default cuda_builtins.h must not define __clz/clz macros or opt-in global __clz"
 #endif
 
@@ -90,7 +90,7 @@ uint32_t oracle_clz32(uint32_t v) {
   return zeros;
 }
 
-// Independent scalar oracle for K11 highest live slot: LSB-to-MSB set-bit scan.
+// Independent scalar oracle for the highest live slot: LSB-to-MSB set-bit scan.
 uint32_t oracle_highest_live_slot(uint32_t live) {
   uint32_t highest = kNoLiveSlot;
   for (uint32_t k = 0u; k < 32u; ++k) {
@@ -106,7 +106,7 @@ uint32_t lowest_live_slot(uint32_t live) {
   return kNoLiveSlot;
 }
 
-uint64_t oracle_k11_vmax(uint32_t live, uint64_t vis0) {
+uint64_t oracle_vmax(uint32_t live, uint64_t vis0) {
   const uint32_t slot = oracle_highest_live_slot(live);
   return slot == kNoLiveSlot ? 0ull : vis0 + (uint64_t)slot;
 }
@@ -168,7 +168,7 @@ void build_oracle_image(uint8_t out_bytes[kPayloadBytes]) {
     rec.clz_bits = oracle_clz32(live);
     rec.high_slot = oracle_highest_live_slot(live);
     rec.ballot_clz = oracle_clz32(bmask);
-    rec.vmax = oracle_k11_vmax(live, vis0);
+    rec.vmax = oracle_vmax(live, vis0);
     memcpy(out_bytes + (size_t)gid * sizeof(LaneRecord), &rec, sizeof(LaneRecord));
   }
 }
@@ -291,7 +291,7 @@ bool check_scalar_and_probes(size_t* out_count, uint64_t* out_probe_checksum) {
     }
     const uint64_t vis0 = 0x0000000140000010ull + (uint64_t)i * 7ull;
     const uint64_t got_vmax = live == 0u ? 0ull : vis0 + (uint64_t)got_slot;
-    const uint64_t want_vmax = oracle_k11_vmax(live, vis0);
+    const uint64_t want_vmax = oracle_vmax(live, vis0);
     if (got_vmax != want_vmax) {
       fprintf(stderr, "scalar vmax mismatch at %zu (0x%08x): got %" PRIu64 ", want %" PRIu64 "\n", i, live, got_vmax,
               want_vmax);
@@ -302,11 +302,11 @@ bool check_scalar_and_probes(size_t* out_count, uint64_t* out_probe_checksum) {
   uint64_t coexist_sum = 0ull;
   uint64_t optin_sum = 0ull;
   if (!clz_core_test::run_coexist_probe(masks.data(), masks.size(), 0x0000000200000000ull, &coexist_sum)) {
-    fprintf(stderr, "k11_emu.cpp:23 coexistence probe failed\n");
+    fprintf(stderr, "coexistence probe failed\n");
     return false;
   }
   if (!clz_core_test::run_optin_probe(masks.data(), masks.size(), 0x0000000200000000ull, &optin_sum)) {
-    fprintf(stderr, "SPARKPLUG_EMU_ENABLE_CLZ opt-in probe failed\n");
+    fprintf(stderr, "CUDA_EMU_ENABLE_CLZ opt-in probe failed\n");
     return false;
   }
   if (coexist_sum != optin_sum) {

@@ -31,7 +31,7 @@ void k_move() {
   }
 }
 
-/* The loop of l1_draft_screen.cu, lines 355 and 372, over 24-bit numbers of different exponents. */
+/* A reduction over 24-bit numbers of different exponents. */
 void k_reduce() {
   const uint32_t t = kThreads * blockIdx.x + threadIdx.x;
   float sum = ldexpf((float)(word(t) >> 8), -(int)(t % 20));

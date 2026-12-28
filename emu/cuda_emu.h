@@ -1,7 +1,6 @@
 /* cuda_emu.h — enough of CUDA to run supported kernel source on the CPU.
  *
- * CPU test aid; requires neither a GPU nor the CUDA runtime. The Sparkplug adapter
- * compiles the consumer's kernel sources with its own common.cuh.
+ * CPU test aid; requires neither a GPU nor the CUDA runtime.
  *
  * A grid runs block by block. A block's threads are fibers; one runs until it reaches a barrier, or an
  * instruction that its whole warp executes together (shuffle, ldmatrix, mma), hands in its operands
@@ -14,8 +13,8 @@
  * different instructions, a barrier only some threads reach, threads at different barriers, shared addresses
  * out of bounds or not aligned as the instruction asks, an __ldg of anything but the call's weights. It does
  * not model time, L2 or the memory order of the device. */
-#ifndef SPARKPLUG_CUDA_EMU_H
-#define SPARKPLUG_CUDA_EMU_H
+#ifndef CUDA_EMU_H
+#define CUDA_EMU_H
 
 #include <math.h>
 #include <setjmp.h>
@@ -38,13 +37,13 @@
 #include "tensor_sum.h"
 
 // Opt in per translation unit. Some callers already supply the CUDA spelling.
-#ifdef SPARKPLUG_EMU_MAKE_UINT4
+#ifdef CUDA_EMU_MAKE_UINT4
 static inline uint4 make_uint4(uint32_t x, uint32_t y, uint32_t z, uint32_t w) { return {x, y, z, w}; }
 #endif
 
-// Define SPARKPLUG_EMU_SHORT2 before the first include. In the packed word
+// Define CUDA_EMU_SHORT2 before the first include. In the packed word
 // x occupies bits 0..15 and y bits 16..31, both signed two's-complement.
-#ifdef SPARKPLUG_EMU_SHORT2
+#ifdef CUDA_EMU_SHORT2
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && sizeof(short) == 2 && __SHRT_MAX__ == 32767,
               "short2 requires little-endian 16-bit shorts");
 struct alignas(4) short2 { short x, y; };
@@ -191,9 +190,9 @@ inline Lane& warp_op(WarpFn fn, const uint32_t* in, uint32_t n) {
  * a store of its own, before constructors with a higher priority number or none. Every other file with this header, except those
  * without a kernel, leaves a mark. A launch stops if a store was not made yet or did not arrive, or if the program has the check
  * and a mark. */
-#ifdef SPARKPLUG_EMU_SHARED_RACES
+#ifdef CUDA_EMU_SHARED_RACES
 #ifndef __SANITIZE_THREAD__
-#error "the race check needs the compile options of sparkplug::cuda_emulator_races"
+#error "the race check needs the compile options of cuda_emulator::races"
 #endif
 void races_expect(const volatile char* p);
 void races_arrived();
@@ -203,7 +202,7 @@ void races_arrived();
   races_file = 1;
   races_arrived();
 }
-#elif !defined(SPARKPLUG_EMU_NO_KERNEL)
+#elif !defined(CUDA_EMU_NO_KERNEL)
 [[gnu::used, gnu::section("emu_unchecked")]] static const char races_file = 0;
 #endif
 /* A store by the running thread. Null in a program without the check. */
@@ -364,8 +363,8 @@ inline void mma_fp16(float c[4], const uint32_t a[4], const uint32_t b[2]) { mma
 
 }  // namespace emu
 
-/* Opt-in, as a kernel's host file may bring its own: define SPARKPLUG_EMU_SHFL_SYNC before the first include. */
-#ifdef SPARKPLUG_EMU_SHFL_SYNC
+/* Opt-in, as a kernel's host file may bring its own: define CUDA_EMU_SHFL_SYNC before the first include. */
+#ifdef CUDA_EMU_SHFL_SYNC
 template <class T>
 static inline T __shfl_sync(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
   return emu::shuffle_index(mask, v, from, width);
@@ -373,7 +372,7 @@ static inline T __shfl_sync(uint32_t mask, T v, uint32_t from, uint32_t width = 
 #endif
 
 /* Opt-in in the same way, by a switch of its own. */
-#ifdef SPARKPLUG_EMU_SHFL_DOWN_SYNC
+#ifdef CUDA_EMU_SHFL_DOWN_SYNC
 template <class T>
 static inline T __shfl_down_sync(uint32_t mask, T v, uint32_t delta, int width = 32) {
   return emu::shuffle_down(mask, v, delta, width);

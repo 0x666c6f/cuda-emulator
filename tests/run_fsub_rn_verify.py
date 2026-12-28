@@ -441,7 +441,7 @@ def main() -> int:
     log_path.write_text("\n".join(log_lines) + "\n")
 
     summary = {
-        "schema": "sparkplug.fsub-rn-standalone-verification.v3",
+        "schema": "cuda-emulator.fsub-rn-standalone-verification.v3",
         "started_utc": started_utc,
         "ended_utc": ended_utc,
         "git_provenance": git_prov,

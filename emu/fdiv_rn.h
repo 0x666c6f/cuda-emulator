@@ -1,5 +1,5 @@
 /* fdiv_rn.h: Exact-once IEEE-754 binary32 round-to-nearest-even division (`div.rn.f32` / `__fdiv_rn`)
- * for the Sparkplug CUDA Functional Emulator.
+ * for the CUDA Functional Emulator.
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -17,8 +17,8 @@
  *     `__fmul_rn` / `__fadd_rn`) can still follow host rounding modes, host FTZ/DAZ state, and compiler options.
  *   - Assumes IEEE-754 binary32 `float`, `FLT_EVAL_METHOD == 0` (checked in `emu/arith.h`), and no `-ffast-math`.
  */
-#ifndef SPARKPLUG_EMU_FDIV_RN_H
-#define SPARKPLUG_EMU_FDIV_RN_H
+#ifndef CUDA_EMU_FDIV_RN_H
+#define CUDA_EMU_FDIV_RN_H
 
 #include <stdint.h>
 
@@ -107,9 +107,9 @@ inline float div_rn(float a, float b) {
 
 }  // namespace emu
 
-#ifndef SPARKPLUG_EMU_FDIV_RN_INTRINSIC_DEFINED
-#define SPARKPLUG_EMU_FDIV_RN_INTRINSIC_DEFINED
+#ifndef CUDA_EMU_FDIV_RN_INTRINSIC_DEFINED
+#define CUDA_EMU_FDIV_RN_INTRINSIC_DEFINED
 static inline float __fdiv_rn(float a, float b) { return emu::div_rn(a, b); }
 #endif
 
-#endif /* SPARKPLUG_EMU_FDIV_RN_H */
+#endif /* CUDA_EMU_FDIV_RN_H */

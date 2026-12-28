@@ -16,7 +16,7 @@ class Core(unittest.TestCase):
         shutil.copytree(ROOT, self.root, ignore=shutil.ignore_patterns('.git', 'build'))
 
     def wrong(self):
-        return '\n'.join(check_core.includes(self.root) + check_core.provenance(self.root))
+        return '\n'.join(check_core.includes(self.root) + check_core.roster(self.root))
 
     def edit(self, name, old, new):
         t = (self.root / name).read_text()
@@ -30,8 +30,8 @@ class Core(unittest.TestCase):
         import subprocess
 
         prefix = self.root.parent / 'package'
-        include = prefix / 'include/sparkplug-cuda-emulator'
-        licenses = prefix / 'share/licenses/sparkplug-cuda-emulator'
+        include = prefix / 'include/cuda-emulator'
+        licenses = prefix / 'share/licenses/cuda-emulator'
         licenses.mkdir(parents=True)
         for header in (self.root / 'emu').rglob('*.h'):
             dest = include / header.relative_to(self.root / 'emu')
@@ -56,7 +56,7 @@ class Core(unittest.TestCase):
         self.assertIn('emu/tensor_sum.h is missing', result.stdout)
 
     def test_includes_of_a_consumer(self):
-        for line in ('#include "common.cuh"', '#include "../adapters/sparkplug/cuda_emu.h"', '#include <cuda.h>', '#  include <sparkplug_cuda.h> // x'):
+        for line in ('#include "common.cuh"', '#include "../adapters/consumer/cuda_emu.h"', '#include <cuda.h>', '#  include <consumer_cuda.h> // x'):
             with self.subTest(line):
                 before = (self.root / 'emu/cuda_emu.h').read_text()
                 (self.root / 'emu/cuda_emu.h').write_text(line + '\n' + before)
@@ -64,15 +64,18 @@ class Core(unittest.TestCase):
                 (self.root / 'emu/cuda_emu.h').write_text(before)
 
     def test_a_build_with_the_adapter(self):
-        self.edit('CMakeLists.txt', 'emu/api.cpp', 'emu/api.cpp adapters/sparkplug/runtime.cpp')
+        self.edit('CMakeLists.txt', 'emu/api.cpp', 'emu/api.cpp adapters/consumer/runtime.cpp')
         self.assertIn('names adapters', self.wrong())
 
-    def test_sources(self):
-        self.edit('emu/arith.h', 'a * b', 'b * a')
+    def test_roster_and_licenses(self):
         (self.root / 'emu/new.h').write_text('')
+        (self.root / 'emu/arith.h').unlink()
+        (self.root / 'LICENSE').unlink()
         (self.root / 'LICENSES/BSD-3-Clause-CUTLASS.txt').unlink()
-        (self.root / 'adapters/sparkplug/source.commit').write_text('0' * 40)
-        for what in ('emu/arith.h is not the upstream', 'emu/new.h has no source', 'CUTLASS', 'source.commit'):
+        self.edit('NOTICE', 'CUTLASS (', 'x (')
+        self.edit('NOTICE', 'BSD-3-Clause-CUTLASS', 'BSD-3-Clause')
+        for what in ('emu/new.h is not listed', 'emu/arith.h is missing', 'LICENSE is missing', 'NOTICE is missing or lacks',
+                     'LICENSES/BSD-3-Clause-CUTLASS.txt is missing'):
             self.assertIn(what, self.wrong())
 
 
@@ -721,7 +724,7 @@ class Manifest(unittest.TestCase):
         self.refused('the ledger is not the one of the manifest')
 
     def test_the_head(self):
-        for why, change in (('schema', lambda m: m.update(schema='sparkplug-cuda-emulator-proof/1')), ('API and ABI', lambda m: m['emulator'].update(abi=0)), ('is no hash', lambda m: m['consumer'].update(tree='HEAD')),
+        for why, change in (('schema', lambda m: m.update(schema='cuda-emulator-proof/1')), ('API and ABI', lambda m: m['emulator'].update(abi=0)), ('is no hash', lambda m: m['consumer'].update(tree='HEAD')),
                             ('not the list of IDs', lambda m: m['roster'].update(count=2)), ('a kernel scope', lambda m: m['roster'].update(kernel_scopes=['devices'])),
                             ("state 'match'", lambda m: m['entries'][0].update(state='match')), ("axis 'timing'", lambda m: m['entries'][0].update(axis='timing')), ('limits is not for planned', lambda m: m['entries'][0].update(limits='x'))):
             with self.subTest(why):

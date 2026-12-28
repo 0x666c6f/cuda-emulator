@@ -1,18 +1,15 @@
 # Vision product prefix on the CPU emulator
 
-This manual test takes one shape and two epilogues from Sparkplug
-`crates/sparkplug-cuda/tests/vision.rs`, `product` and `products` (lines 89–143)
-at `eff3b1e192c37b7dc3b488ab34ab483c58a8927a`,
-blob `253cc50a368b28485ed1cbf6aa0a5daba063442f`. It uses synthetic inputs
-and a standalone kernel. It does not run the Rust test, the production kernel
-or a device, and earns no coverage or parity credit.
+This manual test runs a matrix product with one shape and two epilogues, on all
+rows and on a prefix of them. The prefix must have the bits of the full result.
+It uses synthetic inputs and a standalone kernel, and does not run on a device.
 
 Run from the repository root on little-endian Linux with GNU C++17 and
 Python 3.8 or newer. Use a fresh sibling directory.
 
 ```sh
 mkdir ../build || exit 1
-export TMPDIR="$PWD/../build" CARGO_TARGET_DIR="$PWD/../build/target" CARGO_BUILD_JOBS=1 MAKEFLAGS=-j1 OMP_NUM_THREADS=1
+export TMPDIR="$PWD/../build"
 nice -n 15 timeout -k 2s 90s sh -ec '
   g++ -std=c++17 -O2 -ffp-contract=off -fno-strict-aliasing \
     -U_FORTIFY_SOURCE -fno-extern-tls-init -Iemu -Iemu/include \

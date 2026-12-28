@@ -1,7 +1,7 @@
 #include <cstdio>
 #include <cstring>
 
-#define SPARKPLUG_EMU_ATOMIC_OR_U32
+#define CUDA_EMU_ATOMIC_OR_U32
 #include "cuda_builtins.h"
 
 namespace {

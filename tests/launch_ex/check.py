@@ -1,11 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Build and check emu/launch_ex.h, then copies of it with one fault each.
 
-    python3 tests/launch_ex/check.py [SPARKPLUG_GIT_REPOSITORY]
+    python3 tests/launch_ex/check.py"""
 
-With a repository: also the unchanged spk_launch_alone of its common.cuh, from pinned blobs."""
-
-import hashlib
 from pathlib import Path
 import shutil
 import signal
@@ -15,7 +12,6 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-ADAPTER = ROOT / "adapters/sparkplug"
 FLAGS = (
     "-std=c++17 -O2 -Wall -Wextra -fno-strict-aliasing -U_FORTIFY_SOURCE -fno-extern-tls-init -ffp-contract=off"
 ).split()
@@ -66,12 +62,6 @@ FAULTS = {
     "no limit on the block": ("if (block.x > 1024u)", "if (false)", "block_x"),
     "a launch inside a kernel passes": ("if (B.cur)", "if (false)", "nested"),
 }
-BLOBS = {
-    "kernels/common.cuh": "2c79fd93b7a66a3aaa7be7acba1f725ba1280df0",
-    "kernels/spk_l2hint.cuh": "6953fb429aea760860ea70a050d0a502f9552d68",
-    "include/sparkplug_cuda.h": "53dc3b5d568a7fd207349b98ce138fe1fef57589",
-    "shim/rt_internal.h": "d36ad93ab79e1cc88b83ddbee270dc4be5f8d1f0",
-}
 
 
 def need(ok, what, detail=""):
@@ -96,31 +86,7 @@ def refused(result, mode):
     return (result.returncode, result.stdout, result.stderr) == (-signal.SIGABRT, "", want)
 
 
-def route(repo, out):
-    crate = out / "crates/sparkplug-cuda"
-    pins = {p.split("sparkplug-cuda/")[1]: h for h, p in (l.split() for l in (ADAPTER / "source.sha256").read_text().splitlines())}
-    for path, blob in BLOBS.items():
-        data = subprocess.run(["git", "--no-replace-objects", "-C", repo, "cat-file", "blob", blob],
-                              capture_output=True, check=True, timeout=30).stdout
-        need(hashlib.sha256(data).hexdigest() == pins[path], f"{path} is the adapter's pinned file")
-        (crate / path).parent.mkdir(parents=True, exist_ok=True)
-        (crate / path).write_bytes(data)
-    includes = [f"-I{p}" for p in (ADAPTER, crate / "kernels", crate / "include", ROOT / "emu/include", ROOT / "emu")]
-    said = set()
-    for name, define in {"recorded": ["-DRECORD"], "direct": []}.items():
-        result = run("g++", *FLAGS, "-Wno-unused-parameter", "-Wno-unused-function", *define, *includes, HERE / "route.cpp",
-                     ADAPTER / "runtime.cpp", *out.glob("core_*.o"), "-o", out / name)
-        need(result.returncode == 0, f"the {name} route builds", result.stderr)
-        result = run(out / name)
-        need(result.returncode == 0 and "WRONG" not in result.stdout and result.stdout.count(": ok") == 6,
-             f"the {name} route\n{result.stdout.rstrip()}")
-        said.add(result.stdout)
-    need(len(said) == 1, "both routes give the same results")
-
-
 def main():
-    if len(sys.argv) > 2:
-        sys.exit("usage: check.py [SPARKPLUG_GIT_REPOSITORY]")
     with tempfile.TemporaryDirectory(prefix="launch-ex-") as temp:
         out = Path(temp)
         for name in ("api", "cuda_emu"):
@@ -159,10 +125,6 @@ def main():
             found = result.returncode != 0 if mode == "values" else not refused(result, mode)
             said = (result.stdout + result.stderr).splitlines()
             need(found, f"found: {name} ({said[0] if said else f'returned {result.returncode}'})")
-        if len(sys.argv) == 2:
-            route(sys.argv[1], out)
-        else:
-            print("not run: the route of common.cuh, which needs a Sparkplug repository")
 
 
 if __name__ == "__main__":

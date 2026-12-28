@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The race check on small kernels, each in a process of its own. Linked with sparkplug::cuda_emulator_races it must stop in every
-// race and in nothing else. Linked with sparkplug::cuda_emulator all kernels run to the end.
+// The race check on small kernels, each in a process of its own. Linked with cuda_emulator::races it must stop in every
+// race and in nothing else. Linked with cuda_emulator::cuda_emulator all kernels run to the end.
 #include <signal.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
@@ -8,12 +8,12 @@
 
 #include <string>
 
-#define SPARKPLUG_EMU_ATOMIC_ADD_U32
-#define SPARKPLUG_EMU_ATOMIC_MAX_U32
-#define SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR
+#define CUDA_EMU_ATOMIC_ADD_U32
+#define CUDA_EMU_ATOMIC_MAX_U32
+#define CUDA_EMU_ENABLE_SYNCTHREADS_OR
 #include "api.h"
 #include "cuda_builtins.h"
-#ifdef SPARKPLUG_EMU_SHARED_RACES
+#ifdef CUDA_EMU_SHARED_RACES
 #include "shared_races.h"
 #endif
 
@@ -219,7 +219,7 @@ struct Random {
 
 int main() {
   emu::require_build();
-#ifdef SPARKPLUG_EMU_SHARED_RACES
+#ifdef CUDA_EMU_SHARED_RACES
   const bool checks = true;
   const auto checked = [] { return emu::shared_accesses_checked(); };
 #else

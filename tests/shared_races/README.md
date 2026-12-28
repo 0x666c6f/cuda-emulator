@@ -27,8 +27,8 @@ another lane may still read, with a block barrier before the wait.
 
 | Linked with | Must |
 |---|---|
-| `sparkplug::cuda_emulator` | run both to the end with the right values |
-| `sparkplug::cuda_emulator_races` | stop in both |
+| `cuda_emulator::cuda_emulator` | run both to the end with the right values |
+| `cuda_emulator::races` | stop in both |
 | the same, with link-time optimization asked for | stop in both, at the same accesses |
 | the same, with one file compiled without the check | stop at the first launch |
 | the same, with one file for which `-flto` came last | stop at the first launch |
@@ -38,8 +38,8 @@ in a constructor with priority 200, in one without a priority, and in `main`.
 
 | Linked with | Must |
 |---|---|
-| `sparkplug::cuda_emulator` | run all eight to the end |
-| `sparkplug::cuda_emulator_races` | refuse both launches before all constructors; elsewhere stop at the race and run the other to the end |
+| `cuda_emulator::cuda_emulator` | run all eight to the end |
+| `cuda_emulator::races` | refuse both launches before all constructors; elsewhere stop at the race and run the other to the end |
 | the same, with `-flto` last | refuse all eight |
 
 `package.cmake` installs the package and builds the project in [package](package/CMakeLists.txt) with it, in Release with CMake's switch

@@ -1,5 +1,5 @@
-// Opt-in probe: SPARKPLUG_EMU_ENABLE_CLZ exposes uint32_t __clz(uint32_t) for standalone device TUs.
-#define SPARKPLUG_EMU_ENABLE_CLZ
+// Opt-in probe: CUDA_EMU_ENABLE_CLZ exposes uint32_t __clz(uint32_t) for standalone device TUs.
+#define CUDA_EMU_ENABLE_CLZ
 #include "probes.h"
 
 #include "api.h"
@@ -27,7 +27,8 @@ bool run_optin_probe(const uint32_t* masks, size_t n, uint64_t vis0_base, uint64
     const uint64_t vis0 = vis0_base + (uint64_t)i * 13ull;
     uint64_t optin_vmax = 0ull;
     for (int once = 0; once < 1; ++once) {
-#include "k11_vmax_step.inc"
+      if (live == 0u) continue;
+      const uint64_t vmax = vis0 + (31u - __clz(live));
       optin_vmax = vmax;
     }
     const uint64_t core_vmax = live == 0u ? 0ull : vis0 + (uint64_t)(31u - emu::clz(live));

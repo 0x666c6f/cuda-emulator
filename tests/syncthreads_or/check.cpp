@@ -1,5 +1,5 @@
 #include "api.h"
-#define SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR
+#define CUDA_EMU_ENABLE_SYNCTHREADS_OR
 #include "cuda_builtins.h"
 
 namespace {

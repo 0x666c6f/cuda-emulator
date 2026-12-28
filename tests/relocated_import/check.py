@@ -11,10 +11,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 LIBRARY = ("CMakeLists.txt", "cmake", "emu", "LICENSE", "NOTICE", "LICENSES")
 UNITS = ("reverse.cpp", "pairs.cpp")
-ARCHIVES = ("libsparkplug_cuda_emulator_races.a", "libsparkplug_cuda_sim.a")  # the consumer links the last one alone
+ARCHIVES = ("libcuda_emulator_races.a", "libcuda_emulator_sim.a")  # the consumer links the last one alone
 HEADERS = ("api.h", "cuda_emu.h", "cuda_builtins.h", "include/cuda_runtime.h")
 
-NOT_FOUND = 'Could not find a package configuration file provided by "sparkplug_cuda_emulator"'
+NOT_FOUND = 'Could not find a package configuration file provided by "cuda_emulator"'
 
 # The input is the 256 byte values in order, four to a word, 32 words to a block.
 SEQUENCE = bytes(range(256))
@@ -73,7 +73,7 @@ def main(work):
     first.rename(moved)
     shutil.rmtree(source)
     shutil.rmtree(build)
-    configs = list(moved.rglob("sparkplug_cuda_emulator-config.cmake"))
+    configs = list(moved.rglob("cuda_emulator-config.cmake"))
     archives = sorted(moved.rglob("*.a"))
     require(len(configs) == 1 and tuple(a.name for a in archives) == ARCHIVES, f"the install has {configs} and {archives}")
     for script in configs[0].parent.glob("*.cmake"):
@@ -88,19 +88,19 @@ def main(work):
     lost = work / "lost build"
     said = configure("lost-configure", consumer, lost, f"-DCMAKE_PREFIX_PATH={first}", fails=True)
     require(NOT_FOUND in " ".join(said.split()), f"the lost prefix failed for another reason\n{said}")
-    found = cached(lost, "sparkplug_cuda_emulator_DIR")
-    require(found == "sparkplug_cuda_emulator_DIR-NOTFOUND", f"the lost prefix gave {found}")
+    found = cached(lost, "cuda_emulator_DIR")
+    require(found == "cuda_emulator_DIR-NOTFOUND", f"the lost prefix gave {found}")
     print("lost prefix: REFUSED, no package found")
 
     used = work / "consumer build"
     configure("consumer-configure", consumer, used, f"-DCMAKE_PREFIX_PATH={moved}")
-    found = cached(used, "sparkplug_cuda_emulator_DIR")
+    found = cached(used, "cuda_emulator_DIR")
     require(found == str(configs[0].parent), f"the package came from {found}")
     run("consumer-build", "cmake", "--build", used, "--parallel", "1")
 
     # What the compiler read and what the linker was given, by their own records.
     objects = used / "CMakeFiles" / "consumer.dir"
-    include = moved / "include" / "sparkplug-cuda-emulator"
+    include = moved / "include" / "cuda-emulator"
     allowed = (consumer, include, Path("/usr"))
     for unit in UNITS:
         rule = (objects / f"{unit}.o.d").read_text().replace("\\\n", " ")

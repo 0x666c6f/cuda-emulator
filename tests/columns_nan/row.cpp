@@ -17,7 +17,7 @@ void require(bool ok, const char* message) {
   }
 }
 
-// Route count from columns.rs. Expert identity and route weights are not modeled.
+// SplitMix64 of the token, 6 to 10. Expert identity and route weights are not modeled.
 unsigned route_count(uint64_t t) {
   uint64_t x = t + 0x9e3779b97f4a7c15ull;
   x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;

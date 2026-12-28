@@ -16,7 +16,7 @@ struct Case {
   Word a, b, expected;
 };
 constexpr Case edges[] = {
-    {0, 0, quiet},  // K14 divides a matching zero weight by an all-zero total before its fallback.
+    {0, 0, quiet},  // a zero weight over an all-zero total
     {5, two, 2}, {3, two, 2}, {1, two, 0}, {1, two - 1, 1}, {neg | 1, two + 1, neg},
     {2 * tiny - 1, two, tiny}, {tiny, two, tiny / 2}, {1, 1, one}, {tiny, 1, 0x4330000000000000ull},
     {one, 0x4008000000000000ull, 0x3fd5555555555555ull},  // 1/3 rounds down

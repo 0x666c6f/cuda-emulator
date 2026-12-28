@@ -2,11 +2,6 @@
 #include "api.h"
 #include "ptx_traps.h"
 
-#ifdef K03_SOURCE
-using emu::mma_m16n8k32_s8s8;
-#include "constants.inc"
-#endif
-
 struct Tile {
   uint32_t in[32][10];
   int out[32][4];
@@ -20,7 +15,7 @@ int main(int argc, char** argv) {
   auto mode = [&](const char* key) { return !strcmp(argv[1], key); };
   if (mode("host")) emu::mma_s8(nullptr, nullptr, nullptr, nullptr);
   uint32_t n = 2;
-  const bool data = mode("dot") || mode("paired") || mode("batch");
+  const bool data = mode("dot") || mode("paired");
   if (data && (fread(&n, 4, 1, stdin) != 1 || !n || n % 2 || n > 4096)) return 3;
   std::vector<Tile> tiles(n);
   for (auto& tile : tiles)
@@ -30,17 +25,6 @@ int main(int argc, char** argv) {
     auto& tile = tiles[2 * emu::B.idx.x + tid / 32];
     const auto* x = tile.in[lane];
     auto* out = tile.out[lane];
-    if (mode("batch")) {
-#ifdef K03_SOURCE
-      const uint32_t c0 = x[0], c1 = x[1], zl = x[2], zh = x[3];
-      const uint2 b{x[4], x[5]};
-#include "calls.inc"
-      memcpy(out, d, sizeof d);
-#else
-      emu::stop("batch requires --sparkplug");
-#endif
-      return;
-    }
     if (mode("partial") && lane == 31) return;
     if (mode("mixed") && lane == 31) {
       emu::shuffle<0>(0xffffffffu, 1, 1);

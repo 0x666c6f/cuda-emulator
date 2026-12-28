@@ -4,7 +4,7 @@
 #include "launch_ex.h"
 
 namespace {
-constexpr char key[] = "SPARKPLUG_EMU_BLOCK_ORDER";
+constexpr char key[] = "CUDA_EMU_BLOCK_ORDER";
 uint8_t shared[4096];
 
 void select_order(const char* mode) {

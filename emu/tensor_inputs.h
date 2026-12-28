@@ -1,5 +1,5 @@
-#ifndef SPARKPLUG_EMU_TENSOR_INPUTS_H
-#define SPARKPLUG_EMU_TENSOR_INPUTS_H
+#ifndef CUDA_EMU_TENSOR_INPUTS_H
+#define CUDA_EMU_TENSOR_INPUTS_H
 
 #include "cuda_emu.h"
 

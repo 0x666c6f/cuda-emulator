@@ -101,7 +101,7 @@ def row_scale(square_sum, width):
 
 
 def ordered_reference(x, weights):
-    """Match the Rust reference's left-to-right FP32 multiply, then add."""
+    """Left-to-right FP32 multiply, then add."""
     width = len(weights)
     expected = []
     for start in range(0, len(x), width):

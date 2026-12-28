@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Synthetic stores only. No kernel, adapter, or changes to grid traversal.
-#define SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR
+// Synthetic stores only. No changes to grid traversal.
+#define CUDA_EMU_ENABLE_SYNCTHREADS_OR
 #include "api.h"
 #include "cuda_builtins.h"
 

@@ -1,9 +1,9 @@
 /* mxf4_emu.h — the MXFP4 device instruction on the CPU.
  *
- * What an operand register holds is written here from CUTLASS's sm120 traits, not from the maps of
- * mxf4.cuh, which come from the text of the PTX ISA: a mistake in either shows as a difference. */
-#ifndef SPARKPLUG_MXF4_EMU_H
-#define SPARKPLUG_MXF4_EMU_H
+ * What an operand register holds is written here from CUTLASS's sm120 traits, not from the text of
+ * the PTX ISA: a kernel whose maps come from that text shows a mistake in either as a difference. */
+#ifndef CUDA_EMU_MXF4_EMU_H
+#define CUDA_EMU_MXF4_EMU_H
 
 #include "cuda_emu.h"
 

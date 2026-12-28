@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Built with nothing but a library to link: sparkplug::cuda_emulator, or sparkplug::cuda_emulator_races for the check.
+// Built with nothing but a library to link: cuda_emulator::cuda_emulator, or cuda_emulator::races for the check.
 #include "api.h"
 #include "cuda_builtins.h"
 

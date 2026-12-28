@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
-#define SPARKPLUG_EMU_ENABLE_DOUBLE_RN
+#define CUDA_EMU_ENABLE_DOUBLE_RN
 #include "cuda_builtins.h"
 
 namespace {

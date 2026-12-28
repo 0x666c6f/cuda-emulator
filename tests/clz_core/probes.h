@@ -1,5 +1,5 @@
-#ifndef SPARKPLUG_TESTS_CLZ_CORE_PROBES_H
-#define SPARKPLUG_TESTS_CLZ_CORE_PROBES_H
+#ifndef CUDA_EMU_TESTS_CLZ_CORE_PROBES_H
+#define CUDA_EMU_TESTS_CLZ_CORE_PROBES_H
 
 #include <stddef.h>
 #include <stdint.h>

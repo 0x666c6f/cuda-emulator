@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Standalone CPU emulator fixture for K03 fixed_digits / digit_pair group staging.
+// Standalone CPU emulator fixture for the group staging of fixed_digits and digit_pair.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +15,7 @@ namespace {
 static_assert(sizeof(float) == 4 && sizeof(uint32_t) == 4 && sizeof(uint16_t) == 2, "IEEE-754 binary32 host");
 
 constexpr uint32_t kU4Warps = 24;
-constexpr uint32_t kThreads = kU4Warps * 32;  // 768 threads, matching k_linear_u4
+constexpr uint32_t kThreads = kU4Warps * 32;  // 768 threads
 constexpr uint32_t kWordsPerGroup = 70;       // bst[64] + sd[4] + fe[2]
 constexpr uint32_t kMaxGroups = 128;          // up to K = 4096
 constexpr size_t kEmuSmemGuard = 4096;
@@ -44,7 +44,8 @@ void require(bool ok, const char* what) {
   if (!ok) fail(what);
 }
 
-/* ---- BEGIN VERBATIM k03_linear.cuh (eff3b1e1 lines 188-201) ---- */
+// The 8 balanced base-16 digits of a BF16 value in fixed point, relative to the largest exponent of its group.
+// Rounds to nearest, ties away from zero.
 __device__ __forceinline__ uint32_t fixed_digits(uint32_t bf16, uint32_t emax) {
   const uint32_t a = bf16 & 0x7FFFu, e = a >> 7;
   const uint32_t m = (a & 0x7Fu) | (e ? 0x80u : 0u);
@@ -59,9 +60,8 @@ __device__ __forceinline__ uint32_t fixed_digits(uint32_t bf16, uint32_t emax) {
 __device__ __forceinline__ int digit_pair(uint32_t u, uint32_t t) {
   return ((int)(u << (28u - 8u * t)) >> 28) + 16 * ((int)(u << (24u - 8u * t)) >> 28);
 }
-/* ---- END VERBATIM k03_linear.cuh ---- */
 
-// Negative-control wrong-rounding mutants at k03_linear.cuh:193.
+// Negative-control mutants that round fixed_digits wrongly.
 __device__ __forceinline__ uint32_t fixed_digits_trunc_shift(uint32_t bf16, uint32_t emax) {
   const uint32_t a = bf16 & 0x7FFFu, e = a >> 7;
   const uint32_t m = (a & 0x7Fu) | (e ? 0x80u : 0u);
@@ -123,7 +123,7 @@ __device__ __forceinline__ void check_and_store_pairs(int16_t* dst, uint32_t u) 
   }
 }
 
-// Group staging loop from k03_linear.cu::k_linear_u4 (lines 241-273).
+// Group staging loop.
 __device__ void stage_row_kernel(
     const uint16_t* x, uint32_t G, uint32_t* out_smem, int16_t* out_pairs, Mode mode) {
   if (G == 0u || G > kMaxGroups) emu::stop("group count outside fixture bound");
@@ -256,7 +256,7 @@ int main() {
   GuardedInput multi_row = read_guarded_row(128u);
   require(fgetc(stdin) == EOF && !ferror(stdin), "unexpected trailing stdin bytes");
 
-  // 1. All 8 linear.rs rows (K = 1536, G = 48); dual guard fills on rows 0 and 3.
+  // 1. All 8 linear rows (K = 1536, G = 48); dual guard fills on rows 0 and 3.
   run_case(linear_rows[0], 0xA5u, Mode::kClean);
   run_case(linear_rows[0], 0x5Au, Mode::kClean);
   run_case(linear_rows[1], 0xA5u, Mode::kClean);
@@ -272,7 +272,7 @@ int main() {
   run_case(edge_row, 0x5Au, Mode::kClean);
   run_case(multi_row, 0xA5u, Mode::kClean);
 
-  // 3. Predeclared wrong-rounding negative controls at k03_linear.cuh:193.
+  // 3. Predeclared wrong-rounding negative controls.
   run_case(linear_rows[3], 0xA5u, Mode::kTruncShift);
   run_case(edge_row, 0xA5u, Mode::kTruncShift);
   run_case(edge_row, 0xA5u, Mode::kRneTie);

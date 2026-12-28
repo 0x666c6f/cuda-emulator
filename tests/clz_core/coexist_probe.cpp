@@ -1,15 +1,14 @@
-// Coexistence probe: default cuda_builtins.h compiled in the same TU as k11_emu.cpp:23.
+// Coexistence probe: default cuda_builtins.h in one translation unit with a __clz of the caller's own.
 #include "probes.h"
 
 #include "api.h"
 #include "cuda_builtins.h"
 
-#if defined(__clz) || defined(clz) || defined(SPARKPLUG_EMU_ENABLE_CLZ)
+#if defined(__clz) || defined(clz) || defined(CUDA_EMU_ENABLE_CLZ)
 #error "default cuda_builtins.h must not define __clz/clz macros or opt-in global __clz"
 #endif
 
-// Verbatim line 23 extracted read-only from pinned k11_emu.cpp at 6221cc9f16ab75aa72327659076576cb4212065e.
-#include "k11_emu_line23.inc"
+static inline uint32_t __clz(uint32_t v) { return v ? (uint32_t)__builtin_clz(v) : 32u; }
 
 namespace clz_core_test {
 
@@ -25,7 +24,8 @@ bool run_coexist_probe(const uint32_t* masks, size_t n, uint64_t vis0_base, uint
     const uint64_t vis0 = vis0_base + (uint64_t)i * 13ull;
     uint64_t local_vmax = 0ull;
     for (int once = 0; once < 1; ++once) {
-#include "k11_vmax_step.inc"
+      if (live == 0u) continue;
+      const uint64_t vmax = vis0 + (31u - __clz(live));
       local_vmax = vmax;
     }
     const uint64_t core_vmax = live == 0u ? 0ull : vis0 + (uint64_t)(31u - emu::clz(live));
