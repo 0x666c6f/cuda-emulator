@@ -152,6 +152,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
 uint64_t launch_count();
 void yield(State s);
 inline void block_sync(const void* barrier) {
+  if (!B.cur || B.cur->state != RUN) stop("__syncthreads outside a running block");
   B.cur->barrier = barrier;
   yield(BLOCK);
 }
