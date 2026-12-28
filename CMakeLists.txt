@@ -116,6 +116,22 @@ if(BUILD_TESTING)
     add_test(NAME mma_gb10_${part} COMMAND mma_gb10 ${part})
   endforeach()
 
+  # Opt-in integer and binary Tensor Core instructions against RTX 4060 Ti (sm_89) captures.
+  add_executable(mma_int tests/mma_int/check.cpp)
+  target_link_libraries(mma_int PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME mma_int_device COMMAND mma_int device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89.txt")
+  add_test(NAME mma_int_sat COMMAND mma_int sat "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89_sat.txt")
+  add_test(NAME mma_int_sparse COMMAND mma_int sparse "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89_sp_s8.txt")
+  add_test(NAME mma_int_layer1 COMMAND mma_int layer1 "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89_layer1.txt")
+  add_test(NAME mma_int_extra COMMAND mma_int extra "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89_layer1_extra.txt")
+  add_test(NAME mma_int_b1 COMMAND mma_int b1 "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89_layer1_b1.txt")
+  add_test(NAME mma_int_rule COMMAND mma_int rule
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89_sat.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89_layer1.txt")
+  add_test(NAME mma_int_places COMMAND mma_int places)
+  add_test(NAME mma_int_edges COMMAND mma_int edges)
+  add_test(NAME mma_int_compat COMMAND mma_int compat)
+
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
   function(add_abort_test mode diagnostic)
     set(program hosttest_smoke)
@@ -129,6 +145,24 @@ if(BUILD_TESTING)
         "-DDIAGNOSTIC=${diagnostic}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_abort.cmake")
   endfunction()
+
+  add_abort_test(mma_int_host "mma_int::u8s8 outside a running fiber" mma_int)
+  add_abort_test(sp_s8_k32_psel2 "mma_int: invalid sparsity selector" mma_int)
+  add_abort_test(sp_s4_k128_psel1 "mma_int: invalid sparsity selector" mma_int)
+  add_abort_test(mma_int_null "mma_int needs aligned nonnull fragments" mma_int)
+  add_abort_test(mma_int_unaligned "mma_int needs aligned nonnull fragments" mma_int)
+  add_abort_test(mma_int_psel_disagree "mma_int: invalid sparsity selector" mma_int)
+  add_abort_test(sp_s4_dup_meta "mma_int: invalid 2:4 sparse metadata" mma_int)
+  add_abort_test(sp_s4_k64_psel2 "mma_int: invalid sparsity selector" mma_int)
+  add_abort_test(sp_s8_k64_psel1 "mma_int: invalid sparsity selector" mma_int)
+  add_abort_test(sp_s8_k32_dup_meta "mma_int: invalid 2:4 sparse metadata" mma_int)
+  add_abort_test(sp_s4_dup_meta_high "mma_int: invalid 2:4 sparse metadata" mma_int)
+  add_abort_test(k16_s8s8_null "mma_int needs aligned nonnull fragments" mma_int)
+  add_abort_test(m8_k16_s8s8_null "mma_int needs aligned nonnull fragments" mma_int)
+  add_abort_test(m8_b1_xor_unaligned "mma_int needs aligned nonnull fragments" mma_int)
+  add_abort_test(mma_int_partial_warp "a warp instruction this lane does not take part in" mma_int)
+  add_abort_test(k128_b1_null "mma_int needs aligned nonnull fragments" mma_int)
+  add_abort_test(k128_b1_host "mma_int::k128_b1_and outside a running fiber" mma_int)
 
   add_executable(syncthreads_or tests/syncthreads_or/check.cpp)
   target_link_libraries(syncthreads_or PRIVATE cuda_emulator::cuda_emulator)
