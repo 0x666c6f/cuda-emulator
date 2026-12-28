@@ -1,12 +1,12 @@
-/* shared_races.cpp — finds two accesses to a byte of the launch's shared memory that nothing orders.
- *
- * Only in a program that links cuda_emulator::races: it replaces memcpy, memmove and memset there. An access comes
- * before another one if the same thread makes both, if the block passed a barrier in between, or if both are of one
- * warp and it passed a __syncwarp in between. Shuffles, ballots, ldmatrix and mma wait for the warp here, and order
- * nothing: CUDA promises no more. So the answer does not depend on which lane or warp happened to run first. */
+/* Opt-in byte race detection for dynamic shared memory and explicitly registered global memory.
+ * Vector clocks model program order and the actual participants of block/warp barriers. Host scheduling of blocks
+ * is NOT a grid memory fence; shuffles, ballots, ldmatrix, mma and relaxed atomics do not synchronize other bytes. */
 #include "shared_races.h"
 
+#include <algorithm>
+#include <array>
 #include <link.h>
+#include <unordered_map>
 
 #define CUDA_EMU_NO_KERNEL
 #include "cuda_emu.h"
@@ -20,23 +20,44 @@ extern "C" __attribute__((weak)) void __tsan_acquire(void*);
 namespace emu {
 namespace {
 
-enum Kind { READ, WRITE, ATOMIC };
+enum Kind { READ, WRITE, ATOMIC_READ, ATOMIC_WRITE };
+bool atomic(Kind k) { return k == ATOMIC_READ || k == ATOMIC_WRITE; }
+bool writes(Kind k) { return k == WRITE || k == ATOMIC_WRITE; }
 struct Access {
-  uint64_t when = 0; /* 0: none */
-  uint32_t thread = 0;
-  uint32_t row = 0; /* an ldmatrix, which has no address in the kernel's code */
-  uintptr_t code = 0;
+  uint64_t when, block; // per-lane logical time, unique CTA instance in this launch
+  uint32_t thread;
+  uint3 idx;
+  Kind kind;
+  bool row;
+  uintptr_t code, base;
+  size_t size;
 };
-/* Of the reads since the last write, two answer for all: of two warps if there are, else the last ones of two lanes. The
- * same holds for atomics, which do not race among themselves. */
+using Record = std::shared_ptr<const Access>;
+
+// One memory event is shared across every byte that it touches. Keep an inline read/atomic record for the common
+// single-actor case; allocate an overflow list only for genuinely independent readers/atomics.
 struct Byte {
-  Access write, reads[2], atomics[2];
+  Record write, first;
+  std::vector<Record> more;
+};
+constexpr size_t kPageBytes = 256;
+using Page = std::array<Byte, kPageBytes>;
+struct GlobalRegion {
+  uintptr_t base;
+  size_t size;
+  std::unordered_map<size_t, std::unique_ptr<Page>> pages;
 };
 
 struct State {
   std::vector<Byte> bytes;
-  std::vector<uint64_t> warps; /* when each warp last passed a __syncwarp */
-  uint64_t now = 1, block = 0, checked = 0;
+  std::vector<GlobalRegion> regions;
+  // Full block/warp barriers have a compact exact representation (one local epoch per lane, plus its snapshots).
+  // Allocate dense vector clocks only in a CTA phase that actually uses a partial mask.
+  std::vector<uint64_t> local, block_clock, warp_clock, clocks, joined;
+  bool dense = false;
+  uint32_t threads = 0;
+  uint64_t block = 0, checked = 0, global_checked = 0;
+  bool in_check = false;
 };
 thread_local State S;
 
@@ -44,14 +65,47 @@ thread_local State S;
 const volatile void* trial = nullptr;
 bool silent = false;
 
+uint64_t* clock(uint32_t thread) { return &S.clocks[size_t(thread) * S.threads]; }
+
 bool ordered(const Access& a, uint32_t thread) {
-  return a.when <= S.block || a.thread == thread || (a.thread / 32u == thread / 32u && a.when <= S.warps[thread / 32u]);
+  if (a.block != S.block) return false;
+  if (S.dense) return a.when <= clock(thread)[a.thread];
+  return a.thread == thread || a.when <= S.block_clock[a.thread] ||
+         (a.thread / 32u == thread / 32u && a.when <= S.warp_clock[a.thread]);
 }
 
-void keep(Access (&a)[2], const Access& n) {
-  const auto other = [&](const Access& x) { return x.when > S.block && x.thread / 32u != n.thread / 32u; };
-  if (other(a[0]) || (!other(a[1]) && a[0].thread != n.thread)) a[1] = a[0];
-  a[0] = n;
+bool same_atomic_object(const Access& a, const Access& b) {
+  return a.base == b.base && a.size == b.size;
+}
+
+bool equivalent(const Access& a, const Access& b) {
+  return a.kind == b.kind && (!atomic(a.kind) || same_atomic_object(a, b));
+}
+
+// Within one kind/object, a later causally ordered record dominates its predecessors: every future lane that
+// orders the later record orders those predecessors, too. No such compression for *different* access kinds.
+// A prior CTA's equivalent record is unordered with every future CTA and answers for all equivalent records.
+void keep(Byte& b, const Record& n) {
+  const auto foreign = [&](const Record& r) {
+    return r && r->block != S.block && equivalent(*r, *n);
+  };
+  if (foreign(b.first)) return;
+  for (const Record& r : b.more)
+    if (foreign(r)) return;
+  const auto dominated = [&](const Record& r) {
+    return r && equivalent(*r, *n) && ordered(*r, n->thread);
+  };
+  if (dominated(b.first)) b.first.reset();
+  b.more.erase(std::remove_if(b.more.begin(), b.more.end(), dominated), b.more.end());
+  if (!b.first)
+    b.first = n;
+  else
+    b.more.push_back(n);
+}
+
+// Intersect without pointer arithmetic or overflow on unchecked addresses. The upper endpoint is exclusive.
+bool intersects(uintptr_t a, size_t an, uintptr_t b, size_t bn) {
+  return an && bn && (a <= b ? b - a < an : a - b < bn);
 }
 
 struct Place {
@@ -76,50 +130,157 @@ void name(char (&text)[48], Kind kind, const Access& a) {
     snprintf(text, sizeof text, "%s (code 0x%llx)", kind == READ ? "read" : kind == WRITE ? "write" : "atomic", (unsigned long long)p.file);
 }
 
-[[noreturn]] void race(size_t at, Kind kind, const Access& now, Kind before, const Access& a) {
-  char mine[48], other[48], text[256];
-  name(mine, kind, now);
-  name(other, before, a);
-  snprintf(text, sizeof text, "a data race in shared memory at byte %llu: no barrier orders this %s and the %s by thread %u",
-           (unsigned long long)at, mine, other, a.thread);
+[[noreturn]] void race(const char* space, size_t at, const Access& now, const Access& a, size_t region) {
+  char mine[48], other[48], text[384];
+  name(mine, now.kind, now);
+  name(other, a.kind, a);
+  snprintf(text, sizeof text, "a data race in %s memory at byte %llu: no barrier orders this %s and the %s by thread %u (block %u.%u.%u)",
+           space, (unsigned long long)at, mine, other, a.thread, a.idx.x, a.idx.y, a.idx.z);
+  if (region != SIZE_MAX) {
+    const size_t used = strlen(text);
+    snprintf(text + used, sizeof text - used, "; global registration %llu", (unsigned long long)region);
+  }
   stop(text);
 }
 
-void check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, bool row = false) {
+void conflict(const char* space, size_t at, const Access& n, const Record& r, size_t region) {
+  if (!r || ordered(*r, n.thread) || (!writes(n.kind) && !writes(r->kind))) return;
+  // CUDA's supported relaxed atomic accesses to the same aligned object do not race with one another. Overlapping
+  // differently-sized objects are not covered by that guarantee. An atomic operation is not a barrier for plain memory.
+  if (atomic(n.kind) && atomic(r->kind) && same_atomic_object(n, *r)) return;
+  race(space, at, n, *r, region);
+}
+
+void byte_access(Byte& b, const char* space, size_t at, const Record& n, size_t region = SIZE_MAX) {
+  conflict(space, at, *n, b.write, region);
+  conflict(space, at, *n, b.first, region);
+  for (const Record& r : b.more) conflict(space, at, *n, r, region);
+  if (n->kind == WRITE) {
+    // All earlier accesses to this byte that conflict are ordered; a plain write dominates every earlier access.
+    b = Byte{n, {}, {}};
+  } else {
+    keep(b, n);
+  }
+}
+
+/* A cp.async reads its source at any time until its lane waits for it. The lane's own order does not help, so the write stops
+ * here, before it happens. Only the running lane's copies are looked at. Of several, the lowest byte is reported. */
+void check_sources(const Access& n, const GlobalRegion& r) {
+  const Copy* copy = nullptr;
+  uintptr_t first = 0;
+  for (const Copy& c : B.cur->copies) {
+    const uintptr_t source = (uintptr_t)c.src, at = std::max(source, n.base);
+    if (!intersects(source, c.bytes, n.base, n.size) || (copy && first <= at)) continue;
+    copy = &c;
+    first = at;
+  }
+  if (!copy) return;
+  const size_t overlap = std::min<size_t>(n.size - (first - n.base), copy->bytes - (first - (uintptr_t)copy->src));
+  char mine[48], text[384];
+  name(mine, n.kind, n);
+  snprintf(text, sizeof text, "this %s changes the source of a cp.async in flight, in global memory at byte %llu: %llu of its %u bytes, group %u; global registration %llu",
+           mine, (unsigned long long)(first - r.base), (unsigned long long)overlap, copy->bytes, copy->group,
+           (unsigned long long)(&r - S.regions.data()));
+  stop(text);
+}
+
+Byte& global_byte(GlobalRegion& r, size_t offset) {
+  auto& page = r.pages[offset / kPageBytes];
+  if (!page) page = std::make_unique<Page>();
+  return (*page)[offset % kPageBytes];
+}
+
+void check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, bool row = false, bool instrumented = false, int order = __ATOMIC_RELAXED) {
+  if (S.in_check || !n) return;
   const uintptr_t sm = (uintptr_t)B.sm, from = (uintptr_t)p;
-  if (n == 0 || from >= sm + B.sm_size || from + n <= sm) return;
-  const size_t first = from < sm ? 0 : from - sm, end = from + n - sm < B.sm_size ? from + n - sm : B.sm_size;
-  const Access now{S.now, thread, row, code};
-  for (size_t i = first; i < end; i++) {
-    Byte& b = S.bytes[i];
-    if (!ordered(b.write, thread)) race(i, kind, now, WRITE, b.write);
-    if (kind != ATOMIC)
-      for (const Access& a : b.atomics)
-        if (!ordered(a, thread)) race(i, kind, now, ATOMIC, a);
-    if (kind != READ)
-      for (const Access& a : b.reads)
-        if (!ordered(a, thread)) race(i, kind, now, READ, a);
-    if (kind == WRITE)
-      b = Byte{now, {}, {}};
-    else
-      keep(kind == READ ? b.reads : b.atomics, now);
+  const bool shared = intersects(sm, B.sm_size, from, n);
+  GlobalRegion* global = nullptr;
+  for (auto& r : S.regions) {
+    if (!intersects(r.base, r.size, from, n)) continue;
+    if (from < r.base || from - r.base >= r.size || n > r.size - (from - r.base) || global || shared)
+      stop("a memory access crosses a registered global memory boundary");
+    global = &r;
+  }
+  if (!shared && !global) return;
+  if (n > UINTPTR_MAX - from) stop("race check address overflow");
+  if (atomic(kind) && ((n & (n - 1)) || from % n)) stop("race check requires a naturally aligned atomic object");
+  if (atomic(kind) && order != __ATOMIC_RELAXED) stop("race check supports only relaxed atomics in device memory");
+  if (thread >= S.threads || !S.block) stop("race check access outside a block");
+  // The interposed libc routines also service shadow allocations, which are not device accesses.
+  struct Guard { Guard() { S.in_check = true; } ~Guard() { S.in_check = false; } } guard;
+  if (instrumented && shared && from - sm < B.sm_size) ++S.checked; // preserve the original metric
+  if (global) ++S.global_checked;
+  uint64_t& event = S.local[thread];
+  if (event == UINT64_MAX) stop("race check logical clock overflow");
+  ++event;
+  if (S.dense) clock(thread)[thread] = event;
+  const Record now = std::make_shared<Access>(Access{event, S.block, thread, B.idx, kind, row, code, from, n});
+  if (shared) {
+    const size_t first = from < sm ? 0 : from - sm;
+    const size_t end = std::min<size_t>(from + n - sm, B.sm_size);
+    for (size_t i = first; i < end; i++) byte_access(S.bytes[i], "shared", i, now);
+  } else {
+    if (writes(kind)) check_sources(*now, *global);
+    const size_t first = from - global->base;
+    for (size_t i = 0; i < n; ++i) byte_access(global_byte(*global, first + i), "global", first + i, now, size_t(global - S.regions.data()));
   }
 }
 
 /* Of the running thread. The scheduler, the launcher and what a warp instruction does itself are no accesses of a lane. */
-inline void access(const void* p, size_t n, Kind kind, const void* code) {
-  if (B.cur && B.cur->state == RUN) check(B.cur->tid.x, p, n, kind, (uintptr_t)code - 1);
+inline void access(const void* p, size_t n, Kind kind, const void* code, bool instrumented = false, int order = __ATOMIC_RELAXED) {
+  if (B.cur && B.cur->state == RUN) check(B.cur->tid.x, p, n, kind, (uintptr_t)code - 1, false, instrumented, order);
 }
 /* The same from a file compiled for the check. */
-inline void compiled(const void* p, size_t n, Kind kind, const void* code) {
+inline void compiled(const void* p, size_t n, Kind kind, const void* code, int order = __ATOMIC_RELAXED) {
   if (!B.cur && p == trial) trial = nullptr;
-  if (B.cur && B.cur->state == RUN && (uintptr_t)p - (uintptr_t)B.sm < B.sm_size) ++S.checked;
-  access(p, n, kind, code);
+  access(p, n, kind, code, true, order);
+}
+
+// Expand the compact full-barrier representation at the first partial-mask rendezvous. These epochs are
+// sufficient because before this point all synchronization was either the whole CTA or a complete warp.
+void activate_dense() {
+  if (S.dense) return;
+  S.clocks.resize(size_t(S.threads) * S.threads);
+  for (uint32_t t = 0; t < S.threads; ++t) {
+    uint64_t* c = clock(t);
+    std::copy(S.block_clock.begin(), S.block_clock.end(), c);
+    const uint32_t warp = t & ~31u;
+    for (uint32_t j = warp; j < warp + 32u; ++j) c[j] = std::max(c[j], S.warp_clock[j]);
+    c[t] = S.local[t];
+  }
+  S.dense = true;
+}
+
+// Join only the actual barrier participants; overlapping masks propagate happens-before transitively.
+void join(uint32_t begin, uint32_t end, uint32_t mask) {
+  std::fill(S.joined.begin(), S.joined.end(), 0);
+  const auto included = [&](uint32_t t) { return mask & (1u << (t - begin)); };
+  for (uint32_t t = begin; t < end; ++t) {
+    if (!included(t)) continue;
+    const uint64_t* c = clock(t);
+    for (uint32_t j = 0; j < S.threads; ++j) S.joined[j] = std::max(S.joined[j], c[j]);
+  }
+  for (uint32_t t = begin; t < end; ++t) {
+    if (included(t)) std::copy(S.joined.begin(), S.joined.end(), clock(t));
+  }
 }
 
 }  // namespace
 
 uint64_t shared_accesses_checked() { return S.checked; }
+uint64_t global_accesses_checked() { return S.global_checked; }
+void register_global_memory(const void* base, size_t size) {
+  if (B.cur) stop("global memory registration inside a kernel");
+  const uintptr_t address = reinterpret_cast<uintptr_t>(base);
+  if (!address || !size || size > UINTPTR_MAX - address) stop("invalid global memory registration");
+  for (const auto& r : S.regions)
+    if (intersects(address, size, r.base, r.size)) stop("overlapping global memory registrations");
+  S.regions.push_back(GlobalRegion{address, size, {}});
+}
+void clear_global_memory() {
+  if (B.cur) stop("global memory clearing inside a kernel");
+  S.regions.clear();
+}
 void races_expect(const volatile char* p) { trial = p; }
 void races_arrived() {
   if (trial) silent = true;
@@ -133,13 +294,47 @@ void races_launch() {
   for (const volatile char* p = __start_emu_checked; p != __stop_emu_checked; p++)
     if (!*p) stop("a launch before the race check has tried every file of the program");
   if (&__start_emu_unchecked[0] != &__stop_emu_unchecked[0]) stop("a file of this program was not compiled for the race check it links");
-  if (S.bytes.size() < B.sm_size) S.bytes.resize(B.sm_size);
-  if (S.warps.size() < B.dims.x / 32u) S.warps.resize(B.dims.x / 32u);
-  S.checked = 0;
+  if (!B.dims.x || B.dims.x > 1024u) stop("race check requires at most 1024 threads per block");
+  S.threads = B.dims.x;
+  S.local.resize(S.threads);
+  S.block_clock.resize(S.threads);
+  S.warp_clock.resize(S.threads);
+  S.joined.resize(S.threads);
+  S.bytes.assign(B.sm_size, Byte{});
+  for (auto& r : S.regions) {
+    if (intersects(r.base, r.size, reinterpret_cast<uintptr_t>(B.sm), B.sm_cap))
+      stop("global memory registration overlaps the shared memory region");
+    r.pages.clear(); // the previous kernel launch is complete, not concurrent with this one
+  }
+  S.block = S.checked = S.global_checked = 0;
 }
-/* A block starts, or all its threads passed a barrier. */
-void races_block() { S.block = S.now++; }
-void races_warp(uint32_t warp) { S.warps[warp] = S.now++; }
+void races_block_start() {
+  if (S.block == UINT64_MAX) stop("race check block counter overflow");
+  ++S.block;
+  S.dense = false;
+  std::fill(S.local.begin(), S.local.end(), 0);
+  std::fill(S.block_clock.begin(), S.block_clock.end(), 0);
+  std::fill(S.warp_clock.begin(), S.warp_clock.end(), 0);
+  std::fill(S.bytes.begin(), S.bytes.end(), Byte{}); // shared memory belongs to only this CTA
+}
+void races_block() {
+  // Every lane arrived. Every preceding event is now ordered for the CTA, including any earlier partial-mask joins.
+  S.block_clock = S.local;
+  S.warp_clock = S.local;
+  S.dense = false;
+}
+void races_warp_mask(uint32_t warp, uint32_t mask) {
+  if (warp >= S.threads / 32u || !mask) stop("invalid race check warp mask");
+  const uint32_t begin = warp * 32u;
+  if (mask == UINT32_MAX && !S.dense) {
+    std::copy(S.local.begin() + begin, S.local.begin() + begin + 32u, S.warp_clock.begin() + begin);
+    return;
+  }
+  if ((mask & (mask - 1u)) == 0) return; // a singleton adds no cross-thread ordering
+  activate_dense();
+  join(begin, begin + 32u, mask);
+}
+void races_warp(uint32_t warp) { races_warp_mask(warp, UINT32_MAX); }
 /* cp.async, where it is issued and where the thread waits. The compiler may write its 16 bytes without a call. */
 void races_store(const void* p, size_t n) { access(p, n, WRITE, __builtin_return_address(0)); }
 /* Each lane reads the row it gives the address of. */
@@ -164,13 +359,13 @@ void races_rows(Fiber* const lanes[32]) {
   void __tsan_unaligned_write##n(void* p) { emu::compiled(p, n, emu::WRITE, CODE); }
 /* The atomics of cuda_builtins.h, and the load of a static variable's guard. A file with another atomic does not link. */
 #define LOAD(bits)                                                                             \
-  uint##bits##_t __tsan_atomic##bits##_load(const volatile uint##bits##_t* p, int) {           \
-    emu::compiled((const void*)p, bits / 8, emu::ATOMIC, CODE);                                \
+  uint##bits##_t __tsan_atomic##bits##_load(const volatile uint##bits##_t* p, int order) {           \
+    emu::compiled((const void*)p, bits / 8, emu::ATOMIC_READ, CODE, order);                                \
     return __atomic_load_n(p, __ATOMIC_SEQ_CST);                                               \
   }
 #define UPDATE(op)                                                                             \
-  uint32_t __tsan_atomic32_fetch_##op(volatile uint32_t* p, uint32_t v, int) {                 \
-    emu::compiled((const void*)p, 4, emu::ATOMIC, CODE);                                       \
+  uint32_t __tsan_atomic32_fetch_##op(volatile uint32_t* p, uint32_t v, int order) {                 \
+    emu::compiled((const void*)p, 4, emu::ATOMIC_WRITE, CODE, order);                                       \
     return __atomic_fetch_##op(p, v, __ATOMIC_SEQ_CST);                                        \
   }
 
@@ -193,8 +388,10 @@ UPDATE(and)
 LOAD(8)
 LOAD(32)
 LOAD(64)
-int __tsan_atomic32_compare_exchange_strong(volatile uint32_t* p, uint32_t* old, uint32_t v, int, int) {
-  emu::compiled((const void*)p, 4, emu::ATOMIC, CODE);
+int __tsan_atomic32_compare_exchange_strong(volatile uint32_t* p, uint32_t* old, uint32_t v, int success, int failure) {
+  // The host fibers run on one thread and cannot yield here. A failed CAS reads, but does not store.
+  const bool will_write = __atomic_load_n(p, __ATOMIC_RELAXED) == *old;
+  emu::compiled((const void*)p, 4, will_write ? emu::ATOMIC_WRITE : emu::ATOMIC_READ, CODE, will_write ? success : failure);
   return __atomic_compare_exchange_n(p, old, v, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 }
 

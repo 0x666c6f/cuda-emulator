@@ -89,6 +89,16 @@ def refusals(binary):
         require(p.returncode == -signal.SIGABRT and p.stderr.startswith(f'cuda_emu: {msg} ('.encode()),
                 f'{mode}: {p.returncode} {p.stderr}')
     print(len(cases), 'expected aborts with diagnostic')
+    # One lane of the second warp is at another instruction, the other 31 at the MMA. The abort names a lane that differs.
+    for mode, msg in (('syncwarp', '__syncwarp named lanes wait at different instructions'),
+                      ('fp16', 'the lanes of a warp are at different instructions')):
+        for odd in range(32):
+            lane = 1 if mode == 'fp16' and odd == 0 else odd  # an exchange compares with lane 0
+            p = subprocess.run([binary, mode, str(odd)], capture_output=True, timeout=10)
+            wanted = f'cuda_emu: {msg} (block 0.0.0, thread {32 + lane}, warp 1, lane {lane})\n'.encode()
+            require(p.returncode == -signal.SIGABRT and not p.stdout and p.stderr == wanted,
+                    f'{mode} {odd}: {p.returncode} {p.stdout[:80]} {p.stderr}')
+        print(mode, 'in each of 32 lanes: SIGABRT, no output, exact diagnostic')
 
 
 def mutations(build, inc, tmp, tape, expected):

@@ -151,11 +151,9 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
  * wrapping the names of launches compares its length with this one, and sees a name that was not wrapped. */
 uint64_t launch_count();
 void yield(State s);
-inline void block_sync(const void* barrier) {
-  if (!B.cur || B.cur->state != RUN) stop("__syncthreads outside a running block");
-  B.cur->barrier = barrier;
-  yield(BLOCK);
-}
+/* The scheduler owns generation/participant state outside the public ABI layout. */
+void block_sync(const void* barrier);
+void warp_barrier(const void* site, uint32_t mask);
 
 /* p … p + n lies in the launch's shared memory, at a multiple of `align`. */
 inline void check_shared(const void* p, size_t n, size_t align, const char* what) {
@@ -247,7 +245,10 @@ inline void ballot_warp(Lane* const l[32]) {
   for (uint32_t i = 0; i < 32; i++) m |= (l[i]->in[0] ? 1u : 0u) << i;
   for (uint32_t i = 0; i < 32; i++) l[i]->out[0] = m;
 }
-inline void sync_warp(Lane* const[32]) {}
+/* The old, unlabelled marker is retained so stale direct callers fail closed.
+ * The current builtin uses the distinct marker and records its site/mask/generation. */
+inline void sync_warp(Lane* const[32]) { stop("unlabelled __syncwarp; rebuild with the current emulator headers"); }
+inline void sync_warp_site(Lane* const[32]) { stop("__syncwarp requires a scheduler rendezvous"); }
 
 /* An up shuffle takes the low five bits of its offset, as shfl.sync.up does. An xor shuffle by more than 31 stops. */
 template <int KIND, class T>

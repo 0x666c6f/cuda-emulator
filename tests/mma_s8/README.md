@@ -27,5 +27,6 @@ Python packs by matrix coordinates and calculates dense dots with unbounded
 integers. Tests isolate every K slot, all 65,536 signed byte pairs, both overflow
 directions, independent C words and two warps per block. Mutations must produce
 the predicted wrong bits. Refusals require SIGABRT with a specific diagnostic.
+With one lane at `__syncwarp()` or at an FP16 MMA, in each of the 32 places, there must also be no output.
 
 This test does not establish GPU parity.
