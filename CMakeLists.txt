@@ -360,6 +360,11 @@ if(BUILD_TESTING)
     add_abort_test(${mode} "gather16 outside allocation" tensor_inputs)
   endforeach()
 
+  add_executable(bf16_gemm tests/bf16_gemm/kernel.cpp)
+  target_link_libraries(bf16_gemm PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME bf16_gemm_values COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/bf16_gemm/check.py" "$<TARGET_FILE:bf16_gemm>")
+
   add_executable(indexed_core tests/indexed_core/check.cpp)
   target_link_libraries(indexed_core PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME indexed_core_values COMMAND indexed_core values)
