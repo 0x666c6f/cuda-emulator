@@ -209,22 +209,34 @@ void races_arrived();
 /* A store by the running thread. Null in a program without the check. */
 __attribute__((weak)) void races_store(const void* p, size_t n);
 
+void copy_snap_push(const void* dst, const void* src, uint32_t bytes, uint32_t group);
+bool copy_snap_pop(const void* dst, uint32_t group, std::vector<uint8_t>& out);
+
 inline void copy_async(void* dst, const void* src, uint32_t bytes) {
+  if (!B.cur) stop("cp.async outside a running fiber");
+  if (bytes != 4u && bytes != 8u && bytes != 16u) stop("cp.async: size must be 4, 8 or 16 bytes");
   check_shared(dst, bytes, bytes, "cp.async: the destination is outside shared memory or not aligned");
   if ((uintptr_t)src & (bytes - 1)) stop("cp.async: the source is not aligned");
+  copy_snap_push(dst, src, bytes, B.cur->group);
   if (races_store) races_store(dst, bytes);
   memset(dst, 0xA5, bytes);
   B.cur->copies.push_back({dst, src, bytes, B.cur->group});
 }
-inline void copies_commit() { B.cur->group++; }
+inline void copies_commit() {
+  if (!B.cur) stop("cp.async outside a running fiber");
+  B.cur->group++;
+}
 template <int N>
 inline void copies_wait() {
+  if (!B.cur) stop("cp.async outside a running fiber");
   Fiber* f = B.cur;
   size_t keep = 0;
+  std::vector<uint8_t> snap;
   for (const Copy& c : f->copies) {
     if (c.group + N < f->group) {
       if (races_store) races_store(c.dst, c.bytes);
-      memcpy(c.dst, c.src, c.bytes);
+      if (copy_snap_pop(c.dst, c.group, snap)) memcpy(c.dst, snap.data(), c.bytes);
+      else memcpy(c.dst, c.src, c.bytes);
     } else {
       f->copies[keep++] = c;
     }

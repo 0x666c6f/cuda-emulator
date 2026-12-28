@@ -19,6 +19,33 @@ constexpr size_t kStack = 96u << 10;
   abort();
 }
 
+struct CopySnap {
+  const Fiber* fiber;
+  const void* dst;
+  uint32_t group;
+  std::vector<uint8_t> data;
+};
+static thread_local std::vector<CopySnap> copy_snaps;
+
+void copy_snap_push(const void* dst, const void* src, uint32_t bytes, uint32_t group) {
+  CopySnap s{B.cur, dst, group, std::vector<uint8_t>(bytes)};
+  if (bytes) memcpy(s.data.data(), src, bytes);
+  copy_snaps.push_back(std::move(s));
+}
+
+bool copy_snap_pop(const void* dst, uint32_t group, std::vector<uint8_t>& out) {
+  for (size_t i = 0; i < copy_snaps.size(); ++i) {
+    if (copy_snaps[i].fiber == B.cur && copy_snaps[i].dst == dst && copy_snaps[i].group == group) {
+      out = std::move(copy_snaps[i].data);
+      copy_snaps.erase(copy_snaps.begin() + static_cast<ptrdiff_t>(i));
+      return true;
+    }
+  }
+  return false;
+}
+
+static void copy_snap_clear() { copy_snaps.clear(); }
+
 /* A fiber's stack is reused by the next block: it runs a body, says so, and waits for the next one. */
 static void fiber_main() {
   for (;;) {
@@ -222,6 +249,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
       for (pos.x = 0; pos.x < grid.x; pos.x++) {
         B.idx = blocks.index(grid, pos);
         scratch.clear();
+        copy_snap_clear();
         memset(B.sm, 0xCD, smem);
         memset(B.sm + smem, 0x5A, kGuard);
         for (uint32_t t = 0; t < threads; t++) {

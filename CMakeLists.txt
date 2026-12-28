@@ -80,6 +80,10 @@ if(BUILD_TESTING)
   target_link_libraries(async_groups PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME async_groups COMMAND async_groups)
 
+  add_executable(copy_async_snapshot tests/copy_async_snapshot/check.cpp)
+  target_link_libraries(copy_async_snapshot PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME copy_async_snapshot COMMAND copy_async_snapshot snapshot)
+
   add_executable(router_ties tests/router_ties/check.cpp)
   target_link_libraries(router_ties PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME router_ties COMMAND router_ties)
@@ -129,6 +133,9 @@ if(BUILD_TESTING)
         "-DDIAGNOSTIC=${diagnostic}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_abort.cmake")
   endfunction()
+
+  add_abort_test(copy_async_size "cp.async: size must be 4, 8 or 16 bytes" copy_async_snapshot)
+  add_abort_test(copy_async_host "cp.async outside a running fiber" copy_async_snapshot)
 
   add_executable(syncthreads_or tests/syncthreads_or/check.cpp)
   target_link_libraries(syncthreads_or PRIVATE cuda_emulator::cuda_emulator)
