@@ -48,29 +48,35 @@ inline Factor factor_e4m3(uint32_t code) {
   return {code & 128u ? -m : m, (int32_t)(field ? field : 1u) - 7, (code & 127u) == 127u ? Factor::nan : Factor::finite};
 }
 
-/* The magnitude of an addend with F bits of fraction in units of 2^(top − 25). */
-template <int F>
+/* The magnitude of an addend with F bits of fraction in units of 2^(top − kFrac). */
+template <int F, int kFrac = kFraction>
 inline int64_t aligned(int32_t mantissa, int32_t exponent, int32_t top) {
-  static_assert(F <= kFraction, "an addend with more fraction than the grid");
-  const int32_t below = top - exponent;
-  const uint32_t m = (uint32_t)(mantissa < 0 ? -mantissa : mantissa) << (kFraction - F), kept = below < 32 ? m >> below : 0u;
+  const int32_t sh = kFrac - F - (top - exponent);
+  const uint32_t mag = (uint32_t)(mantissa < 0 ? -mantissa : mantissa);
+  const uint32_t kept = sh >= 0 ? (sh < 32 ? (mag << sh) : 0u) : ((-sh) < 32 ? (mag >> (-sh)) : 0u);
   return mantissa < 0 ? -(int64_t)kept : (int64_t)kept;
 }
 
-/* sum · 2^(top − 25), cut off to FP32. */
+/* sum · 2^(top − kFrac), cut off to FP32 and (when kOutBits < 24) truncated toward zero to kOutBits significand bits. */
+template <int kFrac = kFraction, int kOutBits = 24>
 inline float cut(int64_t sum, int32_t top) {
+  static_assert(kOutBits >= 1 && kOutBits <= 24, "FP32 output precision must be in [1, 24]");
   if (sum == 0) return 0.0f;
   const uint32_t sign = sum < 0 ? 0x80000000u : 0u;
   const uint64_t m = (uint64_t)(sum < 0 ? -sum : sum);
-  const int32_t grid = top - kFraction, normal = grid + (64 - __builtin_clzll(m)) - 24; /* the last place of 24 bits */
+  const int32_t grid = top - kFrac, normal = grid + (64 - __builtin_clzll(m)) - 24; /* the last place of 24 bits */
   const int32_t last = normal < -149 ? -149 : normal, by = last - grid;
   if (last + 150 >= 255) return bits<float>(sign | 0x7F800000u);
   const uint32_t kept = by >= 64 ? 0u : by >= 0 ? (uint32_t)(m >> by) : (uint32_t)(m << -by);
-  return bits<float>(sign | (((uint32_t)(last + 149) << 23) + kept)); /* the leading bit of a normal value carries into the exponent */
+  uint32_t out = sign | (((uint32_t)(last + 149) << 23) + kept); /* the leading bit of a normal value carries into the exponent */
+  if constexpr (kOutBits < 24) {
+    if ((out & 0x7F800000u) != 0u) out &= ~((1u << (24 - kOutBits)) - 1u);
+  }
+  return bits<float>(out);
 }
 
 /* C + Σ a[k] · b[k] · 2^scale of N finite products of factors with M bits of fraction. */
-template <int M, int N>
+template <int M, int N, int kFrac = kFraction, int kOutBits = 24>
 inline float add(float c, const Factor* a, const Factor* b, int32_t scale) {
   const Factor from = factor<8, 23>(bits<uint32_t>(c));
   int32_t product[N], exponent[N], top = INT32_MIN;
@@ -82,13 +88,13 @@ inline float add(float c, const Factor* a, const Factor* b, int32_t scale) {
   }
   if (from.mantissa && from.exponent > top) top = from.exponent;
   if (top == INT32_MIN) return 0.0f;
-  int64_t sum = from.mantissa ? aligned<23>(from.mantissa, from.exponent, top) : 0;
-  for (int k = 0; k < N; k++) sum += product[k] ? aligned<2 * M>(product[k], exponent[k], top) : 0;
-  return cut(sum, top);
+  int64_t sum = from.mantissa ? aligned<23, kFrac>(from.mantissa, from.exponent, top) : 0;
+  for (int k = 0; k < N; k++) sum += product[k] ? aligned<2 * M, kFrac>(product[k], exponent[k], top) : 0;
+  return cut<kFrac, kOutBits>(sum, top);
 }
 
 /* The same with any operands: IEEE-754's answer where one of them is no number. */
-template <int M, int N>
+template <int M, int N, int kFrac = kFraction, int kOutBits = 24>
 inline float add_any(float c, const Factor* a, const Factor* b, int32_t scale) {
   const uint32_t from = bits<uint32_t>(c);
   bool nan = (from & 0x7FFFFFFFu) > 0x7F800000u, inf[2] = {from == 0x7F800000u, from == 0xFF800000u};
@@ -99,7 +105,7 @@ inline float add_any(float c, const Factor* a, const Factor* b, int32_t scale) {
   }
   if (nan || (inf[0] && inf[1])) return bits<float>(kNan);
   if (inf[0] || inf[1]) return bits<float>(inf[0] ? 0x7F800000u : 0xFF800000u);
-  return add<M, N>(c, a, b, scale);
+  return add<M, N, kFrac, kOutBits>(c, a, b, scale);
 }
 
 }  // namespace tensor

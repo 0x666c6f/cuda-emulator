@@ -224,6 +224,8 @@ to nearest. It is held to the words of a real GB10, and so is the block-scaled E
 [mma_gb10.h](../emu/mma_gb10.h). The BF16 one there takes the same rule without such evidence. Both are outside API 1.
 [What is measured and what is not](../tests/mma_gb10/README.md). Another device may add in another way.
 
+For Ada Lovelace (`sm_89`, RTX 4060 Ti), include the opt-in header [mma_ada.h](../emu/mma_ada.h) outside API 1. Its FP16 and BF16 `m16n8k16` instructions run as two sequential `K=8` passes with 24 fraction bits below `2^top` and RTZ truncation; TF32 `m16n8k8` truncates input bits `0..12` and runs as two sequential `K=4` passes with 24 fraction bits and RTZ truncation; E4M3 `m16n8k32` runs as two sequential `K=16` passes with 13 fraction bits and 14-bit RTZ output ([measurements and edge checks](../tests/mma_ada/README.md)).
+
 ## Finite tensor reference
 
 Include [mma_exact.h](../emu/mma_exact.h) explicitly for the experimental

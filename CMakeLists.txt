@@ -116,6 +116,15 @@ if(BUILD_TESTING)
     add_test(NAME mma_gb10_${part} COMMAND mma_gb10 ${part})
   endforeach()
 
+  # The sum inside FP16, BF16, TF32 and E4M3 tensor instructions, against an RTX 4060 Ti (sm_89).
+  add_executable(mma_ada tests/mma_ada/check.cpp)
+  target_link_libraries(mma_ada PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME mma_ada_device COMMAND mma_ada device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_ada/sm89.txt")
+  add_test(NAME mma_ada_tf32 COMMAND mma_ada tf32 "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_ada/sm89_tf32.txt")
+  foreach(part rule edges)
+    add_test(NAME mma_ada_${part} COMMAND mma_ada ${part})
+  endforeach()
+
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
   function(add_abort_test mode diagnostic)
     set(program hosttest_smoke)
