@@ -54,7 +54,9 @@ static void resume(Fiber* f) {
 /* In shared_races.cpp, and null in a program that does not link cuda_emulator::races. */
 __attribute__((weak)) void races_launch();
 __attribute__((weak)) void races_block();
+__attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
+__attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
 __attribute__((weak)) void races_rows(Fiber* const lanes[32]);
 
 static uint32_t draw(uint32_t n) {
@@ -74,7 +76,76 @@ struct ScratchWord {
 };
 thread_local std::vector<ScratchWord> scratch;
 thread_local std::vector<uint64_t> phases;
+/* The optional word scratch check models full-warp epochs, not partial-mask
+ * publication. Never silently give all lanes a fence on a partial barrier. */
+thread_local std::vector<uint8_t> partial_warps, scratch_used_warps;
+
+struct WarpBarrierGroup {
+  const void* site;
+  uint32_t mask, arrived = 0;
+  uint64_t generation = 1;
+};
+thread_local std::vector<std::vector<WarpBarrierGroup>> warp_barriers;
+thread_local uint64_t block_generation = 1;
+thread_local uint32_t block_arrived = 0;
+
+WarpBarrierGroup& warp_group(uint32_t warp, const void* site, uint32_t mask) {
+  auto& groups = warp_barriers[warp];
+  for (auto& group : groups)
+    if (group.site == site && group.mask == mask) return group;
+  groups.push_back({site, mask});
+  return groups.back();
+}
+
+uint64_t generation(const Fiber& f) {
+  return uint64_t(f.lane.in[1]) | (uint64_t(f.lane.in[2]) << 32);
+}
+
+void record_generation(Fiber& f, uint64_t gen) {
+  f.lane.in[1] = uint32_t(gen);
+  f.lane.in[2] = uint32_t(gen >> 32);
+}
+
+void reset_barriers(uint32_t warps) {
+  warp_barriers.resize(warps);
+  for (auto& groups : warp_barriers) groups.clear();
+  block_generation = 1;
+  block_arrived = 0;
+  partial_warps.assign(warps, 0);
+  scratch_used_warps.assign(warps, 0);
+}
+
+void advance_generation(uint64_t& gen) {
+  if (gen == UINT64_MAX) stop("barrier generation overflow");
+  ++gen;
+}
 }  // namespace
+
+void block_sync(const void* site) {
+  Fiber* f = B.cur;
+  if (!f || f->state != RUN) stop("__syncthreads outside a running block");
+  if (!site || block_arrived >= B.dims.x) stop("invalid block barrier arrival");
+  f->barrier = site;
+  record_generation(*f, block_generation);
+  ++block_arrived;
+  yield(BLOCK);
+}
+
+void warp_barrier(const void* site, uint32_t mask) {
+  Fiber* f = B.cur;
+  if (!f || f->state != RUN) stop("__syncwarp outside a running warp");
+  const uint32_t member = 1u << (f->tid.x % 32);
+  if (!(mask & member)) stop("__syncwarp mask does not include the calling lane");
+  if (!site) stop("__syncwarp has no source site");
+  auto& group = warp_group(f->tid.x / 32u, site, mask);
+  if (group.arrived & member) stop("duplicate __syncwarp arrival in one generation");
+  group.arrived |= member;
+  f->barrier = site;
+  f->lane.in[0] = mask;
+  record_generation(*f, group.generation);
+  f->fn = sync_warp_site;
+  yield(WARP);
+}
 
 void scratch_access(const void* address, size_t width, bool store) {
   if (!B.cur || B.cur->state != RUN) stop("warp scratch outside a running lane");
@@ -87,6 +158,8 @@ void scratch_access(const void* address, size_t width, bool store) {
     phases.assign(B.dims.x / 32, 1);
   }
   const uint32_t warp = B.cur->tid.x / 32, lane = 1u << (B.cur->tid.x % 32);
+  if (partial_warps[warp]) stop("warp scratch does not support partial-mask __syncwarp");
+  scratch_used_warps[warp] = 1;
   ScratchWord& word = scratch[offset / 4];
   if (word.owner == UINT32_MAX) {
     if (!store) stop("uninitialized warp scratch");
@@ -106,34 +179,88 @@ void scratch_access(const void* address, size_t width, bool store) {
   }
 }
 
-/* One warp until every lane is at a block barrier or done. */
-static void run_warp(uint32_t w) {
+/* One scheduling step. Execute each runnable lane once, then release
+ * complete rendezvous. A true return means some lanes can make further
+ * progress; false means the warp's lanes are all BLOCK/DONE. */
+static bool step_warp(uint32_t w) {
   Fiber* f[32];
   for (uint32_t i = 0; i < 32; i++) f[i] = fibers[w * 32 + i].get();
-  for (;;) {
-    const uint32_t first = draw(32), step = 2u * draw(16) + 1u;
-    for (uint32_t i = 0; i < 32; i++) {
-      Fiber* g = f[(first + i * step) & 31u];
-      if (g->state == RUN) resume(g);
-    }
-    uint32_t at = 0;
-    for (uint32_t i = 0; i < 32; i++) at += f[i]->state == WARP;
-    if (at == 0) return;
-    for (uint32_t i = 0; i < 32; i++) {
-      B.cur = f[i];
-      if (f[i]->state != WARP) stop("a warp instruction this lane does not take part in");
-      if (f[i]->fn != f[0]->fn) stop("the lanes of a warp are at different instructions");
-    }
-    Lane* lanes[32];
-    for (uint32_t i = 0; i < 32; i++) lanes[i] = &f[i]->lane;
-    if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f);
-    f[0]->fn(lanes);
-    // Operand exchange (including MMA) is not a shared-memory fence.
-    if (f[0]->fn == sync_warp && !scratch.empty()) ++phases[w];
-    if (races_warp && f[0]->fn == sync_warp) races_warp(w);
-    for (uint32_t i = 0; i < 32; i++) f[i]->state = RUN;
-    B.cur = nullptr;
+  const uint32_t first = draw(32), step = 2u * draw(16) + 1u;
+  for (uint32_t i = 0; i < 32; i++) {
+    Fiber* g = f[(first + i * step) & 31u];
+    if (g->state == RUN) resume(g);
   }
+
+  /* Finish every complete masked group. Distinct groups can be disjoint;
+   * an overlapping group waiting on one of these lanes must wait until
+   * that lane resumes and reaches it. No group fences unrelated lanes. */
+  bool released = false;
+  for (auto& group : warp_barriers[w]) {
+    if (group.arrived != group.mask) continue;
+    for (uint32_t i = 0; i < 32; ++i) {
+      if (!(group.mask & (1u << i))) continue;
+      B.cur = f[i];
+      if (f[i]->state != WARP || f[i]->fn != sync_warp_site ||
+          f[i]->barrier != group.site || f[i]->lane.in[0] != group.mask ||
+          generation(*f[i]) != group.generation)
+        stop("__syncwarp rendezvous generation mismatch");
+    }
+    const uint32_t mask = group.mask;
+    if (mask != 0xffffffffu) {
+      if (scratch_used_warps[w]) stop("warp scratch does not support partial-mask __syncwarp");
+      partial_warps[w] = 1;
+      if (races_warp && !races_warp_mask) stop("race check does not support partial-mask __syncwarp");
+    } else if (!scratch.empty()) {
+      ++phases[w];
+    }
+    if (races_warp_mask)
+      races_warp_mask(w, mask);
+    else if (races_warp)
+      races_warp(w);
+    for (uint32_t i = 0; i < 32; ++i)
+      if (mask & (1u << i)) f[i]->state = RUN;
+    group.arrived = 0;
+    advance_generation(group.generation);
+    released = true;
+  }
+  B.cur = nullptr;
+  if (released) return true;
+
+  /* No complete masked group: either all lanes finished/wait at a block
+   * barrier, or a full-warp operand exchange can proceed, or there is
+   * no remaining executable lane that can satisfy a pending rendezvous. */
+  uint32_t at = 0;
+  for (uint32_t i = 0; i < 32; i++) at += f[i]->state == WARP;
+  if (at == 0) return false;
+  for (uint32_t i = 0; i < 32; ++i) {
+    if (f[i]->state != WARP) continue;
+    B.cur = f[i];
+    if (f[i]->fn == sync_warp) stop("unlabelled __syncwarp; rebuild with the current emulator headers");
+    if (f[i]->fn != sync_warp_site) continue;
+    const uint32_t mask = f[i]->lane.in[0];
+    for (uint32_t j = 0; j < 32; ++j) {
+      if (!(mask & (1u << j))) continue;
+      if (f[j]->state != WARP) stop("__syncwarp named lane did not reach the barrier");
+      if (f[j]->fn != sync_warp_site) stop("__syncwarp named lanes wait at different instructions");
+      if (f[j]->barrier != f[i]->barrier) stop("__syncwarp named lanes wait at different sites");
+      if (f[j]->lane.in[0] != mask) stop("__syncwarp named lanes disagree on the mask");
+      if (generation(*f[j]) != generation(*f[i])) stop("__syncwarp named lanes disagree on the generation");
+    }
+    stop("__syncwarp rendezvous made no progress");
+  }
+  for (uint32_t i = 0; i < 32; i++) {
+    B.cur = f[i];
+    if (f[i]->state != WARP) stop("a warp instruction this lane does not take part in");
+    if (f[i]->fn != f[0]->fn) stop("the lanes of a warp are at different instructions");
+  }
+  Lane* lanes[32];
+  for (uint32_t i = 0; i < 32; i++) lanes[i] = &f[i]->lane;
+  if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f);
+  f[0]->fn(lanes);
+  // Operand exchange (including MMA) is not a shared-memory fence.
+  for (uint32_t i = 0; i < 32; i++) f[i]->state = RUN;
+  B.cur = nullptr;
+  return true;
 }
 
 void shared_region(void* base, size_t capacity) {
@@ -194,6 +321,63 @@ struct BlockOrder {
     return {uint32_t(i % grid.x), uint32_t(i / grid.x % grid.y), uint32_t(i / grid.x / grid.y)};
   }
 };
+/* Keep the default scheduler's historical random stream. Explicit modes use an independent
+ * deterministic stream for warp choices, so reproducible order does not depend on lane draws. */
+struct WarpOrder {
+  enum Mode { legacy, ascending, descending, seeded, interleaved } mode = legacy;
+  uint64_t rng = 0;
+
+  WarpOrder() {
+    const char* text = getenv("CUDA_EMU_WARP_ORDER");
+    if (!text || !strcmp(text, "legacy")) return;
+    if (!strcmp(text, "ascending")) { mode = ascending; return; }
+    if (!strcmp(text, "descending")) { mode = descending; return; }
+    const char* p = text;
+    if (!strncmp(p, "seeded:", 7)) { mode = seeded; p += 7; }
+    else if (!strncmp(p, "interleaved:", 12)) { mode = interleaved; p += 12; }
+    else stop("invalid warp order");
+    if (!*p) stop("invalid warp order");
+    uint64_t seed = 0;
+    for (; *p; ++p) {
+      if (*p < '0' || *p > '9') stop("invalid warp order");
+      seed = seed * 10 + (*p - '0');
+      if (seed > UINT32_MAX) stop("invalid warp order");
+    }
+    rng = 0x9E3779B97F4A7C15ull ^ seed;  // nonzero even for seed zero
+  }
+
+  uint32_t next(uint32_t n) {
+    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+    return uint32_t((rng >> 32) % n);
+  }
+
+  void shuffle(std::vector<uint32_t>& order) {
+    for (uint32_t i = uint32_t(order.size()); i > 1; --i)
+      std::swap(order[i - 1], order[mode == legacy ? draw(i) : next(i)]);
+  }
+
+  void run(std::vector<uint32_t>& order) {
+    if (mode == legacy) shuffle(order);
+    else {
+      for (uint32_t i = 0, n = uint32_t(order.size()); i < n; ++i)
+        order[i] = mode == descending ? n - 1 - i : i;
+      if (mode == seeded) shuffle(order);
+    }
+    if (mode != interleaved) {
+      for (uint32_t w : order) while (step_warp(w)) {}
+      return;
+    }
+    // Shuffle one round of runnable warps, giving every warp a turn before the next round.
+    // A turn is bounded by an emulated collective or block boundary, not a scalar instruction.
+    std::vector<uint32_t> live = order;
+    while (!live.empty()) {
+      shuffle(live);
+      size_t next_size = 0;
+      for (uint32_t w : live) if (step_warp(w)) live[next_size++] = w;
+      live.resize(next_size);
+    }
+  }
+};
 }  // namespace
 
 uint64_t launch_count() { return launches; }
@@ -207,6 +391,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   if (smem > 101376u) stop("more shared memory than a block of the device may have");
   if (smem + kGuard > B.sm_cap) stop("the test's shared region is too small");
   BlockOrder blocks(grid);
+  WarpOrder warp_order;
   while (fibers.size() < threads) fibers.emplace_back(new Fiber);
   B.grid = grid;
   B.dims = dims;
@@ -222,6 +407,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
       for (pos.x = 0; pos.x < grid.x; pos.x++) {
         B.idx = blocks.index(grid, pos);
         scratch.clear();
+        reset_barriers(warps);
         memset(B.sm, 0xCD, smem);
         memset(B.sm + smem, 0x5A, kGuard);
         for (uint32_t t = 0; t < threads; t++) {
@@ -230,19 +416,23 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
           f->state = RUN;
           f->group = 0;
         }
-        if (races_block) races_block();
+        if (races_block_start) races_block_start();
+        else if (races_block) races_block();
         for (;;) {
-          for (uint32_t i = warps; i > 1; i--) std::swap(order[i - 1], order[draw(i)]);
-          for (uint32_t w : order) run_warp(w);
+          warp_order.run(order);
           uint32_t waiting = 0, done = 0;
           for (uint32_t t = 0; t < threads; t++) (fibers[t]->state == BLOCK ? waiting : done)++;
           if (waiting == 0) break;
           if (done != 0) stop("some threads left the kernel, others wait at a barrier");
+          if (block_arrived != threads) stop("block barrier rendezvous missing arrivals; rebuild with the current emulator headers");
           for (uint32_t t = 0; t < threads; t++) {
             B.cur = fibers[t].get();
             if (B.cur->barrier != fibers[0]->barrier) stop("threads of a block are at different barriers");
-            B.cur->state = RUN;
+            if (generation(*B.cur) != block_generation) stop("block barrier rendezvous generation mismatch");
           }
+          block_arrived = 0;
+          advance_generation(block_generation);
+          for (uint32_t t = 0; t < threads; t++) fibers[t]->state = RUN;
           if (!scratch.empty())
             for (auto& phase : phases) ++phase;
           B.cur = nullptr;

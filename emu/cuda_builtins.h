@@ -34,7 +34,13 @@
     return result;                                                         \
   }((predicate)))
 #endif
-#define __syncwarp() ((void)emu::warp_op(emu::sync_warp, nullptr, 0))
+/* A named rendezvous is a source site plus its exact mask. Nonparticipants
+ * must not execute it; distinct disjoint masks may rendezvous independently. */
+#define __syncwarp(...)                                    \
+  ([](uint32_t m = 0xFFFFFFFFu) {                           \
+    static char here;                                      \
+    emu::warp_barrier(&here, m);                            \
+  }(__VA_ARGS__))
 #define __shfl_xor_sync(mask, v, o) emu::shuffle<0>((mask), (v), (uint32_t)(o))
 #define __shfl_up_sync(mask, v, o) emu::shuffle<1>((mask), (v), (uint32_t)(o))
 static inline uint32_t __ballot_sync(uint32_t mask, bool p) {

@@ -76,7 +76,10 @@ GIVES(__shfl_xor_sync(0u, 1.0f, 1), float);
 GIVES(__shfl_up_sync(0u, 1u, 1), uint32_t);
 inline auto call_syncthreads() { return __syncthreads(); }
 GIVES(call_syncthreads(), void);
-GIVES(__syncwarp(), void);
+inline auto call_syncwarp() { return __syncwarp(); }
+inline auto call_syncwarp_mask() { return __syncwarp(0xffffffffu); }
+GIVES(call_syncwarp(), void);
+GIVES(call_syncwarp_mask(), void);
 GIVES(threadIdx, uint3&);
 GIVES(blockIdx, uint3&);
 GIVES(gridDim, dim3&);
