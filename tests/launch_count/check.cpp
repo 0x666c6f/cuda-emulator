@@ -44,7 +44,8 @@ int main(int argc, char** argv) {
   ok &= is("another thread's own", other, 1) & is("this thread's", emu::launch_count(), 3);
   if (argc > 1) {
     if (!ok) return 2;
-    if (argc == 3 && setenv("CUDA_EMU_BLOCK_ORDER", argv[2], 1)) return 3;
+    const char* order = !strcmp(argv[1], "warp") ? "CUDA_EMU_WARP_ORDER" : "CUDA_EMU_BLOCK_ORDER";
+    if (argc == 3 && setenv(order, argv[2], 1)) return 3;
     // No refused grid may enter its body. A stop after entry must see the new count.
     auto unexpected = +[] { exit(4); };
     if (!strcmp(argv[1], "body")) {

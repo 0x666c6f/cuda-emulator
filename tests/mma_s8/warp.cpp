@@ -1,5 +1,6 @@
 #include "mma_s8.h"
 #include "api.h"
+#include "cuda_builtins.h"
 #include "ptx_traps.h"
 
 struct Tile {
@@ -11,7 +12,8 @@ int main(int argc, char** argv) {
   emu::require_build();
   alignas(16) static uint8_t sm[4096];
   emu::shared_region(sm, sizeof sm);
-  if (argc != 2) return 2;
+  if (argc != 2 && argc != 3) return 2;
+  const unsigned odd = argc == 3 ? 32 + atoi(argv[2]) : ~0u;  // the one thread that leaves the MMA, in the second warp
   auto mode = [&](const char* key) { return !strcmp(argv[1], key); };
   if (mode("host")) emu::mma_s8(nullptr, nullptr, nullptr, nullptr);
   uint32_t n = 2;
@@ -30,6 +32,8 @@ int main(int argc, char** argv) {
       emu::shuffle<0>(0xffffffffu, 1, 1);
       return;
     }
+    if (tid == odd && mode("syncwarp")) __syncwarp();
+    if (tid == odd && mode("fp16")) emu::mma_fp16(reinterpret_cast<float*>(out), x, x + 4);
     if (mode("unsigned")) asm("mma.sync.aligned.m16n8k32.row.col.s32.u8.s8.s32");
     if (mode("saturate")) asm volatile("mma.sync.aligned.m16n8k32.row.col.satfinite.s32.s8.s8.s32");
     int buf[6] = {35, 0, 0, 0, 0, 71};
