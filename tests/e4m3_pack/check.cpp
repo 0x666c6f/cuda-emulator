@@ -3,6 +3,17 @@
 
 int main(int argc, char** argv) {
   using namespace e4m3_pack;
+  if (argc == 2 && !strcmp(argv[1], "boundaries")) {
+    uint32_t lo, hi, want, seen = 0;
+    int fields;
+    while ((fields = scanf("%x%x%x", &lo, &hi, &want)) == 3) {
+      const uint32_t got = pack(emu::bits<float>(lo), emu::bits<float>(hi));
+      if (got != want) return printf("%08x %08x: %04x, not %04x\n", lo, hi, got, want), 1;
+      ++seen;
+    }
+    if (fields != EOF || ferror(stdin) || !seen) return 3;
+    return printf("%u boundaries\n", seen), 0;
+  }
   if (argc == 4 && !strcmp(argv[1], "nan")) {
     const float x = emu::bits<float>((uint32_t)strtoul(argv[2], nullptr, 16));
     const uint32_t got = argv[3][0] == 'l' ? pack(x, 1.0f) : pack(1.0f, x);
@@ -16,12 +27,14 @@ int main(int argc, char** argv) {
   if (argc == 3 && !strcmp(argv[1], "scan")) {
     const uint32_t sign = argv[2][0] == '-' ? 0x80000000u : 0u;
     uint64_t seen = 0;
+    uint32_t last = 0;
     for (uint32_t c = 0; c < 127u; c++)
       for (uint32_t a = first[c]; a < first[c + 1u]; a++, seen++) {
-        const uint32_t got = code(emu::bits<float>(sign | a)), want = c | (sign >> 24);
+        last = sign | a;
+        const uint32_t got = code(emu::bits<float>(last)), want = c | (sign >> 24);
         if (got != want) return printf("%08x: %02x, not %02x\n", sign | a, got, want), 1;
       }
-    return printf("%llu values\n", (unsigned long long)seen), 0;
+    return printf("%llu values through %08x\n", (unsigned long long)seen, last), 0;
   }
   uint32_t pairs = 0;
   for (uint32_t l = 0; l < 254u; l++)
