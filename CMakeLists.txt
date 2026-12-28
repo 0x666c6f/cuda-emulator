@@ -116,6 +116,12 @@ if(BUILD_TESTING)
     add_test(NAME mma_gb10_${part} COMMAND mma_gb10 ${part})
   endforeach()
 
+  # Opt-in scalar, SIMD, math, warp-collective and shared-offset helpers.
+  add_executable(intrinsics tests/intrinsics/check.cpp)
+  target_link_libraries(intrinsics PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME intrinsics_values COMMAND intrinsics values)
+  add_test(NAME intrinsics_device COMMAND intrinsics device "${CMAKE_CURRENT_SOURCE_DIR}/tests/intrinsics/sm89_intrinsics.txt")
+
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
   function(add_abort_test mode diagnostic)
     set(program hosttest_smoke)
@@ -129,6 +135,11 @@ if(BUILD_TESTING)
         "-DDIAGNOSTIC=${diagnostic}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_abort.cmake")
   endfunction()
+
+  add_abort_test(shared_offset_oob "shared_offset: address outside launch shared memory" intrinsics)
+  add_abort_test(redux_partial_mask "a redux over part of a warp" intrinsics)
+  add_abort_test(syncwarp_partial "__syncwarp over part of a warp" intrinsics)
+  add_abort_test(shfl4_width "a shuffle of another width than the warp" intrinsics)
 
   add_executable(syncthreads_or tests/syncthreads_or/check.cpp)
   target_link_libraries(syncthreads_or PRIVATE cuda_emulator::cuda_emulator)

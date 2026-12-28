@@ -224,6 +224,18 @@ to nearest. It is held to the words of a real GB10, and so is the block-scaled E
 [mma_gb10.h](../emu/mma_gb10.h). The BF16 one there takes the same rule without such evidence. Both are outside API 1.
 [What is measured and what is not](../tests/mma_gb10/README.md). Another device may add in another way.
 
+## Opt-in scalar, SIMD, math and warp intrinsics
+
+Include [cuda_intrinsics.h](../emu/cuda_intrinsics.h) explicitly (outside API 1) for:
+
+- Vector types and constructors: `int2`, `int4`, `make_int2`, `make_int4`, `make_uint3`, `make_float4`, and `make_uint4` (when `CUDA_EMU_MAKE_UINT4` is not set).
+- Bit casts: `__float_as_int`, `__double_as_longlong`, plus `__int_as_float` and `__longlong_as_double` when their individual macros are not set.
+- Integer, SIMD and bit helpers: `emu::dp4a_{s8s8,u8s8,s8u8,u8u8}`, `__dp4a` (`int` and `unsigned int`), `__vsub4`, `__vadd4`, `__vabsdiffu4`, `__funnelshift_r`, `__funnelshift_l`, `__ffs`, `__ffsll`, `__clzll`, `__popcll`, `__brev`, `__brevll`.
+- FP32 math: `__frcp_rn` (`emu::div_rn(1.0f, x)`), `__fsqrt_rn` (exact integer IEEE-754 RN-even `emu::sqrt_rn`), and `__fdividef` (exact `emu::div_rn`; does not model device `div.approx` error).
+- Strict full-warp collectives (`0xFFFFFFFFu`): `__reduce_{max,min,add,and,or,xor}_sync`, `__any_sync`, `__all_sync`.
+- Opt-in switches before including `cuda_intrinsics.h`: `CUDA_EMU_SYNCWARP_MASK` allows `__syncwarp()` and `__syncwarp(mask)` (checking `mask == 0xFFFFFFFFu`), and `CUDA_EMU_SHFL_SYNC4` enables 4-argument `__shfl_xor_sync` and `__shfl_up_sync` (checking `width == 32`).
+- Bounds-checked 32-bit shared-memory offsets in `cuda_emu.h`: `emu::shared_offset` and `emu::shared_ptr` (leaves `__cvta_generic_to_shared` returning a 64-bit host pointer for API 1).
+
 ## Finite tensor reference
 
 Include [mma_exact.h](../emu/mma_exact.h) explicitly for the experimental

@@ -144,6 +144,20 @@ struct Block {
 static_assert((Block(), true) && std::is_trivially_destructible<Block>::value, "B must need no code at the start or end of a thread");
 extern thread_local Block B;
 
+/* Opt-in offset conversions inside the launch's dynamic shared region.
+ * Leaves __cvta_generic_to_shared returning a 64-bit host pointer for API 1. */
+inline uint32_t shared_offset(const void* p) {
+  const uint8_t* q = static_cast<const uint8_t*>(p);
+  if (!B.sm || q < B.sm || q > B.sm + B.sm_size) stop("shared_offset: address outside launch shared memory");
+  const uintptr_t off = static_cast<uintptr_t>(q - B.sm);
+  if (off > UINT32_MAX) stop("shared_offset: offset overflows 32 bits");
+  return static_cast<uint32_t>(off);
+}
+inline void* shared_ptr(uint32_t offset) {
+  if (!B.sm || offset > B.sm_size) stop("shared_ptr: offset outside launch shared memory");
+  return B.sm + offset;
+}
+
 /* Where `extern __shared__` arrays of the kernel file live. */
 void shared_region(void* base, size_t capacity);
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
