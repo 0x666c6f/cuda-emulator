@@ -267,6 +267,47 @@ if(BUILD_TESTING)
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
   add_abort_test(interleaved_unreg_tls "unregistered static __shared__ accessed with interleaved blocks; call emu::shared_static" interleaved_races)
 
+  # Recorded RTX 4060 Ti (sm_89, CUDA 13.5) parity for ABI 3 isolation, cp.async, barrier rounds, and race/sync checks.
+  add_executable(sm89_abi3 tests/sm89_abi3/check.cpp)
+  target_link_libraries(sm89_abi3 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME sm89_abi3_device COMMAND sm89_abi3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/sm89_abi3/sm89.txt")
+  add_executable(sm89_abi3_ext tests/sm89_abi3/check_ext.cpp)
+  target_link_libraries(sm89_abi3_ext PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME sm89_abi3_ext_device COMMAND sm89_abi3_ext "${CMAKE_CURRENT_SOURCE_DIR}/tests/sm89_abi3/sm89_ext.txt")
+  add_executable(sm89_abi3_races tests/sm89_abi3/check_races.cpp)
+  target_link_libraries(sm89_abi3_races PRIVATE cuda_emulator::races)
+  add_test(NAME sm89_abi3_observations COMMAND sm89_abi3_races observations "${CMAKE_CURRENT_SOURCE_DIR}/tests/sm89_abi3/sm89_observations.txt")
+  add_test(NAME reject_sm89_abi3_cpasync_race
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTEST_BINARY=$<TARGET_FILE:sm89_abi3_races>"
+      "-DMODE=race_cpasync"
+      "-DPATTERN=a data race in shared memory at byte [0-9]+: no barrier orders this read .* and the write \\(code 0x[0-9a-f]+\\) \\(in-flight cp\\.async\\)"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  add_test(NAME reject_sm89_abi3_static_shfl
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTEST_BINARY=$<TARGET_FILE:sm89_abi3_races>"
+      "-DMODE=race_static_shfl"
+      "-DPATTERN=a data race in shared memory at byte [0-9]+: no barrier orders this read .* and the write "
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  add_abort_test(sm89_abi3_syncwarp_sites "lanes of a warp are at different __syncwarp calls" sm89_abi3_races)
+  add_abort_test(sm89_abi3_syncwarp_round_skip "lanes of a warp are at different rounds of a __syncwarp" sm89_abi3_races)
+  foreach(case static_atomic_add static_atomic_max static_memcpy12 static_memset16 static_memcpy64)
+    add_test(NAME reject_sm89_abi3_${case}
+      COMMAND "${CMAKE_COMMAND}"
+        "-DTEST_BINARY=$<TARGET_FILE:sm89_abi3_races>"
+        "-DMODE=sm89_abi3_${case}"
+        "-DPATTERN=a data race in shared memory at byte [0-9]+: no barrier orders this (read|write|atomic)"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  endforeach()
+  add_test(NAME reject_sm89_abi3_cpasync_ldmatrix
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTEST_BINARY=$<TARGET_FILE:sm89_abi3_races>"
+      "-DMODE=sm89_abi3_cpasync_ldmatrix"
+      "-DPATTERN=a data race in shared memory at byte [0-9]+: no barrier orders this ldmatrix and the write "
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  add_abort_test(sm89_abi3_syncthreads_round_skip "threads of a block are at different rounds of a barrier" sm89_abi3_races)
+  add_abort_test(sm89_abi3_syncthreads_sites "threads of a block are at different barriers" sm89_abi3_races)
+
   foreach(mode block_host block_callback)
     add_abort_test(${mode} "__syncthreads outside a running block")
     set_tests_properties(reject_${mode} PROPERTIES TIMEOUT 5)
