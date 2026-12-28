@@ -224,6 +224,10 @@ to nearest. It is held to the words of a real GB10, and so is the block-scaled E
 [mma_gb10.h](../emu/mma_gb10.h). The BF16 one there takes the same rule without such evidence. Both are outside API 1.
 [What is measured and what is not](../tests/mma_gb10/README.md). Another device may add in another way.
 
+## Opt-in extended `ldmatrix`
+
+Include [ldmatrix_ex.h](../emu/ldmatrix_ex.h) explicitly (outside API 1, ABI 2 unchanged) for `emu::ldmatrix_ex::{x1, x2, x1_trans, x2_trans, x4_trans}` verified against RTX 4060 Ti (`sm_89`) captures ([details](../tests/ldmatrix_ex/README.md)).
+
 ## Finite tensor reference
 
 Include [mma_exact.h](../emu/mma_exact.h) explicitly for the experimental

@@ -116,6 +116,11 @@ if(BUILD_TESTING)
     add_test(NAME mma_gb10_${part} COMMAND mma_gb10 ${part})
   endforeach()
 
+  # Opt-in extended ldmatrix variants (x1, x2, and transposed x1/x2/x4).
+  add_executable(ldmatrix_ex tests/ldmatrix_ex/check.cpp)
+  target_link_libraries(ldmatrix_ex PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME ldmatrix_ex_device COMMAND ldmatrix_ex device "${CMAKE_CURRENT_SOURCE_DIR}/tests/ldmatrix_ex/sm89.txt")
+
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
   function(add_abort_test mode diagnostic)
     set(program hosttest_smoke)
@@ -129,6 +134,9 @@ if(BUILD_TESTING)
         "-DDIAGNOSTIC=${diagnostic}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_abort.cmake")
   endfunction()
+
+  add_abort_test(ldmatrix_ex_host "ldmatrix_ex outside a running fiber" ldmatrix_ex)
+  add_abort_test(ldmatrix_ex_unaligned "ldmatrix: a row is outside shared memory or not aligned" ldmatrix_ex)
 
   add_executable(syncthreads_or tests/syncthreads_or/check.cpp)
   target_link_libraries(syncthreads_or PRIVATE cuda_emulator::cuda_emulator)
