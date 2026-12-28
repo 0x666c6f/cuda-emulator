@@ -372,7 +372,9 @@ if(BUILD_TESTING)
     # The router checker builds its own temporary launcher with g++.
     add_test(NAME batch_router COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/batch_router/check.py")
 
-    set_tests_properties(layout_prefix vision_norms batch_router
+    add_test(NAME e4m3_pack COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3_pack/check.py")
+
+    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
   endif()
 
