@@ -270,6 +270,16 @@ Existing default headers (`arith.h`, `fdiv_rn.h`, `fsub_rn.h`, `tensor_inputs.h`
 - Scoped `sm_89` binary64 RN profile: `{dadd,dsub,dmul,ddiv}_rn_sm89` (`0xFFF8000000000000` indeterminate, operand `a` wins on NaN, sNaN quieted via bit 51, `dsub` keeps NaN `b`'s original sign bit).
 - `half2`/`bf162` & SFU (`MUFU`): `{hadd2,hmul2,hfma2,hmax,hmin,hmax2,hmin2}`, `{bf162_add,bf162_mul,bf162_fma,bf16_max,bf16_min,bf162_max,bf162_min}` (single-rounding via FP32 round-to-odd, IEEE-754 `maxNum`/`minNum`), and `{ex2,lg2,rcp,rsqrt,sin,cos}_approx_ftz` plus non-FTZ `tanh_approx`. All 7 SFU helpers round via pure-integer `f64_to_f32_rn` (host `fesetround()` and FTZ/DAZ independent); runtime `sin/cos.approx.ftz` emit `FMUL.RZ x, 0x3e22f983` (`1/(2*pi)`) with FTZ before `MUFU.SIN`/`COS`, whereas `ptxas 13.5` constant-folds literal `1e6`/`1e9` with exact range reduction.
 
+## Opt-in Ada Layer 3: warp collectives, `movmatrix`, `cp.async` src-size/`mbarrier`, atomics, SIMD, named barriers, and 3D blocks
+
+Include [ops_ada_l3.h](../emu/ops_ada_l3.h) explicitly (outside API 1; no ABI bump) for functional CPU models verified against `NVIDIA GeForce RTX 4060 Ti` (`sm_89`, CUDA `13.5`) captures ([details](../tests/ops_ada_l3/README.md)). Notable `sm_89` / `ptxas 13.5` behaviors:
+
+- `cp.async.cg` rejects `4`/`8` bytes (16B only), `mbarrier.arrive.expect_tx`, `atom.add.bf16x2.global`, and `atom.*.add.noftz.f32` require `sm_90+`, named barriers allow IDs `0..15` (`cnt=0` lowers to CTA-wide `BAR.SYNC.DEFER_BLOCKING`; non-multiple-of-32 `cnt` is rejected), and `atom.shared.sys.add.u32` is silently lowered to `ATOMS.ADD` by `ptxas 13.5` (while `ops_ada_l3.h` aborts strictly).
+- `shfl.sync.{up,down}.b32` mask `delta` by `31` (not `width - 1`); `SHFL.BFLY` sets `|p=1` whenever `src <= maxLane` even if `src` is inactive in `mask` (returning `0`), and `|p=0` when `src > maxLane` (keeping self).
+- `mbarrier` on `sm_89` encodes `lo32 = 0x40000000 - next_expected` and `hi32 = (phase << 31) | (0x80000000 - remaining)`; `cp.async` with `src-size == 0` accepts `src = NULL` (emits `!PT` predicate on `LDGSTS.E.128`).
+- Global `atomicAdd(float*, float)` emits `ATOMG`/`RED.E.ADD.F32.FTZ.RN.STRONG.{SM,GPU,SYS}` (hardware FTZ on all 3 scopes), whereas shared `atomicAdd(float*, float)` emits `ATOMS.CAST.SPIN` (non-FTZ, preserving subnormals). `half2` global (`ATOM.E.ADD.F16x2.RN.STRONG.GPU`) and shared (`HADD2` + `ATOMS.CAST.SPIN`) match bitwise across all 10 probed edge cases; `bf162` global/shared (`HFMA2.BF16_V2` + `CAS`) match bitwise too.
+- `run_grid_3d` wraps `emu::run_grid` without changing `Fiber`/`Block` layout (`Fiber::tid` and `Block::dims` are already `uint3`/`dim3`).
+
 ## Limits of a result
 
 The emulator does not model time, caches, occupancy or the memory order of a device. Equal bytes here show what the
