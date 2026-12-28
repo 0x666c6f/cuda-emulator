@@ -50,7 +50,7 @@ FIXTURES = {
         r"^(.+, \w+): \[",
         [f"{build}, {case}" for build in ("unchanged", "fused", "summed in FP64", "only a thread's first square fused",
                                           "switch", "switch that rounds twice", "switch that sums in FP64")
-         for case in ("pair", "sticky", "swapped", "width")]),
+         for case in ("pair", "sticky", "swapped", "width", "gb10_ring", "gb10_moe")]),
     "k07_ring": Fixture(r"^(\w+): MATCH$", ["empty", "closed", "chunks", "wrap"]),
     "k08_storage": Fixture(
         r"^(\w+ room=\d+ mode=\d+ status=\d+ launches=\d+ batches=\d+) ",
@@ -196,7 +196,8 @@ def validate(name, code, output):
                 "three factors", "another term", "one factor another value", "no sum")),
             *(f"switch, tests/k06_reduce {case}: (None, 0)" for case in FIXTURES["k06_reduce"].expected),
             "switch, words of out checked only to be NaNs: 717",
-            "PASS: the emulator rounds twice, and once with the switch. What a device build does is not tested here"],
+            *(f"out on a GB10 {case}: ['once']" for case in ("gb10_ring", "gb10_moe")),
+            "PASS: the emulator rounds twice, and once with the switch. On a GB10 two rows were those of one rounding"],
         "k07_ring": ["refusals: 19 of 19", "raw PTX: stopped, as it must", "no_ring: stopped, as it must"],
         "k08_storage": ["rejected code exit=1 records byte=38449986 want=c1 got=d1",
                         "rejected scale exit=1 records byte=40026769 want=72 got=73", "PASS synthetic K08 storage only"],

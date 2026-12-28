@@ -5,6 +5,8 @@
 // that the head of k06_batch.cu states. Shares no code with the kernel or the emulator. Tensor products are integers.
 #include "reference.h"
 
+#include "../mma_gb10/fp16_sum.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -25,17 +27,18 @@ float row_sum(const uint8_t* codes, const uint8_t* scales, int row, int cols, co
     const uint8_t* bytes = codes + 16 * ((size_t)row * groups + g);
     int64_t c = 0;  // units of 2^-36
     for (int u = 0; u < 4; u++) {  // the group's four tensor instructions, chained from zero
-      int64_t sum = c, any = c, size = c < 0 ? -c : c;
+      Fp16Sum sum(c);
+      int64_t any = c, size = c < 0 ? -c : c;
       for (int i = 0; i < 64; i++) {
         if (i / 2 % 4 != u) continue;
-        const int64_t p = kCode[bytes[2 * (i / 8) + i % 2] >> (2 * u) & 3] * x[64 * g + i];
-        sum += p;
+        const int64_t w = kCode[bytes[2 * (i / 8) + i % 2] >> (2 * u) & 3], p = w * x[64 * g + i];
+        sum.product(w, x[64 * g + i]);
         any |= p;
         size += p < 0 ? -p : p;
       }
       // Every partial sum is a multiple of the lowest bit in use and no larger than `size`.
       if (any && size / (any & -any) >= 1 << 24) open->order++;
-      c = (int64_t)(float)sum;  // the one rounding
+      c = sum.result();
     }
     const float scaled = half(scales + 2 * ((size_t)row * groups + g)) * ((float)c * 0x1p-36f);
     sums[g % 8] += scaled;

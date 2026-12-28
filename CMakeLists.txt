@@ -85,6 +85,25 @@ if(BUILD_TESTING)
   target_link_libraries(launch_ex PRIVATE sparkplug::cuda_emulator)
   add_test(NAME launch_ex_values COMMAND launch_ex values)
 
+  add_executable(launch_count tests/launch_count/check.cpp)
+  target_link_libraries(launch_count PRIVATE sparkplug::cuda_emulator -pthread)
+  add_test(NAME launch_count COMMAND launch_count)
+
+  # Two rows of a slot reduction as a GB10 wrote them.
+  add_executable(k06_reduce_gb10 tests/k06_reduce_gb10/check.cpp)
+  target_link_libraries(k06_reduce_gb10 PRIVATE sparkplug::cuda_emulator)
+  foreach(way once twice)
+    add_test(NAME k06_reduce_gb10_${way} COMMAND k06_reduce_gb10 "${CMAKE_CURRENT_SOURCE_DIR}/tests/k06_reduce_gb10/rows.txt" ${way})
+  endforeach()
+
+  # The sum inside a tensor instruction, against the words of a GB10.
+  add_executable(mma_gb10 tests/mma_gb10/check.cpp)
+  target_link_libraries(mma_gb10 PRIVATE sparkplug::cuda_emulator)
+  add_test(NAME mma_gb10_device COMMAND mma_gb10 device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_gb10/gb10.txt")
+  foreach(part rule places kept)
+    add_test(NAME mma_gb10_${part} COMMAND mma_gb10 ${part})
+  endforeach()
+
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
   function(add_abort_test mode diagnostic)
     set(program hosttest_smoke)

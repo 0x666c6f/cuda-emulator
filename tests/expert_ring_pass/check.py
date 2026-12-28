@@ -32,14 +32,14 @@ FAULTS = {
     "a chunk of the ring stops at 95 routes": (
         "ring", RING, "c.n_ent = min(kChunk, ", "c.n_ent = min(kChunk - 1u, ", 8, 8, 7, "nothing"),
     "the ring adds a window's scale groups in reverse": (
-        "ring", RING, "for (uint32_t g = 0; g < 4u; g++) {", "for (uint32_t g = 4u; g-- > 0u;) {", 832, 839, 235, "nothing"),
+        "ring", RING, "for (uint32_t g = 0; g < 4u; g++) {", "for (uint32_t g = 4u; g-- > 0u;) {", 836, 839, 237, "nothing"),
     "a chunk in the next place": ("ring", RING, "place = ch % kRing,", "place = (ch + 1u) % kRing,", 1123, 0, 0, "nothing"),
     "a value written behind the ring": (
         "ring", RING, QUEUE_EMPTY, QUEUE_EMPTY + "    p.h[2310u * kMid] = 0u;\n", 0, 0, 0, "h guard"),
     "an item of the GEMM stops a route early": (
         "whole", GEMM, "cnt = min(X::Rows, ", "cnt = min(X::Rows - 1u, ", 8, 17, 16, "nothing"),
     "the GEMM adds a window's scale groups in reverse": (
-        "whole", GEMM, "for (uint32_t gl = 0; gl < kw / 64u; gl++) {", "for (uint32_t gl = kw / 64u; gl-- > 0u;) {", 832, 839, 235, "nothing"),
+        "whole", GEMM, "for (uint32_t gl = 0; gl < kw / 64u; gl++) {", "for (uint32_t gl = kw / 64u; gl-- > 0u;) {", 836, 839, 237, "nothing"),
 }
 APPROXIMATE = "a tanhf argument from 0.6 on: the device's approximate instructions"
 NO_PTX = "an instruction the emulator does not have"

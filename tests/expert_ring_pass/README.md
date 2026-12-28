@@ -41,11 +41,11 @@ Each is one change in a private copy. The counts are rows that differ from the f
 | Fault | `h` | `y` | `out` | Why |
 | --- | --- | --- | --- | --- |
 | A chunk of the ring stops at 95 routes | 8 | 8 | 7 | Eight chunks are full. Two of the lost routes have the same token |
-| The ring adds a window's scale groups in reverse | 832 | 839 | 235 | Rounding. The scalar reference in that order gives the same counts |
+| The ring adds a window's scale groups in reverse | 836 | 839 | 237 | Rounding. The scalar reference in that order gives the same counts |
 | A chunk in the next place | 1123 | 0 | 0 | Rows that the chunk or the one before it has. `y` cannot show it |
 | A value written behind the ring's room | 0 | 0 | 0 | The guard of `h` changes |
 | An item of the GEMM stops a route early | 8 | 17 | 16 | At 95 of 96 for `h`, at 47 of 48 for `y` |
-| The GEMM adds a window's scale groups in reverse | 832 | 839 | 235 | As for the ring |
+| The GEMM adds a window's scale groups in reverse | 836 | 839 | 237 | As for the ring |
 
 These must stop or be refused: the GEMM with its PTX left in, either call with a clamp of 4, which brings values into the
 approximate part of `tanhf`, and any of the eight files with one bit changed.
@@ -59,6 +59,6 @@ approximate part of `tanhf`, and any of the eight files with one bit changed.
 - **`tanhf`:** below 0.6 the ring gets the steps that `common.cuh` states for the device's. That the device takes them is the
   consumer's statement. The largest argument here is 0.573.
 - **Tensor instruction:** PTX leaves the order of its additions open, and it matters for every sum here. The emulator and the
-  reference round the exact sum once. That a device gives an element the same bits wherever its row and column are in the
+  reference add [as a GB10 does](../mma_gb10/README.md). That a device gives an element the same bits wherever its row and column are in the
   instruction is assumed, as in `k07_ring.cu`.
 - **Rust and the device:** the test itself, the backend, streams and hardware are not run.

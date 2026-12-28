@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 LIBRARY = ("CMakeLists.txt", "cmake", "emu", "LICENSE", "NOTICE", "LICENSES")
 UNITS = ("reverse.cpp", "pairs.cpp")
+ARCHIVES = ("libsparkplug_cuda_emulator_races.a", "libsparkplug_cuda_sim.a")  # the consumer links the last one alone
 HEADERS = ("api.h", "cuda_emu.h", "cuda_builtins.h", "include/cuda_runtime.h")
 
 NOT_FOUND = 'Could not find a package configuration file provided by "sparkplug_cuda_emulator"'
@@ -63,7 +64,7 @@ def main(work):
     for name in LIBRARY:
         (shutil.copytree if (ROOT / name).is_dir() else shutil.copy)(ROOT / name, source / name)
     configure("library-configure", source, build, "-DBUILD_TESTING=OFF", f"-DCMAKE_INSTALL_PREFIX={first}")
-    run("library-build", "cmake", "--build", build, "--target", "sparkplug_cuda_sim", "--parallel", "1")
+    run("library-build", "cmake", "--build", build, "--parallel", "1")
     run("library-install", "cmake", "--install", build)
 
     # Move the install, and remove everything it came from.
@@ -73,8 +74,8 @@ def main(work):
     shutil.rmtree(source)
     shutil.rmtree(build)
     configs = list(moved.rglob("sparkplug_cuda_emulator-config.cmake"))
-    archives = list(moved.rglob("*.a"))
-    require(len(configs) == 1 and len(archives) == 1, f"the install has {configs} and {archives}")
+    archives = sorted(moved.rglob("*.a"))
+    require(len(configs) == 1 and tuple(a.name for a in archives) == ARCHIVES, f"the install has {configs} and {archives}")
     for script in configs[0].parent.glob("*.cmake"):
         for old in (ROOT, source, build, first):
             require(str(old) not in script.read_text(), f"{script.name} names {old}")
@@ -111,8 +112,8 @@ def main(work):
         ours = sum(include in path.parents for path in read)
         print(f"{unit}: {ours} emulator headers, all from the moved install; {len(read)} files read")
     linked = [a for a in shlex.split((objects / "link.txt").read_text()) if a.endswith((".a", ".so"))]
-    require([(used / a).resolve() for a in linked] == archives, f"the link used {linked}")
-    print("link: the archive of the moved install, and no other library file")
+    require([(used / a).resolve() for a in linked] == archives[-1:], f"the link used {linked}")
+    print(f"link: {ARCHIVES[-1]} of the moved install, and no other library file")
 
     done = subprocess.run([used / "consumer"], input=BEFORE, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     (work / "logs" / "arena.bin").write_bytes(done.stdout)

@@ -35,7 +35,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Copy alignment and shared bounds are checked. Bounds of global memory are not. |
-| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | For the opt-in signed byte instruction see [m16n8k32](../tests/mma_s8/README.md). |
+| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in signed byte instruction see [m16n8k32](../tests/mma_s8/README.md). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
@@ -141,6 +141,15 @@ slot reduction once, with `emu::fma_rn`. All other lines, and all builds without
 version of that file, and does not compile if the line has moved. Outside API 1. See the
 [tests](../tests/k06_reduce_fma/README.md).
 
+Use it to predict what a GB10 writes: nvcc 13.0.88 fuses this line for `sm_121a`, and [two rows from a GB10](../tests/k06_reduce_gb10/README.md)
+have the words of one rounding.
+
+## The number of launches
+
+`emu::launch_count()` in [cuda_emu.h](../emu/cuda_emu.h) returns how many grids the calling thread has started. A refused grid does not
+count. A harness that logs launches through its own wrapper can compare the two numbers and find a launch that went past the wrapper.
+Outside API 1. See the [test](../tests/launch_count/check.cpp).
+
 ## Opt-in race check for shared memory
 
 In the emulator the lanes of a warp meet at every shuffle, ballot, `ldmatrix` and `mma`, and a lane runs on alone until the
@@ -212,9 +221,19 @@ NVIDIA's instruction set leaves the rounding of this sum open. Use one of these 
 - 1 adds the 64 products to C one by one in FP32, and rounds after each.
 
 So 0 is not always the exact sum rounded once. With C = 1 and halves of 2^-24 and 2^-60 it gives 1, because FP64
-loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23. `emu::mma_fp16` also adds in FP64 and then
-rounds to FP32, with the same limit. The comments in the two headers that say "one rounding" and "rounded once" do not
-mention it.
+loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23. The comment in the header that says "one
+rounding" does not mention it.
+
+A GB10 adds in another way in its FP16 and E4M3 instructions (next section). Whether it does so here is not known: the captures
+at hand have the same bytes with 0, with 1 and with that rule.
+
+## The sum inside an `mma`
+
+`emu::mma_fp16` forms its sum as a GB10 does, by [tensor_sum.h](../emu/tensor_sum.h): each addend is cut off 25 bits below the largest
+exponent, all are added at once, and the sum is cut off to FP32, toward zero. That is not the exact sum, and nothing is rounded
+to nearest. It is held to the words of a real GB10, and so is the block-scaled E4M3 instruction of the opt-in header
+[mma_gb10.h](../emu/mma_gb10.h). The BF16 one there takes the same rule without such evidence. Both are outside API 1.
+[What is measured and what is not](../tests/mma_gb10/README.md). Another device may add in another way.
 
 ## Finite tensor reference
 

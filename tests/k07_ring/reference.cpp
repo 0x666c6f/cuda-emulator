@@ -5,6 +5,8 @@
 // of the sums is read off k07_ring.cu. Shares no code with the kernels or the emulator. Tensor products are integers.
 #include "reference.h"
 
+#include "../mma_gb10/fp16_sum.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -23,16 +25,17 @@ float row_sum(const uint8_t* codes, const uint8_t* scales, int row, int cols, co
   for (int g = row * (cols / 64), end = g + cols / 64; g < end; g++, x += 64) {
     int64_t c = 0;  // units of 2^-36
     for (int at = 0; at < 64; at += 16) {  // a tensor instruction takes 16 neighbouring columns
-      int64_t sum = c, any = c, size = c < 0 ? -c : c;
+      Fp16Sum sum(c);
+      int64_t any = c, size = c < 0 ? -c : c;
       for (int i = at; i < at + 16; i++) {
-        const int64_t p = kCode[codes[16 * (size_t)g + 2 * (i / 8) + i % 2] >> (i / 2 % 4 * 2) & 3] * x[i];
-        sum += p;
+        const int64_t w = kCode[codes[16 * (size_t)g + 2 * (i / 8) + i % 2] >> (i / 2 % 4 * 2) & 3], p = w * x[i];
+        sum.product(w, x[i]);
         any |= p;
         size += p < 0 ? -p : p;
       }
       // Every partial sum is a multiple of the lowest bit in use and no larger than `size`.
       if (any && size / (any & -any) >= 1 << 24) terms->order++;
-      c = (int64_t)(float)sum;  // the one rounding
+      c = sum.result();
     }
     total = fmaf(half(scales + 2 * (size_t)g), (float)c * 0x1p-36f, total);
   }

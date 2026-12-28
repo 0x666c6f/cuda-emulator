@@ -178,7 +178,7 @@ def exercise(binary):
     print(f'{len(records)} tiles, {len(got)*128} exact words, {len(controls)} controls, {len(refusals)} refusals')
     print('input', hashlib.sha256(data).hexdigest())
     print('output', hashlib.sha256(b''.join(struct.pack('<128I', *v) for v in got)).hexdigest())
-    print('FP16 cancellation: existing FP64 loop 00000000, exact 30800000')
+    print('FP16 cancellation: mma_fp16, as a GB10 adds, 00000000, exact 30800000')
 
 
 def orders():

@@ -35,6 +35,7 @@
 
 #include "arith.h"
 #include "fdiv_rn.h"
+#include "tensor_sum.h"
 
 // Opt in per translation unit. Some callers already supply the CUDA spelling.
 #ifdef SPARKPLUG_EMU_MAKE_UINT4
@@ -147,6 +148,9 @@ extern thread_local Block B;
 /* Where `extern __shared__` arrays of the kernel file live. */
 void shared_region(void* base, size_t capacity);
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
+/* Grids this thread has started: every launch, by whatever name the source calls it, ends in run_grid. Who keeps a log by
+ * wrapping the names of launches compares its length with this one, and sees a name that was not wrapped. */
+uint64_t launch_count();
 void yield(State s);
 inline void block_sync(const void* barrier) {
   B.cur->barrier = barrier;
@@ -322,33 +326,41 @@ inline void ldmatrix_x4(uint32_t r[4], const void* p) {
   memcpy(r, warp_op(ldmatrix_warp, in, 2).out, 16);
 }
 
-/* mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32, by the fragment maps of WEIGHT_FORMAT.md §6.2: the sum
- * of the exact products, rounded once. */
-inline void mma_fp16_warp(Lane* const l[32]) {
-  double a[16][16], b[8][16];
+/* mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32, by the fragment maps of WEIGHT_FORMAT.md §6.2. The sum is that of
+ * a GB10 (tensor_sum.h): it is neither the exact one nor rounded to nearest. E and M are the bits of the factors' exponent
+ * and mantissa; the BF16 form is in mma_gb10.h. */
+template <int E, int M>
+void mma_k16_warp(Lane* const l[32]) {
+  tensor::Factor a[16][16], b[8][16];
+  bool finite = true;
+  const auto take = [&](uint32_t word, uint32_t e) {
+    const tensor::Factor f = tensor::factor<E, M>(word >> (16 * (e % 2)) & 0xFFFFu);
+    finite &= f.kind == tensor::Factor::finite;
+    return f;
+  };
   for (uint32_t t = 0; t < 32; t++) {
     const uint32_t *in = l[t]->in, q = 2 * (t % 4);
-    for (uint32_t e = 0; e < 8; e++) a[t / 4 + 8 * (e / 2 % 2)][q + e % 2 + 8 * (e / 4)] = float_of_half((uint16_t)(in[4 + e / 2] >> (16 * (e % 2))));
-    for (uint32_t e = 0; e < 4; e++) b[t / 4][8 * (e / 2) + q + e % 2] = float_of_half((uint16_t)(in[8 + e / 2] >> (16 * (e % 2))));
+    for (uint32_t e = 0; e < 8; e++) a[t / 4 + 8 * (e / 2 % 2)][q + e % 2 + 8 * (e / 4)] = take(in[4 + e / 2], e);
+    for (uint32_t e = 0; e < 4; e++) b[t / 4][8 * (e / 2) + q + e % 2] = take(in[8 + e / 2], e);
   }
   for (uint32_t t = 0; t < 32; t++) {
     for (uint32_t e = 0; e < 4; e++) {
-      float c;
-      memcpy(&c, &l[t]->in[e], 4);
-      double s = c;
-      for (uint32_t k = 0; k < 16; k++) s += a[t / 4 + 8 * (e / 2)][k] * b[2 * (t % 4) + e % 2][k];
-      c = result((float)s);
-      memcpy(&l[t]->out[e], &c, 4);
+      const tensor::Factor *x = a[t / 4 + 8 * (e / 2)], *y = b[2 * (t % 4) + e % 2];
+      const uint32_t c = l[t]->in[e];
+      const bool numbers = finite && (c & 0x7F800000u) != 0x7F800000u;
+      l[t]->out[e] = bits<uint32_t>(numbers ? tensor::add<M, 16>(bits<float>(c), x, y, 0) : tensor::add_any<M, 16>(bits<float>(c), x, y, 0));
     }
   }
 }
-inline void mma_fp16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
+template <int E, int M>
+void mma_k16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
   uint32_t in[10];
   memcpy(in, c, 16);
   memcpy(in + 4, a, 16);
   memcpy(in + 8, b, 8);
-  memcpy(c, warp_op(mma_fp16_warp, in, 10).out, 16);
+  memcpy(c, warp_op(mma_k16_warp<E, M>, in, 10).out, 16);
 }
+inline void mma_fp16(float c[4], const uint32_t a[4], const uint32_t b[2]) { mma_k16<5, 10>(c, a, b); }
 
 }  // namespace emu
 

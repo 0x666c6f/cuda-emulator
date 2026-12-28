@@ -38,12 +38,12 @@ There are also 25 refused calls (status, message, nothing written, queues) and 3
 registered as weights, the default load hint, and `spk_k_w25_prefill`, whose kernel is inline PTX. `--falsify` builds 21 copies
 of the kernel with one fault each and checks in which case and output each one shows first.
 
-`reference.cpp` shares no code with the kernels or the emulator. It adds the tensor products as integers and rounds once an
-instruction, as the emulator does. It takes the order of the other sums from the kernel's text.
+`reference.cpp` shares no code with the kernels or the emulator. It adds the tensor products as integers, the way
+[a GB10 does](../mma_gb10/README.md). It takes the order of the other sums from the kernel's text.
 
 ## Limits
 
-- **Tensor instruction:** PTX leaves the order of its additions open. `check.cpp` counts the sums whose value may depend on it.
+- **Tensor instruction:** PTX leaves the order of its additions open, and kernel and reference take a GB10's. `check.cpp` counts the sums whose value may depend on it.
 - **Fusing:** `sum += scale * value` is written so that a device compiler may fuse it. The emulator rounds twice. `check.cpp`
   counts the sums that would change.
 - **`tanhf`:** the kernel and the reference both call the host's. A device's may differ in the last bits.

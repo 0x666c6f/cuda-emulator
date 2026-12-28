@@ -2,8 +2,8 @@
 
 `k_expert_reduce` of Sparkplug's `k06_experts.cu` adds its squares with `sq += acc * acc`. C++ and CUDA compilers may make one
 instruction of it, which rounds once, or two, which round twice. The cases of `tests/k06_reduce` have the same output either
-way. These do not: they say which of the two a build of the kernel did. The inputs are synthetic. The test earns no device or
-consumer coverage credit.
+way. These do not: they say which of the two a build of the kernel did. The inputs are synthetic but for two rows of a GB10's.
+The test earns no device or consumer coverage credit.
 
 ```sh
 python3 -B tests/k06_reduce_fma/check.py "$SPARKPLUG"
@@ -35,6 +35,7 @@ a tie in BF16, which becomes `41a2`. The fused sum is a little larger, the resul
 | `sticky` | 2^-15, 4097 | One rounding, or the sum in FP64 and then in FP32. FP64 loses the 2^-30, so that is not a fused multiply-add |
 | `swapped` | 4097, 1 | Nothing: the square that is not exact comes first |
 | `width` | 768 columns without zeros, eps 1e-5 | One rounding or two, in four columns |
+| `gb10_ring`, `gb10_moe` | [Two rows](../k06_reduce_gb10/README.md) of a run on a GB10, eps 1e-5 | One rounding or two, in one column each. The GB10 has the words of one rounding |
 
 Each case runs three times, as in `tests/k06_reduce`, and all of `y` and `out` must be that of the way of rounding named here:
 
@@ -62,9 +63,10 @@ The compiler sees the place of the line and its form, not the digest of the file
 
 ## Limits
 
-- **Not the device:** the emulator is built with `-ffp-contract=off` and rounds twice without the switch. For a device build the compiler decides,
-  and nvcc fuses by default (`-fmad=true`). So the emulator's `out` can be one BF16 step away from a device's. Do not compare
-  the two bit for bit on the strength of this test, with the switch or without.
+- **Two rows of a device:** the emulator is built with `-ffp-contract=off` and rounds twice without the switch. For a device build the
+  compiler decides, and nvcc fuses by default (`-fmad=true`). So without the switch the emulator's `out` can be one BF16 step away
+  from a device's, and in the two rows from the GB10 it is. With the switch both rows are the device's bit for bit. That is evidence for
+  this line in that build, not for the rest of the kernels.
 - **No policy:** the switch is off unless a build asks for it. It copies what one compiler version, nvcc 13.0.88 with its
   default flags for `sm_121a`, was seen to make of this line. Another version or another flag may differ.
 - **One line:** other products and sums in the kernels are not looked at, and the switch does not fuse them.
