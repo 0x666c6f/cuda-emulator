@@ -35,7 +35,10 @@ SUMS = {
     "swapped": ((4097.0, 1.0), (16785408, 16785408, 16785408)),
 }
 # The columns of out in which one rounding, and FP64, give another word than two roundings do
-SHOWN = {"pair": ([256], [256]), "sticky": ([256], []), "swapped": ([], []), "width": ([80, 293, 399, 682], [80, 293, 399, 682])}
+SHOWN = {"pair": ([256], [256]), "sticky": ([256], []), "swapped": ([], []), "width": ([80, 293, 399, 682], [80, 293, 399, 682]),
+         "gb10_ring": ([686], [686]), "gb10_moe": ([309], [309])}
+# Rows that a GB10 wrote, by their names in tests/k06_reduce_gb10/rows.txt
+GB10 = {"gb10_ring": "w25_prefill_ring_row_109", "gb10_moe": "mxfp4_moe_row_15"}
 LINE = "    sq += acc * acc;\n"
 # What takes the place of the line, and the way of rounding that the build must then have in every case
 BUILDS = {
@@ -98,6 +101,14 @@ def width():
     return reduction.Case(1, 1, k, 1e-5, 0, oracle.words(total), weight)
 
 
+def gb10():
+    """The cases of GB10, and what the device wrote for out. The sums of a row's slots are its one slot here."""
+    lines = [line.split() for line in (HERE.parent / "k06_reduce_gb10/rows.txt").read_text().splitlines() if line[0] != "#"]
+    rows = {tuple(line[:len(line) - 768]): [int(word, 16) for word in line[-768:]] for line in lines}
+    return ({case: reduction.Case(1, 1, 768, 1e-5, 0, rows["sums", name], rows["weight",]) for case, name in GB10.items()},
+            {case: rows["out", name] for case, name in GB10.items()})
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -132,11 +143,15 @@ def main():
 
         common = [pool.submit(reduction.compiled, folder / f"{i}.o", sparkplug, reduction.ROOT / source) for i, source in enumerate(("adapters/sparkplug/runtime.cpp", "emu/cuda_emu.cpp"))]
         cases = {name: two(*values) for name, (values, _) in SUMS.items()} | {"width": width()}
+        device_cases, device = gb10()
+        cases |= device_cases
         outs = {name: outputs(case) for name, case in cases.items()}
         for name, case in cases.items():
             (folder / f"{name}.in").write_bytes(case.input())
             shown = tuple([i for i, (a, b) in enumerate(zip(outs[name][way], outs[name]["twice"])) if a != b] for way in ("once", "fp64"))
             expect(f"columns {name}", shown, SHOWN[name])
+        for name, words in device.items():
+            expect(f"out on a GB10 {name}", [way for way in WAYS if list(outs[name][way]) == words][:1], ["once"])
         words = [f"{outs['pair'][way][256]:04x}" for way in WAYS]
         expect("column 256 of pair", " ".join(words), "41a1 41a2 41a1")
 
@@ -192,7 +207,7 @@ def main():
             expect(f"switch, tests/k06_reduce {name}", (reduction.judge(programs["switch"], folder, name, case)[0], case.changed), (None, 0))
             nans += 0 if case.flags & 1 else case.out.count(None)
         expect("switch, words of out checked only to be NaNs", nans, 717)
-    print("FAIL: " + ", ".join(failed) if failed else "PASS: the emulator rounds twice, and once with the switch. What a device build does is not tested here")
+    print("FAIL: " + ", ".join(failed) if failed else "PASS: the emulator rounds twice, and once with the switch. On a GB10 two rows were those of one rounding")
     return 1 if failed else 0
 
 

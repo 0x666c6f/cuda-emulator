@@ -53,23 +53,23 @@ FROZEN = {
         "groups": "15aec5e6801e8492fa97f645e02571148af4d15817bdc9fbc264e1f131f44518",
         "p1_a": "fed20c07c8aadb0c285b3d0e692af80842f21c71995b33b71ad7ed92aff8e0d9",
         "p2_a": "934db45417be11d848df154dbd43144ddc93baac5d8f64c1593873427884d538",
-        "p1_routed_h": "4a74dfb80c0ad5a86c9c02f64c5f0cf214c850ca6b807a4c8cae975f3b1526e4",
-        "p1_y": "78a92e35bf81b71be88b602db11d69a7bf4fe643bb98ac35d55bb1767fee3652",
+        "p1_routed_h": "5e44da254a5f014eca2927fad803fbdae05890d14e7238590261f822d8759cb7",
+        "p1_y": "d063487b75622f50f21e2db7f81d0ab127be4d9017167e28f0b863f6650a972d",
         "p1_out": "06f176912e46d23e02b397bf4958ad47ba4ba4c4f6b06d0c7d3b8fce3e0d1670",
-        "p2_routed_h": "861446e4805702c51060c9376f3157599e17e944d8ef8e9b3833315e3c113bd7",
-        "p2_y": "6acb4ee9a55f4f2859f8eba1acddd4a0e349d6d33db64d9265b00d1c998b5e2b",
+        "p2_routed_h": "8c84e300a00d5db39bc1fe3dd18d981c380c4f8adca88b2d0e0c5fcabe016c54",
+        "p2_y": "f17d52ac89aa49140e0c76b58e562d3d8be5b83865d6282fcfe566b64e96f6d7",
         "p2_out": "d7dcf6952f25f9ebaa5db805be9aa49768b2cd0af7b64d6421c6860b868e83d8",
     },
     700: {
         "groups": "835f44c6885a58824bd160e6a37aae0458c456e32372a7850f26dfee9bed841a",
         "p1_a": "5f0cc52163f874e4aa6845855e97bac49e489d13b6673f693d84f1903d2ca8c7",
         "p2_a": "772797ec1a4bbfc3afc649cad3eb107ee1b147192395d41d0b139490c0af6245",
-        "p1_routed_h": "dd0ba34e018561befa85e03bbd7a9fce039391d1831bb243d0ff9db415868a33",
-        "p1_y": "e27673fb236a4cd3ce8dacf3cc739e3ebc53a175b7b758fc22f03b9896932438",
+        "p1_routed_h": "3e863f2e94a82afc82113f19bb76d903808a9035c5ca309c502f939f5dae5501",
+        "p1_y": "35a429bfaf68a966a0443770852211f881a9064e4da0c51d9f040578a3e945e3",
         "p1_out": "a88689618fdb81fabbbdc41ce04e490e7a9a8aecebdecf6d9cd725dfd01f347f",
-        "p2_routed_h": "4fce5fea8c19df62d761a143ba1872c3102baceeca24811ede6b96ea13bd4a37",
-        "p2_y": "432558df1f33792d00ee37d05f42aeef12047b49b82b20a72e3141a6e1db4308",
-        "p2_out": "849d00433a6eea9f2f15c7c392a405fb8cb6124780b79ceb66f2d0a796bd06a0",
+        "p2_routed_h": "ca263a7a3840bb5b2857a511b3f614351a44e012ad9706d7fd9f9525e9540572",
+        "p2_y": "0951a9dc65268f5b56fde3dd8eb47512cc39248f3626f3d6526d4be1cc66d093",
+        "p2_out": "9208fa45ca90dc02086e792eaa3500c4e4628dfaff61842c2aab78139fa1df99",
     },
 }
 
@@ -100,10 +100,6 @@ def f32_of_u32(u: int) -> float:
 K_NAN = 0x7FFFFFFF
 NAN_F32 = f32_of_u32(K_NAN)
 EPS = f32(1e-5)
-
-
-def emu_result(v: float) -> float:
-    return NAN_F32 if v != v else _uf(_pf(v))[0]
 
 
 def mul_rn(a: float, b: float) -> float:
@@ -302,11 +298,20 @@ def gen_activations(rows: int, bias: float) -> tuple[bytes, list[tuple[int, ...]
     return struct.pack(f"<{len(flat)}H", *flat), bank
 
 
+def fp16_exponent(x: float) -> int:
+    return max(math.frexp(x)[1] - 1, -14)
+
+
 def dot16_mma(c: float, a16: tuple[float, ...], b16: tuple[float, ...]) -> float:
-    s = float(c)
-    for ak, bk in zip(a16, b16):
-        s += ak * bk
-    return emu_result(s)
+    """One element of an FP16 `mma` as a GB10 forms it (tests/mma_gb10/README.md); its sums are exact in Python's integers."""
+    terms = [(c, math.frexp(c)[1] - 1)] if c else []
+    terms += [(ak * bk, fp16_exponent(ak) + fp16_exponent(bk)) for ak, bk in zip(a16, b16) if ak and bk]
+    if not terms:
+        return 0.0
+    grid = max(e for _, e in terms) - 25
+    s = sum(int(math.ldexp(v, -grid)) for v, _ in terms)  # int() cuts toward zero
+    low = max(abs(s).bit_length() - 24, 0)
+    return math.ldexp((abs(s) >> low << low) * (-1 if s < 0 else 1), grid)
 
 
 def predecode_experts(plain: bytes):

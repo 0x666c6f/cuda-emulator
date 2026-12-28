@@ -7,6 +7,7 @@ namespace emu {
 thread_local Block B;
 static thread_local std::vector<std::unique_ptr<Fiber>> fibers;
 static thread_local std::function<void()> kernel;
+static thread_local uint64_t launches = 0;
 
 constexpr size_t kStack = 96u << 10;
 
@@ -196,6 +197,8 @@ struct BlockOrder {
 };
 }  // namespace
 
+uint64_t launch_count() { return launches; }
+
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   const uint32_t threads = dims.x * dims.y * dims.z, warps = threads / 32u;
   B.cur = nullptr;
@@ -204,6 +207,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   constexpr size_t kGuard = 4096;
   if (smem > 101376u) stop("more shared memory than a block of the device may have");
   if (smem + kGuard > B.sm_cap) stop("the test's shared region is too small");
+  launches++;
   BlockOrder blocks(grid);
   while (fibers.size() < threads) fibers.emplace_back(new Fiber);
   B.grid = grid;

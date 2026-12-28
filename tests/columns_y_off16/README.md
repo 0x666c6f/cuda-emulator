@@ -22,6 +22,9 @@ without compiling or running C++:
 python3 -IB tests/columns_y_off16/check.py --check-oracle
 ```
 
+The oracle adds up an `mma` as a GB10 does (`../mma_gb10/README.md`), in its own integers. With the exact sum rounded once,
+as before, 1 to 1,331 words of each `routed_h` and `y` and 4 of one `out` were others; the predicted faults are the same.
+
 On little-endian Linux with GNU C++17 and Python 3.8+, compile into an isolated
 temporary directory and run the checker:
 

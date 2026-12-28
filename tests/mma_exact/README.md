@@ -26,8 +26,9 @@ Here finite operands retain subnormals. An integer sum includes C before a
 single round to nearest, ties to even. Exact zero becomes +0, underflow to
 zero preserves the sign of a nonzero sum, overflow gives signed infinity.
 NaN or infinity in a consumed operand aborts, including an overflow fed back
-as C. Mixed forms in one warp abort. The legacy `emu::mma_fp16` uses FP64
-additions. At C = 2^-30, adding 2^30 and then -2^30 loses C there.
+as C. Mixed forms in one warp abort. This is not how a GB10 adds: that is
+in [mma_gb10](../mma_gb10/README.md), and `emu::mma_fp16` follows it. At
+C = 2^-30, adding 2^30 and -2^30 loses C there.
 
 ## What the checks settle
 

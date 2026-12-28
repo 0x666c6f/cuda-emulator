@@ -38,15 +38,15 @@ There are also 19 refused calls (status, message, nothing written) and 2 runs th
 left in, and a prefill without a ring, whose kernels are not here. A wait that nothing ends stops with a message.
 `--falsify` builds 27 copies of the kernel with one fault each and checks in which case and output each one shows first.
 
-`reference.cpp` shares no code with the kernels or the emulator. It adds the tensor products as integers and rounds once an
-instruction, as the emulator does. It takes the order of the other sums from the kernel's text.
+`reference.cpp` shares no code with the kernels or the emulator. It adds the tensor products as integers, the way
+[a GB10 does](../mma_gb10/README.md). It takes the order of the other sums from the kernel's text.
 
 ## Limits
 
 - **Blocks:** they run one after another, so the first takes every item and the others find the queue empty. No two blocks ever
   share the ring. A missing fence, a wait that is too short, and an overlap of two launches are **not** found. A count that is
   never reached is.
-- **Tensor instruction:** PTX leaves the order of its additions open. `check.cpp` counts the sums whose value may depend on it.
+- **Tensor instruction:** PTX leaves the order of its additions open, and kernel and reference take a GB10's. `check.cpp` counts the sums whose value may depend on it.
 - **`tanhf`:** the kernel and the reference both call the host's. A device's may differ in the last bits.
 - **L2 hint:** checked as text only. It changes no value.
 - **Not here:** `k_expert_gemm` and the claim that the ring equals it bit for bit, other geometries, streams and timing.

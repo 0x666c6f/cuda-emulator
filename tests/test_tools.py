@@ -42,7 +42,7 @@ class Core(unittest.TestCase):
 
         cmd = [sys.executable, '-B', ROOT / 'tools/check_core.py', '--root', self.root, '--package', prefix]
         subprocess.run(cmd, check=True, capture_output=True)
-        for header_name in ('fdiv_rn.h', 'fsub_rn.h', 'mma_exact.h', 'mma_s8.h', 'tensor_inputs.h'):
+        for header_name in ('fdiv_rn.h', 'fsub_rn.h', 'mma_exact.h', 'mma_gb10.h', 'mma_s8.h', 'tensor_inputs.h', 'tensor_sum.h'):
             (self.root / 'emu' / header_name).unlink()
             (include / header_name).unlink()
         result = subprocess.run(cmd, capture_output=True, text=True)
@@ -50,8 +50,10 @@ class Core(unittest.TestCase):
         self.assertIn('emu/fdiv_rn.h is missing', result.stdout)
         self.assertIn('emu/fsub_rn.h is missing', result.stdout)
         self.assertIn('emu/mma_exact.h is missing', result.stdout)
+        self.assertIn('emu/mma_gb10.h is missing', result.stdout)
         self.assertIn('emu/mma_s8.h is missing', result.stdout)
         self.assertIn('emu/tensor_inputs.h is missing', result.stdout)
+        self.assertIn('emu/tensor_sum.h is missing', result.stdout)
 
     def test_includes_of_a_consumer(self):
         for line in ('#include "common.cuh"', '#include "../adapters/sparkplug/cuda_emu.h"', '#include <cuda.h>', '#  include <sparkplug_cuda.h> // x'):

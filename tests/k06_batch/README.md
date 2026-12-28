@@ -31,12 +31,12 @@ There are also 19 refused calls (status, message, nothing written), 5 answers of
 stop: a record that is not registered as weights, and the default load hint. `--falsify` builds 18 copies of the kernel with one
 fault each and checks in which case and output each one shows first.
 
-`reference.cpp` shares no code with the kernel or the emulator. It adds the tensor products as integers and rounds once an
-instruction, as the emulator does.
+`reference.cpp` shares no code with the kernel or the emulator. It adds the tensor products as integers, the way
+[a GB10 does](../mma_gb10/README.md).
 
 ## Limits
 
-- **Tensor instruction:** PTX leaves the order of its additions open. `check.cpp` counts the sums whose value depends on it.
+- **Tensor instruction:** PTX leaves the order of its additions open, and kernel and reference take a GB10's. `check.cpp` counts the sums whose value depends on it.
 - **`tanhf`:** the kernel and the reference both call the host's. A device's may differ in the last bits.
 - **Load hint:** the kernel is built with `SPK_L2HINT_K06=0`. The default is inline PTX, which the emulator refuses.
 - **Blocks:** they run one after another, so the first takes every item. Two blocks never share a queue, and a missing
