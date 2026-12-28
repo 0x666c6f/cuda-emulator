@@ -28,4 +28,4 @@ integers. Tests isolate every K slot, all 65,536 signed byte pairs, both overflo
 directions, independent C words and two warps per block. Mutations must produce
 the predicted wrong bits. Refusals require SIGABRT with a specific diagnostic.
 
-This test does not establish GPU parity.
+This test (`check.py`) does not establish GPU parity. Recorded RTX 4060 Ti (`sm_89`, CUDA 13.5) parity for `emu::mma_s8` (random and `int32` wraparound) is checked separately by `check_sm89.cpp` against `sm89.txt` in CTest (`mma_s8_sm89`).

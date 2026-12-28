@@ -10,4 +10,6 @@
   - `__ddiv_rn`: `0` numeric diffs (records only quiet-NaN payload differences between local `0x7fffffffffffffff` and device NaN bits)
   - `__dsub_rn`: `0` diffs on all non-NaN, non-same-sign-infinity pairs (excluded cases intentionally abort in `__dsub_rn`)
 
-`ctest` runs `check.cpp` on CPU with no GPU required.
+`ctest` runs `check.cpp` (`sm89_parity`) and `check_extra.cpp` (`sm89_core_extra`) on CPU with no GPU required.
+
+`sm89_core_extra.txt` additionally records `640` FP32 triples, `64` FP64 pairs, and `256` FP8 byte pairs covering `__fmul_rn`, `__fadd_rn`, `__fmaf_rn`, `__float2int_rn`, `__float2half_rn`, `__half2float`, `__dadd_rn`, `__dmul_rn`, `emu::clz`, `__popc`, `__byte_perm`, `emu::tensor_inputs::e4m3x2_to_f16x2`, and `emu::tensor_inputs::e4m3x2_to_bf16x2` (the file also records E5M2 columns ignored here because E5M2 helpers live outside `emu/` on this branch).
