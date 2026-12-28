@@ -25,7 +25,7 @@ build/quickstart
 compares every result.
 
 CPU CI adds `-DCUDA_EMULATOR_FIXTURES=ON` to the first CMake command.
-This enables three more checks on little-endian Linux with glibc, g++ and Python 3.8+.
+This enables four more checks on little-endian Linux with glibc, g++ and Python 3.8+.
 Run just these checks after building with
 `ctest --test-dir build -L standalone_fixture --output-on-failure`.
 
