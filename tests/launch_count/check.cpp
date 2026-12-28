@@ -3,9 +3,6 @@
 #include "cuda_builtins.h"
 #include "launch_ex.h"
 
-#include <sys/wait.h>
-#include <unistd.h>
-
 #include <thread>
 
 namespace {
@@ -26,7 +23,7 @@ bool is(const char* what, uint64_t got, uint64_t want) {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   emu::require_build();
   emu::shared_region(region, sizeof region);
   bool ok = is("at the start", emu::launch_count(), 0);
@@ -45,24 +42,22 @@ int main() {
     other = other * 10 + emu::launch_count();
   }).join();
   ok &= is("another thread's own", other, 1) & is("this thread's", emu::launch_count(), 3);
-  // A refusal ends the process before the grid is counted.
-  int end[2];
-  if (pipe(end)) return 2;
-  if (fork() == 0) {
-    static int to = end[1];
-    signal(SIGABRT, [](int) {
-      const uint64_t n = emu::launch_count();
-      _exit(write(to, &n, sizeof n) == sizeof n ? 0 : 3);
-    });
-    if (!freopen("/dev/null", "w", stderr)) _exit(4);
-    emu::run_grid(1, 33, 0, [] {});
-    _exit(5);
+  if (argc > 1) {
+    if (!ok) return 2;
+    if (argc == 3 && setenv("CUDA_EMU_BLOCK_ORDER", argv[2], 1)) return 3;
+    // No refused grid may enter its body. A stop after entry must see the new count.
+    auto unexpected = +[] { exit(4); };
+    if (!strcmp(argv[1], "body")) {
+      emu::run_grid(2, 32, 0, [] { if (threadIdx.x == 0) emu::no_instruction(); });
+    } else if (!strcmp(argv[1], "wrapper")) {
+      const cudaLaunchConfig_t config = {2, 32, 0, nullptr, nullptr, 0};
+      cudaLaunchKernelEx(&config, unexpected);
+    } else {
+      const dim3 grid = !strcmp(argv[1], "overflow") ? dim3(UINT32_MAX, UINT32_MAX, 2) : dim3(2);
+      emu::run_grid(grid, !strcmp(argv[1], "threads") ? 33 : 32, 0, unexpected);
+    }
+    return 5;
   }
-  uint64_t refused = 99;
-  close(end[1]);
-  int status = 1;
-  ok &= read(end[0], &refused, sizeof refused) == sizeof refused && wait(&status) > 0 && status == 0;
-  ok &= is("at a refusal", refused, 3);
   puts(ok ? "launch count: ok" : "FAIL");
   return !ok;
 }
