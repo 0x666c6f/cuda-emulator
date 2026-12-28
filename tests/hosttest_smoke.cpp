@@ -226,7 +226,12 @@ void bad_rows() {
 }
 
 void expect_rejection(const char* mode) {
+  if (std::strcmp(mode, "block_host") == 0) return __syncthreads();
   emu::run_grid(1, 64, 32 * sizeof(uint32_t), [mode] {
+    if (std::strcmp(mode, "block_callback") == 0) {
+      emu::warp_op([](emu::Lane* const*) { __syncthreads(); }, nullptr, 0);
+      return;
+    }
     if (std::strcmp(mode, "partial_barrier") == 0 && threadIdx.x < 32) __syncthreads();
     const uint32_t lane = threadIdx.x;
     if (std::strcmp(mode, "split_barrier") == 0) {
