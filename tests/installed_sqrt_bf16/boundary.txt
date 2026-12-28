@@ -1,0 +1,72 @@
+# Binary32 operands and the bits that must come back, as hexadecimal words. Written by hand from the rounding rule;
+# check.py works each one out again with exact integers and fractions. A NaN result is the emulator's own word.
+#
+# sqrt: operand, root
+sqrt 00000000 00000000  zero
+sqrt 80000000 80000000  the sign of zero stays
+sqrt 00000001 1a3504f3  least subnormal: 2^-74.5
+sqrt 00000002 1a800000  2^-74, exact
+sqrt 00000003 1a9cc471  2^-74 * sqrt(1.5)
+sqrt 007fffff 1fffffff  greatest subnormal
+sqrt 00800000 20000000  least normal: 2^-63, exact
+sqrt 00800001 20000000  one place on: half a place less a little
+sqrt 00800002 20000001  two places on: a place less a little
+sqrt 3f7fffff 3f7fffff  below 1: just under the middle of two results
+sqrt 3f800000 3f800000  1
+sqrt 3f800001 3f800000  just under the middle, down
+sqrt 3f800002 3f800001  just under one place, up
+sqrt 3f800003 3f800001  just under the middle again
+sqrt 40000000 3fb504f3  2, an odd exponent
+sqrt 407fffff 3fffffff  just under 4: a place less a little
+sqrt 40800000 40000000  4, exact
+sqrt 40800001 40000000  just under the middle, down
+sqrt 41100000 40400000  9, exact
+sqrt 7f7fffff 5f7fffff  greatest finite
+sqrt 7f800000 7f800000  infinity
+sqrt 80000001 7fffffff  least negative
+sqrt bf800000 7fffffff  -1
+sqrt ff800000 7fffffff  negative infinity
+sqrt 7f800001 7fffffff  signaling NaN
+sqrt ffc00042 7fffffff  negative NaN with a payload
+#
+# bf16: operand, result
+bf16 00000000 0000  zero
+bf16 80000000 8000  negative zero
+bf16 00000001 0000  least subnormal, to zero
+bf16 80000001 8000  its negative, to negative zero
+bf16 00007fff 0000  under half a place
+bf16 00008000 0000  a tie at the bottom, to even: down
+bf16 00008001 0001  over half a place
+bf16 00018000 0002  a tie, to even: up
+bf16 007f7fff 007f  greatest subnormal result
+bf16 007f8000 0080  a tie that ends on the least normal result
+bf16 3f807fff 3f80  under the middle
+bf16 3f808000 3f80  a tie, to even: down
+bf16 3f808001 3f81  over the middle
+bf16 3f818000 3f82  a tie, to even: up
+bf16 bf818000 bf82  the same, negative
+bf16 3fff8000 4000  a carry into the exponent
+bf16 7f7f7fff 7f7f  the last that stays finite
+bf16 7f7f8000 7f80  a tie that ends on infinity
+bf16 ff7f8000 ff80  the same, negative
+bf16 7f7fffff 7f80  greatest finite
+bf16 7f800000 7f80  infinity
+bf16 ff800000 ff80  negative infinity
+bf16 7f800001 7fff  NaN whose payload is all in the lost half
+bf16 ff800001 7fff  the same, negative
+bf16 ffc00042 7fff  negative NaN
+#
+# bf16x2: first operand (bits 31 to 16), second operand (bits 15 to 0), result
+bf16x2 3f800000 40000000 3f804000  the order of the operands
+bf16x2 40000000 3f800000 40003f80  and turned around
+bf16x2 00000000 ff800000 0000ff80  a sign in the low half stays there
+bf16x2 ff800000 00000000 ff800000  and in the high half
+bf16x2 3f800000 7f7fffff 3f807f80  a carry in the low half stays there
+bf16x2 00000000 80000001 00008000  negative zero below zero
+bf16x2 80000000 3f818000 80003f82  the low half alone rounds up
+bf16x2 3f818000 3f808000 3f823f80  two ties, one up and one down
+bf16x2 3f808000 3f818000 3f803f82  and turned around
+bf16x2 7fc12345 00008001 7fff0001  a NaN above, the least result below
+bf16x2 00008001 ffc12345 00017fff  and turned around
+bf16x2 7f7f8000 ff7f7fff 7f80ff7f  infinity above, the last finite below
+bf16x2 ff800001 ff800000 7fffff80  only the NaN is a NaN
