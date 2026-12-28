@@ -480,7 +480,12 @@ if(BUILD_TESTING)
 
     add_test(NAME e4m3_pack COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3_pack/check.py")
 
-    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack
+    add_executable(mxfp8_group_reduce tests/mxfp8_group_reduce/kernel.cpp)
+    target_link_libraries(mxfp8_group_reduce PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME mxfp8_group_reduce COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxfp8_group_reduce/check.py" "$<TARGET_FILE:mxfp8_group_reduce>")
+
+    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
   endif()
 
