@@ -6,9 +6,8 @@ project-header portion of the proof provenance key
 It binds one translation unit (`tu`) and one compiler-emitted Make dependency file (`.d`) to an independent
 frozen list of canonical project input paths and SHA-256 digests.
 
-It does not modify `tools/proof_manifest.py`, runs no compiler itself, performs no signing or trust admission,
-and carries `0/190` kernel coverage credit. It is distinct from consumer adapter import-origin checks and from
-prior `proof_manifest` receipt-disjointness checks.
+It does not modify `tools/proof_manifest.py`, runs no compiler itself, and performs no signing or trust admission.
+It is distinct from the receipt-disjointness checks of `proof_manifest`.
 
 ## Run
 
@@ -42,7 +41,7 @@ When inputs span multiple disjoint checkouts, pass repeatable `--named-root NAME
 
 | Field | Content |
 |---|---|
-| `schema` | `sparkplug-cuda-emulator-depfile-inputs/1` |
+| `schema` | `cuda-emulator-depfile-inputs/1` |
 | `tu` | Exact object `{"path": "<canonical-relpath>", "sha256": "<64-lowercase-hex>"}` |
 | `headers` | Duplicate-free list of `{"path": "<canonical-relpath>", "sha256": "<64-lowercase-hex>"}` |
 

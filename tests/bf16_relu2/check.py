@@ -12,15 +12,6 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-CONSUMER_PIN = "eff3b1e192c37b7dc3b488ab34ab483c58a8927a"
-PREFILL_RS_PATH = "crates/sparkplug-cuda/tests/prefill.rs"
-PREFILL_RS_BLOB = "9cf141e3177866b541a87a9e66e688b3fde64b50"
-CONSUMER_SHA256 = {
-    PREFILL_RS_PATH: "74e147767d78783c6d18113f6c89ee457a06386e6481c2b10ab1b2349dd9f8ef",
-    "crates/sparkplug-cuda/kernels/common.cuh": "22fdd146aa135dee962c2cdfe379cacf20c04d55fdba7059667ba1324fa003f0",
-    "crates/sparkplug-cuda/kernels/k03_linear.cu": "7e4b3d789f3a46974a450074d8395391819084ea055fbc9a60ef8f87f5bc5fe6",
-    "crates/sparkplug-core/src/numerics.rs": "ea9d2de896e747b8790d1320f75f32ddd11684e8a0cade072dc69a148af9f253",
-}
 
 OUTER_GUARD = 128
 AFTER_GUARD = 4
@@ -31,7 +22,7 @@ U32 = struct.Struct("<I")
 U16 = struct.Struct("<H")
 F32_INF_THRESHOLD = float.fromhex("0x1.ffffffp+127")
 
-# Start with clamp = 1.0, then the remaining ten clamps from tests/prefill.rs line 221.
+# Start with clamp = 1.0, then the remaining ten clamps.
 CLAMPS = (1.0, 0.5, 2.0, 4.0, 8.0, 10.0, 16.0, 32.0, 64.0, 128.0, 256.0)
 
 # Frozen pre-run SHA-256 digests computed from pure IEEE-754 bit rules, never from emulator output.
@@ -76,10 +67,6 @@ def require(ok, message):
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def git_blob_sha1(data):
-    return hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data).hexdigest()
 
 
 def f32(val):
@@ -168,19 +155,6 @@ def build_oracle():
     return input_bytes, clean_expected, rtz_payload, probe_in, probe_out
 
 
-def verify_consumer_checkout(sparkplug_root):
-    head = subprocess.check_output(
-        ["git", "-C", str(sparkplug_root), "rev-parse", "HEAD"], text=True, timeout=10
-    ).strip()
-    require(head == CONSUMER_PIN, f"expected consumer HEAD {CONSUMER_PIN}, got {head}")
-    for rel, want_sha in CONSUMER_SHA256.items():
-        data = (sparkplug_root / rel).read_bytes()
-        require(sha256(data) == want_sha, f"consumer SHA-256 mismatch for {rel}")
-        if rel == PREFILL_RS_PATH:
-            require(git_blob_sha1(data) == PREFILL_RS_BLOB, "tests/prefill.rs blob mismatch")
-    print(f"verified read-only consumer pin {CONSUMER_PIN[:12]} and prefill.rs blob {PREFILL_RS_BLOB[:12]}")
-
-
 def read_frame(stream, label, before, fill, payload_len):
     left_len = OUTER_GUARD + before
     right_len = AFTER_GUARD + OUTER_GUARD
@@ -203,12 +177,8 @@ def expect_equal(label, got, want):
         )
 
 
-def main(argv):
+def main():
     require(sys.byteorder == "little", "requires a little-endian host")
-    if len(argv) > 2:
-        raise SystemExit("usage: python3 -IB tests/bf16_relu2/check.py [SPARKPLUG_ROOT]")
-    if len(argv) == 2:
-        verify_consumer_checkout(Path(argv[1]).resolve(strict=True))
 
     input_bytes, clean_expected, rtz_payload, probe_in, probe_out = build_oracle()
     stdin_payload = (
@@ -298,4 +268,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
+    raise SystemExit(main())

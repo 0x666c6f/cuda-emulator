@@ -423,7 +423,7 @@ def main() -> int:
     log_path.write_text("\n".join(log_lines) + "\n")
 
     summary = {
-        "schema": "sparkplug.fdiv-rn-standalone-verification.v1",
+        "schema": "cuda-emulator.fdiv-rn-standalone-verification.v1",
         "started_utc": started_utc,
         "ended_utc": ended_utc,
         "git_provenance": git_prov,
@@ -449,7 +449,7 @@ def main() -> int:
             "run_fast": r2_s,
         },
         "counts": {
-            "hosttest_division_exponent_pairs": obs_std["hosttest_division_exponent_pairs_passed"],
+            "division_suite_exponent_pairs": obs_std["division_suite_exponent_pairs_passed"],
             "exact_named_vectors": obs_std["exact_named_vectors_passed"],
             "cartesian_fp64_pairs": obs_std["cartesian_pairs_passed"],
             "exact_rational_python_pairs": 6084,

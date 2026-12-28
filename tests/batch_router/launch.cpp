@@ -1,4 +1,4 @@
-// Test-local copy of the row and entry indexing in K05's k_router_select. Kept routes are inputs, not computed.
+// The row and entry indexing of a batched top-k router. Kept routes are inputs, not computed.
 // The reader (check.py) owns the expected bytes and the verdict.
 #include <vector>
 

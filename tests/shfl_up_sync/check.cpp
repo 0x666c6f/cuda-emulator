@@ -41,7 +41,7 @@ void k_far() {
   for (uint32_t i = 0; i < kFar; i++) move(moved_far[0], i, kFar, far(i));
 }
 
-/* The running sum of l2_sparse_w2.cu, lines 126 to 129. */
+/* The running sum of a warp. */
 void k_sum() {
   const uint32_t tid = threadIdx.x, lane = tid % 32;
   uint32_t sum = word(kThreads * blockIdx.x + tid);

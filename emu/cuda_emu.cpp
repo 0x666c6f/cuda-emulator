@@ -1,5 +1,5 @@
 /* cuda_emu.cpp — the scheduler and scalar instruction exports. */
-#define SPARKPLUG_EMU_NO_KERNEL
+#define CUDA_EMU_NO_KERNEL
 #include "cuda_emu.h"
 
 namespace emu {
@@ -51,7 +51,7 @@ static void resume(Fiber* f) {
   B.cur = nullptr;
 }
 
-/* In shared_races.cpp, and null in a program that does not link sparkplug::cuda_emulator_races. */
+/* In shared_races.cpp, and null in a program that does not link cuda_emulator::races. */
 __attribute__((weak)) void races_launch();
 __attribute__((weak)) void races_block();
 __attribute__((weak)) void races_warp(uint32_t warp);
@@ -146,8 +146,7 @@ void weights(const void* base, size_t bytes) {
   B.weight_bytes = bytes;
 }
 
-/* The wait for the kernel before (spk_pdl_wait) does not order an `.nc` load: of what a kernel wrote it can bring what was
- * there before (kernels/common.cuh, "launch plumbing"). */
+/* A wait for the kernel before does not order an `.nc` load: of what a kernel wrote it can bring what was there before. */
 void check_weight(const void* p, size_t bytes) {
   const uint8_t* q = (const uint8_t*)p;
   if (q < B.weights || q + bytes > B.weights + B.weight_bytes) stop("an __ldg of what is no weight: a kernel may have written it, and takes a plain load");
@@ -160,7 +159,7 @@ struct BlockOrder {
   uint64_t count = 0, mask = 0, next = 0, increment = 0;
 
   explicit BlockOrder(dim3 grid) {
-    const char* mode = getenv("SPARKPLUG_EMU_BLOCK_ORDER");
+    const char* mode = getenv("CUDA_EMU_BLOCK_ORDER");
     if (!mode || !strcmp(mode, "ascending")) return;
     if (!strcmp(mode, "descending")) {
       reverse = true;
@@ -257,7 +256,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
 
 }  // namespace emu
 
-/* The scalar instructions by the names the kernels call them by, FP32 as its bits (tests/arith.rs). */
+/* The scalar instructions by the names the kernels call them by, FP32 as its bits. */
 extern "C" {
 uint32_t emu_div(uint32_t a, uint32_t b) { return __float_as_uint(__fdiv_rn(__uint_as_float(a), __uint_as_float(b))); }
 uint32_t emu_fma(uint32_t a, uint32_t b, uint32_t c) { return __float_as_uint(__fmaf_rn(__uint_as_float(a), __uint_as_float(b), __uint_as_float(c))); }

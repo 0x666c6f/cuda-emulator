@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run python3 -IB tests/shfl_up_sync/verify.py with GNU C++17. No toolkit and no Sparkplug checkout required.
+"""Run python3 -IB tests/shfl_up_sync/verify.py with GNU C++17. No toolkit required.
 
 Checks __shfl_up_sync against words worked out here, its refusals, and that seeded faults in it are noticed where
 predicted. README.md says what this does and does not show.

@@ -1,6 +1,6 @@
-/* cuda_fp16.h — in place of the toolkit's, which a machine without CUDA does not have: what common.cuh uses of it. */
-#ifndef SPARKPLUG_EMU_CUDA_FP16_H
-#define SPARKPLUG_EMU_CUDA_FP16_H
+/* cuda_fp16.h — in place of the toolkit's, which a machine without CUDA does not have: the part of it that the emulator supports. */
+#ifndef CUDA_EMU_CUDA_FP16_H
+#define CUDA_EMU_CUDA_FP16_H
 
 #include "../arith.h"
 

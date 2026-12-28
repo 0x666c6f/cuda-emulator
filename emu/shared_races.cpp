@@ -1,6 +1,6 @@
 /* shared_races.cpp — finds two accesses to a byte of the launch's shared memory that nothing orders.
  *
- * Only in a program that links sparkplug::cuda_emulator_races: it replaces memcpy, memmove and memset there. An access comes
+ * Only in a program that links cuda_emulator::races: it replaces memcpy, memmove and memset there. An access comes
  * before another one if the same thread makes both, if the block passed a barrier in between, or if both are of one
  * warp and it passed a __syncwarp in between. Shuffles, ballots, ldmatrix and mma wait for the warp here, and order
  * nothing: CUDA promises no more. So the answer does not depend on which lane or warp happened to run first. */
@@ -8,7 +8,7 @@
 
 #include <link.h>
 
-#define SPARKPLUG_EMU_NO_KERNEL
+#define CUDA_EMU_NO_KERNEL
 #include "cuda_emu.h"
 
 /* The marks of the files that were not compiled for the check, what the trial stores of the others write, and a

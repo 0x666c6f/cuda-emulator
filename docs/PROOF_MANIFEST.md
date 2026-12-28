@@ -48,7 +48,7 @@ prevents admission. Test signatures use disposable identities and carry no proje
 
 | Field | Content |
 |---|---|
-| `schema` | `sparkplug-cuda-emulator-proof/2` |
+| `schema` | `cuda-emulator-proof/2` |
 | `emulator` | `commit`, `tree`, `api`, `abi` |
 | `consumer` | `name`, `commit`, `tree` |
 | `roster` | `count`; `sha256` of the sorted IDs, each with a line feed behind it; `ledger_sha256`; `kernel_scopes`, the scopes of the ledger that always need a kernel and a device |
@@ -159,7 +159,7 @@ specific to one ID.
 
 ## A run
 
-The record of a run is a JSON file: `schema` (`sparkplug-cuda-emulator-run/1`), `id`, `side`, `emulator`, `consumer`,
+The record of a run is a JSON file: `schema` (`cuda-emulator-run/1`), `id`, `side`, `emulator`, `consumer`,
 `selector`, `command`, `host`, `producer_sha256`, `started_utc`, `finished_utc`, `exit`, `passed`, `skipped`, `streams`,
 `launches`, `refusals`. `side` is the label it is for, or `REFERENCE`. The commits, selector, stream hashes, launches and
 refusals must be those of the manifest, and exactly one test ran and passed. The reference has null `launches`. The two
@@ -174,12 +174,12 @@ Times look like `2026-01-31T12:00:00Z`.
 
 ```sh
 python3 tools/proof_manifest.py manifest.json --ledger ledger.json --artifacts artifacts --target target.json --decision ID > decision.json
-ssh-keygen -Y sign -f KEY -n sparkplug-cuda-emulator-decision/2 decision.json
+ssh-keygen -Y sign -f KEY -n cuda-emulator-decision/2 decision.json
 ```
 
 The first command checks an entry whose `review` is null and prints what a decision on it is about: ID, state, commits
 and trees, ledger, case, every file behind it, axis, selector, all n/a reasons and the hash of the entry.
-The decision uses `sparkplug-cuda-emulator-decision/2` and lasts at most 31 days from issue. The reviewer looks at the evidence, fills in
+The decision uses `cuda-emulator-decision/2` and lasts at most 31 days from issue. The reviewer looks at the evidence, fills in
 `verdict` (`accepted`), `reviewer`, `issued_utc` and `expires_utc`, and signs. Both files go to the artifacts, and
 `review` gets `decision_sha256` and `signature_sha256`.
 

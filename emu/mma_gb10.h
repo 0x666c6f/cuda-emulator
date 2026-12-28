@@ -8,8 +8,8 @@
  *   e4m3   mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0
  *
  * D takes the place of C. For the form that starts from zero, pass zeros. */
-#ifndef SPARKPLUG_EMU_MMA_GB10_H
-#define SPARKPLUG_EMU_MMA_GB10_H
+#ifndef CUDA_EMU_MMA_GB10_H
+#define CUDA_EMU_MMA_GB10_H
 
 #include "cuda_emu.h"
 

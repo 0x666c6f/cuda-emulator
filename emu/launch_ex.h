@@ -12,8 +12,8 @@
  *     accepted and change nothing. A missing wait or stream dependency is therefore not found.
  *   - Refusals: a launch that cannot run stops the process. It does not return an error, because launchers may
  *     discard the result. The call returns 0 (`cudaSuccess`) or not at all. */
-#ifndef SPARKPLUG_EMU_LAUNCH_EX_H
-#define SPARKPLUG_EMU_LAUNCH_EX_H
+#ifndef CUDA_EMU_LAUNCH_EX_H
+#define CUDA_EMU_LAUNCH_EX_H
 
 #include <type_traits>
 
@@ -51,4 +51,4 @@ inline int cudaLaunchKernelEx(const cudaLaunchConfig_t* config, void (*kernel)(K
   return 0;
 }
 
-#endif /* SPARKPLUG_EMU_LAUNCH_EX_H */
+#endif /* CUDA_EMU_LAUNCH_EX_H */

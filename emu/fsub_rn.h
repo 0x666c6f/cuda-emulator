@@ -1,5 +1,5 @@
 /* fsub_rn.h: Exact-once IEEE-754 binary32 round-to-nearest-even subtraction (`sub.rn.f32` / `__fsub_rn`)
- * for the Sparkplug CUDA Functional Emulator.
+ * for the CUDA Functional Emulator.
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -14,8 +14,8 @@
  *     still follow the caller's host rounding mode, host FTZ/DAZ state, and compiler contraction flags.
  *   - Assumes IEEE-754 binary32 `float`, `FLT_EVAL_METHOD == 0` (checked in `emu/arith.h`), and no `-ffast-math`.
  */
-#ifndef SPARKPLUG_EMU_FSUB_RN_H
-#define SPARKPLUG_EMU_FSUB_RN_H
+#ifndef CUDA_EMU_FSUB_RN_H
+#define CUDA_EMU_FSUB_RN_H
 
 #include <stdint.h>
 
@@ -101,9 +101,9 @@ inline float sub_rn(float a, float b) {
 
 }  // namespace emu
 
-#ifndef SPARKPLUG_EMU_FSUB_RN_INTRINSIC_DEFINED
-#define SPARKPLUG_EMU_FSUB_RN_INTRINSIC_DEFINED
+#ifndef CUDA_EMU_FSUB_RN_INTRINSIC_DEFINED
+#define CUDA_EMU_FSUB_RN_INTRINSIC_DEFINED
 static inline float __fsub_rn(float a, float b) { return emu::sub_rn(a, b); }
 #endif
 
-#endif /* SPARKPLUG_EMU_FSUB_RN_H */
+#endif /* CUDA_EMU_FSUB_RN_H */

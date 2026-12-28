@@ -16,8 +16,8 @@ import re
 import sys
 from pathlib import Path
 
-SCHEMA = 'sparkplug-cuda-emulator-depfile-inputs/1'
-EVIDENCE_SCHEMA = 'sparkplug-cuda-emulator-depfile-evidence/1'
+SCHEMA = 'cuda-emulator-depfile-inputs/1'
+EVIDENCE_SCHEMA = 'cuda-emulator-depfile-evidence/1'
 SHA256_RE = re.compile(r'[0-9a-f]{64}')
 NAME_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]*')
 

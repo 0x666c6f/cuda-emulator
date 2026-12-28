@@ -1,6 +1,6 @@
 # Independent binary64 subtraction
 
-Define `SPARKPLUG_EMU_ENABLE_DSUB_RN` before including `cuda_builtins.h`.
+Define `CUDA_EMU_ENABLE_DSUB_RN` before including `cuda_builtins.h`.
 No add or multiply helper is required. This spelling is outside API 1.
 
 The [CUDA double intrinsic reference](https://docs.nvidia.com/cuda/cuda-math-api/cuda_math_api/group__CUDA__MATH__INTRINSIC__DOUBLE.html)
@@ -19,13 +19,11 @@ of two. The 107-bit intermediate fits in an unsigned 128-bit integer.
 Cancellation normalizes down to subnormal spacing. Only discarded bits
 affect the final nearest-even rounding.
 
-Sparkplug `daa208b9` routes draft-tagged K13 screens to L1. The sampled
-draft path uses `exp64` in `l1_draft_screen.cu:454,473`. The two subtractions
-in `sampler_math.cuh:22` remove the high and low products in order.
-The test supplies both products for `kf = -1` as literals and checks
-both intermediate words. It runs neither the sampler nor a K13 kernel.
+A range reduction such as that of an exponential subtracts the high and the low
+product of `k` and ln 2 in this order. The test supplies both products for one `k`
+as literals and checks both intermediate words.
 
-Run with GNU C++17 and Python 3 from the emulator root.
+Run with GNU C++17 and Python 3 from the repository root.
 
 ```sh
 python3 -IB tests/dsub_rn/verify.py

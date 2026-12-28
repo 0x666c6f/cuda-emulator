@@ -1,6 +1,6 @@
 # `emu/fsub_rn.h`: Exact-Once FP32 Round-to-Nearest-Even Subtraction
 
-`emu/fsub_rn.h` provides the CPU functional implementation of CUDA `__fsub_rn(float, float)` (PTX `sub.rn.f32` without `.ftz`) for `sparkplug-cuda-emulator` (CMake compatibility target `sparkplug_cuda_sim`).
+`emu/fsub_rn.h` provides the CPU functional implementation of CUDA `__fsub_rn(float, float)` (PTX `sub.rn.f32` without `.ftz`).
 
 ## Public Header and Symbols
 
@@ -13,7 +13,7 @@ Add `emu` to the compiler include path and include the header directly:
 `emu/fsub_rn.h` depends only on `<stdint.h>` and `emu/arith.h`, and defines:
 
 - `float emu::sub_rn(float a, float b)`: exact-once IEEE-754 binary32 round-to-nearest-even subtraction.
-- `static inline float __fsub_rn(float a, float b)`: device-intrinsic wrapper forwarding to `emu::sub_rn(a, b)` (guarded by `SPARKPLUG_EMU_FSUB_RN_INTRINSIC_DEFINED`).
+- `static inline float __fsub_rn(float a, float b)`: device-intrinsic wrapper forwarding to `emu::sub_rn(a, b)` (guarded by `CUDA_EMU_FSUB_RN_INTRINSIC_DEFINED`).
 
 ## Numerical Semantics and Assumptions
 
@@ -47,4 +47,4 @@ CXXFLAGS=-ffp-contract=off python3 tests/run_fsub_rn_verify.py build/fsub-rn-unf
 
 ## Installation and Deferred Integration
 
-`cmake --install` places `emu/*.h` at `include/sparkplug-cuda-emulator/fsub_rn.h`, so consumers can include `"fsub_rn.h"` directly alongside `"cuda_emu.h"`. Re-exporting `"fsub_rn.h"` from `emu/cuda_emu.h` and registering `fsub_rn_oracle` in top-level `CMakeLists.txt` remain deferred to the separate header/CTest integration commit.
+`cmake --install` places `emu/*.h` at `include/cuda-emulator/fsub_rn.h`, so consumers can include `"fsub_rn.h"` directly alongside `"cuda_emu.h"`. Re-exporting `"fsub_rn.h"` from `emu/cuda_emu.h` and registering `fsub_rn_oracle` in top-level `CMakeLists.txt` remain deferred to the separate header/CTest integration commit.

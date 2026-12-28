@@ -9,7 +9,7 @@ namespace {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
 constexpr uint32_t expected[] = {
-    SPARKPLUG_CUDA_EMULATOR_API, SPARKPLUG_CUDA_EMULATOR_ABI,
+    CUDA_EMULATOR_API, CUDA_EMULATOR_ABI,
     sizeof(emu::Lane), sizeof(emu::Copy), sizeof(emu::Fiber), sizeof(emu::Block), sizeof(std::function<void()>),
     offsetof(emu::Fiber, state), offsetof(emu::Fiber, tid), offsetof(emu::Fiber, lane),
     offsetof(emu::Fiber, copies), offsetof(emu::Fiber, group), offsetof(emu::Fiber, barrier),
@@ -41,7 +41,7 @@ Result check(const Buffer& buf, uint32_t total, uint32_t copied, uint32_t fill) 
 bool run(Case c, uint32_t fill) {
   Buffer buf;
   buf.fill(fill);
-  const uint32_t total = sparkplug_cuda_emulator_layout(buf.data() + 1, c.n);
+  const uint32_t total = cuda_emulator_layout(buf.data() + 1, c.n);
   const Result result = check(buf, total, c.copied, fill);
   if (result != Result::ok) {
     constexpr const char* reason[] = {"ok", "total", "leading guard", "prefix", "suffix"};

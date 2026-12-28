@@ -56,7 +56,7 @@ def scope(flags):
         ("no-add", True, "double f(double x) { return __dadd_rn(x, x); }", False),
         ("no-mul", True, "double f(double x) { return __dmul_rn(x, x); }", False),
     ]:
-        source = "#define SPARKPLUG_EMU_ENABLE_DSUB_RN\n" if enable else ""
+        source = "#define CUDA_EMU_ENABLE_DSUB_RN\n" if enable else ""
         source += '#include "cuda_builtins.h"\n' + code + "\n"
         r = subprocess.run([*flags, "-fsyntax-only", "-x", "c++", "-"], input=source, capture_output=True, text=True)
         name = {"no-add": "__dadd_rn", "no-mul": "__dmul_rn"}.get(label, "__dsub_rn")

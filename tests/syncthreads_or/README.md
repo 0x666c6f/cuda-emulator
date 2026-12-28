@@ -1,6 +1,6 @@
 # Block predicate OR
 
-Define `SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR` before including `cuda_builtins.h`.
+Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before including `cuda_builtins.h`.
 The [CUDA synchronization contract](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-c-programming-guide/index.html#synchronization-functions)
 requires a block barrier and a nonzero result exactly when at least one predicate is nonzero.
 The emulator returns 0 or 1. Its existing full-warp, one-dimensional block rules apply.

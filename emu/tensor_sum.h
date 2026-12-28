@@ -2,7 +2,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * PTX leaves the order and the rounding open. This is what the sealed GB10 captures of IH-337 have, word for word
+ * PTX leaves the order and the rounding open. This is what captures from a GB10 have, word for word
  * (tests/mma_gb10/README.md). An addend is C or one product; its exponent is the exponent field of C without its bias, or
  * the sum of the two factors' and of their scales'. A product is not normalized first: 1.5 · 1.5 has exponent 0, not 1.
  *
@@ -14,8 +14,8 @@
  * Not measured, and kept as this emulator had it: a NaN or an infinity among the operands goes the way of IEEE-754, a sum
  * past FP32 is an infinity, and one below 2^-126 is a subnormal. That an exact zero is always +0, that a zero has no part in
  * step 1, and that a subnormal factor has the exponent of the least normal one, are assumptions too. */
-#ifndef SPARKPLUG_EMU_TENSOR_SUM_H
-#define SPARKPLUG_EMU_TENSOR_SUM_H
+#ifndef CUDA_EMU_TENSOR_SUM_H
+#define CUDA_EMU_TENSOR_SUM_H
 
 #include <stdint.h>
 

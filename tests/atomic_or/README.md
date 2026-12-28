@@ -1,6 +1,6 @@
 # Unsigned atomic OR
 
-Enable the operation with `SPARKPLUG_EMU_ATOMIC_OR_U32` before including
+Enable the operation with `CUDA_EMU_ATOMIC_OR_U32` before including
 `cuda_builtins.h`. Run the following from the emulator root with GNU C++17.
 Use a fresh build directory.
 

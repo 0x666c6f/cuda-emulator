@@ -3,8 +3,7 @@
 [paged_hole.py](paged_hole.py) compiles and runs [paged_hole.cpp](paged_hole.cpp) against the
 standalone emulator core (`emu/api.cpp` and `emu/cuda_emu.cpp`) and compares its captured outputs
 with independently computed bytes whose SHA-256 digests are literals in the script. It is a manual
-standalone check: `CMakeLists.txt`, `CTest`, `emu/` and `adapters/` are untouched, and no external
-repository checkout is needed.
+standalone check: `CMakeLists.txt` and CTest do not know it.
 
 ## Run
 
@@ -52,7 +51,6 @@ Pinned input blob (`133696` bytes): `4f625ce7666f108e8d1cf46c292c88f9c754e382551
 
 ## What a pass does not show
 
-- Not that `paged::a_page_that_is_not_mapped_is_neither_written_nor_read` passes on Sparkplug's
-  `k11_dsa.cu` K11/K12 tensor-core kernels, adapter, engine or a physical GPU.
+- Not that another kernel leaves an unmapped page alone, nor what a physical GPU does.
 - Nothing about BF16 `m16n8k16` tensor-core MMA, FP8 `e4m3x2` conversions, 16-byte global sector
   gathers, device memory ordering, occupancy or speed.

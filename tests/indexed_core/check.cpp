@@ -1,5 +1,5 @@
 // The core's indexed shuffle: every lane names its own source lane. Built and driven by check.py.
-#define SPARKPLUG_EMU_SHFL_SYNC
+#define CUDA_EMU_SHFL_SYNC
 #include "api.h"
 #include "cuda_builtins.h"
 

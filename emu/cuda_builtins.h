@@ -1,5 +1,5 @@
-#ifndef SPARKPLUG_CUDA_SIM_BUILTINS_H
-#define SPARKPLUG_CUDA_SIM_BUILTINS_H
+#ifndef CUDA_EMULATOR_BUILTINS_H
+#define CUDA_EMULATOR_BUILTINS_H
 
 #include "cuda_emu.h"
 
@@ -15,7 +15,7 @@
     static char here;          \
     emu::block_sync(&here);    \
   }())
-#ifdef SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR
+#ifdef CUDA_EMU_ENABLE_SYNCTHREADS_OR
 // One site per expansion, one block at a time per host thread. Only the last
 // arrival publishes. It cannot publish again until every fiber read this vote.
 #define __syncthreads_or(predicate)                                        \
@@ -45,10 +45,10 @@ static inline uint32_t __ballot_sync(uint32_t mask, bool p) {
 
 namespace emu {
 
-/* 32-bit leading-zero count (`clz.b32` / K11 live masks); 0 gives 32 without UB.
- * Kept in `emu::` by default so translation units with a local `__clz` (such as
- * Sparkplug `k11_emu.cpp:23`) do not collide. Define `SPARKPLUG_EMU_ENABLE_CLZ`
- * before including `cuda_builtins.h` to opt into `uint32_t __clz(uint32_t)`. */
+/* 32-bit leading-zero count (`clz.b32`); 0 gives 32 without UB.
+ * Kept in `emu::` by default so translation units with a local `__clz` do not
+ * collide. Define `CUDA_EMU_ENABLE_CLZ` before including `cuda_builtins.h` to
+ * opt into `uint32_t __clz(uint32_t)`. */
 inline constexpr uint32_t clz(uint32_t v) noexcept {
   if (v == 0u) return 32u;
   uint32_t n = 0u;
@@ -77,7 +77,7 @@ inline constexpr uint32_t clz(uint32_t v) noexcept {
 }  // namespace emu
 
 // One fiber runs through the whole update. No warp rendezvous or device fence.
-#ifdef SPARKPLUG_EMU_ATOMIC_ADD_U32
+#ifdef CUDA_EMU_ATOMIC_ADD_U32
 template <class T>
 static uint32_t atomicAdd(uint32_t*, T) = delete;
 
@@ -95,7 +95,7 @@ static inline uint32_t atomicAdd(uint32_t* word, uint32_t increment) {
 }
 #endif
 
-#ifdef SPARKPLUG_EMU_ATOMIC_OR_U32
+#ifdef CUDA_EMU_ATOMIC_OR_U32
 template <class T>
 static uint32_t atomicOr(uint32_t*, T) = delete;
 
@@ -113,7 +113,7 @@ static inline uint32_t atomicOr(uint32_t* word, uint32_t mask) {
 }
 #endif
 
-#ifdef SPARKPLUG_EMU_ATOMIC_AND_U32
+#ifdef CUDA_EMU_ATOMIC_AND_U32
 template <class T>
 static uint32_t atomicAnd(uint32_t*, T) = delete;
 
@@ -131,7 +131,7 @@ static inline uint32_t atomicAnd(uint32_t* word, uint32_t mask) {
 }
 #endif
 
-#ifdef SPARKPLUG_EMU_ATOMIC_MAX_U32
+#ifdef CUDA_EMU_ATOMIC_MAX_U32
 template <class T>
 static uint32_t atomicMax(uint32_t*, T) = delete;
 
@@ -154,8 +154,8 @@ static inline uint32_t atomicMax(uint32_t* word, uint32_t value) {
 }
 #endif
 
-#ifdef SPARKPLUG_EMU_ENABLE_DDIV_RN
-// Binary64 division. K14 can divide zero by zero before checking the draft total.
+#ifdef CUDA_EMU_ENABLE_DDIV_RN
+// Binary64 division. Zero by zero is a quiet NaN, not a stop: a kernel can divide before it checks a total.
 static inline double __ddiv_rn(double a, double b) {
   static_assert(sizeof(double) == 8 && FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 && DBL_MIN_EXP == -1021,
                 "binary64 required");
@@ -202,7 +202,7 @@ static inline double __ddiv_rn(double a, double b) {
 #endif
 
 // Finite binary64 operands. Keep the two roundings distinct even in a multiply followed by an add.
-#ifdef SPARKPLUG_EMU_ENABLE_DOUBLE_RN
+#ifdef CUDA_EMU_ENABLE_DOUBLE_RN
 namespace emu::double_rn {
 static_assert(sizeof(double) == 8 && FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 && DBL_MIN_EXP == -1021,
               "binary64 required");
@@ -270,16 +270,16 @@ static inline double __dadd_rn(double a, double b) {
 }
 #endif
 
-#ifdef SPARKPLUG_EMU_ENABLE_CLZ
+#ifdef CUDA_EMU_ENABLE_CLZ
 static inline constexpr uint32_t __clz(uint32_t v) noexcept { return emu::clz(v); }
 #endif
 
 // The integer's 32 bits as an FP32 value, not its value converted.
-#ifdef SPARKPLUG_EMU_INT_AS_FLOAT
+#ifdef CUDA_EMU_INT_AS_FLOAT
 static inline float __int_as_float(int v) { return emu::bits<float>(v); }
 #endif
 
-#ifdef SPARKPLUG_EMU_LONGLONG_AS_DOUBLE
+#ifdef CUDA_EMU_LONGLONG_AS_DOUBLE
 static inline double __longlong_as_double(long long v) {
   static_assert(sizeof(long long) == 8 && sizeof(double) == 8 && FLT_RADIX == 2 &&
                 DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 && DBL_MIN_EXP == -1021,
@@ -288,7 +288,7 @@ static inline double __longlong_as_double(long long v) {
 }
 #endif
 
-#ifdef SPARKPLUG_EMU_ENABLE_DSUB_RN
+#ifdef CUDA_EMU_ENABLE_DSUB_RN
 // Exact binary64 subtraction, independent of host rounding and of the optional double add and multiply.
 static inline double __dsub_rn(double x, double y) {
   static_assert(sizeof(double) == 8 && FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 && DBL_MIN_EXP == -1021,
@@ -338,7 +338,7 @@ static inline double __dsub_rn(double x, double y) {
 #endif
 
 // A device ends the kernel here and reports an error; the process stops instead.
-#ifdef SPARKPLUG_EMU_TRAP
+#ifdef CUDA_EMU_TRAP
 [[noreturn]] static inline void __trap() { emu::stop("the kernel called __trap"); }
 #endif
 

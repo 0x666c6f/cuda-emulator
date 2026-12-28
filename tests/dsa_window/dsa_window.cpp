@@ -4,7 +4,7 @@
  *   dsa_window INPUTS OUTPUT FILL
  *
  * Built and run by dsa_window.py against emu/api.cpp and emu/cuda_emu.cpp alone (API 1 public
- * surface only; no Sparkplug adapter, no K11 E4M3/BF16 math claim, no selector, no K12, no GPU). */
+ * surface only). */
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>

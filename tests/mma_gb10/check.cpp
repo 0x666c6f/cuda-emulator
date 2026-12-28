@@ -214,7 +214,7 @@ void device_chain(File& f, uint32_t steps, Score& score) {
   }
 }
 
-// Eight outputs of the second stage of Sparkplug's K08, with its steps: two MMAs a group of 32, the scale of the group, four ranges of 32 groups, the weight.
+// Eight outputs of the second stage of an expert layer, with its steps: two MMAs a group of 32, the scale of the group, four ranges of 32 groups, the weight.
 void device_fp16(File& f, Score& score) {
   constexpr uint32_t kGroups = 128;
   static const uint16_t code[8] = {0, 0x3800, 0x3C00, 0x3E00, 0x4000, 0x4200, 0x4400, 0x4600}; /* E2M1 as FP16 */

@@ -44,7 +44,7 @@ def run_cli(*args):
 class TestCoreRemainsClean(unittest.TestCase):
     def test_check_core_unaffected(self):
         self.assertEqual(check_core.includes(ROOT), [])
-        self.assertEqual(check_core.provenance(ROOT), [])
+        self.assertEqual(check_core.roster(ROOT), [])
 
 
 class TestOfflineParserAndAmbiguity(unittest.TestCase):

@@ -3,7 +3,7 @@
 This CPU fixture tests a standalone row RMS normalization kernel. It exercises
 the emulator's grid, FP32 operations, XOR shuffles, shared memory, barriers and
 registered weight loads. BF16 expansion uses a local bit shift. Division and
-`sqrtf` use the host. This fixture establishes no consumer or device parity.
+`sqrtf` use the host. This fixture establishes no device parity.
 
 Use little-endian Linux, GNU C++17, glibc and Python 3.8 or newer. From the
 repository root, build in a fresh directory and run the checker.

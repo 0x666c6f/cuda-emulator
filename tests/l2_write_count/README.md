@@ -1,6 +1,6 @@
 # Synthetic L2 output write counts
 
-Run from the root of the Sparkplug CUDA Functional Emulator on little-endian
+Run from the root of the CUDA Functional Emulator on little-endian
 Linux with GNU C++17 and Python 3.
 
 ```sh
@@ -20,7 +20,7 @@ This cannot detect stores outside the instrumented path.
 
 The normal layout visits logical row 0 before 71. The flipped layout reverses
 row labels within each tile, leaving emulator scheduling unchanged. Seeds 17
-and 103 vary fiber scheduling. No block-order patch or family adapter is needed.
+and 103 vary fiber scheduling. No block-order patch is needed.
 
 | Fault | Count failure | Final output |
 | --- | --- | --- |

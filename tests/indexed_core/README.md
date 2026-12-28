@@ -1,14 +1,13 @@
 # Indexed shuffle in the core
 
 CPU check of `emu::shuffle_index` in `emu/cuda_emu.h`, in which every
-lane names the lane it reads. It is synthetic and maps to no consumer test.
+lane names the lane it reads.
 
-`__shfl_sync` is opt-in, because [head_zero_ties](../head_zero_ties) and other
-callers define their own. Define `SPARKPLUG_EMU_SHFL_SYNC` before the first
+`__shfl_sync` is opt-in, because a caller may define its own. Define `CUDA_EMU_SHFL_SYNC` before the first
 include of an emulator header to get the core's.
 
 ```cpp
-#define SPARKPLUG_EMU_SHFL_SYNC
+#define CUDA_EMU_SHFL_SYNC
 #include "cuda_builtins.h"
 ```
 
@@ -24,8 +23,8 @@ warps have different source tables, with repeats and both end lanes.
 | No opt-in, and a caller's own `__shfl_sync` | Compiles |
 | A copy of the core in which lane 0's source serves the whole warp | 58 of 64 words wrong in each run |
 
-The table and the frozen words come from the earlier check of the shim in
-head_zero_ties. This check does not use that shim. The compiler's dependency
+The table and the frozen words are those of map 2 in
+[indexed_shuffle](../indexed_shuffle/README.md). The compiler's dependency
 list must name only the `cuda_emu.h` under test, and the last row changes only
 that header.
 
@@ -37,7 +36,7 @@ that header.
 - **Source:** 0 to 31. CUDA wraps a larger one. The emulator stops.
 - **Value:** 32 bits.
 
-It runs no consumer kernel or GPU, and says nothing about device parity, memory
+It runs on no GPU, and says nothing about device parity, memory
 order or timing.
 
 With `BUILD_TESTING=ON`, CTest runs `indexed_core_values` for the first two

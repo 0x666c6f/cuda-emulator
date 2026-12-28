@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Run the standalone DSA window vs. single-row score scratch fixture on the CPU emulator.
 
-  dsa_window.py [--sparkplug-root PATH] [--falsify]
+  dsa_window.py [--falsify]
 
 Compiles tests/dsa_window/dsa_window.cpp against emu/api.cpp and emu/cuda_emu.cpp alone in a
-temporary directory (no adapter, no CMake/core edits, no K11 math claim, no K12, no selector).
+temporary directory.
 Runs twice with distinct pre/post guard fills (0xEE and 0x11), compares all seven launches across
 (rows=2, position=3000) and near-end (rows=3, position=25990) at 26000-word stride with 0x7FC01234
 untouched tails against frozen SHA-256 literals via tests/frozen_byte_compare.py, verifies bit-exact
@@ -26,11 +26,6 @@ ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
 
 from frozen_byte_compare import MATCH, MISMATCH, compare  # noqa: E402
-
-SPARKPLUG_PIN_COMMIT = "eff3b1e192c37b7dc3b488ab34ab483c58a8927a"
-DSA_RS_REL = "crates/sparkplug-cuda/tests/dsa.rs"
-DSA_RS_PIN_BLOB = "2de84ecba4cbdbe2c994b143423f5b1dac4bbe8d"
-DSA_RS_PIN_SHA256 = "725f392ecfe3f49f4c846133e7f61827fe233cd7e52ef3e4ceee2ab05bd4691b"
 
 CAPACITY = 26000
 STRIDE = 26000
@@ -135,20 +130,6 @@ def f32(x: float) -> float:
 
 def f32_bits(x: float) -> int:
     return _U32_U(_F32_P(x))[0]
-
-
-def verify_sparkplug_pin(sparkplug_root: Path) -> None:
-    head = subprocess.check_output(
-        ["git", "-C", str(sparkplug_root), "rev-parse", "HEAD"], text=True
-    ).strip()
-    if head != SPARKPLUG_PIN_COMMIT:
-        sys.exit(f"INVALID_CASE: sparkplug HEAD is {head}, expected {SPARKPLUG_PIN_COMMIT}")
-    dsa_path = sparkplug_root / DSA_RS_REL
-    raw = dsa_path.read_bytes()
-    blob = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
-    digest = hashlib.sha256(raw).hexdigest()
-    if blob != DSA_RS_PIN_BLOB or digest != DSA_RS_PIN_SHA256:
-        sys.exit(f"INVALID_CASE: {DSA_RS_REL} blob={blob} sha256={digest} did not match pin")
 
 
 def make_key(p: int) -> tuple[float, float, float, float, float]:
@@ -320,12 +301,8 @@ def main() -> int:
     if sys.byteorder != "little":
         sys.exit("INVALID_CASE: requires a little-endian host")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sparkplug-root", type=Path, help="Optional clean Sparkplug checkout at eff3b1e1")
     parser.add_argument("--falsify", action="store_true", help="Compile and verify all 8 predeclared faults")
     args = parser.parse_args()
-
-    if args.sparkplug_root is not None:
-        verify_sparkplug_pin(args.sparkplug_root.resolve(strict=True))
 
     want = expected()
     for name, data in want.items():

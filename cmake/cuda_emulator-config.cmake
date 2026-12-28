@@ -1,0 +1,6 @@
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  set(cuda_emulator_FOUND FALSE)
+  set(cuda_emulator_NOT_FOUND_MESSAGE "The emulator requires Linux and GNU C++.")
+  return()
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/cuda_emulator-targets.cmake")

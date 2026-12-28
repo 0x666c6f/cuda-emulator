@@ -95,7 +95,7 @@ def verify(exe):
 
 
 if __name__ == "__main__":
-    os.environ.pop("SPARKPLUG_EMU_BLOCK_ORDER", None)
+    os.environ.pop("CUDA_EMU_BLOCK_ORDER", None)
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "write_count"
         cmd = ["g++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-strict-aliasing",

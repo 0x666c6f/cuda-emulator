@@ -1,7 +1,7 @@
 # Async copy groups
 
 CPU fixture (CTest `async_groups`) for `emu::copy_async`, `emu::copies_commit` and
-`emu::copies_wait`. It is synthetic and maps to no consumer test.
+`emu::copies_wait`. It is synthetic.
 
 One block of 64 lanes (two warps) runs with three scheduler seeds. Each lane
 owns a 96-byte slot of shared memory and issues six aligned copies, A to F, of
@@ -40,7 +40,7 @@ declared number of wrong settled bytes and the whole predicted record:
 
 The faults are in the caller, not in the emulator. The fixture says nothing
 about when a device makes copies visible, memory order, races or timing. It runs
-no consumer kernel or GPU and establishes no device parity.
+on no GPU and establishes no device parity.
 
 Run from the repository root on Linux with GNU C++17.
 

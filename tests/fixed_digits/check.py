@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Verify K03 fixed_digits and digit_pair staging at exponent-range boundaries on the CPU emulator."""
+"""Verify fixed_digits and digit_pair staging at exponent-range boundaries on the CPU emulator."""
 
 import fractions
 import hashlib
@@ -12,23 +12,6 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-STAGE_CPP = ROOT / "tests" / "fixed_digits" / "stage.cpp"
-
-CONSUMER_PIN = "eff3b1e192c37b7dc3b488ab34ab483c58a8927a"
-CONSUMER_TREE = "87f1518fa411f0170a2ec5d301c56be7af2359c8"
-LINEAR_RS_PATH = "crates/sparkplug-cuda/tests/linear.rs"
-LINEAR_RS_BLOB = "00c12adb82a71746176c5f15bbcde93af59c78c1"
-K03_CUH_PATH = "crates/sparkplug-cuda/kernels/k03_linear.cuh"
-K03_CUH_BLOB = "67de43c378a9be68f9a0ea90c057b5bc1ace1480"
-CONSUMER_SHA256 = {
-    LINEAR_RS_PATH: "8e3ef3afafc1ee793f6ffa9f11afdecb544e7afee982e8c44e9db5eb2b92f444",
-    K03_CUH_PATH: "b3883b421774d56895ffa6b07f4bae4e98afae70841450fc930a4cc00bf009ef",
-    "crates/sparkplug-cuda/kernels/k03_linear.cu": "7e4b3d789f3a46974a450074d8395391819084ea055fbc9a60ef8f87f5bc5fe6",
-    "crates/sparkplug-core/src/numerics.rs": "ea9d2de896e747b8790d1320f75f32ddd11684e8a0cade072dc69a148af9f253",
-}
-
-VERBATIM_BEGIN = "/* ---- BEGIN VERBATIM k03_linear.cuh (eff3b1e1 lines 188-201) ---- */\n"
-VERBATIM_END = "/* ---- END VERBATIM k03_linear.cuh ---- */\n"
 
 OUTER_GUARD = 128
 LEFT_IN_GUARD = b"\xd3" * OUTER_GUARD
@@ -67,7 +50,7 @@ FROZEN_EDGE_CLEAN_SHA256 = "eaa35be59da443a9bbf7057546bc21c57f8e9d6a7aea76e2a2d1
 FROZEN_MULTI_INPUT_SHA256 = "ba292c1e46067431eec5ad07e57a7949abc358b0a85678a70f780c931f461cd3"
 FROZEN_MULTI_CLEAN_SHA256 = "4d68b2b57e752566b90da4a349eba4d1c8201478f22e15e399de8e62b4b3cd86"
 
-# Predeclared wrong-rounding fault signatures at k03_linear.cuh:193.
+# Predeclared wrong-rounding fault signatures of the rounding step in fixed_digits.
 FROZEN_FAULTS = {
     "45_binades_trunc_shift": {
         "sha256": "2c9ca78c5bf03f6f0d5d5e90dc24fb7ffd27199b67cc66b48b4f64689b68cbe9",
@@ -113,10 +96,6 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def git_blob_sha1(data):
-    return hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data).hexdigest()
-
-
 def f32(val):
     return F32.unpack(F32.pack(val))[0]
 
@@ -138,7 +117,7 @@ def f32_slice_to_bf16_bytes(vals):
 
 
 def noise(i):
-    """Exact 64-bit usize reproduction of crates/sparkplug-cuda/tests/linear.rs::noise."""
+    """Reproducible noise in [-1, 1), from a 64-bit multiplicative hash."""
     n = (((i * 2654435761) & MASK64) >> 7) % 20001
     return f32(f32(float(n) / f32(10000.0)) - 1.0)
 
@@ -475,38 +454,6 @@ def build_oracle():
     return linear_rows, linear_clean, edge_in, edge_clean, multi_in, multi_clean, fault_expected
 
 
-def verify_consumer_checkout(sparkplug_root):
-    head = subprocess.check_output(
-        ["git", "-C", str(sparkplug_root), "rev-parse", "HEAD"], text=True, timeout=10
-    ).strip()
-    tree = subprocess.check_output(
-        ["git", "-C", str(sparkplug_root), "rev-parse", "HEAD^{tree}"], text=True, timeout=10
-    ).strip()
-    require(head == CONSUMER_PIN, f"expected consumer HEAD {CONSUMER_PIN}, got {head}")
-    require(tree == CONSUMER_TREE, f"expected consumer tree {CONSUMER_TREE}, got {tree}")
-    for rel, want_sha in CONSUMER_SHA256.items():
-        data = (sparkplug_root / rel).read_bytes()
-        require(sha256(data) == want_sha, f"consumer SHA-256 mismatch for {rel}")
-        if rel == LINEAR_RS_PATH:
-            require(git_blob_sha1(data) == LINEAR_RS_BLOB, "tests/linear.rs blob mismatch")
-        if rel == K03_CUH_PATH:
-            require(git_blob_sha1(data) == K03_CUH_BLOB, "k03_linear.cuh blob mismatch")
-
-    cuh_lines = (sparkplug_root / K03_CUH_PATH).read_text(encoding="utf-8").splitlines(keepends=True)
-    want_verbatim = "".join(cuh_lines[187:201])
-    stage_text = STAGE_CPP.read_text(encoding="utf-8")
-    start = stage_text.index(VERBATIM_BEGIN) + len(VERBATIM_BEGIN)
-    end = stage_text.index(VERBATIM_END, start)
-    require(
-        stage_text[start:end] == want_verbatim,
-        "stage.cpp fixed_digits / digit_pair body differs from k03_linear.cuh lines 188-201",
-    )
-    print(
-        f"verified read-only consumer pin {CONSUMER_PIN[:12]}, linear.rs blob {LINEAR_RS_BLOB[:12]} "
-        f"and verbatim k03_linear.cuh lines 188-201"
-    )
-
-
 def read_frame(stream, label, fill, payload_len):
     total = 2 * OUTER_GUARD + payload_len
     frame = stream.read(total)
@@ -562,12 +509,8 @@ def self_falsify_capture(raw_frame, want_payload, fill):
         altered[pos] = orig
 
 
-def main(argv):
+def main():
     require(sys.byteorder == "little", "requires a little-endian host")
-    if len(argv) > 2:
-        raise SystemExit("usage: python3 -IB tests/fixed_digits/check.py [SPARKPLUG_ROOT]")
-    if len(argv) == 2:
-        verify_consumer_checkout(Path(argv[1]).resolve(strict=True))
 
     (
         linear_rows,
@@ -617,7 +560,7 @@ def main(argv):
             subprocess.run([str(binary)], input=stdin_payload, stdout=out_stream, check=True, timeout=60)
             out_stream.seek(0)
 
-            # 1. All 8 linear.rs rows (G = 48, K = 1536).
+            # 1. All 8 linear rows (G = 48, K = 1536).
             for idx, (name, _) in enumerate(linear_rows):
                 want = linear_clean[name]
                 raw_a5, got_a5 = read_frame(out_stream, f"linear.{name} fill=0xa5", 0xA5, len(want))
@@ -665,9 +608,9 @@ def main(argv):
 
             require(out_stream.read(1) == b"", "unexpected extra trailing bytes on stdout")
 
-    print("fixed_digits: 8 linear.rs rows, 16 edge groups, 128-group loop, guards and 4 rounding controls passed")
+    print("fixed_digits: 8 linear rows, 16 edge groups, 128-group loop, guards and 4 rounding controls passed")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
+    raise SystemExit(main())

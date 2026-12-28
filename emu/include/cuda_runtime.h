@@ -1,8 +1,8 @@
 /* cuda_runtime.h — in place of the toolkit's, which a machine without CUDA does not have: the types and qualifiers that
  * the kernels, their launchers and shim/rt_internal.h name. There is no runtime behind it: nothing here can be called,
  * and a file that needs more of CUDA does not compile. */
-#ifndef SPARKPLUG_EMU_CUDA_RUNTIME_H
-#define SPARKPLUG_EMU_CUDA_RUNTIME_H
+#ifndef CUDA_EMU_CUDA_RUNTIME_H
+#define CUDA_EMU_CUDA_RUNTIME_H
 
 #include <stddef.h>
 #include <stdint.h>

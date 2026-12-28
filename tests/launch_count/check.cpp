@@ -15,8 +15,7 @@ void k_blocks(uint32_t* n) {
   if (threadIdx.x == 0) ++*n;
 }
 
-// A launcher's own way to cudaLaunchKernelEx, which a log that wraps only the launchers' usual names does not see: how Sparkplug's
-// k08_columns.cu launches k_w2_columns (spk_launch_as).
+// A launcher's own way to cudaLaunchKernelEx, which a log that wraps only the launchers' usual names does not see.
 void launch_as(dim3 grid) {
   const cudaLaunchConfig_t c = {grid, 32, 0, nullptr, nullptr, 0};
   cudaLaunchKernelEx(&c, k_blocks, &blocks);

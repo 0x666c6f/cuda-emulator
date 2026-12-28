@@ -1,7 +1,7 @@
 // Indexed warp shuffles in which each lane names its own source lane, compared with frozen bytes.
+#define CUDA_EMU_SHFL_SYNC
 #include "api.h"
 #include "cuda_builtins.h"
-#include "shim.inc"  // __shfl_sync, cut unchanged from tests/head_zero_ties/head_zero_ties.cpp (README.md)
 
 namespace {
 constexpr unsigned kMaps = 3, kLanes = 64, kMapBytes = 4 * kLanes, kBytes = kMaps * kMapBytes;
@@ -67,7 +67,7 @@ void run(uint64_t seed, bool fault) {
     const uint32_t thread = threadIdx.x, value = 0xc0804000u + thread * 0x01010101u;
     for (unsigned map = 0; map < kMaps; ++map) {
       const uint32_t in[] = {value, source(map, thread)};
-      seen[map][thread] = fault ? emu::warp_op(uniform_warp, in, 2).out[0] : __shfl_sync(0xffffffffu, in[0], in[1]);
+      seen[map][thread] = fault ? emu::warp_op(uniform_warp, in, 2).out[0] : __shfl_sync(0xffffffffu, in[0], in[1], 32);
       __syncthreads();
     }
   });

@@ -1,22 +1,18 @@
 # One NaN beside finite rows
 
-Manual, synthetic CPU fixture for
-`columns::a_row_with_a_nan_has_its_bits_by_column_too` in the Sparkplug CUDA Functional Emulator.
-The consumer at `eff3b1e192c37b7dc3b488ab34ab483c58a8927a` supplies these contracts:
+Manual, synthetic CPU fixture. One row of a batch has a NaN in its input. Its whole output must be
+byte zero, the finite rows beside it must stay live, and a dense and a column-skipping path must give
+the same bytes.
 
-- `crates/sparkplug-cuda/tests/columns.rs:157-165,179-225,317-334` uses 3, 12, 24 and 900 tokens,
-  10 slots, 4,096 hidden values and 768 latent values. It inserts one FP16 NaN at token 1,
-  column 7. It requires the entire second token of h to be byte zero, another token to be live,
-  and identical h, y and out bytes for the plain and reordered experts.
-- `crates/sparkplug-core/src/numerics.rs:52-55,281-283` encodes that NaN as little-endian
-  `00 7e` at input bytes 1550 and 1551. This input encoding is independent of emulator NaN conversion.
-- `crates/sparkplug-cuda/kernels/common.cuh:50-55` and `k08_batch.cu:199` supply the scalar
-  clamped ReLU squared and the factor of one quarter. The clamp is 16.
+- The cases have 3, 12, 24 and 900 tokens, 10 slots, 4,096 hidden values and 768 latent values, with
+  one FP16 NaN at token 1, column 7. It is little-endian `00 7e` at input bytes 1550 and 1551. This
+  input encoding is independent of the emulator's NaN conversion.
+- The activation is a clamped ReLU squared times one quarter. The clamp is 16.
 
 ## Local model and exact bytes
 
-Each token gets one emulated warp. Keep the consumer's route count, slot permutation and
-zero-initialized buffer sizes. Set input column 0 to 36 and columns 6 and 7 to 256 before
+Each token gets one emulated warp and 6 to 10 routes in permuted slots. The buffers start at
+zero. Set input column 0 to 36 and columns 6 and 7 to 256 before
 injecting the NaN. All remaining inputs are zero. Only column 7 feeds this synthetic W1.
 Its weights are +1 at hidden indices divisible by 32 and -1 elsewhere. A full-warp ballot
 checks that the pre-activation is NaN on all lanes of token 1 and nowhere else.
@@ -66,6 +62,5 @@ From the repository root on little-endian GNU/Linux with GNU C++17:
 ```
 
 The check requires both layouts to match the oracle and each negative control to be rejected.
-It does not run the consumer's `records(many_far)`, MXFP4 kernels, reordering, routing
-backend, tensor instructions, or normalized reduction. It cannot certify production dispatch,
-device parity, timing or coverage.
+It runs no tensor instruction, routing or normalized reduction, and shows nothing about a device
+or about timing.

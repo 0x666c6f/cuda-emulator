@@ -15,7 +15,7 @@ def scope():
     call = "int f(int x) { return __syncthreads_or(x); }"
     for label, code in [("disabled", call), ("local", "int __syncthreads_or(int x) { return x; }"),
                         ("enabled", call)]:
-        opt = "#define SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR\n" if label == "enabled" else ""
+        opt = "#define CUDA_EMU_ENABLE_SYNCTHREADS_OR\n" if label == "enabled" else ""
         source = opt + '#include "cuda_builtins.h"\n' + code + "\n"
         r = subprocess.run([*FLAGS, "-fsyntax-only", "-x", "c++", "-"], input=source, capture_output=True, text=True)
         if label == "disabled":

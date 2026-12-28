@@ -1,10 +1,8 @@
 # Invalid final exponent
 
-Manual CPU fixture for `columns::a_tensor_with_an_exponent_of_0_or_255_is_left_alone`.
-The input follows `records(|_| 2)` in Sparkplug's `crates/sparkplug-cuda/tests/columns.rs`
-at `eff3b1e192c37b7dc3b488ab34ab483c58a8927a`. The test uses only this repository.
-It runs a test-local classifier on the emulator. Its trace describes that classifier alone.
-It does not execute the consumer's kernel, runtime, or a GPU.
+Manual CPU fixture: a tensor whose block scales include an exponent of 0 or 255 must be
+left alone. It runs a test-local classifier of expert records on the emulator, and its
+trace describes that classifier alone. Nothing runs on a GPU.
 
 From the repository root, on little-endian Linux with GNU C++17 and Python 3.8 or newer, run
 
@@ -38,4 +36,4 @@ write launch or copy-back. A crash or an unrelated difference cannot pass as a
 predicted rejection. Separate checker controls change private capture bytes, including
 0xf7 to 0xa7 at record offset 1,671,168 and the final exponent to 116, and inject
 unexpected trace events. Those changes are synthetic. The fixture cannot establish
-the behavior of a production write path or of a device.
+the behavior of a device.

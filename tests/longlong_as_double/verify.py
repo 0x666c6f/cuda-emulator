@@ -5,8 +5,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 CORE = HERE.parents[1] / 'emu'
-ON = '-DSPARKPLUG_EMU_LONGLONG_AS_DOUBLE'
-OTHER = '-DSPARKPLUG_EMU_INT_AS_FLOAT'
+ON = '-DCUDA_EMU_LONGLONG_AS_DOUBLE'
+OTHER = '-DCUDA_EMU_INT_AS_FLOAT'
 NAME = '__longlong_as_double'
 
 

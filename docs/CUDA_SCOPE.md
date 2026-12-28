@@ -17,7 +17,7 @@ gone. All other names in the headers are internal: they can change without a new
 | `cuda_runtime.h`, for launchers | `cudaStream_t`, `cudaEvent_t`, `cudaLaunchAttribute`, `cudaLaunchConfig_t`, `cudaLaunchAttributePriority`, `cudaLaunchAttributeProgrammaticStreamSerialization` |
 | `mxf4_emu.h` | `p1::mma_mxf4_fragments`, `p1::emu_rounding` |
 | `ptx_traps.h` | `asm`, `asm volatile` |
-| `api.h` | `emu::require_build`, `SPARKPLUG_CUDA_EMULATOR_API`, `SPARKPLUG_CUDA_EMULATOR_ABI` |
+| `api.h` | `emu::require_build`, `CUDA_EMULATOR_API`, `CUDA_EMULATOR_ABI` |
 
 `gridDim` and `blockDim` are macros. A file that also fills in a `cudaLaunchConfig_t` must do so before it includes
 `cuda_builtins.h`.
@@ -32,7 +32,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Blocks | One after the other | Blocks never overlap in time, so a kernel whose blocks wait for each other is not supported. |
 | Threads | Fibers on one host thread. The warp order between barriers is drawn anew each time. | A wrong order can be found, but one run does not show that there is no race. For shared memory see the [race check](#opt-in-race-check-for-shared-memory). |
 | Barriers | `__syncthreads`, `__syncwarp` | Stops if only some of the threads reach it, or if threads of a block wait at different `__syncthreads`. Each one in the source counts as another barrier, also where a device would let them match. Different rounds of a loop at the same one are not told apart, nor are two `__syncwarp`. |
-| Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `SPARKPLUG_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
+| Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Copy alignment and shared bounds are checked. Bounds of global memory are not. |
 | Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in signed byte instruction see [m16n8k32](../tests/mma_s8/README.md). |
@@ -44,13 +44,13 @@ events or the CUDA runtime itself.
 
 ## Opt-in binary64 addition and multiplication
 
-Define `SPARKPLUG_EMU_ENABLE_DOUBLE_RN` before including `cuda_builtins.h` for `__dadd_rn` and
+Define `CUDA_EMU_ENABLE_DOUBLE_RN` before including `cuda_builtins.h` for `__dadd_rn` and
 `__dmul_rn` outside API 1. Each rounds once to nearest, ties to even. Finite operands only.
 NaN or infinity inputs abort. See the [limits and checks](../tests/double_rn/README.md).
 
 ## Opt-in binary64 division
 
-Define `SPARKPLUG_EMU_ENABLE_DDIV_RN` before including `cuda_builtins.h` for
+Define `CUDA_EMU_ENABLE_DDIV_RN` before including `cuda_builtins.h` for
 `double __ddiv_rn(double, double)` outside API 1. This separate switch enables
 nearest-even division with gradual underflow, signed zero and infinity.
 NaN inputs, zero over zero and infinity over infinity produce a quiet NaN.
@@ -58,7 +58,7 @@ Its payload is local to the emulator. See the [division checks](../tests/ddiv_rn
 
 ## Opt-in 32-bit unsigned atomic add
 
-Define `SPARKPLUG_EMU_ATOMIC_ADD_U32` before including `cuda_builtins.h` for
+Define `CUDA_EMU_ATOMIC_ADD_U32` before including `cuda_builtins.h` for
 `uint32_t atomicAdd(uint32_t*, uint32_t)`. This name is outside API 1. Leave it off for existing local shims.
 A running fiber gets the old word and adds modulo 2³² without yielding. The instruction rejects null or
 misaligned words, registered weights and writes into the unused part of the shared region. As with ordinary
@@ -67,7 +67,7 @@ The host operation models neither device memory ordering nor concurrent blocks.
 
 ## Opt-in 32-bit unsigned atomic OR
 
-Define `SPARKPLUG_EMU_ATOMIC_OR_U32` before including `cuda_builtins.h` for
+Define `CUDA_EMU_ATOMIC_OR_U32` before including `cuda_builtins.h` for
 `uint32_t atomicOr(uint32_t*, uint32_t)`. This separate opt-in is outside API 1.
 A running fiber returns the previous word and stores its bitwise OR with the mask without yielding.
 The pointer must refer to an aligned, writable global or launch-shared word. The same access limits
@@ -75,27 +75,27 @@ and ordering restrictions as for unsigned add apply. See the [OR tests](../tests
 
 ## Opt-in 32-bit unsigned atomic AND
 
-Define `SPARKPLUG_EMU_ATOMIC_AND_U32` before including `cuda_builtins.h` to enable
+Define `CUDA_EMU_ATOMIC_AND_U32` before including `cuda_builtins.h` to enable
 `uint32_t atomicAnd(uint32_t*, uint32_t)` outside API 1. A running fiber stores the bitwise AND
 of the word and mask, returning the old word. The same access and ordering limits as for
 unsigned add apply. See the [AND tests](../tests/atomic_and/README.md).
 
 ## Opt-in 32-bit unsigned atomic maximum
 
-Define `SPARKPLUG_EMU_ATOMIC_MAX_U32` before including `cuda_builtins.h` for
+Define `CUDA_EMU_ATOMIC_MAX_U32` before including `cuda_builtins.h` for
 `uint32_t atomicMax(uint32_t*, uint32_t)` outside API 1. A running fiber returns the old word
 and stores the larger unsigned value. The access and ordering limits for unsigned add apply.
-See the [maximum and S2 tests](../tests/atomic_max/README.md).
+See the [maximum tests](../tests/atomic_max/README.md).
 
 ## Opt-in binary64 subtraction
 
-Define `SPARKPLUG_EMU_ENABLE_DSUB_RN` before including `cuda_builtins.h` for `__dsub_rn` outside API 1.
+Define `CUDA_EMU_ENABLE_DSUB_RN` before including `cuda_builtins.h` for `__dsub_rn` outside API 1.
 The difference rounds once to nearest, ties to even. NaN inputs and same-sign infinity pairs stop
 the process because the exact NaN bits are unspecified. See the [subtraction checks](../tests/dsub_rn/README.md).
 
 ## Opt-in unsigned vector constructor
 
-Define `SPARKPLUG_EMU_MAKE_UINT4` before the first emulator include to enable
+Define `CUDA_EMU_MAKE_UINT4` before the first emulator include to enable
 `make_uint4(x, y, z, w)` in `cuda_emu.h`. The four 32-bit unsigned words go into
 the corresponding fields unchanged. The result has size and alignment 16.
 Leave this switch off for translation units with their own constructor. It
@@ -108,17 +108,16 @@ caller has its own definition.
 
 | Switch | Name | What it does |
 |---|---|---|
-| `SPARKPLUG_EMU_INT_AS_FLOAT` | `float __int_as_float(int)` | Returns the 32 bits unchanged, also those of a NaN, a subnormal or a negative zero. |
-| `SPARKPLUG_EMU_LONGLONG_AS_DOUBLE` | `double __longlong_as_double(long long)` | Copies all 64 bits, including the sign and NaN payload. [CPU checks](../tests/longlong_as_double/verify.py) |
-| `SPARKPLUG_EMU_TRAP` | `void __trap()` | Stops the process and names the thread. A device ends the kernel and reports an error to the host later. |
+| `CUDA_EMU_INT_AS_FLOAT` | `float __int_as_float(int)` | Returns the 32 bits unchanged, also those of a NaN, a subnormal or a negative zero. |
+| `CUDA_EMU_LONGLONG_AS_DOUBLE` | `double __longlong_as_double(long long)` | Copies all 64 bits, including the sign and NaN payload. [CPU checks](../tests/longlong_as_double/verify.py) |
+| `CUDA_EMU_TRAP` | `void __trap()` | Stops the process and names the thread. A device ends the kernel and reports an error to the host later. |
 
-`__trap` also ends the branch of Sparkplug's `fp8.cuh` for devices without the MXFP8 instruction, which is the one the
-emulator compiles. Such a kernel compiles and links here, and stops when it runs. See the
-[tests](../tests/k03_primitives/README.md).
+A kernel that ends the branch for an unsupported device in `__trap` compiles and links here, and stops when it runs. See the
+[tests](../tests/cast_and_trap/README.md).
 
 ## Opt-in indexed shuffle
 
-Define `SPARKPLUG_EMU_SHFL_SYNC` before the first include of any emulator header to enable `__shfl_sync` in
+Define `CUDA_EMU_SHFL_SYNC` before the first include of any emulator header to enable `__shfl_sync` in
 `cuda_emu.h`. Leave it undefined if the caller provides its own implementation. This opt-in name is outside API 1.
 
 Each lane selects its own source lane (0–31) in the same warp. All 32 lanes must participate with the full mask
@@ -127,22 +126,12 @@ not wrap the source. Only 32-bit values compile.
 
 ## Opt-in down shuffle
 
-Define `SPARKPLUG_EMU_SHFL_DOWN_SYNC` before the first include of any emulator header to enable `__shfl_down_sync` in
+Define `CUDA_EMU_SHFL_DOWN_SYNC` before the first include of any emulator header to enable `__shfl_down_sync` in
 `cuda_emu.h`. The switch is independent of the others, and the name is outside API 1.
 
 Lane i receives the 32 bits of lane i + delta, or keeps its own where that is past lane 31. All 32 lanes must take part
 with the full mask, width 32 and the same delta from 0 to 31; anything else stops. Only `int`, `unsigned` and `float`
 compile. See the [tests](../tests/shfl_down_sync/README.md).
-
-## Opt-in fused square of the K06 reduction
-
-Include `adapters/sparkplug/k06_fused_square.h` in place of Sparkplug's `k06_experts.cu` to round `sq += acc * acc` in its
-slot reduction once, with `emu::fma_rn`. All other lines, and all builds without it, are as they were. It is for one pinned
-version of that file, and does not compile if the line has moved. Outside API 1. See the
-[tests](../tests/k06_reduce_fma/README.md).
-
-Use it to predict what a GB10 writes: nvcc 13.0.88 fuses this line for `sm_121a`, and [two rows from a GB10](../tests/k06_reduce_gb10/README.md)
-have the words of one rounding.
 
 ## The number of launches
 
@@ -158,15 +147,15 @@ the memory accesses of a warp's lanes at `__syncwarp`, and those of a block at `
 [shuffles and votes](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/cpp-language-extensions.html) it says
 that they order nothing, and of `mma` and `ldmatrix` only that they wait for the warp. A data race has no defined result.
 
-The check is a library of its own. Link it in place of `sparkplug::cuda_emulator`. No kernel source changes:
+The check is a library of its own. Link it in place of `cuda_emulator::cuda_emulator`. No kernel source changes:
 
 ```cmake
-target_link_libraries(my_checked_program PRIVATE sparkplug::cuda_emulator_races)
+target_link_libraries(my_checked_program PRIVATE cuda_emulator::races)
 ```
 
 CMake then compiles the target's files with `-fsanitize=thread`, `-fno-lto`, `-fno-builtin-memcpy`, `-fno-builtin-memmove`
-and `-fno-builtin-memset`, and defines `SPARKPLUG_EMU_SHARED_RACES`. The program also gets its `memcpy`, `memmove` and `memset` from
-the library. A program that links only `sparkplug::cuda_emulator` has no part of this and runs as before.
+and `-fno-builtin-memset`, and defines `CUDA_EMU_SHARED_RACES`. The program also gets its `memcpy`, `memmove` and `memset` from
+the library. A program that links only `cuda_emulator::cuda_emulator` has no part of this and runs as before.
 
 The process then stops at the second of two accesses to a byte of the launch's shared memory if two threads make them, at
 least one is a store, not both are atomic, and neither a barrier of the block nor a `__syncwarp` of their common warp came
@@ -245,8 +234,7 @@ It is outside API 1. Existing kernel wrappers and inline PTX traps are unchanged
 ## Launch through a configuration
 
 Include [launch_ex.h](../emu/launch_ex.h) explicitly, before or after `cuda_builtins.h`, for `cudaLaunchKernelEx`. It is
-outside API 1. A launcher that fills in a `cudaLaunchConfig_t`, such as `spk_launch_alone` in Sparkplug's `common.cuh`,
-then runs unchanged. The rest of the CUDA runtime is still missing.
+outside API 1. A launcher that fills in a `cudaLaunchConfig_t` then runs unchanged. The rest of the CUDA runtime is still missing.
 
 | Part | What it does |
 |---|---|
@@ -259,7 +247,7 @@ then runs unchanged. The rest of the CUDA runtime is still missing.
 It stops on: no configuration or kernel, attributes counted and not given, any other attribute, an empty grid, a grid over
 2147483647 x 65535 x 65535, a block over 1024 threads, a launch from inside a kernel, and all that `emu::run_grid` stops on.
 
-It does not find a missing `spk_pdl_wait`, a missing dependency between streams, a block over the kernel's
+It does not find a missing wait for the kernel before, a missing dependency between streams, a block over the kernel's
 `__launch_bounds__`, shared memory over 48 KiB without `cudaFuncSetAttribute`, or parameters over the device's size limit.
 [Its check](../tests/launch_ex/README.md) has the details.
 
@@ -267,7 +255,7 @@ It does not find a missing `spk_pdl_wait`, a missing dependency between streams,
 
 [tensor_inputs.h](../emu/tensor_inputs.h) provides opt-in finite E4M3 pair
 conversion and a bounds-checked 16-byte load from a caller-supplied allocation.
-[The K12 fixture](../tests/tensor_inputs/README.md) lists the mappings and
+[Its tests](../tests/tensor_inputs/README.md) list the mappings and
 limits. These helpers are outside API 1 and do not redirect inline PTX.
 
 ## Limits of a result

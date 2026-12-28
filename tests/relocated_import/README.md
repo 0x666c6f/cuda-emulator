@@ -2,7 +2,7 @@
 
 Builds the library alone, installs it, moves the install to a path with spaces and removes the source copy, the
 build and the first prefix. Then a separate project with two kernel files uses the moved install. It has
-`find_package(sparkplug_cuda_emulator)` and `sparkplug::cuda_emulator`, and no other path or flag.
+`find_package(cuda_emulator)` and `cuda_emulator::cuda_emulator`, and no other path or flag.
 
 ## Run
 
@@ -35,4 +35,4 @@ It is a manual check. CTest and CI do not run it. The directory keeps a log of e
 - No fault damages a byte or a guard, and neither kernel file is built with another layout. `reject_other_layout`
   in CTest covers a refused build.
 - The package is not installed into a system directory, and only one compiler and generator take part.
-- The two kernels are written for this check. They say nothing about a Sparkplug kernel or the adapter.
+- The two kernels are written for this check. They say nothing about another kernel.

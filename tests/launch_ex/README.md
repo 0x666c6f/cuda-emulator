@@ -1,7 +1,6 @@
 # Launch through a configuration
 
-CPU check of `cudaLaunchKernelEx` in [emu/launch_ex.h](../../emu/launch_ex.h). It is synthetic and maps to no consumer
-test.
+CPU check of `cudaLaunchKernelEx` in [emu/launch_ex.h](../../emu/launch_ex.h). It is synthetic.
 
 | Check | Expected |
 | --- | --- |
@@ -20,31 +19,17 @@ manual check adds the rest. Run it from the repository root on Linux with GNU C+
 
 ```sh
 python3 tests/launch_ex/check.py
-python3 tests/launch_ex/check.py SPARKPLUG_GIT_REPOSITORY
 ```
 
-The second form also compiles the unchanged `spk_launch_alone` and `spk_launch_as` of Sparkplug's `common.cuh`, from the
-blobs that `adapters/sparkplug/source.sha256` pins. It runs them with and without a recorder in front of
-`cudaLaunchKernelEx`:
-
-| Launch | Stream | Attributes |
-| --- | --- | --- |
-| Alone, main lane | main | none, also with `pdl` on |
-| Alone, side lane | side | priority, or none if the runtime has none |
-| Dependent, main lane | main | programmatic serialization, or none with `pdl` off |
-| Dependent, side lane | side | programmatic serialization and priority |
-
-## For a kernel's wrapper
+## For a kernel's launcher
 
 ```cpp
-#include "cuda_emu.h"   // adapters/sparkplug
+#include "cuda_emu.h"
 #include "launch_ex.h"
-// the kernel's own mappings, then its unchanged .cu
+// the launcher that fills in a cudaLaunchConfig_t, unchanged
 ```
 
-Do not define `spk_launch_alone`: the consumer's own runs. `spk_launch` stays the adapter's `emu::launch`, which reads
-neither lane nor attributes. A launch needs a region from `emu::shared_region` of its shared memory plus 4,096 bytes, also
-when it uses none.
+A launch needs a region from `emu::shared_region` of its shared memory plus 4,096 bytes, also when it uses none.
 
 ## Limits
 
@@ -53,4 +38,4 @@ when it uses none.
 - **Kernel attributes:** `__launch_bounds__`, `cudaFuncSetAttribute` and the size limit on parameters are not checked.
 - **Grid x:** the fault without its limit is not among the copies, because 2^31 blocks take too long to run.
 
-It runs no consumer kernel or GPU.
+It runs on no GPU.

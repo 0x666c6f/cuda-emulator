@@ -9,7 +9,7 @@ has no decision yet, and prints what its reviewer would sign."""
 import argparse, base64, datetime, hashlib, itertools, json, re, subprocess, sys
 from pathlib import Path
 
-SCHEMA, RUN, DECISION = ('sparkplug-cuda-emulator-' + s for s in ('proof/2', 'run/1', 'decision/2'))
+SCHEMA, RUN, DECISION = ('cuda-emulator-' + s for s in ('proof/2', 'run/1', 'decision/2'))
 STATES = ('planned', 'held', 'failed', 'cpu_match', 'device_match', 'complete')
 TRACE, CPU, DEVICE, CPU_ROUTE, CUDA_ROUTE, COVERAGE = LABELS = (
     'SOURCE_TRACE', 'HOST_EMULATOR_PASS', 'DEVICE_GOLDEN_MATCH', 'ORDINARY_CPU_ROUTE_PASS', 'ORDINARY_CUDA_ROUTE_PASS', 'PRODUCTION_COVERAGE')

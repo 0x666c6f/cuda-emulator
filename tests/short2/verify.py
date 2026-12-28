@@ -6,8 +6,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 CORE = HERE.parents[1] / 'emu'
-ON = '-DSPARKPLUG_EMU_SHORT2'
-OTHER = '-DSPARKPLUG_EMU_MAKE_UINT4'
+ON = '-DCUDA_EMU_SHORT2'
+OTHER = '-DCUDA_EMU_MAKE_UINT4'
 
 
 def verify(tmp):

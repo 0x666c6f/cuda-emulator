@@ -1,5 +1,5 @@
-#ifndef SPARKPLUG_EMU_MMA_EXACT_H
-#define SPARKPLUG_EMU_MMA_EXACT_H
+#ifndef CUDA_EMU_MMA_EXACT_H
+#define CUDA_EMU_MMA_EXACT_H
 
 #include "cuda_emu.h"
 

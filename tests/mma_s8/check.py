@@ -1,6 +1,5 @@
 """Dense integer oracle and independent scatter into PTX register fragments."""
 import argparse
-import hashlib
 from pathlib import Path
 import random
 import resource
@@ -11,7 +10,6 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-PIN = 'daa208b9142bcdd594e85aae89a371ba24d63e94'
 MASK = 2**32 - 1
 HI, LO = 2**31 - 1, -2**31
 
@@ -21,34 +19,17 @@ def require(ok, text):
         raise SystemExit(text)
 
 
-def snippets(repo, tmp):
-    def source(name, sha):
-        data = subprocess.check_output(['git', '--no-replace-objects', '-C', repo, 'show',
-                                        f'{PIN}:crates/sparkplug-cuda/kernels/{name}'])
-        require(hashlib.sha256(data).hexdigest() == sha, f'wrong {name}')
-        return data.splitlines(keepends=True)
-    lin = source('k03_linear.cuh', 'b3883b421774d56895ffa6b07f4bae4e98afae70841450fc930a4cc00bf009ef')
-    bat = source('k03_batch.cu', '2f9f5f246f4ab7199482deaafdde73b78de466f807af6cd4b61f7ededa10ebf1')
-    (tmp / 'constants.inc').write_bytes(b''.join(lin[208:210] + bat[62:63]))
-    (tmp / 'calls.inc').write_bytes(b''.join(bat[210:216] + bat[222:224]))
-
-
-def vectors(batch):
+def vectors():
     rng = random.Random(183)
     data, expected = bytearray(), []
 
-    def tile(a, b, c, zero=None):
+    def tile(a, b, c):
         # Scatter by matrix coordinates, independently of the C++ lane loop.
         words = [[0] * 10 for _ in range(32)]
         for r in range(16):
             for k in range(32):
                 w = words[4 * (r % 8) + (k % 16) // 4]
-                if batch:  # raw INT4 nibbles and row zero points before u4_codes_lo/hi
-                    slot = (k % 4) // 2 * 4 + (r // 8) * 2 + k % 2
-                    w[k // 16] |= a[r][k] << (4 * slot)
-                    w[2 + r // 8] = zero[r]
-                else:
-                    w[2 * (k // 16) + r // 8] |= (a[r][k] & 255) << (8 * (k % 4))
+                w[2 * (k // 16) + r // 8] |= (a[r][k] & 255) << (8 * (k % 4))
         for k in range(32):
             for j in range(8):
                 w = words[4 * j + (k % 16) // 4]
@@ -57,11 +38,8 @@ def vectors(batch):
         for r in range(16):
             for j in range(8):
                 lane, reg = 4 * (r % 8) + j // 2, 2 * (r // 8) + j % 2
-                if batch:
-                    value = 0x4b400000 + sum((a[r][k] - zero[r]) * (b[k][j] - 8) for k in range(32))
-                else:
-                    words[lane][6 + reg] = c[r][j] & MASK
-                    value = c[r][j] + sum(a[r][k] * b[k][j] for k in range(32))
+                words[lane][6 + reg] = c[r][j] & MASK
+                value = c[r][j] + sum(a[r][k] * b[k][j] for k in range(32))
                 out[4 * lane + reg] = value & MASK
         expected.extend(out)
         for w in words:
@@ -70,25 +48,20 @@ def vectors(batch):
     def matrix(h, w, f):
         return [[f(i, j) for j in range(w)] for i in range(h)]
 
-    if batch:
-        for i in range(16):
-            tile(matrix(16, 32, lambda *_: rng.randrange(16)), matrix(32, 8, lambda k, j: ((k * 8 + j + 37 * i) % 256) - 128),
-                 None, [(r + i) % 16 for r in range(16)])
-    else:
-        for sign, start in [(-128, HI), (127, LO)]:
-            tile([[-128] * 32] * 16, [[sign] * 8] * 32, [[start] * 8] * 16)
-        for p in range(32):
-            tile(matrix(16, 32, lambda r, k: r + 1 if k == p else 0),
-                 matrix(32, 8, lambda k, j: j - 8 if k == p else 0),
-                 matrix(16, 8, lambda r, j: 1000 + r * 8 + j))
-        for x in range(-128, 128, 16):
-            for y in range(-128, 128, 8):
-                tile(matrix(16, 32, lambda r, k: x + r if k == 0 else 0),
-                     matrix(32, 8, lambda k, j: y + j if k == 0 else 0), [[0] * 8] * 16)
-        for _ in range(12):
-            def s8(*_):
-                return rng.randrange(-128, 128)
-            tile(matrix(16, 32, s8), matrix(32, 8, s8), matrix(16, 8, lambda *_: rng.randint(LO, HI)))
+    for sign, start in [(-128, HI), (127, LO)]:
+        tile([[-128] * 32] * 16, [[sign] * 8] * 32, [[start] * 8] * 16)
+    for p in range(32):
+        tile(matrix(16, 32, lambda r, k: r + 1 if k == p else 0),
+             matrix(32, 8, lambda k, j: j - 8 if k == p else 0),
+             matrix(16, 8, lambda r, j: 1000 + r * 8 + j))
+    for x in range(-128, 128, 16):
+        for y in range(-128, 128, 8):
+            tile(matrix(16, 32, lambda r, k: x + r if k == 0 else 0),
+                 matrix(32, 8, lambda k, j: y + j if k == 0 else 0), [[0] * 8] * 16)
+    for _ in range(12):
+        def s8(*_):
+            return rng.randrange(-128, 128)
+        tile(matrix(16, 32, s8), matrix(32, 8, s8), matrix(16, 8, lambda *_: rng.randint(LO, HI)))
     return struct.pack('=I', len(expected) // 128) + data, expected
 
 
@@ -145,7 +118,6 @@ def mutations(build, inc, tmp, tape, expected):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--sparkplug', type=Path)
     parser.add_argument('--package', type=Path)
     parser.add_argument('--sanitize', action='store_true')
     parser.add_argument('--mutate', action='store_true')
@@ -153,16 +125,13 @@ def main():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
-        inc = args.package / 'include/sparkplug-cuda-emulator' if args.package else ROOT / 'emu'
+        inc = args.package / 'include/cuda-emulator' if args.package else ROOT / 'emu'
         flags = ['g++', '-std=c++17', '-O3', '-ffp-contract=off', '-fno-strict-aliasing',
                  '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-I', tmp, '-I', inc, '-I', inc / 'include']
         if args.sanitize:
             flags += ['-O1', '-fsanitize=undefined', '-fno-sanitize-recover=all']
-        if args.sparkplug:
-            snippets(args.sparkplug, tmp)
-            flags.append('-DK03_SOURCE')
         if args.package:
-            objects = list(args.package.glob('lib*/libsparkplug_cuda_sim.a'))
+            objects = list(args.package.glob('lib*/libcuda_emulator_sim.a'))
             require(len(objects) == 1, 'expected one installed library')
         else:
             objects = [tmp / 'api.o', tmp / 'cuda_emu.o']
@@ -175,7 +144,7 @@ def main():
             return exe
 
         binary = build()
-        dot = vectors(False)
+        dot = vectors()
         compare(binary, 'dot', *dot)
         refusals(binary)
         paired = list(dot[1])
@@ -183,8 +152,6 @@ def main():
             lo, hi = struct.unpack_from('=2I', dot[0], 4 + (i // 4 * 10 + 6 + i % 4) * 4)
             paired[i + 1] = (paired[i + 1] + lo - hi) & MASK
         compare(binary, 'paired', dot[0], paired)
-        if args.sparkplug:
-            compare(binary, 'batch', *vectors(True))
         if args.mutate:
             mutations(build, inc, tmp, *dot)
 

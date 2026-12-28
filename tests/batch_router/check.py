@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE_ROWS, LANES, CTL, COUNT_AT = 32, 32, 512, 376
 GUARD = b"\xc7"
 
-# (rows, entry_rows) of the pinned Rust test, then active_routes of every entry. Source row r keeps r + 1 routes.
+# (rows, entry_rows) of each window, then active_routes of every entry. Source row r keeps r + 1 routes.
 WINDOWS = (
     (5, 0, (140,)),
     (6, 0, (39,)),
@@ -119,7 +119,7 @@ def check(data, phases):
     if at != len(data):
         raise ValueError("unexpected trailing data")
 
-    # The Rust test's own comparison, between launches and without the oracle.
+    # The launches compared with each other, and without the oracle.
     alone = [parts(one, 1) for one in got["alone"]]
     for (rows, entry_rows, _), data in zip(WINDOWS, got["windows"]):
         ids, weights, counts = parts(data, rows)

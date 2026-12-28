@@ -34,8 +34,8 @@ thread_local int p1::emu_rounding = 0; /* part of the API: the caller defines it
 #error "ptx_traps.h does not stop inline PTX"
 #endif
 
-static_assert(SPARKPLUG_CUDA_EMULATOR_API == 1, "a new API number needs its own list");
-static_assert(SPARKPLUG_CUDA_EMULATOR_ABI >= 1, "the ABI has a number");
+static_assert(CUDA_EMULATOR_API == 1, "a new API number needs its own list");
+static_assert(CUDA_EMULATOR_ABI >= 1, "the ABI has a number");
 
 /* the launch */
 HAS(emu::run_grid, void (*)(dim3, dim3, size_t, std::function<void()>));

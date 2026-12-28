@@ -1,17 +1,14 @@
-# Synthetic `columns::a_pass_with_y_off_a_16_byte_boundary_has_its_bits_too` fixture
+# An output 8 bytes off a 16-byte boundary
 
-Manual standalone CPU fixture modeled after
-`columns::a_pass_with_y_off_a_16_byte_boundary_has_its_bits_too` in Sparkplug's
-`crates/sparkplug-cuda/tests/columns.rs` (`eff3b1e192c37b7dc3b488ab34ab483c58a8927a`).
-It uses only this repository (`emu/api.h`, `emu/cuda_builtins.h`, `emu/cuda_fp16.h`,
-`emu/api.cpp`, `emu/cuda_emu.cpp`, and `tests/frozen_byte_compare.py`) and leaves
-all core, adapter, CMake, and consumer files unchanged.
+Manual standalone CPU fixture. A pass whose output `y` lies 8 bytes off a 16-byte boundary
+must have the bits of the ordinary path, and leave its work queues fit for the next pass.
+It uses only this repository (`emu/api.h`, `emu/cuda_builtins.h`, `emu/include/cuda_fp16.h`,
+`emu/api.cpp`, `emu/cuda_emu.cpp`, and `tests/frozen_byte_compare.py`).
 
 This fixture runs scaled test-local `[256, 32]` MXFP4 kernels (`12` experts,
 `top_k = 10`, `8` scale groups in W2, `2` tiles of `16` outputs per expert with
-near, uncrowded-far, and crowded tiles) on the CPU functional emulator. It does
-not execute Sparkplug's production `.cu` files, `CudaBackend`, or a GPU, and
-claims `0/190` production parity coverage.
+near, uncrowded-far, and crowded tiles) on the CPU functional emulator. Nothing
+runs on a GPU.
 
 ## Build and run
 

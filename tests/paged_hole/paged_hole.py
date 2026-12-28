@@ -4,7 +4,7 @@
   paged_hole.py [--falsify]
 
 Builds tests/paged_hole/paged_hole.cpp against emu/api.cpp and emu/cuda_emu.cpp alone in a
-temporary directory (no adapter, no external checkout, no CMake/core changes). Runs twice with
+temporary directory. Runs twice with
 distinct scratch/output fills (0xEE, 0x11) and distinct warp-scheduler seeds, compares all four
 cases with independently derived expected bytes pinned by literal SHA-256 digests via
 tests/frozen_byte_compare.py, and with --falsify verifies that 11 remap/clobber/suppression

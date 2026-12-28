@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify standalone emu::clz exactness, K11 coexistence/opt-in probes, wrong-result controls, and check_core."""
+"""Verify emu::clz exactness, coexistence and opt-in probes, wrong-result controls, and check_core."""
 
 import argparse
 import hashlib
@@ -14,23 +14,6 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-
-CONSUMER_COMMIT = "6221cc9f16ab75aa72327659076576cb4212065e"
-CONSUMER_TREE = "fafe9242f533bdb1f62bac7ccb16da64a8165bf6"
-
-PINS = {
-    "crates/sparkplug-cuda/kernels/k11_dsa.cu": {
-        "blob": "492e6ee1d4529df0efbade58bac68ad6f1c8ca76",
-        "sha256": "2fcc8e8fa2f8f276ef98c923613849ead1adb2d69bd64004c153315e89fb008a",
-    },
-    "crates/sparkplug-cuda/prototypes/hosttest/emu/k11_emu.cpp": {
-        "blob": "3e02429cb940ddee2e7583bac6affe7f04842c04",
-        "sha256": "2b892cd2bd77054e3b9fbc2a08a19a09a0e763db03550721623e9a451773bf9e",
-    },
-}
-
-K11_EMU_LINE23 = b"static inline uint32_t __clz(uint32_t v) { return v ? (uint32_t)__builtin_clz(v) : 32u; }\n"
-K11_VMAX_STEP = b"    if (live == 0u) continue;\n    const uint64_t vmax = vis0 + (31u - __clz(live));\n"
 
 VIS0_BASE = 0x0000000100010000
 NO_LIVE_SLOT = 0xFFFFFFFF
@@ -47,10 +30,6 @@ DECLARED_FAULTS = [
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def git_blob_sha1(data: bytes) -> str:
-    return hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data).hexdigest()
 
 
 def lane_mask(gid: int) -> int:
@@ -146,8 +125,8 @@ def expected_payload(fault_name=None) -> bytes:
 
 def verify_check_core(out: Path) -> str:
     pkg = out / "pkg_stage"
-    include = pkg / "include/sparkplug-cuda-emulator"
-    licenses = pkg / "share/licenses/sparkplug-cuda-emulator"
+    include = pkg / "include/cuda-emulator"
+    licenses = pkg / "share/licenses/cuda-emulator"
     licenses.mkdir(parents=True, exist_ok=True)
     for header in sorted((ROOT / "emu").rglob("*.h")):
         dest = include / header.relative_to(ROOT / "emu")
@@ -162,63 +141,14 @@ def verify_check_core(out: Path) -> str:
         text=True,
         check=False,
     )
-    if proc.returncode != 0 or proc.stdout.strip() != "the core stands alone and matches its sources" or proc.stderr:
+    if proc.returncode != 0 or proc.stdout.strip() != "the core stands alone and has the listed files" or proc.stderr:
         raise SystemExit(f"check_core failed (rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}")
     return proc.stdout.strip()
 
 
-def verify_and_extract_consumer(consumer: Path, out: Path) -> dict:
-    adapter_pin = (ROOT / "adapters/sparkplug/source.commit").read_text(encoding="ascii").strip()
-    if adapter_pin != CONSUMER_COMMIT:
-        raise SystemExit(f"adapter source.commit mismatch: {adapter_pin}")
-
-    revs = subprocess.check_output(
-        ["git", "--no-optional-locks", "-C", str(consumer), "rev-parse", "HEAD", "HEAD^{tree}"],
-        text=True,
-    ).splitlines()
-    if revs != [CONSUMER_COMMIT, CONSUMER_TREE]:
-        raise SystemExit(f"consumer git revision mismatch: {revs!r}")
-
-    loaded = {}
-    for rel, want in PINS.items():
-        raw = (consumer / rel).read_bytes()
-        got_sha256 = sha256_bytes(raw)
-        got_blob = git_blob_sha1(raw)
-        if got_sha256 != want["sha256"] or got_blob != want["blob"]:
-            raise SystemExit(f"pin mismatch for {rel}: sha256={got_sha256} blob={got_blob}")
-        loaded[rel] = raw
-
-    emu_lines = loaded["crates/sparkplug-cuda/prototypes/hosttest/emu/k11_emu.cpp"].splitlines(keepends=True)
-    if len(emu_lines) < 23 or emu_lines[22] != K11_EMU_LINE23:
-        raise SystemExit("k11_emu.cpp line 23 did not match pinned local __clz signature")
-
-    dsa_lines = loaded["crates/sparkplug-cuda/kernels/k11_dsa.cu"].splitlines(keepends=True)
-    clz_line_numbers = [idx + 1 for idx, line in enumerate(dsa_lines) if b"__clz" in line]
-    if clz_line_numbers != [486, 747]:
-        raise SystemExit(f"unexpected __clz sites in k11_dsa.cu: {clz_line_numbers}")
-    step_scan = b"".join(dsa_lines[484:486])
-    step_tile = b"".join(dsa_lines[745:747])
-    if step_scan != K11_VMAX_STEP or step_tile != K11_VMAX_STEP:
-        raise SystemExit("k11_dsa.cu live-mask vmax lines did not match expected K11 snippet")
-
-    line23_inc = out / "k11_emu_line23.inc"
-    vmax_inc = out / "k11_vmax_step.inc"
-    line23_inc.write_bytes(K11_EMU_LINE23)
-    vmax_inc.write_bytes(K11_VMAX_STEP)
-    return {
-        "consumer": str(consumer),
-        "head": CONSUMER_COMMIT,
-        "tree": CONSUMER_TREE,
-        "k11_emu_line23_sha256": sha256_bytes(K11_EMU_LINE23),
-        "k11_vmax_step_sha256": sha256_bytes(K11_VMAX_STEP),
-        "clz_sites": clz_line_numbers,
-    }
-
-
-def run_suite(consumer: Path, out: Path) -> dict:
+def run_suite(out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     core_msg = verify_check_core(out)
-    pin_info = verify_and_extract_consumer(consumer, out)
 
     clean_expected = expected_payload(None)
     fault_expected = {}
@@ -247,7 +177,6 @@ def run_suite(consumer: Path, out: Path) -> dict:
         "-ffp-contract=off",
         f"-I{ROOT / 'emu'}",
         f"-I{ROOT / 'emu/include'}",
-        f"-I{out}",
         str(ROOT / "emu/api.cpp"),
         str(ROOT / "emu/cuda_emu.cpp"),
         str(HERE / "check.cpp"),
@@ -303,20 +232,8 @@ def run_suite(consumer: Path, out: Path) -> dict:
             }
         )
 
-    # Confirm read-only consumer stayed untouched.
-    revs_after = subprocess.check_output(
-        ["git", "--no-optional-locks", "-C", str(consumer), "rev-parse", "HEAD", "HEAD^{tree}"],
-        text=True,
-    ).splitlines()
-    if revs_after != [CONSUMER_COMMIT, CONSUMER_TREE]:
-        raise SystemExit("consumer revision changed during check")
-    for rel, want in PINS.items():
-        if sha256_bytes((consumer / rel).read_bytes()) != want["sha256"]:
-            raise SystemExit(f"consumer file modified: {rel}")
-
     summary = {
         "check_core": core_msg,
-        "consumer_pins": pin_info,
         "binary_sha256": sha256_bytes(binary.read_bytes()),
         "clean_stdout": clean_run.stdout.strip(),
         "clean_payload_bytes": PAYLOAD_BYTES,
@@ -326,7 +243,6 @@ def run_suite(consumer: Path, out: Path) -> dict:
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
     print(f"check_core: {core_msg}")
-    print(f"consumer pin: {CONSUMER_COMMIT} (k11_dsa.cu lines 486,747; k11_emu.cpp line 23)")
     print(clean_run.stdout.strip())
     print(f"clean_payload_sha256={summary['clean_payload_sha256']}")
     for item in fault_results:
@@ -337,21 +253,14 @@ def run_suite(consumer: Path, out: Path) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--consumer",
-        type=Path,
-        default=ROOT.parent.parent / "import_origin" / "consumer",
-        help="Read-only Sparkplug checkout pinned at 6221cc9f16ab75aa72327659076576cb4212065e",
-    )
     parser.add_argument("--out", type=Path, help="Optional output directory to retain build and evidence files")
     args = parser.parse_args()
 
-    consumer = args.consumer.resolve()
     if args.out is not None:
-        run_suite(consumer, args.out.resolve())
+        run_suite(args.out.resolve())
     else:
         with tempfile.TemporaryDirectory(prefix="clz-core-") as tmp:
-            run_suite(consumer, Path(tmp))
+            run_suite(Path(tmp))
     return 0
 
 

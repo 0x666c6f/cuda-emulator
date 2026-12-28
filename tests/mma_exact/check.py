@@ -205,8 +205,8 @@ if __name__ == '__main__':
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(temp) / 'warp'
-        inc = args.package / 'include/sparkplug-cuda-emulator' if args.package else ROOT / 'emu'
-        sources = (list(args.package.glob('lib*/libsparkplug_cuda_sim.a')) if args.package
+        inc = args.package / 'include/cuda-emulator' if args.package else ROOT / 'emu'
+        sources = (list(args.package.glob('lib*/libcuda_emulator_sim.a')) if args.package
                    else [inc / 'cuda_emu.cpp', inc / 'api.cpp'])
         require(len(sources) == (1 if args.package else 2), 'missing or ambiguous library')
         subprocess.run(['g++', '-std=c++17', '-O0' if args.debug else '-O3', '-ffp-contract=off',

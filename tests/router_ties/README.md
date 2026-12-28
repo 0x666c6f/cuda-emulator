@@ -1,10 +1,6 @@
 # Single-row router tie order
 
-CPU fixture (CTest `router_ties`) for the unpruned case 2 ID assertion in
-`router::single_row_gate_matches_the_bf16_gemm`. The reference is
-`crates/sparkplug-cuda/tests/router.rs` at Sparkplug
-`eff3b1e192c37b7dc3b488ab34ab483c58a8927a`, blob
-`ee098793f76204ddd06b47589f47e7d3eb1696f1`, lines 15–17, 94, 114–123 and 151–153.
+CPU fixture (CTest `router_ties`) for the order of equal scores in a top-ten selection.
 
 Fourteen experts share the highest score among 512. The ten smallest tied
 IDs win. The frozen 40 bytes below encode `TIED[..10]` as little-endian u32s.
@@ -27,10 +23,8 @@ many experts precede each one. Both orders run with ID fills 0x5a and 0xa5.
 Each run checks the input, 32 guard bytes on each side of both buffers and
 all ten IDs. The emulator checks its own shared-memory guard.
 
-This isolates ordering and the top-ten cutoff. It skips BF16 arithmetic,
-GEMM, bias and logit calculations, shifted inputs, padded rows, weights,
-Groups, pruning and other cases. It runs no consumer kernel or GPU and
-establishes no device parity.
+This isolates ordering and the top-ten cutoff. It has no logit calculation,
+weights or pruning. It runs on no GPU and establishes no device parity.
 
 Run from the repository root on Linux with GNU C++17.
 
