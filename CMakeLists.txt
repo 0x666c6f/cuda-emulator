@@ -289,6 +289,13 @@ if(BUILD_TESTING)
     add_abort_test(dsub_rn_${mode} "dsub_rn has no exact NaN encoding" dsub_rn)
   endforeach()
 
+  add_executable(sqrt_bf16_rn tests/sqrt_bf16_rn/check.cpp)
+  target_link_libraries(sqrt_bf16_rn PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME sqrt_bf16_rn_values COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/sqrt_bf16_rn/vectors.py" "$<TARGET_FILE:sqrt_bf16_rn>")
+  add_executable(sqrt_bf16_probe tests/sqrt_bf16_rn/probe.cpp)
+  target_link_libraries(sqrt_bf16_probe PRIVATE cuda_emulator::cuda_emulator)
+
   add_executable(tensor_inputs tests/tensor_inputs/check.cpp)
   target_link_libraries(tensor_inputs PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME tensor_input_values COMMAND tensor_inputs values)

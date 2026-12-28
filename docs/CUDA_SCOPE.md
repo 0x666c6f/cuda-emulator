@@ -292,6 +292,20 @@ conversion and a bounds-checked 16-byte load from a caller-supplied allocation.
 [Its tests](../tests/tensor_inputs/README.md) list the mappings and
 limits. These helpers are outside API 1 and do not redirect inline PTX.
 
+## Square root and narrowing to BF16
+
+Include `sqrt_bf16_rn.h` explicitly. These internal operations keep subnormals and round to nearest, ties to even.
+`__fsqrt_rn` takes binary32, keeps signed zeros and positive infinity, and returns a quiet NaN for negative nonzero
+inputs. The square root uses integer squares and exact midpoint comparisons. `emu::bf16_rn` returns the BF16 bits
+in a 16-bit word. `emu::bf16x2_rn(high, low)` places the first operand in bits 31 through 16 and the second in
+bits 15 through 0. Overflow rounds to signed infinity. The local canonical NaN words are 0x7fffffff and 0x7fff.
+No device NaN sign or payload is promised.
+
+These helpers do not implement approximate, directed, saturating, stochastic or flush-to-zero variants, exception
+flags, a CUDA BF16 class or automatic translation of PTX. API 1 and ABI 2 are unchanged.
+The `sqrt_bf16_rn_values` test uses exact integer distances on a grid with step 2^-149. The separate optional
+`sqrt_bf16_probe` target reads one 63,520-byte little-endian fixture on stdin and writes 40,224 bytes on stdout.
+
 ## Limits of a result
 
 The emulator does not model time, caches, occupancy or the memory order of a device. Equal bytes here show what the
