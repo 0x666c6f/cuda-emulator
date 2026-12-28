@@ -29,9 +29,9 @@ gone. All other names in the headers are internal: they can change without a new
 | Part | Supported | Limits |
 |---|---|---|
 | Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, with y and z 1. At most 101,376 bytes of shared memory. |
-| Blocks | One after the other | Blocks never overlap in time, so a kernel whose blocks wait for each other is not supported. |
+| Blocks | One after the other by default; opt-in `CUDA_EMU_ACTIVE_BLOCKS=N` (`1..64`) or `emu::set_active_blocks(N)` runs up to `N` blocks in turns with a deterministic seed (`CUDA_EMU_BLOCK_SWITCH_SEED` or `emu::B.rng`) | Dynamic shared memory (`shared_region`) and registered `emu::shared_static(base, bytes)` arrays are saved/restored per active slot. Unregistered `PT_TLS` static `__shared__` is rejected under `cuda_emulator::races` when `N > 1`. |
 | Threads | Fibers on one host thread. The warp order between barriers is drawn anew each time. | A wrong order can be found, but one run does not show that there is no race. For shared memory see the [race check](#opt-in-race-check-for-shared-memory). |
-| Barriers | `__syncthreads`, `__syncwarp` | `__syncthreads()` stops when called outside a running lane, including from the host or a warp callback. Stops if only some of the threads reach it, or if threads of a block wait at different `__syncthreads`. Each one in the source counts as another barrier, also where a device would let them match. Different rounds of a loop at the same one are not told apart, nor are two `__syncwarp`. |
+| Barriers | `__syncthreads`, `__syncwarp` | `__syncthreads()` stops when called outside a running lane, including from the host or a warp callback, if only some threads reach it, or if threads of a block wait at different sites or arrival counts. `__syncwarp()` checks that all 32 lanes reach the same call site. Opt-in `emu::block_sync_round` / `emu::block_sync_or_round` / `emu::warp_sync(..., round, 1)` also verify explicit loop round tags; plain C++ `__syncthreads()` cannot inspect an enclosing loop variable automatically. |
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Copy alignment and shared bounds are checked. Bounds of global memory are not. |
@@ -167,10 +167,10 @@ there is a race does not depend on the seed. Which pair of accesses is named fir
 
 | Checked | Not checked |
 |---|---|
-| Loads, stores and copies in the launch's dynamic shared memory | Global memory, and `__shared__` arrays with a size of their own |
+| Loads, stores and copies in the launch's dynamic shared memory and static `__shared__` arrays (tracked automatically in main-executable `PT_TLS` when constant-initialized and sequential, or via `emu::shared_static(base, bytes)` in both sequential and interleaved modes) | Global memory; dynamically initialized `thread_local` guards; unregistered `PT_TLS` under interleaved blocks (stops instead of running unchecked) |
 | `memcpy`, `memmove` and `memset`, also of a fixed size | Other library functions, such as `memcmp`. `__builtin_memcpy` and its like by that name, inline assembly, and functions marked `no_sanitize` |
 | The rows of `emu::ldmatrix_x4`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
-| `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | A load by another thread between the two. It finds the pattern, as without the check |
+| `cp.async`, as a store where it is issued, a store where the thread waits for it, and an in-flight range rejecting another thread's overlapping read, write, atomic or `ldmatrix` between the two (even across barriers) | A read by the issuing thread itself before `wait_group` |
 | The unsigned atomics above, which do not race among themselves | Fences and other atomics: a file with one does not link |
 
 Accesses that the host compiler removes are not seen, nor are paths that the run does not take. So a run without a stop is no

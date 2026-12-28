@@ -27,4 +27,4 @@ A release has source only. A library is built with the compiler of its caller.
 |---|---|
 | 0.1.0 | The core as it is, the CMake package, the API and ABI numbers, the CPU workflow |
 | 0.2.0, ABI 2 | Threads of a block that wait at different barriers stop the process. [`__fdiv_rn`](INTEGRATION_FDIV_RN.md) divides two FP32 values and rounds to nearest, with ties to even. |
-| 0.3.0, ABI 3 | `__shfl_sync`, `atomicAdd`, `make_uint4`, and blocks that take turns, each with tests that must fail |
+| 0.3.0, ABI 3 | `__shfl_sync`, `atomicAdd`, `make_uint4`, static `__shared__` and in-flight `cp.async` race checks, barrier round and `__syncwarp` site checks, and opt-in interleaved blocks (`CUDA_EMU_ACTIVE_BLOCKS`), each with tests that must fail |

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(checked_consumer LANGUAGES CXX)
 
 # One program with the installed emulator, one with the installed race check, and one with it where -flto comes last for a file.
-find_package(cuda_emulator 0.2 CONFIG REQUIRED)
+find_package(cuda_emulator 0.3 CONFIG REQUIRED)
 add_executable(plain main.cpp other.cpp)
 target_link_libraries(plain PRIVATE cuda_emulator::cuda_emulator)
 add_executable(checked main.cpp other.cpp)

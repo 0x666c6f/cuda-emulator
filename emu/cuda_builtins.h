@@ -16,25 +16,23 @@
     emu::block_sync(&here);    \
   }())
 #ifdef CUDA_EMU_ENABLE_SYNCTHREADS_OR
-// One site per expansion, one block at a time per host thread. Only the last
-// arrival publishes. It cannot publish again until every fiber read this vote.
+// Vote state lives in the emulator library so it stays isolated per block and outside checked TLS.
 #define __syncthreads_or(predicate)                                        \
   ([](int p) -> int {                                                      \
-    static thread_local uint32_t arrived = 0;                              \
-    static thread_local int pending = 0, result = 0;                       \
-    if (!emu::B.cur || emu::B.cur->state != emu::RUN)                      \
-      emu::stop("__syncthreads_or outside a running block");               \
-    pending |= (p != 0);                                                   \
-    if (++arrived == blockDim.x) {                                         \
-      result = pending;                                                    \
-      pending = 0;                                                         \
-      arrived = 0;                                                         \
-    }                                                                      \
-    emu::block_sync(&result);                                              \
-    return result;                                                         \
+    static char here;                                                      \
+    return emu::block_sync_or(&here, p);                                   \
   }((predicate)))
 #endif
-#define __syncwarp() ((void)emu::warp_op(emu::sync_warp, nullptr, 0))
+namespace emu {
+inline void syncthreads_round_impl(const void* site, uint64_t round) { block_sync_round(site, round); }
+inline int syncthreads_or_round_impl(const void* site, int p, uint64_t round) { return block_sync_or_round(site, p, round); }
+inline void syncwarp_round_impl(const void* site, uint64_t round) { warp_sync(site, round, 1); }
+}  // namespace emu
+#define __syncwarp()        \
+  ([] {                     \
+    static char here;       \
+    emu::warp_sync(&here);  \
+  }())
 #define __shfl_xor_sync(mask, v, o) emu::shuffle<0>((mask), (v), (uint32_t)(o))
 #define __shfl_up_sync(mask, v, o) emu::shuffle<1>((mask), (v), (uint32_t)(o))
 static inline uint32_t __ballot_sync(uint32_t mask, bool p) {

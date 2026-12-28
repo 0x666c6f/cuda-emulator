@@ -123,6 +123,8 @@ struct Fiber {
   std::vector<Copy> copies;
   uint32_t group = 0; /* cp.async groups committed so far */
   const void* barrier = nullptr; /* the block barrier it waits at: one address for each in the source */
+  uint64_t barrier_round = 0;
+  uint32_t barrier_has_round = 0;
 };
 
 struct Block {
@@ -146,16 +148,36 @@ extern thread_local Block B;
 
 /* Where `extern __shared__` arrays of the kernel file live. */
 void shared_region(void* base, size_t capacity);
+/* Opt-in registration for static `__shared__` arrays (outside API 1). Registered regions are tracked by
+ * cuda_emulator::races and isolated per active block when blocks interleave. */
+void shared_static(void* base, size_t bytes);
+void shared_static_clear();
+size_t static_shared_count();
+bool static_shared_at(size_t i, void** base, size_t* bytes);
+bool is_internal_tls_byte(uintptr_t addr);
+void set_active_blocks(uint32_t count);
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
 /* Grids this thread has started: every launch, by whatever name the source calls it, ends in run_grid. Who keeps a log by
  * wrapping the names of launches compares its length with this one, and sees a name that was not wrapped. */
 uint64_t launch_count();
 void yield(State s);
+inline void block_yield() {
+  if (!B.cur || B.cur->state != RUN) stop("block_yield outside a running fiber");
+  yield(RUN);
+}
+void block_sync_arrive(const void* barrier, uint64_t round, uint32_t has_round);
 inline void block_sync(const void* barrier) {
   if (!B.cur || B.cur->state != RUN) stop("__syncthreads outside a running block");
-  B.cur->barrier = barrier;
+  block_sync_arrive(barrier, 0, 0);
   yield(BLOCK);
 }
+inline void block_sync_round(const void* barrier, uint64_t round) {
+  if (!B.cur || B.cur->state != RUN) stop("__syncthreads outside a running block");
+  block_sync_arrive(barrier, round, 1);
+  yield(BLOCK);
+}
+int block_sync_or(const void* barrier, int predicate);
+int block_sync_or_round(const void* barrier, int predicate, uint64_t round);
 
 /* p … p + n lies in the launch's shared memory, at a multiple of `align`. */
 inline void check_shared(const void* p, size_t n, size_t align, const char* what) {
@@ -208,12 +230,15 @@ void races_arrived();
 #endif
 /* A store by the running thread. Null in a program without the check. */
 __attribute__((weak)) void races_store(const void* p, size_t n);
+__attribute__((weak)) void races_async_issue(const void* p, size_t n, uint32_t group);
+__attribute__((weak)) void races_async_wait(const void* p, uint32_t group);
 
 inline void copy_async(void* dst, const void* src, uint32_t bytes) {
   check_shared(dst, bytes, bytes, "cp.async: the destination is outside shared memory or not aligned");
   if ((uintptr_t)src & (bytes - 1)) stop("cp.async: the source is not aligned");
   if (races_store) races_store(dst, bytes);
   memset(dst, 0xA5, bytes);
+  if (races_async_issue) races_async_issue(dst, bytes, B.cur->group);
   B.cur->copies.push_back({dst, src, bytes, B.cur->group});
 }
 inline void copies_commit() { B.cur->group++; }
@@ -223,6 +248,7 @@ inline void copies_wait() {
   size_t keep = 0;
   for (const Copy& c : f->copies) {
     if (c.group + N < f->group) {
+      if (races_async_wait) races_async_wait(c.dst, c.group);
       if (races_store) races_store(c.dst, c.bytes);
       memcpy(c.dst, c.src, c.bytes);
     } else {
@@ -248,6 +274,15 @@ inline void ballot_warp(Lane* const l[32]) {
   for (uint32_t i = 0; i < 32; i++) l[i]->out[0] = m;
 }
 inline void sync_warp(Lane* const[32]) {}
+inline void warp_sync(const void* site, uint64_t round = 0, uint32_t has_round = 0) {
+  if (!B.cur || B.cur->state != RUN) stop("__syncwarp outside a running warp");
+  const uint64_t tag = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(site));
+  uint32_t in[5];
+  memcpy(in, &tag, 8);
+  memcpy(in + 2, &round, 8);
+  in[4] = has_round;
+  (void)warp_op(sync_warp, in, 5);
+}
 
 /* An up shuffle takes the low five bits of its offset, as shfl.sync.up does. An xor shuffle by more than 31 stops. */
 template <int KIND, class T>
