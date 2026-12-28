@@ -37,9 +37,12 @@ clock tests call the verified-rendezvous hook directly; additional tests exercis
 masks, nonparticipants, independent readers, and full→partial→full and partial→block→partial transitions. Every expected refusal
 runs in a child process and must terminate with `SIGABRT` and its diagnostic. All positive controls must exit zero with no diagnostic.
 
-A write by a lane to the source of its own `cp.async` stops before it happens, from the issue until a wait completes the copy. The
-message has the first byte, the overlap, the copy's group and the lane. Tested for one-byte writes and copies of 4, 8 and 16 bytes.
-Not looked for: such a write by another lane, unless it is a data race with the copy's read, which the emulator makes at the wait.
+A write by any lane of the block to the source of a `cp.async` stops before it happens, from the issue until a wait completes the
+copy. No barrier in between makes it legal. The message has the first byte, the overlap, the copy's group and the writer, and the
+copy's thread if that is another one. A write that runs before the issue, with no barrier between the two, is a data race with the
+copy. It is found at the next barrier or wait of the copying lane, after the write. `tests/async_barriers` has both, and
+`async_barriers_unissued_O*` links the same objects without the look before a barrier: it misses only writes that ran first.
+Not looked for: a source that is not registered or is in shared memory, and copies of a launch from another host thread.
 
 The instrumentation only sees accesses reported by the host compiler and explicitly instrumented operations. Unsupported library
 calls, uninstrumented translation units, host-optimized-away accesses, paths not exercised, device-only instructions, static shared

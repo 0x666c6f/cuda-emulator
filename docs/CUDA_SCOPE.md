@@ -187,7 +187,8 @@ overlapping masks. A relaxed atomic operation does not order other memory. Two s
 `addr2line -i -e PROGRAM CODE` gives the reported code locations' lines if the file was compiled with `-g`.
 
 The check adds no wait, changes no value and leaves the order of the lanes as it is. On the path that a run takes, whether
-there is a race does not depend on the seed. Which pair of accesses is named first can.
+there is a race does not depend on the seed. Which pair of accesses is named first can. So can the message for a store to
+the source of another lane's `cp.async`: it is the one for a copy in flight, or a data race once that lane has waited.
 
 | Checked | Not checked |
 |---|---|
@@ -195,7 +196,7 @@ there is a race does not depend on the seed. Which pair of accesses is named fir
 | `memcpy`, `memmove` and `memset`, also of a fixed size | Other library functions, such as `memcmp`. `__builtin_memcpy` and its like by that name, inline assembly, and functions marked `no_sanitize` |
 | The rows of `emu::ldmatrix_x4`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | A load by another thread between the two. It finds the pattern, as without the check |
-| A store by a lane to the source of its own `cp.async` before the wait, in registered global memory. It stops before the store | The same by another lane, if a barrier orders it before the wait |
+| A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
 | The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | Fences and other atomics: a file with one does not link; nonrelaxed atomics on checked memory are refused |
 
 Accesses that the host compiler removes are not seen, nor are paths that the run does not take. So a run without a stop is no
