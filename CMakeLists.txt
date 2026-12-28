@@ -120,6 +120,8 @@ if(BUILD_TESTING)
   add_executable(mma_int tests/mma_int/check.cpp)
   target_link_libraries(mma_int PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME mma_int_device COMMAND mma_int device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89.txt")
+  add_test(NAME mma_int_sat COMMAND mma_int sat "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89_sat.txt")
+  add_test(NAME mma_int_sparse COMMAND mma_int sparse "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89_sp_s8.txt")
   add_test(NAME mma_int_edges COMMAND mma_int edges)
 
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.

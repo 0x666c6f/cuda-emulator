@@ -34,6 +34,14 @@ MmaFn by_name(const std::string& tag) {
   if (tag == "u4u4") return emu::mma_int::u4u4;
   if (tag == "b1_xor") return emu::mma_int::bmma_xor;
   if (tag == "b1_and") return emu::mma_int::bmma_and;
+  if (tag == "s8s8_sat") return emu::mma_int::s8s8_sat;
+  if (tag == "u8s8_sat") return emu::mma_int::u8s8_sat;
+  if (tag == "s8u8_sat") return emu::mma_int::s8u8_sat;
+  if (tag == "u8u8_sat") return emu::mma_int::u8u8_sat;
+  if (tag == "s4s4_sat") return emu::mma_int::s4s4_sat;
+  if (tag == "u4s4_sat") return emu::mma_int::u4s4_sat;
+  if (tag == "s4u4_sat") return emu::mma_int::s4u4_sat;
+  if (tag == "u4u4_sat") return emu::mma_int::u4u4_sat;
   emu::stop("mma_int: unknown section in sm89.txt");
 }
 
@@ -47,7 +55,7 @@ std::vector<uint32_t> read_words(std::ifstream& in, const std::string& key, size
   return w;
 }
 
-void device(const char* path) {
+void device(const char* path, size_t want_sections) {
   std::ifstream in(path);
   if (!in) emu::stop("cannot open sm89.txt");
   size_t sections = 0;
@@ -74,7 +82,38 @@ void device(const char* path) {
     expect(diff == 0, tag + " mismatch vs sm_89");
     ++sections;
   }
-  expect(sections == 9, "expected 9 sections in sm89.txt");
+  expect(sections == want_sections, "unexpected section count");
+}
+
+void sparse(const char* path) {
+  std::ifstream in(path);
+  if (!in) emu::stop("cannot open sm89_sp.txt");
+  bool found = false;
+  for (std::string tag; std::getline(in, tag);) {
+    const auto a = read_words(in, "a", 128);
+    const auto b = read_words(in, "b", 128);
+    const auto e = read_words(in, "e", 32);
+    const auto c = read_words(in, "c", 128);
+    const auto want = read_words(in, "d", 128);
+    if (tag != "sp_s8_k64") continue;
+    found = true;
+    std::vector<uint32_t> got(128);
+    emu::run_grid(1, 32, 0, [&] {
+      const uint32_t l = threadIdx.x;
+      uint32_t x[4], y[4];
+      int v[4], d[4];
+      memcpy(x, &a[l * 4], 16);
+      memcpy(y, &b[l * 4], 16);
+      memcpy(v, &c[l * 4], 16);
+      emu::mma_int::sp_s8_k64(d, x, y, v, e[l]);
+      memcpy(&got[l * 4], d, 16);
+    });
+    int diff = 0;
+    for (size_t i = 0; i < 128; ++i) diff += (got[i] != want[i]);
+    printf("sp_s8_k64 %d/128 diff\n", diff);
+    expect(diff == 0, "sp_s8_k64 mismatch vs sm_89");
+  }
+  expect(found, "sp_s8_k64 missing");
 }
 
 void edges() {
@@ -147,9 +186,11 @@ int main(int argc, char** argv) {
   emu::require_build();
   emu::shared_region(shared, sizeof shared);
   const std::string mode = argc > 1 ? argv[1] : "";
-  if (mode == "device" && argc == 3) device(argv[2]);
+  if (mode == "device" && argc == 3) device(argv[2], 9);
+  else if (mode == "sat" && argc == 3) device(argv[2], 8);
+  else if (mode == "sparse" && argc == 3) sparse(argv[2]);
   else if (mode == "edges") edges();
   else if (mode == "mma_int_host") reject_host();
-  else return fprintf(stderr, "check device sm89.txt | edges | host\n"), 2;
+  else return fprintf(stderr, "check device sm89.txt | sat sm89_sat.txt | sparse sm89_sp.txt | edges | mma_int_host\n"), 2;
   return failures ? 1 : 0;
 }

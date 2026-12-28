@@ -228,9 +228,10 @@ to nearest. It is held to the words of a real GB10, and so is the block-scaled E
 
 Include [mma_int.h](../emu/mma_int.h) explicitly (outside API 1) for wrapping 32-bit integer and binary Tensor Core instructions verified against RTX 4060 Ti (`sm_89`) captures ([details](../tests/mma_int/README.md)):
 
-- `m16n8k32`: `emu::mma_int::{u8s8, s8u8, u8u8}`
-- `m16n8k64`: `emu::mma_int::{s4s4, u4s4, s4u4, u4u4}`
+- `m16n8k32`: `emu::mma_int::{u8s8, s8u8, u8u8}` and `.satfinite` `{s8s8_sat, u8s8_sat, s8u8_sat, u8u8_sat}` (`2 x K=16` on `sm_89`)
+- `m16n8k64`: `emu::mma_int::{s4s4, u4s4, s4u4, u4u4}` and `.satfinite` `{s4s4_sat, u4s4_sat, s4u4_sat, u4u4_sat}` (`2 x K=32` on `sm_89`)
 - `m16n8k256`: `emu::mma_int::{bmma_xor, bmma_and}`
+- 2:4 sparse (`psel=0x0`): `emu::mma_int::sp_s8_k64`
 
 ## Finite tensor reference
 
