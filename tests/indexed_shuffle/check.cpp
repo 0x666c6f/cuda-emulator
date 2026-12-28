@@ -4,7 +4,7 @@
 #include "cuda_builtins.h"
 
 namespace {
-constexpr unsigned kMaps = 3, kLanes = 64, kMapBytes = 4 * kLanes, kBytes = kMaps * kMapBytes;
+constexpr unsigned kMaps = 4, kLanes = 64, kMapBytes = 4 * kLanes, kBytes = kMaps * kMapBytes;
 
 // Map 2: a source within the warp for each lane, with repeats and both ends of the warp.
 constexpr uint8_t kArbitrary[kLanes] = {
@@ -40,10 +40,18 @@ constexpr uint32_t kExpected[kMaps][kLanes] = {
      0xe6a66626u, 0xf5b57535u, 0xe9a96929u, 0xf2b27232u, 0xf9b97939u, 0xe3a36323u, 0xe0a06020u, 0xebab6b2bu,
      0xfdbd7d3du, 0xf0b07030u, 0xffbf7f3fu, 0xe7a76727u, 0xf7b77737u, 0xe9a96929u, 0xe4a46424u, 0xecac6c2cu,
      0xfcbc7c3cu, 0xe1a16121u, 0xeeae6e2eu, 0xf3b37333u, 0xeaaa6a2au, 0xe5a56525u, 0xfaba7a3au, 0xffbf7f3fu},
+    {0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu,
+     0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu,
+     0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu,
+     0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu, 0xc0804000u, 0xdf9f5f1fu,
+     0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u,
+     0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u,
+     0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u,
+     0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u, 0xffbf7f3fu, 0xe0a06020u},
 };
 
 // The fault: all receivers take the source that lane 0 names, as the emulator's one-offset shuffles do.
-constexpr unsigned kFirst = 260, kWrong[kMaps] = {0, 248, 232};
+constexpr unsigned kFirst = 260, kWrong[kMaps] = {0, 248, 232, 128};
 constexpr uint8_t kFirstExpected = 0x1e, kFirstSeen = 0x1f;
 
 alignas(128) uint8_t region[4096];  // the guard only: the kernel has no shared memory
@@ -53,7 +61,8 @@ uint32_t source(unsigned map, uint32_t thread) {
   const uint32_t lane = thread % 32, warp = thread / 32;
   if (map == 0) return warp ? 26 : 5;
   if (map == 1) return warp ? (13 * lane + 7) % 32 : 31 - lane;
-  return kArbitrary[thread];
+  if (map == 2) return kArbitrary[thread];
+  return (lane + warp) % 2 ? 31 : 0;  // map 3: the ends of the warp in turn, in opposite order in warp 1
 }
 
 void uniform_warp(emu::Lane* const l[32]) {
@@ -79,8 +88,8 @@ bool check(uint64_t seed) {
   run(seed, false);
   for (unsigned i = 0; i < kBytes; ++i) {
     if (got[i] == expected[i]) continue;
-    fprintf(stderr, "seed %llu: map %u thread %u byte %u is 0x%02x, expected 0x%02x\n", name, i / kMapBytes,
-            i % kMapBytes / 4, i % 4, unsigned(got[i]), unsigned(expected[i]));
+    fprintf(stderr, "seed %llu: map %u thread %u little-endian byte %u is 0x%02x, expected 0x%02x\n", name,
+            i / kMapBytes, i % kMapBytes / 4, i % 4, unsigned(got[i]), unsigned(expected[i]));
     return false;
   }
   printf("seed %llu: %u bytes match\n", name, kBytes);
@@ -99,12 +108,12 @@ bool check(uint64_t seed) {
   }
   if (first != kFirst || expected[first] != kFirstExpected || got[first] != kFirstSeen ||
       memcmp(wrong, kWrong, sizeof wrong)) {
-    fprintf(stderr, "seed %llu: not the declared fault (byte %u; %u, %u, %u wrong)\n", name, first, wrong[0], wrong[1],
-            wrong[2]);
+    fprintf(stderr, "seed %llu: not the declared fault (byte %u; %u, %u, %u, %u wrong)\n", name, first, wrong[0],
+            wrong[1], wrong[2], wrong[3]);
     return false;
   }
-  printf("seed %llu: rejected the uniform source at byte %u (0x%02x -> 0x%02x); %u, %u, %u bytes wrong\n", name, first,
-         unsigned(expected[first]), unsigned(got[first]), wrong[0], wrong[1], wrong[2]);
+  printf("seed %llu: rejected the uniform source at byte %u (0x%02x -> 0x%02x); %u, %u, %u, %u bytes wrong\n", name,
+         first, unsigned(expected[first]), unsigned(got[first]), wrong[0], wrong[1], wrong[2], wrong[3]);
   return true;
 }
 }  // namespace
