@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <link.h>
 #include <unordered_map>
 
@@ -41,11 +42,40 @@ struct Byte {
   std::vector<Record> more;
 };
 constexpr size_t kPageBytes = 256;
-using Page = std::array<Byte, kPageBytes>;
+struct Page {
+  std::array<Byte, kPageBytes> bytes;
+  uint64_t block = 0, phase = 0; // the CTA of the first write in this launch, or 0, and the phase of the last one
+};
 struct GlobalRegion {
   uintptr_t base;
   size_t size;
   std::unordered_map<size_t, std::unique_ptr<Page>> pages;
+};
+
+/* Where the sources of the cp.async in flight are: bounds, and one bit for each 16-byte line, folded to 4096 bits. It may name more
+ * places and never fewer, so a store outside needs no look at the copies. */
+struct Sources {
+  static constexpr size_t kLines = 4096;
+  uintptr_t low = UINTPTR_MAX, high = 0; // first and last byte
+  std::bitset<kLines> lines;
+  static size_t bit(uintptr_t line) { return (line ^ line / kLines) % kLines; }
+  void clear() { *this = Sources{}; }
+  void add(const Copy& c) {
+    if (!c.bytes) return;
+    const uintptr_t first = (uintptr_t)c.src, last = first + std::min<uintptr_t>(c.bytes - 1u, UINTPTR_MAX - first);
+    low = std::min(low, first);
+    high = std::max(high, last);
+    if (last / 16u - first / 16u >= kLines) lines.set();
+    else for (uintptr_t i = first / 16u; i <= last / 16u; ++i) lines.set(bit(i));
+  }
+  bool may_have(uintptr_t first, size_t n) const { // the caller has checked that first + n does not overflow
+    const uintptr_t last = first + (n - 1u);
+    if (last < low || first > high) return false;
+    if (last / 16u - first / 16u >= 64u) return true; // a long store: look at the copies
+    for (uintptr_t i = first / 16u; i <= last / 16u; ++i)
+      if (lines.test(bit(i))) return true;
+    return false;
+  }
 };
 
 struct State {
@@ -54,12 +84,16 @@ struct State {
   // The lanes that issued a cp.async in this block, each once. One without a copy in flight leaves the list when it is next read.
   std::vector<const Fiber*> copying;
   std::vector<uint8_t> listed; // by thread: whether it is in `copying`
+  Sources sources; // of these copies, except perhaps the last one of `issuing`
+  const Fiber* issuing = nullptr; // races_store() runs just before emu::copy_async() queues the copy
+  bool waited = false; // a copy may have left a queue since `sources` was made
   // Full block/warp barriers have a compact exact representation (one local epoch per lane, plus its snapshots).
   // Allocate dense vector clocks only in a CTA phase that actually uses a partial mask.
   std::vector<uint64_t> local, block_clock, warp_clock, clocks, joined;
   bool dense = false;
   uint32_t threads = 0;
   uint64_t block = 0, checked = 0, global_checked = 0;
+  uint64_t phase = 0; // goes up at each block barrier
   bool in_check = false;
 };
 thread_local State S;
@@ -184,10 +218,25 @@ void each_copying(const See& see) {
   }
 }
 
+/* Whether a store may touch the source of a copy in flight. After a wait this goes through the lanes once, as a full look does, so
+ * `copying` keeps the order that decides which of several races a barrier reports. */
+bool may_be_source(const Access& n) {
+  if (S.waited) {
+    S.sources.clear();
+    each_copying([](const Fiber& f) { for (const Copy& c : f.copies) S.sources.add(c); });
+    S.waited = false;
+  } else if (S.issuing && !S.issuing->copies.empty()) {
+    S.sources.add(S.issuing->copies.back());
+  }
+  S.issuing = nullptr;
+  return S.sources.may_have(n.base, n.size);
+}
+
 /* A cp.async reads its source at any time until its lane waits for it. While it is in flight, no order that a barrier gives puts
  * a write behind that wait, whichever lane writes. So the write stops here, before it happens. The writer's own copies come
  * first. Of several, the lowest byte is reported, and then the lowest thread. */
 void check_sources(const Access& n, const GlobalRegion& r) {
+  if (!may_be_source(n)) return;
   const Copy* copy = nullptr;
   const Fiber* lane = nullptr;
   uintptr_t first = 0;
@@ -214,10 +263,14 @@ void check_sources(const Access& n, const GlobalRegion& r) {
   stop(text);
 }
 
-Byte& global_byte(GlobalRegion& r, size_t offset) {
+Page& global_page(GlobalRegion& r, size_t offset, bool write) {
   auto& page = r.pages[offset / kPageBytes];
   if (!page) page = std::make_unique<Page>();
-  return (*page)[offset % kPageBytes];
+  if (write) {
+    if (!page->block) page->block = S.block;
+    page->phase = S.phase;
+  }
+  return *page;
 }
 
 /* Before the clocks of these lanes join: a write that ran before a cp.async was issued, with no barrier between them, races with
@@ -239,14 +292,21 @@ void check_issued(uint32_t begin, uint32_t end, uint32_t mask) {
         // The wait stops a copy that is only partly in a region.
         if (source < r.base || source - r.base >= r.size || c.bytes > r.size - (source - r.base)) continue;
         const Access n{S.local[t], S.block, t, B.idx, COPY, false, 0, source, c.bytes};
-        for (size_t i = source - r.base, last = i + c.bytes; i < last; ++i) {
-          const auto page = r.pages.find(i / kPageBytes);
-          if (page == r.pages.end()) continue; // no access to it yet
-          const Byte& b = (*page->second)[i % kPageBytes];
-          const size_t region = size_t(&r - S.regions.data());
-          conflict("global", i, n, b.write, region);
-          conflict("global", i, n, b.first, region);
-          for (const Record& a : b.more) conflict("global", i, n, a, region);
+        const size_t region = size_t(&r - S.regions.data());
+        for (size_t i = source - r.base, last = i + c.bytes, end; i < last; i = end) {
+          end = i + std::min(last - i, kPageBytes - i % kPageBytes);
+          const auto found = r.pages.find(i / kPageBytes);
+          if (found == r.pages.end()) continue; // no access to it yet
+          const Page& page = *found->second;
+          if (!page.block || (page.block == S.block && page.phase != S.phase)) continue; // a block barrier orders all its writes
+          // Neighbours often have the same record, and one that was in order for this copy stays so.
+          const Access *write = nullptr, *first = nullptr;
+          for (; i < end; ++i) {
+            const Byte& b = page.bytes[i % kPageBytes];
+            if (b.write.get() != write) conflict("global", i, n, b.write, region), write = b.write.get();
+            if (b.first.get() != first) conflict("global", i, n, b.first, region), first = b.first.get();
+            for (const Record& a : b.more) conflict("global", i, n, a, region);
+          }
         }
       }
     }
@@ -285,7 +345,11 @@ void check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
   } else {
     if (writes(kind)) check_sources(*now, *global);
     const size_t first = from - global->base;
-    for (size_t i = 0; i < n; ++i) byte_access(global_byte(*global, first + i), "global", first + i, now, size_t(global - S.regions.data()));
+    Page* page = nullptr;
+    for (size_t i = first; i < first + n; ++i) {
+      if (!page || i % kPageBytes == 0) page = &global_page(*global, i, writes(kind));
+      byte_access(page->bytes[i % kPageBytes], "global", i, now, size_t(global - S.regions.data()));
+    }
   }
 }
 
@@ -316,15 +380,17 @@ void activate_dense() {
 
 // Join only the actual barrier participants; overlapping masks propagate happens-before transitively.
 void join(uint32_t begin, uint32_t end, uint32_t mask) {
-  std::fill(S.joined.begin(), S.joined.end(), 0);
+  uint64_t* const joined = S.joined.data(); // read once: a look at the thread-local S can cost a call
+  const uint32_t threads = S.threads;
+  std::fill_n(joined, threads, 0);
   const auto included = [&](uint32_t t) { return mask & (1u << (t - begin)); };
   for (uint32_t t = begin; t < end; ++t) {
     if (!included(t)) continue;
     const uint64_t* c = clock(t);
-    for (uint32_t j = 0; j < S.threads; ++j) S.joined[j] = std::max(S.joined[j], c[j]);
+    for (uint32_t j = 0; j < threads; ++j) joined[j] = std::max(joined[j], c[j]);
   }
   for (uint32_t t = begin; t < end; ++t) {
-    if (included(t)) std::copy(S.joined.begin(), S.joined.end(), clock(t));
+    if (included(t)) std::copy_n(joined, threads, clock(t));
   }
 }
 
@@ -365,6 +431,9 @@ void races_launch() {
   S.joined.resize(S.threads);
   S.copying.clear();
   S.listed.assign(S.threads, 0);
+  S.sources.clear();
+  S.issuing = nullptr;
+  S.waited = false;
   S.bytes.assign(B.sm_size, Byte{});
   for (auto& r : S.regions) {
     if (intersects(r.base, r.size, reinterpret_cast<uintptr_t>(B.sm), B.sm_cap))
@@ -378,6 +447,9 @@ void races_block_start() {
   ++S.block;
   S.dense = false;
   S.copying.clear(); // every lane of the block before waited for its copies
+  S.sources.clear();
+  S.issuing = nullptr;
+  S.waited = false;
   std::fill(S.listed.begin(), S.listed.end(), 0);
   std::fill(S.local.begin(), S.local.end(), 0);
   std::fill(S.block_clock.begin(), S.block_clock.end(), 0);
@@ -390,6 +462,7 @@ void races_block() {
   S.block_clock = S.local;
   S.warp_clock = S.local;
   S.dense = false;
+  ++S.phase;
 }
 void races_warp_mask(uint32_t warp, uint32_t mask) {
   if (warp >= S.threads / 32u || !mask) stop("invalid race check warp mask");
@@ -407,7 +480,12 @@ void races_warp(uint32_t warp) { races_warp_mask(warp, UINT32_MAX); }
 /* cp.async, where it is issued and where the thread waits. The compiler may write its 16 bytes without a call. */
 void races_store(const void* p, size_t n) {
   access(p, n, WRITE, __builtin_return_address(0));
-  if (!B.cur || B.cur->tid.x >= S.listed.size() || S.listed[B.cur->tid.x]) return;
+  if (!B.cur || B.cur->tid.x >= S.listed.size()) return;
+  if (S.issuing && !S.issuing->copies.empty()) S.sources.add(S.issuing->copies.back());
+  S.issuing = B.cur;
+  // A wait takes copies off the front of the queue and calls this first.
+  if (!B.cur->copies.empty() && B.cur->copies.front().dst == p) S.waited = true;
+  if (S.listed[B.cur->tid.x]) return;
   S.listed[B.cur->tid.x] = 1; // the copy itself follows in emu::copy_async
   S.copying.push_back(B.cur);
 }
