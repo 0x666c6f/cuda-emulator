@@ -23,6 +23,7 @@ STOPS = {
     "half": "a down shuffle over part of a warp",
     "width": "a down shuffle of another width than the warp",
     "far": "a down shuffle by more than 31 lanes",
+    "far33": "a down shuffle by more than 31 lanes",
     "negative": "a down shuffle by more than 31 lanes",
     "disagree": "a down shuffle's lanes disagree on the offset",
     "absent": "a warp instruction this lane does not take part in",
@@ -39,10 +40,11 @@ FAULTS = {
     "one lane too far": (RULE, "l[i + o < 31u ? i + o + 1u : i]->in[0]", ("int", 0, 0)),
     "converts the value": ("memcpy(in, &v, 4);\n  in[1] = o;\n  T r;\n  memcpy(&r, warp_op(shuffle_down_warp",
                            "in[0] = (uint32_t)(int64_t)v;\n  in[1] = o;\n  T r;\n  memcpy(&r, warp_op(shuffle_down_warp", ("float", 0, 0)),
-    "no mask check": ('if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp");', "(void)mask;", "part"),
-    "no width check": ('if (width != 32) stop("a down shuffle of another width than the warp");', "(void)width;", "width"),
-    "no offset check": ('if (o > 31u) stop("a down shuffle by more than 31 lanes");', "", "far"),
-    "no agreement check": ('if (o != l[0]->in[1]) stop("a down shuffle\'s lanes disagree on the offset");', "", "disagree"),
+    "no mask check": ('if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp");', "(void)mask;", {"half", "part"}),
+    "no width check": ('if (width != 32) stop("a down shuffle of another width than the warp");', "(void)width;", {"width"}),
+    "no offset check": ('if (o > 31u) stop("a down shuffle by more than 31 lanes");', "", {"far", "far33", "negative"}),
+    "only rejects endpoints": ('if (o > 31u) stop("a down shuffle by more than 31 lanes");', 'if (o == 32u || o == 0xffffffffu) stop("a down shuffle by more than 31 lanes");', {"far33"}),
+    "no agreement check": ('if (o != l[0]->in[1]) stop("a down shuffle\'s lanes disagree on the offset");', "", {"disagree"}),
 }
 
 
@@ -152,7 +154,7 @@ def verify(folder):
         ran = run(f"fault{i}", "values", SEEDS[0])
         found = first_wrong(want, ran.stdout) if ran.returncode == 0 else f"exit {ran.returncode}"
         lost = [mode for mode in STOPS if not stops(f"fault{i}", mode)]
-        right = (found == place and not lost) if isinstance(place, tuple) else (found is None and place in lost)
+        right = (found == place and not lost) if isinstance(place, tuple) else (found is None and set(lost) == place)
         report(right, f"fault '{name}': first wrong word {found}, refusals lost {lost}")
     print("DOWN SHUFFLE CHANGED" if wrong else f"DOWN SHUFFLE MATCHES; {len(STOPS)} refusals, {len(FAULTS)} faults noticed")
     return 1 if wrong else 0
