@@ -163,6 +163,27 @@ void byte_access(Byte& b, const char* space, size_t at, const Record& n, size_t 
   }
 }
 
+/* A cp.async reads its source at any time until its lane waits for it. The lane's own order does not help, so the write stops
+ * here, before it happens. Only the running lane's copies are looked at. Of several, the lowest byte is reported. */
+void check_sources(const Access& n, const GlobalRegion& r) {
+  const Copy* copy = nullptr;
+  uintptr_t first = 0;
+  for (const Copy& c : B.cur->copies) {
+    const uintptr_t source = (uintptr_t)c.src, at = std::max(source, n.base);
+    if (!intersects(source, c.bytes, n.base, n.size) || (copy && first <= at)) continue;
+    copy = &c;
+    first = at;
+  }
+  if (!copy) return;
+  const size_t overlap = std::min<size_t>(n.size - (first - n.base), copy->bytes - (first - (uintptr_t)copy->src));
+  char mine[48], text[384];
+  name(mine, n.kind, n);
+  snprintf(text, sizeof text, "this %s changes the source of a cp.async in flight, in global memory at byte %llu: %llu of its %u bytes, group %u; global registration %llu",
+           mine, (unsigned long long)(first - r.base), (unsigned long long)overlap, copy->bytes, copy->group,
+           (unsigned long long)(&r - S.regions.data()));
+  stop(text);
+}
+
 Byte& global_byte(GlobalRegion& r, size_t offset) {
   auto& page = r.pages[offset / kPageBytes];
   if (!page) page = std::make_unique<Page>();
@@ -199,6 +220,7 @@ void check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
     const size_t end = std::min<size_t>(from + n - sm, B.sm_size);
     for (size_t i = first; i < end; i++) byte_access(S.bytes[i], "shared", i, now);
   } else {
+    if (writes(kind)) check_sources(*now, *global);
     const size_t first = from - global->base;
     for (size_t i = 0; i < n; ++i) byte_access(global_byte(*global, first + i), "global", first + i, now, size_t(global - S.regions.data()));
   }

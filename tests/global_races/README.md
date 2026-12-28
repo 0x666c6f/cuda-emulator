@@ -37,6 +37,10 @@ clock tests call the verified-rendezvous hook directly; additional tests exercis
 masks, nonparticipants, independent readers, and full→partial→full and partial→block→partial transitions. Every expected refusal
 runs in a child process and must terminate with `SIGABRT` and its diagnostic. All positive controls must exit zero with no diagnostic.
 
+A write by a lane to the source of its own `cp.async` stops before it happens, from the issue until a wait completes the copy. The
+message has the first byte, the overlap, the copy's group and the lane. Tested for one-byte writes and copies of 4, 8 and 16 bytes.
+Not looked for: such a write by another lane, unless it is a data race with the copy's read, which the emulator makes at the wait.
+
 The instrumentation only sees accesses reported by the host compiler and explicitly instrumented operations. Unsupported library
 calls, uninstrumented translation units, host-optimized-away accesses, paths not exercised, device-only instructions, static shared
 arrays outside the dynamic region, real CUDA async execution and cross-kernel/stream concurrency are not fully modeled. Passing

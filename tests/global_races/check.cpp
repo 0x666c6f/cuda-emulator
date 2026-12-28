@@ -12,6 +12,7 @@
 #include "shared_races.h"
 
 namespace emu { void races_warp_mask(uint32_t, uint32_t); }
+extern "C" void notify_write1(void*) asm("__tsan_write1"); // the compiler's call before a store of one byte
 namespace {
 alignas(128) uint8_t shared_bytes[4096 + 64];
 alignas(128) uint32_t g[128], unregistered[128];
@@ -222,6 +223,56 @@ int main() {
   }));
   result(judge("registration from kernel rejected", "registration inside a kernel", [] {
     prepare(); emu::run_grid(1, 64, 64, [] { if (!T) emu::register_global_memory(unregistered, 4); });
+  }));
+  // A cp.async from bytes 16... of g. A write to its source before the wait is only announced, never made.
+  uint8_t* const bytes = (uint8_t*)g;
+  for (uint32_t width : {4u, 8u, 16u}) {
+    const uint32_t last = 15 + width;
+    char in_flight[256], race[64];
+    snprintf(in_flight, sizeof in_flight, " changes the source of a cp.async in flight, in global memory at byte %u: 1 of its %u bytes, "
+             "group 0; global registration 0 (block 0.0.0, thread 0, warp 0, lane 0)\n", last, width);
+    snprintf(race, sizeof race, "a data race in global memory at byte %u: ", last);
+    result(judge("write to the source of a copy in flight", in_flight, [&] {
+      prepare();
+      emu::run_grid(1, 64, 64, [&] {
+        if (T) return;
+        emu::copy_async(shared_bytes + 32, bytes + 16, width);
+        emu::copies_commit();
+        notify_write1(bytes + last);
+        _exit(10);
+      });
+    }));
+    for (uint32_t at : {15u, 16 + width, last}) result(judge("write beside the source, or after the wait", nullptr, [&] {
+      prepare();
+      emu::run_grid(1, 64, 64, [&] {
+        if (T) return;
+        emu::copy_async(shared_bytes + 32, bytes + 16, width);
+        emu::copies_commit();
+        if (at != last) bytes[at] = 0xe7;
+        emu::copies_wait<0>();
+        if (at == last) bytes[at] = 0xe7;
+      });
+      if (bytes[at] != 0xe7 || emu::global_accesses_checked() != 2) _exit(11); // the write, and the copy's read at the wait
+    }));
+    result(judge("writes by two lanes without a copy", race, [&] {
+      prepare();
+      emu::run_grid(1, 64, 64, [&] { if (T < 2) notify_write1(bytes + last); });
+    }));
+  }
+  result(judge("only the copies still in flight count", " in global memory at byte 32: 1 of its 4 bytes, group 1; "
+               "global registration 0 (block 0.0.0, thread 37, warp 1, lane 5)\n", [&] {
+    prepare();
+    emu::run_grid(1, 64, 64, [&] {
+      if (T != 37) return;
+      emu::copy_async(shared_bytes, bytes + 16, 4);
+      emu::copies_commit();
+      emu::copy_async(shared_bytes + 4, bytes + 32, 4);
+      emu::copies_commit();
+      emu::copies_wait<1>();
+      bytes[16] = 0xe7;
+      notify_write1(bytes + 32);
+      _exit(12);
+    });
   }));
   printf("global race and mask-clock controls: %u passed, %u failed\n", passed, failed);
   return failed != 0;

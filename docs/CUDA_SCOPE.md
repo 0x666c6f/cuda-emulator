@@ -195,6 +195,7 @@ there is a race does not depend on the seed. Which pair of accesses is named fir
 | `memcpy`, `memmove` and `memset`, also of a fixed size | Other library functions, such as `memcmp`. `__builtin_memcpy` and its like by that name, inline assembly, and functions marked `no_sanitize` |
 | The rows of `emu::ldmatrix_x4`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | A load by another thread between the two. It finds the pattern, as without the check |
+| A store by a lane to the source of its own `cp.async` before the wait, in registered global memory. It stops before the store | The same by another lane, if a barrier orders it before the wait |
 | The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | Fences and other atomics: a file with one does not link; nonrelaxed atomics on checked memory are refused |
 
 Accesses that the host compiler removes are not seen, nor are paths that the run does not take. So a run without a stop is no
