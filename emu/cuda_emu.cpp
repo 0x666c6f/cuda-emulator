@@ -206,7 +206,6 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   constexpr size_t kGuard = 4096;
   if (smem > 101376u) stop("more shared memory than a block of the device may have");
   if (smem + kGuard > B.sm_cap) stop("the test's shared region is too small");
-  launches++;
   BlockOrder blocks(grid);
   while (fibers.size() < threads) fibers.emplace_back(new Fiber);
   B.grid = grid;
@@ -216,6 +215,7 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   std::vector<uint32_t> order(warps);
   for (uint32_t i = 0; i < warps; i++) order[i] = i;
   if (races_launch) races_launch();
+  ++launches;  // All launch checks passed. A stop inside the grid still counts.
   uint3 pos{};
   for (pos.z = 0; pos.z < grid.z; pos.z++)
     for (pos.y = 0; pos.y < grid.y; pos.y++)

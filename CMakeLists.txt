@@ -88,7 +88,16 @@ if(BUILD_TESTING)
   target_link_libraries(launch_ex PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME launch_ex_values COMMAND launch_ex values)
 
-  add_executable(launch_count tests/launch_count/check.cpp)
+  add_executable(launch_count tests/launch_count/check.cpp tests/launch_count/at_abort.cpp)
+  add_executable(launch_count_early tests/shared_races/start.cpp tests/launch_count/at_abort.cpp)
+  target_link_libraries(launch_count_early PRIVATE cuda_emulator::races)
+  foreach(target launch_count launch_count_early)
+    target_link_options(${target} PRIVATE "LINKER:--wrap=abort")
+  endforeach()
+  add_test(NAME launch_count_refusals COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:launch_count>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/launch_count/refusal.cmake")
+  add_test(NAME launch_count_early COMMAND "${CMAKE_COMMAND}" "-DEARLY=$<TARGET_FILE:launch_count_early>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/launch_count/refusal.cmake")
   target_link_libraries(launch_count PRIVATE cuda_emulator::cuda_emulator -pthread)
   add_test(NAME launch_count COMMAND launch_count)
 

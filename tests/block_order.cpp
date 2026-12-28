@@ -38,7 +38,9 @@ bool check(const char* mode, const std::vector<unsigned>& expected, bool hidden)
   for (int repeat = 0; repeat < 2; ++repeat) {
     emu::B.rng = 123;
     std::vector<unsigned> blocks, lanes;
+    const uint64_t before = emu::launch_count();
     cudaLaunchKernelEx(&config, trace, &blocks, &lanes);
+    if (emu::launch_count() != before + 1) return false;
     if (original.empty()) original = lanes;
     if (blocks != expected || lanes.size() != 12 * 64 || lanes != original) return false;
   }
