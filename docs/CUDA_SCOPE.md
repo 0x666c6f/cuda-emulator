@@ -19,6 +19,8 @@ gone. All other names in the headers are internal: they can change without a new
 | `ptx_traps.h` | `asm`, `asm volatile` |
 | `api.h` | `emu::require_build`, `CUDA_EMULATOR_API`, `CUDA_EMULATOR_ABI` |
 
+`__global__` expands to `inline` so `extern "C" __global__` declarations compile.
+
 `gridDim` and `blockDim` are macros. A file that also fills in a `cudaLaunchConfig_t` must do so before it includes
 `cuda_builtins.h`.
 

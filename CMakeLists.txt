@@ -80,6 +80,10 @@ if(BUILD_TESTING)
   target_link_libraries(async_groups PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME async_groups COMMAND async_groups)
 
+  add_executable(global_linkage tests/global_linkage/check.cpp)
+  target_link_libraries(global_linkage PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME global_linkage COMMAND global_linkage)
+
   add_executable(router_ties tests/router_ties/check.cpp)
   target_link_libraries(router_ties PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME router_ties COMMAND router_ties)
