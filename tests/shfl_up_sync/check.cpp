@@ -28,17 +28,18 @@ uint32_t received[32];
 uint32_t word(uint32_t t) { return (t + 1) * 0x9E3779B1u; }
 uint32_t float_word(uint32_t t) { return t & 1 ? 0x80000001u + t : 0x7F800001u + t; }
 
-void move(uint32_t (*to)[kBlocks][kThreads], uint32_t row, uint32_t rows, int o) {
+template <size_t kRows>
+void move(uint32_t (&to)[3][kRows][kBlocks][kThreads], uint32_t row, int o) {
   const uint32_t b = blockIdx.x, tid = threadIdx.x, t = kThreads * b + tid;
-  to[row][b][tid] = (uint32_t)__shfl_up_sync(0xFFFFFFFFu, (int)word(t), o);
-  to[rows + row][b][tid] = __shfl_up_sync(0xFFFFFFFFu, word(t), o);
-  to[2 * rows + row][b][tid] = __float_as_uint(__shfl_up_sync(0xFFFFFFFFu, __uint_as_float(float_word(t)), o));
+  to[0][row][b][tid] = (uint32_t)__shfl_up_sync(0xFFFFFFFFu, (int)word(t), o);
+  to[1][row][b][tid] = __shfl_up_sync(0xFFFFFFFFu, word(t), o);
+  to[2][row][b][tid] = __float_as_uint(__shfl_up_sync(0xFFFFFFFFu, __uint_as_float(float_word(t)), o));
 }
 void k_move() {
-  for (uint32_t o = 0; o < 32; o++) move(moved[0], o, 32, (int)o);
+  for (uint32_t o = 0; o < 32; o++) move(moved, o, (int)o);
 }
 void k_far() {
-  for (uint32_t i = 0; i < kFar; i++) move(moved_far[0], i, kFar, far(i));
+  for (uint32_t i = 0; i < kFar; i++) move(moved_far, i, far(i));
 }
 
 /* The running sum of a warp. */
