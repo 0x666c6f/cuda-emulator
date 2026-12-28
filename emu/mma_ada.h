@@ -4,10 +4,14 @@
  *
  * Opt in by including it; outside API 1. All 32 lanes of a warp call, each with its own fragments.
  *
- *   fp16   mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32   (2 x K=8, kFrac=24, RTZ/RTZ, unnormalized product exp)
- *   bf16   mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 (2 x K=8, kFrac=24, RTZ/RTZ, unnormalized product exp)
- *   tf32   mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32  (2 x K=4, kFrac=24, RTZ/RTZ, truncates input bits 0..12)
- *   e4m3   mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 (2 x K=16, kFrac=13, 14-bit RTZ output)
+ *   fp16      mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32       (2 x K=8, kFrac=24, RTZ/RTZ, unnormalized product exp)
+ *   bf16      mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32     (2 x K=8, kFrac=24, RTZ/RTZ, unnormalized product exp)
+ *   tf32      mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32      (2 x K=4, kFrac=24, RTZ/RTZ, truncates input bits 0..12)
+ *   e4m3      mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32     (2 x K=16, kFrac=13, 14-bit RTZ output)
+ *   e5m2 / mixed FP8 (f32 acc): same 2 x K=16, kFrac=13, 14-bit RTZ rule
+ *   f16_acc   m16n8k16.f16.f16.f16.f16                                (2 x K=8, kFrac=24, RNE to FP16)
+ *   fp8_f16   m16n8k32.f16.{e4m3,e5m2}.{e4m3,e5m2}.f16                (2 x K=16, kFrac=13, RNE to FP16, Inf propagates across passes)
+ *   sp_f16_k32 / sp_e4m3_k64: 2:4 sparse MMA (psel=0x0)
  *
  * D takes the place of C. For the form that starts from zero, pass zeros. */
 #ifndef CUDA_EMU_MMA_ADA_H
@@ -56,39 +60,333 @@ inline void k16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
 inline void fp16(float c[4], const uint32_t a[4], const uint32_t b[2]) { k16<5, 10>(c, a, b); }
 inline void bf16(float c[4], const uint32_t a[4], const uint32_t b[2]) { k16<8, 7>(c, a, b); }
 
-inline void e4m3_warp(Lane* const l[32]) {
+inline tensor::Factor factor_e5m2(uint32_t code) { return tensor::factor<5, 2>(code & 255u); }
+
+inline uint32_t cvt_e5m2_rn_satfinite(float x) {
+  const uint32_t u = bits<uint32_t>(x), sign = (u >> 24) & 0x80u, a = u & 0x7FFFFFFFu, e = a >> 23;
+  if (a > 0x7F800000u) return 0x7Fu;
+  if (a >= 0x47600000u) return sign | 0x7Bu;  // 57344 and above (incl. +/-Inf) saturate to max finite E5M2
+  if (e >= 113u) {
+    const uint32_t v = a - (112u << 23);
+    const uint32_t q = v >> 21, rest = v & ((1u << 21) - 1u), half = 1u << 20;
+    return sign | (q + (rest > half || (rest == half && (q & 1u))));
+  }
+  if (e < 110u) return sign;
+  const uint32_t sh = 134u - e;
+  const uint32_t m = (a & 0x7FFFFFu) | 0x800000u;
+  const uint32_t q = m >> sh, rest = m & ((1u << sh) - 1u), half = 1u << (sh - 1u);
+  return sign | (q + (rest > half || (rest == half && (q & 1u))));
+}
+
+inline uint16_t cvt_e5m2x2_rn_satfinite(float hi, float lo) {
+  return static_cast<uint16_t>(cvt_e5m2_rn_satfinite(lo) | (cvt_e5m2_rn_satfinite(hi) << 8));
+}
+
+inline uint32_t e5m2x2_to_f16x2(uint16_t p) {
+  auto one = [](uint32_t b) -> uint32_t {
+    if ((b & 0x7Fu) > 0x7Cu) return 0x7FFFu;
+    return (b << 8) & 0xFFFFu;
+  };
+  return one(p & 0xFFu) | (one(p >> 8) << 16);
+}
+
+template <bool A5, bool B5>
+inline void fp8_f32_warp(Lane* const l[32]) {
   tensor::Factor a[16][32], b[8][32];
   for (uint32_t i = 0; i < 32; i++) {
     const uint32_t *in = l[i]->in, g = i / 4, t = i % 4;
     for (uint32_t j = 0; j < 4; j++) {
-      for (uint32_t r = 0; r < 4; r++)
-        a[g + 8 * (r % 2)][16 * (r / 2) + 4 * t + j] = tensor::factor_e4m3(in[4 + r] >> (8 * j) & 255u);
-      for (uint32_t r = 0; r < 2; r++)
-        b[g][16 * r + 4 * t + j] = tensor::factor_e4m3(in[8 + r] >> (8 * j) & 255u);
+      for (uint32_t r = 0; r < 4; r++) {
+        const uint32_t v = in[4 + r] >> (8 * j) & 255u;
+        a[g + 8 * (r % 2)][16 * (r / 2) + 4 * t + j] = A5 ? factor_e5m2(v) : tensor::factor_e4m3(v);
+      }
+      for (uint32_t r = 0; r < 2; r++) {
+        const uint32_t v = in[8 + r] >> (8 * j) & 255u;
+        b[g][16 * r + 4 * t + j] = B5 ? factor_e5m2(v) : tensor::factor_e4m3(v);
+      }
     }
   }
+  constexpr int kProdM = (A5 ? 2 : 3) + (B5 ? 2 : 3);
   for (uint32_t i = 0; i < 32; i++) {
     for (uint32_t r = 0; r < 4; r++) {
       const uint32_t row = i / 4 + 8 * (r / 2), col = 2 * (i % 4) + r % 2;
       float acc = bits<float>(l[i]->in[r]);
       for (int p = 0; p < 2; p++) {
+        const tensor::Factor* x = a[row] + 16 * p;
+        const tensor::Factor* y = b[col] + 16 * p;
         bool finite = (bits<uint32_t>(acc) & 0x7F800000u) != 0x7F800000u;
         for (int k = 0; k < 16; k++)
-          finite &= a[row][16 * p + k].kind == tensor::Factor::finite && b[col][16 * p + k].kind == tensor::Factor::finite;
-        acc = finite ? tensor::add<3, 16, 13, 14>(acc, a[row] + 16 * p, b[col] + 16 * p, 0)
-                     : tensor::add_any<3, 16, 13, 14>(acc, a[row] + 16 * p, b[col] + 16 * p, 0);
+          finite &= x[k].kind == tensor::Factor::finite && y[k].kind == tensor::Factor::finite;
+        if (!finite) {
+          const uint32_t from = bits<uint32_t>(acc);
+          bool nan = (from & 0x7FFFFFFFu) > 0x7F800000u, inf[2] = {from == 0x7F800000u, from == 0xFF800000u};
+          for (int k = 0; k < 16; k++) {
+            if (x[k].kind == tensor::Factor::finite && y[k].kind == tensor::Factor::finite) continue;
+            nan |= x[k].kind == tensor::Factor::nan || y[k].kind == tensor::Factor::nan || x[k].mantissa == 0 || y[k].mantissa == 0;
+            inf[(x[k].mantissa < 0) != (y[k].mantissa < 0)] = true;
+          }
+          acc = (nan || (inf[0] && inf[1])) ? bits<float>(kNan)
+                                            : (inf[0] || inf[1]) ? bits<float>(inf[0] ? 0x7F800000u : 0xFF800000u) : acc;
+          continue;
+        }
+        const tensor::Factor from = tensor::factor<8, 23>(bits<uint32_t>(acc));
+        int32_t product[16], exponent[16], top = INT32_MIN;
+        for (int k = 0; k < 16; k++) {
+          product[k] = x[k].mantissa * y[k].mantissa;
+          exponent[k] = x[k].exponent + y[k].exponent;
+          const int32_t e = product[k] ? exponent[k] : INT32_MIN;
+          top = e > top ? e : top;
+        }
+        if (from.mantissa && from.exponent > top) top = from.exponent;
+        if (top == INT32_MIN) {
+          acc = 0.0f;
+          continue;
+        }
+        int64_t sum = from.mantissa ? tensor::aligned<23, 13>(from.mantissa, from.exponent, top) : 0;
+        for (int k = 0; k < 16; k++)
+          sum += product[k] ? tensor::aligned<kProdM, 13>(product[k], exponent[k], top) : 0;
+        acc = tensor::cut<13, 14>(sum, top);
       }
       l[i]->out[r] = bits<uint32_t>(acc);
     }
   }
 }
 
-inline void e4m3(float c[4], const uint32_t a[4], const uint32_t b[2]) {
+template <bool A5, bool B5>
+inline void fp8_f32(float c[4], const uint32_t a[4], const uint32_t b[2]) {
   uint32_t in[10];
   memcpy(in, c, 16);
   memcpy(in + 4, a, 16);
   memcpy(in + 8, b, 8);
-  memcpy(c, warp_op(e4m3_warp, in, 10).out, 16);
+  memcpy(c, warp_op(fp8_f32_warp<A5, B5>, in, 10).out, 16);
+}
+
+inline void e4m3(float c[4], const uint32_t a[4], const uint32_t b[2]) { fp8_f32<false, false>(c, a, b); }
+inline void e5m2(float c[4], const uint32_t a[4], const uint32_t b[2]) { fp8_f32<true, true>(c, a, b); }
+inline void e4m3_e5m2(float c[4], const uint32_t a[4], const uint32_t b[2]) { fp8_f32<false, true>(c, a, b); }
+inline void e5m2_e4m3(float c[4], const uint32_t a[4], const uint32_t b[2]) { fp8_f32<true, false>(c, a, b); }
+
+inline uint16_t cut_f16_rne(int64_t sum, int32_t top, int kFrac) {
+  if (sum == 0) return 0u;
+  const uint32_t sign = sum < 0 ? 0x8000u : 0u;
+  const uint64_t m = static_cast<uint64_t>(sum < 0 ? -sum : sum);
+  const int32_t grid = top - kFrac, normal = grid + (64 - __builtin_clzll(m)) - 11;
+  const int32_t last = normal < -24 ? -24 : normal, by = last - grid;
+  if (last + 25 >= 31) return static_cast<uint16_t>(sign | 0x7C00u);
+  uint32_t kept = 0;
+  if (by >= 64) {
+    kept = 0u;
+  } else if (by > 0) {
+    kept = static_cast<uint32_t>(m >> by);
+    const uint64_t rem = m & ((1ull << by) - 1ull), half = 1ull << (by - 1);
+    if (rem > half || (rem == half && (kept & 1u))) ++kept;
+  } else {
+    kept = static_cast<uint32_t>(m << -by);
+  }
+  const uint32_t em = (static_cast<uint32_t>(last + 24) << 10) + kept;
+  return static_cast<uint16_t>(em >= 0x7C00u ? (sign | 0x7C00u) : (sign | em));
+}
+
+template <int N, int kFrac, int kProdF>
+inline uint16_t f16_acc_pass(uint16_t h, const tensor::Factor* x, const tensor::Factor* y) {
+  const tensor::Factor from = tensor::factor<5, 10>(h);
+  bool nan = from.kind == tensor::Factor::nan;
+  bool inf[2] = {from.kind == tensor::Factor::infinite && (h & 0x8000u) == 0u,
+                 from.kind == tensor::Factor::infinite && (h & 0x8000u) != 0u};
+  bool all_fin = from.kind == tensor::Factor::finite;
+  for (int k = 0; k < N; k++) {
+    if (x[k].kind == tensor::Factor::finite && y[k].kind == tensor::Factor::finite) continue;
+    all_fin = false;
+    nan |= x[k].kind == tensor::Factor::nan || y[k].kind == tensor::Factor::nan || x[k].mantissa == 0 || y[k].mantissa == 0;
+    inf[(x[k].mantissa < 0) != (y[k].mantissa < 0)] = true;
+  }
+  if (!all_fin) {
+    if (nan || (inf[0] && inf[1])) return 0x7FFFu;
+    return inf[0] ? 0x7C00u : 0xFC00u;
+  }
+  int32_t product[N], exponent[N], top = INT32_MIN;
+  for (int k = 0; k < N; k++) {
+    product[k] = x[k].mantissa * y[k].mantissa;
+    exponent[k] = x[k].exponent + y[k].exponent;
+    const int32_t e = product[k] ? exponent[k] : INT32_MIN;
+    top = e > top ? e : top;
+  }
+  if (from.mantissa && from.exponent > top) top = from.exponent;
+  if (top == INT32_MIN) return 0u;
+  int64_t sum = from.mantissa ? tensor::aligned<10, kFrac>(from.mantissa, from.exponent, top) : 0;
+  for (int k = 0; k < N; k++)
+    sum += product[k] ? tensor::aligned<kProdF, kFrac>(product[k], exponent[k], top) : 0;
+  return cut_f16_rne(sum, top, kFrac);
+}
+
+inline void f16_acc_warp(Lane* const l[32]) {
+  tensor::Factor a[16][16], b[8][16];
+  for (uint32_t t = 0; t < 32; t++) {
+    const uint32_t *in = l[t]->in, q = 2 * (t % 4);
+    for (uint32_t e = 0; e < 8; e++)
+      a[t / 4 + 8 * (e / 2 % 2)][q + e % 2 + 8 * (e / 4)] = tensor::factor<5, 10>(in[2 + e / 2] >> (16 * (e % 2)) & 0xFFFFu);
+    for (uint32_t e = 0; e < 4; e++)
+      b[t / 4][8 * (e / 2) + q + e % 2] = tensor::factor<5, 10>(in[6 + e / 2] >> (16 * (e % 2)) & 0xFFFFu);
+  }
+  for (uint32_t t = 0; t < 32; t++) {
+    uint32_t out[2] = {};
+    for (uint32_t r = 0; r < 4; r++) {
+      const uint32_t row = t / 4 + 8 * (r / 2), col = 2 * (t % 4) + r % 2;
+      uint16_t h = static_cast<uint16_t>((l[t]->in[r / 2] >> (16 * (r % 2))) & 0xFFFFu);
+      h = f16_acc_pass<8, 24, 20>(h, a[row], b[col]);
+      h = f16_acc_pass<8, 24, 20>(h, a[row] + 8, b[col] + 8);
+      out[r / 2] |= static_cast<uint32_t>(h) << (16 * (r % 2));
+    }
+    l[t]->out[0] = out[0];
+    l[t]->out[1] = out[1];
+  }
+}
+
+template <bool A5, bool B5>
+inline void fp8_f16_warp(Lane* const l[32]) {
+  tensor::Factor a[16][32], b[8][32];
+  for (uint32_t i = 0; i < 32; i++) {
+    const uint32_t *in = l[i]->in, g = i / 4, t = i % 4;
+    for (uint32_t j = 0; j < 4; j++) {
+      for (uint32_t r = 0; r < 4; r++) {
+        const uint32_t v = in[2 + r] >> (8 * j) & 255u;
+        a[g + 8 * (r % 2)][16 * (r / 2) + 4 * t + j] = A5 ? factor_e5m2(v) : tensor::factor_e4m3(v);
+      }
+      for (uint32_t r = 0; r < 2; r++) {
+        const uint32_t v = in[6 + r] >> (8 * j) & 255u;
+        b[g][16 * r + 4 * t + j] = B5 ? factor_e5m2(v) : tensor::factor_e4m3(v);
+      }
+    }
+  }
+  constexpr int kProdF = (A5 ? 2 : 3) + (B5 ? 2 : 3);
+  for (uint32_t i = 0; i < 32; i++) {
+    uint32_t out[2] = {};
+    for (uint32_t r = 0; r < 4; r++) {
+      const uint32_t row = i / 4 + 8 * (r / 2), col = 2 * (i % 4) + r % 2;
+      uint16_t h = static_cast<uint16_t>((l[i]->in[r / 2] >> (16 * (r % 2))) & 0xFFFFu);
+      h = f16_acc_pass<16, 13, kProdF>(h, a[row], b[col]);
+      h = f16_acc_pass<16, 13, kProdF>(h, a[row] + 16, b[col] + 16);
+      out[r / 2] |= static_cast<uint32_t>(h) << (16 * (r % 2));
+    }
+    l[i]->out[0] = out[0];
+    l[i]->out[1] = out[1];
+  }
+}
+
+inline void f16_acc(uint32_t c[2], const uint32_t a[4], const uint32_t b[2]) {
+  uint32_t in[8];
+  memcpy(in, c, 8);
+  memcpy(in + 2, a, 16);
+  memcpy(in + 6, b, 8);
+  memcpy(c, warp_op(f16_acc_warp, in, 8).out, 8);
+}
+
+template <bool A5, bool B5>
+inline void fp8_f16(uint32_t c[2], const uint32_t a[4], const uint32_t b[2]) {
+  uint32_t in[8];
+  memcpy(in, c, 8);
+  memcpy(in + 2, a, 16);
+  memcpy(in + 6, b, 8);
+  memcpy(c, warp_op(fp8_f16_warp<A5, B5>, in, 8).out, 8);
+}
+
+inline void e4m3_f16(uint32_t c[2], const uint32_t a[4], const uint32_t b[2]) { fp8_f16<false, false>(c, a, b); }
+inline void e5m2_f16(uint32_t c[2], const uint32_t a[4], const uint32_t b[2]) { fp8_f16<true, true>(c, a, b); }
+inline void e4m3_e5m2_f16(uint32_t c[2], const uint32_t a[4], const uint32_t b[2]) { fp8_f16<false, true>(c, a, b); }
+inline void e5m2_e4m3_f16(uint32_t c[2], const uint32_t a[4], const uint32_t b[2]) { fp8_f16<true, false>(c, a, b); }
+
+// 2:4 structured sparse MMA (psel=0x0): m16n8k32.f16 and m16n8k64.e4m3.
+inline void sp_f16_k32_warp(Lane* const l[32]) {
+  tensor::Factor a[16][32] = {}, b[8][32] = {};
+  for (uint32_t i = 0; i < 32; i++) {
+    const uint32_t *in = l[i]->in, g = i / 4, t = i % 4;
+    for (uint32_t h = 0; h < 2; h++) {
+      const uint32_t meta = l[g * 4 + h]->in[12];
+      for (uint32_t rr = 0; rr < 2; rr++) {
+        const uint32_t w = in[2 * h + rr];
+        const uint32_t sel = (meta >> (16 * rr + 4 * t)) & 0xFu;
+        const uint32_t base_k = 16 * h + 4 * t;
+        a[g + 8 * rr][base_k + (sel & 3u)] = tensor::factor<5, 10>(w & 0xFFFFu);
+        a[g + 8 * rr][base_k + ((sel >> 2) & 3u)] = tensor::factor<5, 10>(w >> 16);
+      }
+    }
+    for (uint32_t reg = 0; reg < 4; reg++) {
+      const uint32_t w = in[4 + reg];
+      b[g][8 * reg + 2 * t] = tensor::factor<5, 10>(w & 0xFFFFu);
+      b[g][8 * reg + 2 * t + 1] = tensor::factor<5, 10>(w >> 16);
+    }
+  }
+  for (uint32_t i = 0; i < 32; i++) {
+    for (uint32_t r = 0; r < 4; r++) {
+      const uint32_t row = i / 4 + 8 * (r / 2), col = 2 * (i % 4) + r % 2;
+      float acc = bits<float>(l[i]->in[8 + r]);
+      for (int p = 0; p < 2; p++) {
+        // 2:4 sparse m16n8k32.f16 runs two sequential K=16 passes (8 nonzeros/pass).
+        bool finite = (bits<uint32_t>(acc) & 0x7F800000u) != 0x7F800000u;
+        for (int k = 0; k < 16; k++)
+          finite &= a[row][16 * p + k].kind == tensor::Factor::finite && b[col][16 * p + k].kind == tensor::Factor::finite;
+        acc = finite ? tensor::add<10, 16, 24, 24>(acc, a[row] + 16 * p, b[col] + 16 * p, 0)
+                     : tensor::add_any<10, 16, 24, 24>(acc, a[row] + 16 * p, b[col] + 16 * p, 0);
+      }
+      l[i]->out[r] = bits<uint32_t>(acc);
+    }
+  }
+}
+
+inline void sp_e4m3_k64_warp(Lane* const l[32]) {
+  tensor::Factor a[16][64] = {}, b[8][64] = {};
+  for (uint32_t i = 0; i < 32; i++) {
+    const uint32_t *in = l[i]->in, g = i / 4, t = i % 4;
+    for (uint32_t h = 0; h < 2; h++) {
+      for (uint32_t rr = 0; rr < 2; rr++) {
+        const uint32_t meta = l[g * 4 + 2 * h + rr]->in[12];
+        const uint32_t w = in[2 * h + rr];
+        for (uint32_t p = 0; p < 2; p++) {
+          const uint32_t sel = (meta >> (8 * t + 4 * p)) & 0xFu;
+          const uint32_t base_k = 32 * h + 8 * t + 4 * p;
+          a[g + 8 * rr][base_k + (sel & 3u)] = tensor::factor_e4m3(w >> (8 * (2 * p)) & 255u);
+          a[g + 8 * rr][base_k + ((sel >> 2) & 3u)] = tensor::factor_e4m3(w >> (8 * (2 * p + 1)) & 255u);
+        }
+      }
+    }
+    for (uint32_t reg = 0; reg < 4; reg++) {
+      const uint32_t w = in[4 + reg];
+      for (uint32_t j = 0; j < 4; j++) b[g][16 * reg + 4 * t + j] = tensor::factor_e4m3(w >> (8 * j) & 255u);
+    }
+  }
+  for (uint32_t i = 0; i < 32; i++) {
+    for (uint32_t r = 0; r < 4; r++) {
+      const uint32_t row = i / 4 + 8 * (r / 2), col = 2 * (i % 4) + r % 2;
+      float acc = bits<float>(l[i]->in[8 + r]);
+      for (int p = 0; p < 2; p++) {
+        // 2:4 sparse m16n8k64.e4m3 runs two sequential K=32 passes (16 nonzeros/pass).
+        bool finite = (bits<uint32_t>(acc) & 0x7F800000u) != 0x7F800000u;
+        for (int k = 0; k < 32; k++)
+          finite &= a[row][32 * p + k].kind == tensor::Factor::finite && b[col][32 * p + k].kind == tensor::Factor::finite;
+        acc = finite ? tensor::add<3, 32, 13, 14>(acc, a[row] + 32 * p, b[col] + 32 * p, 0)
+                     : tensor::add_any<3, 32, 13, 14>(acc, a[row] + 32 * p, b[col] + 32 * p, 0);
+      }
+      l[i]->out[r] = bits<uint32_t>(acc);
+    }
+  }
+}
+
+inline void sp_f16_k32(float c[4], const uint32_t a[4], const uint32_t b[4], uint32_t meta) {
+  uint32_t in[13];
+  memcpy(in, a, 16);
+  memcpy(in + 4, b, 16);
+  memcpy(in + 8, c, 16);
+  in[12] = meta;
+  memcpy(c, warp_op(sp_f16_k32_warp, in, 13).out, 16);
+}
+
+inline void sp_e4m3_k64(float c[4], const uint32_t a[4], const uint32_t b[4], uint32_t meta) {
+  uint32_t in[13];
+  memcpy(in, a, 16);
+  memcpy(in + 4, b, 16);
+  memcpy(in + 8, c, 16);
+  in[12] = meta;
+  memcpy(c, warp_op(sp_e4m3_k64_warp, in, 13).out, 16);
 }
 
 /* TF32 drops the low 13 mantissa bits of binary32 (RTZ mask 0xFFFFE000u). */

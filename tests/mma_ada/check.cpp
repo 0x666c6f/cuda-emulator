@@ -195,6 +195,86 @@ void tf32_device(const char* path) {
   expect(count == 512 && diff == 0, "TF32 mismatch vs sm_89");
 }
 
+void fp8_f16acc_device(const char* path) {
+  File f{std::ifstream(path)};
+  if (!f.in) emu::stop("cannot open sm89_fp8_f16acc.txt");
+  size_t sections = 0, total_diff = 0;
+  for (std::string head; std::getline(f.in, head);) {
+    const size_t sp = head.find(' ');
+    if (sp == std::string::npos) emu::stop("sm89_fp8_f16acc.txt: bad header");
+    const std::string tag = head.substr(0, sp);
+    const size_t steps = (size_t)std::stoul(head.substr(sp + 1));
+    const auto a = f.u32s("a", steps * 128), b = f.u32s("b", steps * 64);
+    const bool is_f16acc = tag.size() >= 4 && tag.compare(tag.size() - 4, 4, "_f16") == 0;
+    const size_t cw = is_f16acc ? 64 : 128;
+    const auto c = f.u32s("c", cw), want = f.u32s("d", cw);
+    std::vector<uint32_t> acc = c, nxt(cw);
+    for (size_t s = 0; s < steps; s++) {
+      emu::run_grid(1, 32, 0, [&] {
+        const uint32_t l = threadIdx.x;
+        uint32_t x[4], y[2];
+        memcpy(x, &a[s * 128 + l * 4], 16);
+        memcpy(y, &b[s * 64 + l * 2], 8);
+        if (is_f16acc) {
+          uint32_t v[2];
+          memcpy(v, &acc[l * 2], 8);
+          if (tag == "f16_f16_f16") emu::mma_ada::f16_acc(v, x, y);
+          else if (tag == "e4m3_e4m3_f16") emu::mma_ada::e4m3_f16(v, x, y);
+          else if (tag == "e5m2_e5m2_f16") emu::mma_ada::e5m2_f16(v, x, y);
+          else if (tag == "e4m3_e5m2_f16") emu::mma_ada::e4m3_e5m2_f16(v, x, y);
+          else if (tag == "e5m2_e4m3_f16") emu::mma_ada::e5m2_e4m3_f16(v, x, y);
+          else emu::stop("unknown f16acc tag");
+          memcpy(&nxt[l * 2], v, 8);
+        } else {
+          float v[4];
+          for (int r = 0; r < 4; r++) v[r] = bits<float>(acc[l * 4 + r]);
+          if (tag == "e5m2_e5m2_f32") emu::mma_ada::e5m2(v, x, y);
+          else if (tag == "e4m3_e5m2_f32") emu::mma_ada::e4m3_e5m2(v, x, y);
+          else if (tag == "e5m2_e4m3_f32") emu::mma_ada::e5m2_e4m3(v, x, y);
+          else emu::stop("unknown fp8 tag");
+          for (int r = 0; r < 4; r++) nxt[l * 4 + r] = bits<uint32_t>(v[r]);
+        }
+      });
+      acc.swap(nxt);
+    }
+    size_t d = 0;
+    for (size_t i = 0; i < cw; i++) d += (acc[i] != want[i]);
+    printf("%-16s %zu/%zu diff\n", tag.c_str(), d, cw);
+    total_diff += d;
+    ++sections;
+  }
+  expect(sections == 32 && total_diff == 0, "fp8_f16acc mismatch vs sm_89");
+}
+
+void sparse_device(const char* path) {
+  File f{std::ifstream(path)};
+  if (!f.in) emu::stop("cannot open sm89_sp.txt");
+  size_t found = 0, total_diff = 0;
+  for (std::string tag; std::getline(f.in, tag);) {
+    const auto a = f.u32s("a", 128), b = f.u32s("b", 128), e = f.u32s("e", 32), c = f.u32s("c", 128), want = f.u32s("d", 128);
+    if (tag == "sp_s8_k64") continue;
+    std::vector<uint32_t> got(128);
+    emu::run_grid(1, 32, 0, [&] {
+      const uint32_t l = threadIdx.x;
+      uint32_t x[4], y[4];
+      float v[4];
+      memcpy(x, &a[l * 4], 16);
+      memcpy(y, &b[l * 4], 16);
+      for (int r = 0; r < 4; r++) v[r] = bits<float>(c[l * 4 + r]);
+      if (tag == "sp_f16_k32") emu::mma_ada::sp_f16_k32(v, x, y, e[l]);
+      else if (tag == "sp_e4m3_k64") emu::mma_ada::sp_e4m3_k64(v, x, y, e[l]);
+      else emu::stop("unknown sparse tag");
+      for (int r = 0; r < 4; r++) got[l * 4 + r] = bits<uint32_t>(v[r]);
+    });
+    size_t d = 0;
+    for (size_t i = 0; i < 128; i++) d += (got[i] != want[i]);
+    printf("%-12s %zu/128 diff\n", tag.c_str(), d);
+    total_diff += d;
+    ++found;
+  }
+  expect(found == 2 && total_diff == 0, "sparse MMA mismatch vs sm_89");
+}
+
 void rule() {
   // Distinguish Ada 2xK=8 kFrac=24 from GB10 1xK=16 kFrac=25 for both FP16 and BF16.
   Out c0 = {};
@@ -302,6 +382,8 @@ void edges() {
   expect(tf32_one(0u, 0u, 0u, 0u, 0x00100000u) == 0x00100000u, "TF32 subnormal C kept");
   expect(tf32_one(0x80000000u, 0x3F800000u, 0u, 0u, 0x80000000u) == 0u, "TF32 -0 + -0 -> +0");
   expect(tf32_one(0u, 0u, 0u, 0u, 0x7FC01234u) == emu::kNan, "TF32 qNaN -> 0x7fffffff");
+  expect(emu::mma_ada::cvt_e5m2x2_rn_satfinite(bits<float>(0x47800000u), bits<float>(0x7FC01234u)) == 0x7B7Fu, "E5M2 sat and NaN");
+  expect(emu::mma_ada::e5m2x2_to_f16x2(0x7B7Fu) == 0x7B007FFFu, "E5M2x2 to F16x2");
 }
 }  // namespace
 
@@ -311,8 +393,10 @@ int main(int argc, char** argv) {
   const std::string mode = argc > 1 ? argv[1] : "";
   if (mode == "device" && argc == 3) device(argv[2]);
   else if (mode == "tf32" && argc == 3) tf32_device(argv[2]);
+  else if (mode == "fp8_f16acc" && argc == 3) fp8_f16acc_device(argv[2]);
+  else if (mode == "sparse" && argc == 3) sparse_device(argv[2]);
   else if (mode == "rule") rule();
   else if (mode == "edges") edges();
-  else return fprintf(stderr, "check device sm89.txt | tf32 sm89_tf32.txt | rule | edges\n"), 2;
+  else return fprintf(stderr, "check device sm89.txt | tf32 sm89_tf32.txt | fp8_f16acc file | sparse file | rule | edges\n"), 2;
   return failures ? 1 : 0;
 }
