@@ -21,6 +21,8 @@ namespace {
 constexpr uint32_t kThreads = 64, kSmem = 2048;
 alignas(128) uint8_t region[kSmem + 4096];
 uint32_t* const s = (uint32_t*)region;
+__shared__ uint32_t s_auto[kThreads];
+__shared__ uint32_t s_reg[kThreads];
 uint32_t global[kThreads];
 volatile uint32_t sink, twelve = 12;
 
@@ -105,11 +107,43 @@ const Case kCases[] = {
     {"cp.async, syncwarp", nullptr, KERNEL(copy(T); __syncwarp(); if (s[4 * (T ^ 1)] != 7) emu::stop("value"))},
     {"cp.async, issued over a read", "write read",
      KERNEL(sink = s[4 * (T ^ 1) + 3]; swap_lanes(); issue(T); __syncthreads(); emu::copies_wait<0>())},
-    {"cp.async, waited over a read", "write read",
+    {"cp.async, waited over a read", "read write",
      KERNEL(issue(T); __syncthreads(); sink = s[4 * (T ^ 1) + 3]; swap_lanes(); emu::copies_wait<0>())},
+    {"cp.async, read between barriers", "read write",
+     KERNEL(issue(T); __syncthreads(); sink = s[4 * (T ^ 1) + 3]; __syncthreads(); emu::copies_wait<0>())},
+    {"cp.async, wait1 keeps newer group", "read write",
+     KERNEL(issue(T); issue(T + kThreads); __syncthreads(); emu::copies_wait<1>(); __syncthreads();
+            sink = s[4 * ((T ^ 1) + kThreads)]; __syncthreads(); emu::copies_wait<0>())},
     {"cp.async, all ordered", nullptr,
      KERNEL(sink = s[4 * (T ^ 1)]; __syncwarp(); issue(T); __syncthreads(); emu::copies_wait<0>(); __syncwarp();
             if (s[4 * (T ^ 1)] != 7) emu::stop("value"))},
+    {"cp.async 4B, read between barriers", "read write",
+     KERNEL(alignas(4) static const uint32_t from4 = 11; emu::copy_async(s + T, &from4, 4); emu::copies_commit();
+            __syncthreads(); sink = s[T ^ 1]; __syncthreads(); emu::copies_wait<0>())},
+    {"cp.async 4B, ordered", nullptr,
+     KERNEL(alignas(4) static const uint32_t from4 = 11; emu::copy_async(s + T, &from4, 4); emu::copies_commit();
+            emu::copies_wait<0>(); __syncthreads(); if (s[T ^ 33] != 11) emu::stop("value"))},
+    {"cp.async 8B, read between barriers", "read write",
+     KERNEL(alignas(8) static const uint32_t from8[2] = {13, 17}; emu::copy_async(s + 2 * T, from8, 8);
+            emu::copies_commit(); __syncthreads(); sink = s[2 * (T ^ 1) + 1]; __syncthreads(); emu::copies_wait<0>())},
+    {"cp.async 8B, ordered", nullptr,
+     KERNEL(alignas(8) static const uint32_t from8[2] = {13, 17}; emu::copy_async(s + 2 * T, from8, 8);
+            emu::copies_commit(); emu::copies_wait<0>(); __syncthreads(); if (s[2 * (T ^ 33) + 1] != 17) emu::stop("value"))},
+    // Static __shared__ arrays (unregistered PT_TLS and registered shared_static).
+    {"static shared, race", "read/write", KERNEL(s_auto[T] = T; sink = s_auto[T ^ 1])},
+    {"static shared, shuffle", "read write", KERNEL(s_auto[T] = T; swap_lanes(); sink = s_auto[T ^ 1])},
+    {"static shared, syncwarp", nullptr, KERNEL(s_auto[T] = T; __syncwarp(); if (s_auto[T ^ 1] != (T ^ 1)) emu::stop("value"))},
+    {"static shared, syncthreads", nullptr, KERNEL(s_auto[T] = T; __syncthreads(); if (s_auto[T ^ 33] != (T ^ 33)) emu::stop("value"))},
+    {"static shared registered, race", "read/write", KERNEL(s_reg[T] = T; sink = s_reg[T ^ 1])},
+    {"static shared registered, syncthreads", nullptr, KERNEL(s_reg[T] = T; __syncthreads(); if (s_reg[T ^ 33] != (T ^ 33)) emu::stop("value"))},
+    {"static shared func-local, race", "read/write", KERNEL(static __shared__ uint32_t s_loc[kThreads]; s_loc[T] = T; sink = s_loc[T ^ 1])},
+    {"static shared func-local, syncwarp", nullptr,
+     KERNEL(static __shared__ uint32_t s_loc[kThreads]; s_loc[T] = T; __syncwarp(); if (s_loc[T ^ 1] != (T ^ 1)) emu::stop("value"))},
+    {"static shared memmove, race", "read/write",
+     KERNEL(if (T < 2) { if (T) s_auto[2] = 1; else memmove(global, s_auto, twelve); })},
+    {"static shared memmove, ordered", nullptr,
+     KERNEL(if (T < 4) s_auto[T] = 50 + T; __syncthreads(); if (T == 0) memmove(global, s_auto, 16); __syncthreads();
+            if (T == 0 && global[3] != 53) emu::stop("value"))},
     // Atomics race with other accesses only.
     {"atomics", nullptr, KERNEL(atomicAdd(s, 1u); atomicMax(s + 1, T); __syncthreads(); if (s[1] != 0xCDCDCDCDu) emu::stop("value"))},
     {"atomic and load", "read/atomic", KERNEL(if (T) atomicAdd(s, 1u); else sink = s[0])},
@@ -143,7 +177,9 @@ int child(F body, std::string& said) {
 
 template <class K>
 void run(uint64_t seed, K kernel) {
+  emu::shared_static_clear();
   emu::shared_region(region, sizeof region);
+  emu::shared_static(s_reg, sizeof s_reg);
   emu::B.rng = seed;
   emu::run_grid(3, kThreads, kSmem, kernel);
 }

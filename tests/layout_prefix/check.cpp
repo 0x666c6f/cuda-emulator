@@ -13,6 +13,7 @@ constexpr uint32_t expected[] = {
     sizeof(emu::Lane), sizeof(emu::Copy), sizeof(emu::Fiber), sizeof(emu::Block), sizeof(std::function<void()>),
     offsetof(emu::Fiber, state), offsetof(emu::Fiber, tid), offsetof(emu::Fiber, lane),
     offsetof(emu::Fiber, copies), offsetof(emu::Fiber, group), offsetof(emu::Fiber, barrier),
+    offsetof(emu::Fiber, barrier_round), offsetof(emu::Fiber, barrier_has_round),
     offsetof(emu::Block, cur), offsetof(emu::Block, grid), offsetof(emu::Block, dims), offsetof(emu::Block, idx),
     offsetof(emu::Block, rng), offsetof(emu::Block, sm), offsetof(emu::Block, sm_size)};
 #pragma GCC diagnostic pop

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(cuda_emulator VERSION 0.2.0 HOMEPAGE_URL https://github.com/0x666c6f/cuda-emulator LANGUAGES CXX)
+project(cuda_emulator VERSION 0.3.0 HOMEPAGE_URL https://github.com/0x666c6f/cuda-emulator LANGUAGES CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   message(FATAL_ERROR "The fiber implementation requires Linux and GNU C++.")
@@ -213,6 +213,101 @@ if(BUILD_TESTING)
   add_abort_test(block_order_seed "invalid block order" block_order)
   add_abort_test(block_order_size "too many blocks for seeded order" block_order)
 
+  add_executable(barrier_rounds tests/barrier_rounds/check.cpp)
+  target_link_libraries(barrier_rounds PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME barrier_rounds_values COMMAND barrier_rounds values)
+  add_abort_test(syncwarp_sites "lanes of a warp are at different __syncwarp calls" barrier_rounds)
+  add_abort_test(syncwarp_round "lanes of a warp are at different rounds of a __syncwarp" barrier_rounds)
+  add_abort_test(syncwarp_host "__syncwarp outside a running warp" barrier_rounds)
+  add_abort_test(syncthreads_round "threads of a block are at different rounds of a barrier" barrier_rounds)
+  add_abort_test(syncthreads_round_host "__syncthreads outside a running block" barrier_rounds)
+  add_abort_test(syncthreads_or_round_host "__syncthreads_or outside a running block" barrier_rounds)
+  add_abort_test(syncthreads_or_round_mismatch "threads of a block are at different rounds of a barrier" barrier_rounds)
+  add_abort_test(syncthreads_round_mixed "threads of a block are at different rounds of a barrier" barrier_rounds)
+
+  add_executable(interleaved_blocks tests/interleaved_blocks/check.cpp)
+  target_link_libraries(interleaved_blocks PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME interleaved_blocks_values COMMAND interleaved_blocks values)
+  add_abort_test(active_blocks_zero "invalid active block count" interleaved_blocks)
+  add_abort_test(active_blocks_high "invalid active block count" interleaved_blocks)
+  add_abort_test(active_blocks_empty "invalid active block count" interleaved_blocks)
+  add_abort_test(set_active_blocks_high "invalid active block count" interleaved_blocks)
+  add_abort_test(switch_seed_bad "invalid block switch seed" interleaved_blocks)
+  add_abort_test(switch_seed_empty "invalid block switch seed" interleaved_blocks)
+  add_abort_test(shared_static_null "shared_static: nonnull base and positive size required" interleaved_blocks)
+  add_abort_test(shared_static_zero "shared_static: nonnull base and positive size required" interleaved_blocks)
+  add_abort_test(shared_static_overflow "shared_static: region overflows address space" interleaved_blocks)
+  add_abort_test(shared_static_overlap_smem "shared_static: overlaps launch shared region" interleaved_blocks)
+  add_abort_test(shared_static_overlap_static "shared_static: overlaps another static shared region" interleaved_blocks)
+  add_abort_test(block_yield_host "block_yield outside a running fiber" interleaved_blocks)
+  add_abort_test(interleaved_barrier "threads of a block are at different barriers" interleaved_blocks)
+  add_abort_test(interleaved_unwaited_copy "a thread ends with a cp.async it never waited for" interleaved_blocks)
+  add_abort_test(interleaved_overrun "a write past the block's shared memory" interleaved_blocks)
+
+  add_executable(interleaved_races tests/interleaved_blocks/races.cpp)
+  target_link_libraries(interleaved_races PRIVATE cuda_emulator::races)
+  add_test(NAME interleaved_races_values COMMAND interleaved_races values)
+  add_test(NAME reject_interleaved_static_race
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTEST_BINARY=$<TARGET_FILE:interleaved_races>"
+      "-DMODE=interleaved_static_race"
+      "-DPATTERN=a data race in shared memory at byte [0-9]+: "
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  add_test(NAME reject_interleaved_cpasync_race
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTEST_BINARY=$<TARGET_FILE:interleaved_races>"
+      "-DMODE=interleaved_cpasync_race"
+      "-DPATTERN=a data race in shared memory at byte [0-9]+: no barrier orders this read .* and the write \\(code 0x[0-9a-f]+\\) \\(in-flight cp\\.async\\)"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  add_test(NAME reject_interleaved_cpasync_4b_race
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTEST_BINARY=$<TARGET_FILE:interleaved_races>"
+      "-DMODE=interleaved_cpasync_4b_race"
+      "-DPATTERN=a data race in shared memory at byte [0-9]+: no barrier orders this read .* and the write \\(code 0x[0-9a-f]+\\) \\(in-flight cp\\.async\\)"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  add_abort_test(interleaved_unreg_tls "unregistered static __shared__ accessed with interleaved blocks; call emu::shared_static" interleaved_races)
+
+  # Recorded RTX 4060 Ti (sm_89, CUDA 13.5) parity for ABI 3 isolation, cp.async, barrier rounds, and race/sync checks.
+  add_executable(sm89_abi3 tests/sm89_abi3/check.cpp)
+  target_link_libraries(sm89_abi3 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME sm89_abi3_device COMMAND sm89_abi3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/sm89_abi3/sm89.txt")
+  add_executable(sm89_abi3_ext tests/sm89_abi3/check_ext.cpp)
+  target_link_libraries(sm89_abi3_ext PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME sm89_abi3_ext_device COMMAND sm89_abi3_ext "${CMAKE_CURRENT_SOURCE_DIR}/tests/sm89_abi3/sm89_ext.txt")
+  add_executable(sm89_abi3_races tests/sm89_abi3/check_races.cpp)
+  target_link_libraries(sm89_abi3_races PRIVATE cuda_emulator::races)
+  add_test(NAME sm89_abi3_observations COMMAND sm89_abi3_races observations "${CMAKE_CURRENT_SOURCE_DIR}/tests/sm89_abi3/sm89_observations.txt")
+  add_test(NAME reject_sm89_abi3_cpasync_race
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTEST_BINARY=$<TARGET_FILE:sm89_abi3_races>"
+      "-DMODE=race_cpasync"
+      "-DPATTERN=a data race in shared memory at byte [0-9]+: no barrier orders this read .* and the write \\(code 0x[0-9a-f]+\\) \\(in-flight cp\\.async\\)"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  add_test(NAME reject_sm89_abi3_static_shfl
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTEST_BINARY=$<TARGET_FILE:sm89_abi3_races>"
+      "-DMODE=race_static_shfl"
+      "-DPATTERN=a data race in shared memory at byte [0-9]+: no barrier orders this read .* and the write "
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  add_abort_test(sm89_abi3_syncwarp_sites "lanes of a warp are at different __syncwarp calls" sm89_abi3_races)
+  add_abort_test(sm89_abi3_syncwarp_round_skip "lanes of a warp are at different rounds of a __syncwarp" sm89_abi3_races)
+  foreach(case static_atomic_add static_atomic_max static_memcpy12 static_memset16 static_memcpy64)
+    add_test(NAME reject_sm89_abi3_${case}
+      COMMAND "${CMAKE_COMMAND}"
+        "-DTEST_BINARY=$<TARGET_FILE:sm89_abi3_races>"
+        "-DMODE=sm89_abi3_${case}"
+        "-DPATTERN=a data race in shared memory at byte [0-9]+: no barrier orders this (read|write|atomic)"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  endforeach()
+  add_test(NAME reject_sm89_abi3_cpasync_ldmatrix
+    COMMAND "${CMAKE_COMMAND}"
+      "-DTEST_BINARY=$<TARGET_FILE:sm89_abi3_races>"
+      "-DMODE=sm89_abi3_cpasync_ldmatrix"
+      "-DPATTERN=a data race in shared memory at byte [0-9]+: no barrier orders this ldmatrix and the write "
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/interleaved_blocks/expect_match.cmake")
+  add_abort_test(sm89_abi3_syncthreads_round_skip "threads of a block are at different rounds of a barrier" sm89_abi3_races)
+  add_abort_test(sm89_abi3_syncthreads_sites "threads of a block are at different barriers" sm89_abi3_races)
+
   foreach(mode block_host block_callback)
     add_abort_test(${mode} "__syncthreads outside a running block")
     set_tests_properties(reject_${mode} PROPERTIES TIMEOUT 5)
@@ -342,7 +437,7 @@ if(BUILD_TESTING)
   add_build_test(other_layout "the library was built with other headers or another C++ library layout than its caller"
     -D_GLIBCXX_DEBUG)
   file(READ emu/api.h next_abi)
-  string(REPLACE "EMULATOR_ABI 2" "EMULATOR_ABI 3" next_abi "${next_abi}")
+  string(REPLACE "EMULATOR_ABI 3" "EMULATOR_ABI 4" next_abi "${next_abi}")
   file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/next_abi/api.h" "${next_abi}")
   add_build_test(other_abi_number "the library was built with other headers or another C++ library layout than its caller"
     "")

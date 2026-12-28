@@ -44,11 +44,25 @@ int main(int argc, char** argv) {
   ok &= is("another thread's own", other, 1) & is("this thread's", emu::launch_count(), 3);
   if (argc > 1) {
     if (!ok) return 2;
+    if (argc == 4 && (!strcmp(argv[1], "active") || !strcmp(argv[1], "switch"))) {
+      if (setenv("CUDA_EMU_ACTIVE_BLOCKS", !strcmp(argv[1], "active") ? argv[2] : "2", 1)) return 3;
+      if (!strcmp(argv[1], "switch") && setenv("CUDA_EMU_BLOCK_SWITCH_SEED", argv[2], 1)) return 3;
+      auto unexpected = +[] { exit(4); };
+      if (!strcmp(argv[3], "direct")) emu::run_grid(2, 32, 0, unexpected);
+      else {
+        const cudaLaunchConfig_t config = {2, 32, 0, nullptr, nullptr, 0};
+        cudaLaunchKernelEx(&config, unexpected);
+      }
+      return 5;
+    }
     if (argc == 3 && setenv("CUDA_EMU_BLOCK_ORDER", argv[2], 1)) return 3;
     // No refused grid may enter its body. A stop after entry must see the new count.
     auto unexpected = +[] { exit(4); };
     if (!strcmp(argv[1], "body")) {
       emu::run_grid(2, 32, 0, [] { if (threadIdx.x == 0) emu::no_instruction(); });
+    } else if (!strcmp(argv[1], "body_interleaved")) {
+      emu::set_active_blocks(2);
+      emu::run_grid(2, 32, 0, [] { if (blockIdx.x == 1 && threadIdx.x == 0) emu::no_instruction(); });
     } else if (!strcmp(argv[1], "wrapper")) {
       const cudaLaunchConfig_t config = {2, 32, 0, nullptr, nullptr, 0};
       cudaLaunchKernelEx(&config, unexpected);

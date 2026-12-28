@@ -14,7 +14,7 @@
 #include "cuda_emu.h"
 
 #define CUDA_EMULATOR_API 1
-#define CUDA_EMULATOR_ABI 2
+#define CUDA_EMULATOR_ABI 3
 
 /* The library's own emu::kLayout: writes the first n words, returns how many it has. */
 extern "C" uint32_t cuda_emulator_layout(uint32_t* words, uint32_t n);
@@ -29,7 +29,7 @@ static constexpr uint32_t kLayout[] = {
     CUDA_EMULATOR_API, CUDA_EMULATOR_ABI,
     sizeof(Lane), sizeof(Copy), sizeof(Fiber), sizeof(Block), sizeof(std::function<void()>),
     offsetof(Fiber, state), offsetof(Fiber, tid), offsetof(Fiber, lane), offsetof(Fiber, copies), offsetof(Fiber, group),
-    offsetof(Fiber, barrier),
+    offsetof(Fiber, barrier), offsetof(Fiber, barrier_round), offsetof(Fiber, barrier_has_round),
     offsetof(Block, cur), offsetof(Block, grid), offsetof(Block, dims), offsetof(Block, idx), offsetof(Block, rng),
     offsetof(Block, sm), offsetof(Block, sm_size)};
 #pragma GCC diagnostic pop

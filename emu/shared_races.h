@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 namespace emu {
-/* Loads, stores and atomics in shared memory that were checked in the last launch of this host thread. */
+/* Loads, stores, atomics and cp.async accesses in dynamic and static shared memory checked in the last launch. */
 uint64_t shared_accesses_checked();
 }  // namespace emu
 

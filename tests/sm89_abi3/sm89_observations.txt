@@ -1,0 +1,17 @@
+gpu NVIDIA GeForce RTX 4060 Ti
+arch sm_89
+driver 620.85.02
+cuda 13.5
+# Format: obs <case> <sanitizer> <rc> <note>
+obs race_cpasync racecheck 9 257_warnings_raw_64_of_64
+obs race_static_shfl racecheck 9 257_warnings_raw_64_of_64
+obs syncwarp_sites synccheck 0 ptxas_13.5_BSSY_CALL_thunk_raw_err_0
+obs syncwarp_round_skip synccheck 0 ptxas_13.5_BSSY_CALL_thunk_raw_err_0
+obs static_atomic_add racecheck 0 0_hazards_same_phase_atomic_vs_plain_read
+obs static_atomic_max racecheck 0 0_hazards_same_phase_atomic_vs_plain_read
+obs static_memcpy12 racecheck 9 5_warnings
+obs static_memset16 racecheck 9 5_warnings
+obs static_memcpy64 racecheck 9 5_warnings
+obs cpasync_ldmatrix racecheck 9 1025_warnings
+obs syncthreads_round_skip synccheck 9 divergent_barrier_detected
+obs syncthreads_sites synccheck 9 divergent_barrier_detected
