@@ -3,6 +3,7 @@
  *   check values SEED   what every thread received, as raw words
  *   check REFUSAL       a call that has to stop the process */
 #include <string>
+#include <type_traits>
 
 #include "api.h"
 #include "cuda_builtins.h"
@@ -25,7 +26,9 @@ uint32_t float_word(uint32_t t) { return t & 1 ? 0x80000001u + t : 0x7F800001u +
 void k_move() {
   const uint32_t b = blockIdx.x, tid = threadIdx.x, t = kThreads * b + tid;
   for (uint32_t delta = 0; delta < 32; delta++) {
-    moved[0][delta][b][tid] = (uint32_t)__shfl_down_sync(0xFFFFFFFFu, (int)word(t), delta);
+    const auto r = __shfl_down_sync(0xFFFFFFFFu, (int)word(t), delta);
+    static_assert(std::is_same_v<decltype(r), const int>, "int down shuffle must return int");
+    moved[0][delta][b][tid] = (uint32_t)r;
     moved[1][delta][b][tid] = __shfl_down_sync(0xFFFFFFFFu, word(t), delta, 32);
     moved[2][delta][b][tid] = __float_as_uint(__shfl_down_sync(0xFFFFFFFFu, __uint_as_float(float_word(t)), delta));
   }
@@ -45,6 +48,7 @@ void k_refuse(const std::string& what) {
   if (what == "half" && lane < 16) __shfl_down_sync(0x0000FFFFu, lane, 1);
   if (what == "width") __shfl_down_sync(0xFFFFFFFFu, lane, 1, 16);
   if (what == "far") __shfl_down_sync(0xFFFFFFFFu, lane, 32);
+  if (what == "far33") __shfl_down_sync(0xFFFFFFFFu, lane, 33u);
   if (what == "negative") __shfl_down_sync(0xFFFFFFFFu, lane, -1);
   if (what == "disagree") __shfl_down_sync(0xFFFFFFFFu, lane, lane == 7 ? 2 : 1);
   if (what == "absent" && lane != 5) __shfl_down_sync(0xFFFFFFFFu, lane, 1);
