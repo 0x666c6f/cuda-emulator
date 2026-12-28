@@ -116,6 +116,21 @@ if(BUILD_TESTING)
     add_test(NAME mma_gb10_${part} COMMAND mma_gb10 ${part})
   endforeach()
 
+  # Opt-in Ada Lovelace (sm_89) conversions, directed FP32 rounding, scoped FP64 NaN profile, half2/bf162, and SFU checks.
+  add_executable(ops_ada tests/ops_ada/check.cpp)
+  target_link_libraries(ops_ada PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME ops_ada_cvt_f16 COMMAND ops_ada cvt_f16
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_ada/sm89_f16_to_fp8.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_ada/sm89_fp8_to_f16.txt")
+  add_test(NAME ops_ada_cvt_f32 COMMAND ops_ada cvt_f32 "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_ada/sm89_f32_cvt.txt")
+  add_test(NAME ops_ada_f32_rnd COMMAND ops_ada f32_rnd "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_ada/sm89_f32_rnd.txt")
+  add_test(NAME ops_ada_f64_rn COMMAND ops_ada f64_rn "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_ada/sm89_f64_rn.txt")
+  add_test(NAME ops_ada_h2_bf2 COMMAND ops_ada h2_bf2 "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_ada/sm89_h2_bf2.txt")
+  add_test(NAME ops_ada_sfu COMMAND ops_ada sfu "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_ada/sm89_sfu.txt")
+  add_executable(ops_ada_torture tests/ops_ada/check_torture.cpp)
+  target_link_libraries(ops_ada_torture PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME ops_ada_torture COMMAND ops_ada_torture "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_ada")
+
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
   function(add_abort_test mode diagnostic)
     set(program hosttest_smoke)
@@ -366,8 +381,9 @@ if(BUILD_TESTING)
     add_test(NAME batch_router COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/batch_router/check.py")
 
     add_test(NAME e4m3_pack COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3_pack/check.py")
+    add_test(NAME ops_ada_exhaustive COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_ada/check_exhaustive.py")
 
-    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack
+    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack ops_ada_exhaustive
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
   endif()
 

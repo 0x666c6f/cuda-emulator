@@ -258,6 +258,18 @@ conversion and a bounds-checked 16-byte load from a caller-supplied allocation.
 [Its tests](../tests/tensor_inputs/README.md) list the mappings and
 limits. These helpers are outside API 1 and do not redirect inline PTX.
 
+## Opt-in Ada conversions, rounding modes, FP64 NaN profile, half2/bf162, and SFU
+
+Include [ops_ada.h](../emu/ops_ada.h) explicitly (outside API 1) for pure-integer,
+host `fesetround()`-independent helpers verified against `NVIDIA GeForce RTX 4060 Ti`
+(`sm_89`, driver `620.85.02`, CUDA `13.5`) captures ([details](../tests/ops_ada/README.md)).
+Existing default headers (`arith.h`, `fdiv_rn.h`, `fsub_rn.h`, `tensor_inputs.h`) are unchanged.
+
+- Conversions: `cvt_e4m3x2_rn_satfinite[_f16x2]`, `cvt_e5m2x2_rn_satfinite[_f16x2]`, `{e4m3x2,e5m2x2}_to_{f16x2,bf16x2}`, `cvt_rn_{f16x2,bf16x2}_f32`. `ptxas 13.5` on `sm_89` rejects direct BF16<->FP8 PTX conversions (`cvt.rn.bf16x2.{e4m3x2,e5m2x2}`, `cvt.rn.satfinite.{e4m3x2,e5m2x2}.bf16x2`), so FP8->BF16 widens exactly via FP16 and FP32.
+- Directed FP32 rounding: `{fadd,fmul,fmaf,fdiv}_{rn,rz,ru,rd}` (128-bit exact intermediates; IEEE-754 `RD (+0)+(-0)=-0`).
+- Scoped `sm_89` binary64 RN profile: `{dadd,dsub,dmul,ddiv}_rn_sm89` (`0xFFF8000000000000` indeterminate, operand `a` wins on NaN, sNaN quieted via bit 51, `dsub` keeps NaN `b`'s original sign bit).
+- `half2`/`bf162` & SFU (`MUFU`): `{hadd2,hmul2,hfma2,hmax,hmin,hmax2,hmin2}`, `{bf162_add,bf162_mul,bf162_fma,bf16_max,bf16_min,bf162_max,bf162_min}` (single-rounding via FP32 round-to-odd, IEEE-754 `maxNum`/`minNum`), and `{ex2,lg2,rcp,rsqrt,sin,cos}_approx_ftz` plus non-FTZ `tanh_approx`. All 7 SFU helpers round via pure-integer `f64_to_f32_rn` (host `fesetround()` and FTZ/DAZ independent); runtime `sin/cos.approx.ftz` emit `FMUL.RZ x, 0x3e22f983` (`1/(2*pi)`) with FTZ before `MUFU.SIN`/`COS`, whereas `ptxas 13.5` constant-folds literal `1e6`/`1e9` with exact range reduction.
+
 ## Limits of a result
 
 The emulator does not model time, caches, occupancy or the memory order of a device. Equal bytes here show what the
