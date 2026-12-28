@@ -365,6 +365,11 @@ if(BUILD_TESTING)
   add_test(NAME bf16_gemm_values COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/bf16_gemm/check.py" "$<TARGET_FILE:bf16_gemm>")
 
+  add_executable(tensor_cutoff tests/tensor_cutoff/kernel.cpp)
+  target_link_libraries(tensor_cutoff PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME tensor_cutoff_frames COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/tensor_cutoff/check.py" "$<TARGET_FILE:tensor_cutoff>")
+
   add_executable(indexed_core tests/indexed_core/check.cpp)
   target_link_libraries(indexed_core PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME indexed_core_values COMMAND indexed_core values)
