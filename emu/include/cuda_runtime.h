@@ -11,7 +11,7 @@
 #define __device__
 #define __forceinline__ inline __attribute__((always_inline))
 #define __launch_bounds__(...)
-#define __global__ static
+#define __global__ inline
 #define __shared__ thread_local /* one block at a time per host thread, all its fibers on that thread */
 
 struct uint2 { uint32_t x, y; };
