@@ -116,6 +116,12 @@ if(BUILD_TESTING)
     add_test(NAME mma_gb10_${part} COMMAND mma_gb10 ${part})
   endforeach()
 
+  # Opt-in integer and binary Tensor Core instructions against RTX 4060 Ti (sm_89) captures.
+  add_executable(mma_int tests/mma_int/check.cpp)
+  target_link_libraries(mma_int PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME mma_int_device COMMAND mma_int device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_int/sm89.txt")
+  add_test(NAME mma_int_edges COMMAND mma_int edges)
+
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
   function(add_abort_test mode diagnostic)
     set(program hosttest_smoke)
@@ -129,6 +135,8 @@ if(BUILD_TESTING)
         "-DDIAGNOSTIC=${diagnostic}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_abort.cmake")
   endfunction()
+
+  add_abort_test(mma_int_host "mma_int::u8s8 outside a running fiber" mma_int)
 
   add_executable(syncthreads_or tests/syncthreads_or/check.cpp)
   target_link_libraries(syncthreads_or PRIVATE cuda_emulator::cuda_emulator)
