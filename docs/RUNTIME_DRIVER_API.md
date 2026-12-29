@@ -14,25 +14,25 @@ Measured by [tools/runtime_census.py](../tools/runtime_census.py) against the
 CUDA 13.5 toolkit headers (`cuda_runtime_api.h` and `cuda.h`). Nothing is excluded
 from the denominator.
 
-### Runtime API (`cuda_runtime_api.h`): 207 / 338 unique names (before: 110 / 338)
+### Runtime API (`cuda_runtime_api.h`): 256 / 338 unique names (before: 207 / 338)
 
 Toolkit raw declarations: 415 across 338 unique `CUDARTAPI` names.
 
 | Owner | Family | Before | After | Denominator |
 |---|---|---:|---:|---:|
 | Runtime Core | Error Strings | 2 | 2 | 2 |
-| Runtime Core | Device & Version Management | 22 | 29 | 35 |
-| Runtime Core | Memory Allocation, Copies & Queries | 56 | 64 | 68 |
-| Runtime Core | Streams & Host Callbacks | 20 | 27 | 30 |
-| Runtime Core | Events | 8 | 8 | 12 |
-| Runtime Core (Ext) | CUDA Graphs | 0 | 75 | 99 |
-| Runtime Core (Ext) | IPC, Peer, External, GreenCtx, Library & Logs | 2 | 2 | 37 |
+| Runtime Core | Device & Version Management | 29 | 31 | 35 |
+| Runtime Core | Memory Allocation, Copies & Queries | 64 | 68 | 68 |
+| Runtime Core | Streams & Host Callbacks | 27 | 30 | 30 |
+| Runtime Core | Events | 8 | 12 | 12 |
+| Runtime Core (Ext) | CUDA Graphs | 75 | 85 | 99 |
+| Runtime Core (Ext) | IPC, Peer, External, GreenCtx, Library & Logs | 2 | 28 | 37 |
 | Runtime Core (Ext) | Other Runtime | 0 | 0 | 1 |
 | Launch & Devices | Error Query (`cudaGetLastError`, `cudaPeekAtLastError`) | 0 | 0 | 2 |
 | Launch & Devices | Device Properties & Attributes (`cudaGetDeviceProperties*`, `cudaDeviceGetAttribute`) | 0 | 0 | 2 |
 | Launch & Devices | Launch, Function Attributes & Occupancy | 0 | 0 | 16 |
 | Texture / Surface | Texture, Surface & Arrays | 0 | 0 | 34 |
-| **Total** | | **110** | **207** | **338** |
+| **Total** | | **207** | **256** | **338** |
 
 `cuda_runtime.h` also provides CUDA 13.5's C++ typed template wrappers for
 `cudaMalloc`, `cudaMallocHost`, `cudaHostAlloc`, `cudaMallocManaged`,
@@ -40,7 +40,7 @@ Toolkit raw declarations: 415 across 338 unique `CUDARTAPI` names.
 `cudaGetSymbolSize`, `cudaMemcpyToSymbol*`, `cudaMemcpyFromSymbol*`, and the 6
 `cudaGraph*MemcpyNode*ToSymbol`/`FromSymbol` graph wrappers.
 
-### Driver API (`cuda.h`): 247 / 487 canonical names (before: 152 / 487)
+### Driver API (`cuda.h`): 309 / 487 canonical names (before: 247 / 487)
 
 Toolkit raw declarations: 685 across 544 unique symbols and 487 canonical
 (`_vN`/`_ptsz`/`_ptds`-normalized) `CUDAAPI` names.
@@ -49,16 +49,16 @@ Toolkit raw declarations: 685 across 544 unique symbols and 487 canonical
 |---|---|---:|---:|---:|
 | Driver Core | Driver Errors | 2 | 2 | 2 |
 | Driver Core | Driver Init & Version | 3 | 3 | 4 |
-| Driver Core | Driver Devices, Attributes & Primary Context | 20 | 28 | 35 |
-| Driver Core | Driver Contexts | 24 | 27 | 29 |
-| Driver Core | Driver Memory, Copies & Pointers | 73 | 81 | 104 |
-| Driver Core | Driver Streams & Host Callbacks | 23 | 29 | 35 |
+| Driver Core | Driver Devices, Attributes & Primary Context | 28 | 34 | 35 |
+| Driver Core | Driver Contexts | 27 | 29 | 29 |
+| Driver Core | Driver Memory, Copies & Pointers | 81 | 88 | 104 |
+| Driver Core | Driver Streams & Host Callbacks | 29 | 32 | 35 |
 | Driver Core | Driver Events | 7 | 7 | 7 |
-| Driver Core (Ext) | Driver Graphs | 0 | 69 | 92 |
-| Driver Core (Ext) | Driver IPC, External, GreenCtx, TensorMap & Diag | 0 | 1 | 62 |
+| Driver Core (Ext) | Driver Graphs | 69 | 78 | 92 |
+| Driver Core (Ext) | Driver IPC, External, GreenCtx, TensorMap & Diag | 1 | 36 | 62 |
 | Launch & Devices / Ext | Driver Modules, Kernels, Launch & Occupancy | 0 | 0 | 67 |
 | Texture / Surface | Driver Texture, Surface & Arrays | 0 | 0 | 50 |
-| **Total** | | **152** | **247** | **487** |
+| **Total** | | **247** | **309** | **487** |
 
 ## Measured NVIDIA GB10 (`sm_121a`) Hardware Semantics
 
@@ -152,6 +152,29 @@ unchanged with both `nvcc -arch=sm_121a` and the CPU emulator ([tests/runtime_ap
     returns `801` (`CUDA_ERROR_NOT_SUPPORTED` on Linux), `cuDeviceGetTexture1DLinearMaxWidth` returns `1073741824`,
     `cudaDeviceGetHostAtomicCapabilities` returns `0` across all 13 operations, `cudaDeviceGetP2PAtomicCapabilities`
     returns `101` (`cudaErrorInvalidDevice`), and `cudaDeviceFlushGPUDirectRDMAWrites`/`cuFlushGPUDirectRDMAWrites` return `0`.
+- **Shareable MemPool/VMM Handles, Green Contexts, IPC, External Memory/Semaphores, Logs & Coredump (`tests/runtime_api/gb10_golden_ipc_green.json`):**
+  - `cudaMemPoolExportToShareableHandle` / `cuMemExportToShareableHandle` export real POSIX `memfd_create`
+    file descriptors (`POSIX_FILE_DESCRIPTOR`); `ImportFromShareableHandle` accepts `(void*)(uintptr_t)fd`
+    and returns `999` (`cudaErrorUnknown`) on invalid fds. Imported MemPools reject `cudaMallocFromPoolAsync`
+    and `cudaDeviceSetMemPool` with `1` (`cudaErrorInvalidValue`), while `cudaMemPoolExportPointer`/
+    `cudaMemPoolImportPointer` and imported VMM handles share live physical pages across distinct VAs.
+  - `cuDeviceGetDevResource(0, SM)` reports `smCount = 48`, `minSmPartitionSize = 8`, `smCoscheduledAlignment = 8`,
+    and returns `914` (`InvalidResourceType`) for `INVALID`/`WORKQUEUE_CONFIG`. `cuDevSmResourceSplitByCount`
+    matches GB10's exact partitioning for both default coscheduled splits (`min<=8` -> 4x8 + 16 rem, `min=16` -> 3x16,
+    `min=24` -> 2x24, `min>48` -> `915`) and `IGNORE_SM_COSCHEDULING` (2-SM TPC granularity, 24x2 up to 1x48).
+  - On Green Context streams, `cuStreamGetGreenCtx` returns the green context, `cuStreamGetCtx` returns the
+    green context's `CUcontext`, and `cuStreamGetCtx_v2` returns `(primary_ctx, green_ctx)`; ordinary streams
+    return `(ctx, nullptr)`. `cudaExecutionCtxDestroy` rejects the primary execution context with `1`.
+  - Same-process `cudaIpcOpenMemHandle` / `cudaIpcOpenEventHandle` return `201` (`cudaErrorDeviceUninitialized` /
+    `CUDA_ERROR_INVALID_CONTEXT`), `cudaIpcGetEventHandle` on non-interprocess events returns `400`, and
+    `cudaIpcCloseMemHandle` on non-IPC pointers returns `1`.
+  - `cudaImportExternalMemory` / `cudaImportExternalSemaphore` support POSIX `OPAQUE_FD` (real `mmap` views and
+    binary/timeline semaphores, including CUDA Graph Signal/Wait nodes and stream capture), returning `999` on
+    invalid fd `-1` and failing closed with `801` on non-POSIX handle types.
+  - `cuLogs*` / `cudaLogs*` track real error log entries and callbacks (`DumpToMemory(nullptr)` -> `1`, bad file
+    path -> `1`); `cuCoredumpGetAttributeGlobal` matches GB10's exact sizes and defaults (`TRIGGER_HOST = true`,
+    bool attributes strictly `size == 1`, `GENERATION_FLAGS` strictly `size == 4`). Single-GPU fabric queries
+    (`cuDeviceGetCliqueCount`/`Info`, `cuDeviceGetFabricClusterUuid`) fail closed with `801`.
 
 ## Fail-Closed Boundaries
 
