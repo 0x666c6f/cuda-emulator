@@ -2050,6 +2050,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(call_configuration_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release.
+    add_test(NAME fdim_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fdim_edges/check.py")
+    add_test(NAME fdim_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fdim_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fdim_edges fdim_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
     add_test(NAME installed_device_runtime_version COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_device_runtime_version/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
