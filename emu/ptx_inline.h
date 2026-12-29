@@ -10,6 +10,7 @@
 #include "bulk.h"
 #include "mma_gb10.h"
 #include "mma_s8.h"
+#include "ptx_bits.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
 
@@ -628,7 +629,7 @@ static inline uint64_t address(const char* invalid, uint64_t value, uint32_t tar
   }
 #ifdef CUDA_EMU_CLUSTER_H
   constexpr uint64_t stride = uint64_t(1) << 24;
-  constexpr uint64_t base = 1024;
+  const uint64_t base = shared_start();
   const auto& here = cluster_place();
   const auto pointer = [&](uint32_t rank, uint64_t offset) {
     if (!B.sm || rank >= here.size || offset >= B.sm_size) stop(invalid);
@@ -760,7 +761,7 @@ static inline uint8_t* shared(uint32_t addr, uint32_t size,
   const uint32_t offset = addr - first;
   const size_t last = B.sm_size - size;
 #ifdef CUDA_EMU_CLUSTER_H
-  const uint32_t device = addr - (cluster_place().rank * (1u << 24) + 1024u);
+  const uint32_t device = addr - (cluster_place().rank * (1u << 24) + shared_start());
   if (device <= last) {
     if (offset <= last && offset != device) stop(invalid);
     return B.sm + device;
@@ -921,7 +922,15 @@ inline uint64_t direct_offset(SharedInput addr, uint64_t base, uint64_t size, ui
     stop(invalid);
   return offset;
 }
+// With emu::device_shared_addresses the full number is that of a device.
+inline SharedInput on_host(SharedInput addr) {
+  if (!device_shared()) return addr;
+  if (uint32_t(addr.host) != addr.word) stop("a shared address that lost its upper half");
+  const uint64_t host = uintptr_t(from_shared(addr.host));
+  return {uint32_t(host), host};
+}
 inline uint8_t* copy_dst(SharedInput addr, uint32_t n) {
+  addr = on_host(addr);
   const auto offset = direct_offset(addr, uintptr_t(B.sm), B.sm_size, n);
   return B.sm + offset;
 }
@@ -935,16 +944,17 @@ inline uint64_t* mbar_word(uint32_t addr, const char* op) {
   check_shared(p, 8, 8, op);
   return reinterpret_cast<uint64_t*>(p);
 }
-inline uint64_t* mbar_word(SharedInput addr, const char* op) {
+inline uint64_t* mbar_place(SharedInput addr, const char* op) {
   running_lane();
   const auto off = direct_offset(addr, uintptr_t(B.sm), B.sm_size, 8, op);
   check_shared(B.sm + off, 8, 8, op);
   return reinterpret_cast<uint64_t*>(B.sm + off);
 }
+inline uint64_t* mbar_word(SharedInput addr, const char* op) { return mbar_place(on_host(addr), op); }
 
 inline uint64_t* mbar_word(uint64_t addr, const char* op) {
   // A generic address must point into the same shared range.
-  return mbar_word(SharedInput{uint32_t(addr), addr}, op);
+  return mbar_place(SharedInput{uint32_t(addr), addr}, op);
 }
 
 inline uint64_t mbar_arrive(uint64_t* p, uint32_t count, bool drop, bool partial, const char* op) {

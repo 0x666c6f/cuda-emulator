@@ -484,6 +484,7 @@ struct AllocRecord {
   bool owns_fd = false;
   bool is_imported_pool_alias = false;
   bool is_ext_mem_view = false;
+  bool is_library_managed = false;
 };
 
 struct HostRegRecord {
@@ -789,6 +790,16 @@ struct KernelRecord {
   unsigned int legacy_shared_bytes = 0;
   std::vector<uint8_t> legacy_param_buf;
   CUfunc_cache cache_config = CU_FUNC_CACHE_PREFER_NONE;
+  uint64_t overridden_attr_mask = 0;
+  bool cache_config_overridden = false;
+};
+
+struct ParsedPtxGlobal {
+  std::string name;
+  size_t elem_size = 0;
+  size_t count = 1;
+  bool is_managed = false;
+  std::vector<uint64_t> init_vals;
 };
 
 struct ModuleGlobalRecord {
@@ -797,13 +808,25 @@ struct ModuleGlobalRecord {
   size_t size = 0;
 };
 
+struct ModuleInstanceRecord {
+  CUmodule mod_handle = nullptr;
+  CUlibrary lib_handle = nullptr;
+  CUcontext context = nullptr;
+  bool owned_by_library = false;
+  std::vector<CUfunction> functions;
+  std::map<std::string, CUfunction> functions_by_name;
+  std::map<CUkernel, CUfunction> func_by_kernel;
+  std::map<std::string, ModuleGlobalRecord> globals;
+};
+
 struct LibraryModuleRecord {
   CUlibrary lib_handle = nullptr;
-  CUmodule mod_handle = nullptr;
   bool is_library = false;
+  std::vector<ParsedPtxGlobal> parsed_globals;
+  std::map<std::string, ModuleGlobalRecord> managed_globals;
   std::vector<CUkernel> kernels;
   std::map<std::string, CUkernel> kernels_by_name;
-  std::map<std::string, ModuleGlobalRecord> globals;
+  std::map<CUcontext, CUmodule> context_modules;
 };
 
 struct LinkStateRecord {
@@ -912,9 +935,9 @@ struct RuntimeState {
   std::map<CUlogicalEndpointId, bool> reserved_le_ids;
   std::map<CUlogicalEndpointId, LogicalEndpointRecord> logical_endpoints;
   std::map<CUlibrary, LibraryModuleRecord> libraries;
-  std::map<CUmodule, CUlibrary> mod_to_lib;
+  std::map<CUmodule, ModuleInstanceRecord> modules;
   std::map<CUkernel, KernelRecord> kernels;
-  std::map<CUfunction, CUkernel> func_to_kern;
+  std::map<CUfunction, KernelRecord> functions;
   std::map<const void*, CUkernel> host_kernels;
   std::map<CUlinkState, LinkStateRecord> link_states;
 
@@ -1091,8 +1114,11 @@ struct RuntimeState {
   }
 
   void free_device_resources_locked() {
+    const CUcontext pctx = primary_ctx_handle();
     for (auto it = allocs.begin(); it != allocs.end();) {
-      if (it->second.kind != AllocKind::HostPinned) {
+      if (it->second.kind != AllocKind::HostPinned &&
+          !it->second.is_library_managed &&
+          (it->second.ctx == pctx || it->second.ctx == nullptr)) {
         if (!it->second.is_imported_pool_alias && !it->second.is_ext_mem_view && allocated_bytes >= it->second.size) {
           allocated_bytes -= it->second.size;
         }
@@ -1127,10 +1153,13 @@ struct RuntimeState {
     cond_handles.clear();
     logical_endpoints.clear();
     reserved_le_ids.clear();
-    libraries.clear();
-    mod_to_lib.clear();
-    kernels.clear();
-    func_to_kern.clear();
+    for (const auto& kv : host_kernels) {
+      auto kit = kernels.find(kv.second);
+      if (kit != kernels.end()) {
+        functions.erase(kit->second.func_handle);
+        kernels.erase(kit);
+      }
+    }
     host_kernels.clear();
     link_states.clear();
     graph_mem_used_cur = 0;
@@ -1175,9 +1204,9 @@ struct RuntimeState {
     logical_endpoints.clear();
     reserved_le_ids.clear();
     libraries.clear();
-    mod_to_lib.clear();
+    modules.clear();
     kernels.clear();
-    func_to_kern.clear();
+    functions.clear();
     host_kernels.clear();
     link_states.clear();
     log_entries.clear();
@@ -1426,6 +1455,8 @@ static cudaError_t do_free_locked(RuntimeState& s, void* ptr, bool host_only) {
   s.allocs.erase(it);
   return cudaSuccess;
 }
+
+static void unload_context_modules_locked(RuntimeState& s, CUcontext context);
 
 static cudaError_t do_memcpy_1d_locked(const RuntimeState& s, void* dst, const void* src, size_t count) {
   if (count == 0) return cudaSuccess;
@@ -1681,6 +1712,7 @@ cudaError_t CUDARTAPI cudaDeviceReset(void) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   const CUcontext pctx = s.primary_ctx_handle();
+  unload_context_modules_locked(s, pctx);
   s.free_device_resources_locked();
   for (auto it = g_tls.ctx_stack.begin(); it != g_tls.ctx_stack.end();) {
     if (*it == pctx) it = g_tls.ctx_stack.erase(it);
@@ -2296,7 +2328,8 @@ cudaError_t CUDARTAPI cudaHostGetFlags(unsigned int* pFlags, void* pHost) {
   const uintptr_t addr = reinterpret_cast<uintptr_t>(pHost);
   if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
     if (rec->kind == AllocKind::HostPinned) {
-      *pFlags = rec->flags;
+      *pFlags = (rec->flags & ~static_cast<unsigned int>(cudaHostAllocPortable)) |
+                static_cast<unsigned int>(cudaHostAllocMapped);
       return cudaSuccess;
     }
   }
@@ -2822,6 +2855,7 @@ CUresult CUDAAPI cuDevicePrimaryCtxReset_v2(CUdevice dev) {
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
   const CUcontext pctx = s.primary_ctx_handle();
+  unload_context_modules_locked(s, pctx);
   s.free_device_resources_locked();
   for (auto it = g_tls.ctx_stack.begin(); it != g_tls.ctx_stack.end();) {
     if (*it == pctx) it = g_tls.ctx_stack.erase(it);
@@ -2877,6 +2911,7 @@ CUresult CUDAAPI cuCtxDestroy_v2(CUcontext ctx) {
   if (!ctx) return CUDA_ERROR_INVALID_CONTEXT;
   auto it = s.contexts.find(ctx);
   if (it == s.contexts.end() || it->second.is_primary) return CUDA_ERROR_INVALID_CONTEXT;
+  unload_context_modules_locked(s, ctx);
   s.contexts.erase(it);
   if (!g_tls.ctx_stack.empty() && g_tls.ctx_stack.back() == ctx) {
     g_tls.ctx_stack.pop_back();
@@ -3188,7 +3223,8 @@ CUresult CUDAAPI cuMemHostGetFlags(unsigned int* pFlags, void* p) {
   const uintptr_t addr = reinterpret_cast<uintptr_t>(p);
   if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
     if (rec->kind == AllocKind::HostPinned) {
-      *pFlags = rec->flags;
+      *pFlags = (rec->flags & ~static_cast<unsigned int>(CU_MEMHOSTALLOC_PORTABLE)) |
+                static_cast<unsigned int>(CU_MEMHOSTALLOC_DEVICEMAP);
       return CUDA_SUCCESS;
     }
   }
@@ -3611,7 +3647,8 @@ CUresult CUDAAPI cuMemsetD2D32Async(CUdeviceptr dstDevice, size_t dstPitch, unsi
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, ui, 4u);
 }
 
-static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpointer_attribute attr, CUdeviceptr ptr) {
+static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpointer_attribute attr, CUdeviceptr ptr,
+                                      bool allow_unregistered) {
   if (!data) return CUDA_ERROR_INVALID_VALUE;
   const uintptr_t addr = static_cast<uintptr_t>(ptr);
   const AllocRecord* rec = s.find_alloc_locked(addr);
@@ -3628,20 +3665,35 @@ static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpoint
         mt = (rec->kind == AllocKind::HostPinned) ? CU_MEMORYTYPE_HOST : CU_MEMORYTYPE_DEVICE;
       } else if (reg) {
         mt = CU_MEMORYTYPE_HOST;
-      } else {
+      } else if (!allow_unregistered) {
         return CUDA_ERROR_INVALID_VALUE;
       }
       memcpy(data, &mt, sizeof(mt));
       return CUDA_SUCCESS;
     }
     case CU_POINTER_ATTRIBUTE_DEVICE_POINTER: {
-      if (!rec && !reg) return CUDA_ERROR_INVALID_VALUE;
+      if (!rec && !reg) {
+        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
+        CUdeviceptr zero = 0;
+        memcpy(data, &zero, sizeof(zero));
+        return CUDA_SUCCESS;
+      }
       memcpy(data, &ptr, sizeof(ptr));
       return CUDA_SUCCESS;
     }
     case CU_POINTER_ATTRIBUTE_HOST_POINTER: {
-      if (rec && rec->kind == AllocKind::Device) return CUDA_ERROR_INVALID_VALUE;
-      if (!rec && !reg) return CUDA_ERROR_INVALID_VALUE;
+      if (rec && rec->kind == AllocKind::Device) {
+        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
+        void* nullp = nullptr;
+        memcpy(data, &nullp, sizeof(nullp));
+        return CUDA_SUCCESS;
+      }
+      if (!rec && !reg) {
+        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
+        void* nullp = nullptr;
+        memcpy(data, &nullp, sizeof(nullp));
+        return CUDA_SUCCESS;
+      }
       void* hp = reinterpret_cast<void*>(addr);
       memcpy(data, &hp, sizeof(hp));
       return CUDA_SUCCESS;
@@ -3657,14 +3709,24 @@ static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpoint
       return CUDA_SUCCESS;
     }
     case CU_POINTER_ATTRIBUTE_RANGE_START_ADDR: {
-      if (!rec && !reg) return CUDA_ERROR_INVALID_VALUE;
+      if (!rec && !reg) {
+        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
+        CUdeviceptr zero = 0;
+        memcpy(data, &zero, sizeof(zero));
+        return CUDA_SUCCESS;
+      }
       CUdeviceptr start = rec ? static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(rec->ptr))
                               : static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(reg->ptr));
       memcpy(data, &start, sizeof(start));
       return CUDA_SUCCESS;
     }
     case CU_POINTER_ATTRIBUTE_RANGE_SIZE: {
-      if (!rec && !reg) return CUDA_ERROR_INVALID_VALUE;
+      if (!rec && !reg) {
+        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
+        size_t zero = 0;
+        memcpy(data, &zero, sizeof(zero));
+        return CUDA_SUCCESS;
+      }
       size_t sz = rec ? rec->size : reg->size;
       memcpy(data, &sz, sizeof(sz));
       return CUDA_SUCCESS;
@@ -3695,7 +3757,7 @@ CUresult CUDAAPI cuPointerGetAttribute(void* data, CUpointer_attribute attribute
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  return query_ptr_attr_locked(s, data, attribute, ptr);
+  return query_ptr_attr_locked(s, data, attribute, ptr, false);
 }
 
 CUresult CUDAAPI cuPointerGetAttributes(unsigned int numAttributes, CUpointer_attribute* attributes, void** data, CUdeviceptr ptr) {
@@ -3706,7 +3768,7 @@ CUresult CUDAAPI cuPointerGetAttributes(unsigned int numAttributes, CUpointer_at
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (numAttributes > 0 && (!attributes || !data)) return CUDA_ERROR_INVALID_VALUE;
   for (unsigned int i = 0; i < numAttributes; ++i) {
-    const CUresult r = query_ptr_attr_locked(s, data[i], attributes[i], ptr);
+    const CUresult r = query_ptr_attr_locked(s, data[i], attributes[i], ptr, true);
     if (r != CUDA_SUCCESS) return r;
   }
   return CUDA_SUCCESS;
@@ -6761,6 +6823,7 @@ cudaError_t CUDARTAPI cudaMemcpyBatchAsync(void* const* dsts, const void* const*
   for (size_t i = 0; i < numAttrs; ++i) {
     if (attrsIdxs[i] >= count || (i > 0 && attrsIdxs[i] <= attrsIdxs[i - 1])) return rt_ret(cudaErrorInvalidValue);
   }
+  if (stream == nullptr || stream == cudaStreamLegacy) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -6803,6 +6866,7 @@ cudaError_t CUDARTAPI cudaMemcpy3DBatchAsync(size_t numOps, struct cudaMemcpy3DB
                                              cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (flags != 0 || (numOps > 0 && !opList)) return rt_ret(cudaErrorInvalidValue);
+  if (stream == nullptr || stream == cudaStreamLegacy) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -6831,6 +6895,7 @@ cudaError_t CUDARTAPI cudaMemPrefetchBatchAsync(void** dptrs, size_t* sizes, siz
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
+  if (stream == nullptr || stream == cudaStreamLegacy) return rt_ret(cudaErrorInvalidValue);
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   size_t li = 0;
   for (size_t i = 0; i < count; ++i) {
@@ -6840,6 +6905,7 @@ cudaError_t CUDARTAPI cudaMemPrefetchBatchAsync(void** dptrs, size_t* sizes, siz
     if (loc.type != cudaMemLocationTypeDevice && loc.type != cudaMemLocationTypeHost) return rt_ret(cudaErrorInvalidValue);
     if (!dptrs[i] || sizes[i] == 0) return rt_ret(cudaErrorInvalidValue);
     if (AllocRecord* rec = s.find_alloc_mut_locked(reinterpret_cast<uintptr_t>(dptrs[i]))) {
+      if (rec->kind != AllocKind::Managed) return rt_ret(cudaErrorInvalidValue);
       rec->last_prefetch_location = (loc.type == cudaMemLocationTypeHost) ? cudaCpuDeviceId : loc.id;
     }
   }
@@ -6850,12 +6916,16 @@ cudaError_t CUDARTAPI cudaMemDiscardBatchAsync(void** dptrs, size_t* sizes, size
                                                cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (flags != 0 || (count > 0 && (!dptrs || !sizes))) return rt_ret(cudaErrorInvalidValue);
+  if (stream == nullptr || stream == cudaStreamLegacy) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   for (size_t i = 0; i < count; ++i) {
     if (!dptrs[i] || sizes[i] == 0) return rt_ret(cudaErrorInvalidValue);
+    if (const AllocRecord* rec = s.find_alloc_locked(reinterpret_cast<uintptr_t>(dptrs[i]))) {
+      if (rec->kind != AllocKind::Managed) return rt_ret(cudaErrorInvalidValue);
+    }
   }
   return cudaSuccess;
 }
@@ -8640,6 +8710,7 @@ CUresult CUDAAPI cuMemcpyBatchAsync_v2(CUdeviceptr* dsts, CUdeviceptr* srcs, siz
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (count > 0 && (!dsts || !srcs || !sizes)) return CUDA_ERROR_INVALID_VALUE;
   if (numAttrs > 0 && (!attrs || !attrsIdxs)) return CUDA_ERROR_INVALID_VALUE;
@@ -8667,6 +8738,7 @@ CUresult CUDAAPI cuMemcpy3DBatchAsync_v2(size_t numOps, CUDA_MEMCPY3D_BATCH_OP* 
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (flags != 0 || (numOps > 0 && !opList)) return CUDA_ERROR_INVALID_VALUE;
   for (size_t i = 0; i < numOps; ++i) {
@@ -8689,6 +8761,7 @@ CUresult CUDAAPI cuMemPrefetchBatchAsync(CUdeviceptr* dptrs, size_t* sizes, size
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (flags != 0 || (count > 0 && (!dptrs || !sizes))) return CUDA_ERROR_INVALID_VALUE;
   if (numPrefetchLocs == 0 && count > 0) return CUDA_ERROR_INVALID_VALUE;
@@ -8701,6 +8774,7 @@ CUresult CUDAAPI cuMemPrefetchBatchAsync(CUdeviceptr* dptrs, size_t* sizes, size
     if (loc.type != CU_MEM_LOCATION_TYPE_DEVICE && loc.type != CU_MEM_LOCATION_TYPE_HOST) return CUDA_ERROR_INVALID_VALUE;
     if (dptrs[i] == 0 || sizes[i] == 0) return CUDA_ERROR_INVALID_VALUE;
     if (AllocRecord* rec = s.find_alloc_mut_locked(static_cast<uintptr_t>(dptrs[i]))) {
+      if (rec->kind != AllocKind::Managed) return CUDA_ERROR_INVALID_VALUE;
       rec->last_prefetch_location = (loc.type == CU_MEM_LOCATION_TYPE_HOST) ? CU_DEVICE_CPU : loc.id;
     }
   }
@@ -8714,10 +8788,14 @@ CUresult CUDAAPI cuMemDiscardBatchAsync(CUdeviceptr* dptrs, size_t* sizes, size_
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (flags != 0 || (count > 0 && (!dptrs || !sizes))) return CUDA_ERROR_INVALID_VALUE;
   for (size_t i = 0; i < count; ++i) {
     if (dptrs[i] == 0 || sizes[i] == 0) return CUDA_ERROR_INVALID_VALUE;
+    if (const AllocRecord* rec = s.find_alloc_locked(static_cast<uintptr_t>(dptrs[i]))) {
+      if (rec->kind != AllocKind::Managed) return CUDA_ERROR_INVALID_VALUE;
+    }
   }
   return CUDA_SUCCESS;
 }
@@ -12567,13 +12645,6 @@ struct ParsedPtxKernel {
   bool body_is_noop = true;
 };
 
-struct ParsedPtxGlobal {
-  std::string name;
-  size_t elem_size = 0;
-  size_t count = 1;
-  std::vector<uint64_t> init_vals;
-};
-
 struct ParsedPtxModule {
   int ptx_version = 85;
   std::vector<ParsedPtxKernel> kernels;
@@ -12789,6 +12860,13 @@ static bool parse_ptx_module(const char* text, ParsedPtxModule& out) {
         const std::string& tk = toks[ti];
         if (tk == ".align" && ti + 1 < toks.size()) {
           ++ti;
+        } else if (tk.find(".attribute") == 0) {
+          if (tk.find(".managed") != std::string::npos) {
+            g.is_managed = true;
+          } else if (ti + 1 < toks.size() && toks[ti + 1].find(".managed") != std::string::npos) {
+            g.is_managed = true;
+            ++ti;
+          }
         } else if (tk[0] == '.') {
           const size_t es = ptx_type_size(tk);
           if (es > 0) {
@@ -12832,24 +12910,32 @@ static bool parse_ptx_module(const char* text, ParsedPtxModule& out) {
   return true;
 }
 
-static CUresult load_ptx_library_locked(RuntimeState& s, const char* ptx_text, bool is_library, CUcontext ctx,
-                                        CUlibrary* out_lib, CUmodule* out_mod) {
-  ParsedPtxModule parsed;
-  if (!parse_ptx_module(ptx_text, parsed)) return CUDA_ERROR_INVALID_IMAGE;
+static CUresult materialize_library_for_context_locked(RuntimeState& s, LibraryModuleRecord& lib, CUcontext ctx,
+                                                       ModuleInstanceRecord** out_mod) {
+  if (!ctx) return CUDA_ERROR_INVALID_CONTEXT;
+  auto existing = lib.context_modules.find(ctx);
+  if (existing != lib.context_modules.end()) {
+    auto mit = s.modules.find(existing->second);
+    if (mit != s.modules.end()) {
+      if (out_mod) *out_mod = &mit->second;
+      return CUDA_SUCCESS;
+    }
+    lib.context_modules.erase(existing);
+  }
 
-  LibraryModuleRecord rec;
-  rec.lib_handle = reinterpret_cast<CUlibrary>(static_cast<uintptr_t>(s.next_lib_handle));
-  s.next_lib_handle += 8u;
-  rec.mod_handle = reinterpret_cast<CUmodule>(static_cast<uintptr_t>(s.next_mod_handle));
+  ModuleInstanceRecord mod;
+  mod.mod_handle = reinterpret_cast<CUmodule>(static_cast<uintptr_t>(s.next_mod_handle));
   s.next_mod_handle += 8u;
-  rec.is_library = is_library;
+  mod.lib_handle = lib.lib_handle;
+  mod.context = ctx;
+  mod.owned_by_library = lib.is_library;
 
-  for (const auto& g : parsed.globals) {
+  for (const auto& g : lib.parsed_globals) {
     const size_t total_bytes = g.elem_size * g.count;
     void* dptr = nullptr;
     const cudaError_t ae = do_alloc_locked(s, &dptr, total_bytes, AllocKind::Device, 0u, ctx);
     if (ae != cudaSuccess) {
-      for (const auto& kv : rec.globals) {
+      for (const auto& kv : mod.globals) {
         if (kv.second.dev_ptr) (void)do_free_locked(s, kv.second.dev_ptr, false);
       }
       return rt_to_cu(ae);
@@ -12862,31 +12948,128 @@ static CUresult load_ptx_library_locked(RuntimeState& s, const char* ptx_text, b
         dst[i * g.elem_size + b] = static_cast<uint8_t>((v >> (8u * b)) & 0xFFu);
       }
     }
-    rec.globals.emplace(g.name, ModuleGlobalRecord{g.name, dptr, total_bytes});
+    mod.globals.emplace(g.name, ModuleGlobalRecord{g.name, dptr, total_bytes});
+  }
+
+  for (CUkernel kh : lib.kernels) {
+    const KernelRecord& krec = s.kernels.at(kh);
+    KernelRecord frec = krec;
+    frec.func_handle = reinterpret_cast<CUfunction>(static_cast<uintptr_t>(s.next_func_handle));
+    s.next_func_handle += 8u;
+    frec.module = mod.mod_handle;
+    frec.overridden_attr_mask = 0;
+    frec.cache_config_overridden = false;
+    mod.functions.push_back(frec.func_handle);
+    mod.functions_by_name[frec.name] = frec.func_handle;
+    mod.func_by_kernel[kh] = frec.func_handle;
+    s.functions.emplace(frec.func_handle, std::move(frec));
+  }
+
+  const CUmodule mh = mod.mod_handle;
+  lib.context_modules[ctx] = mh;
+  auto ins = s.modules.emplace(mh, std::move(mod));
+  if (out_mod) *out_mod = &ins.first->second;
+  return CUDA_SUCCESS;
+}
+
+static CUresult unload_module_instance_locked(RuntimeState& s, CUmodule hmod) {
+  if (!hmod) return CUDA_ERROR_INVALID_HANDLE;
+  auto mit = s.modules.find(hmod);
+  if (mit == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
+  const CUlibrary lib_h = mit->second.lib_handle;
+  const CUcontext ctx = mit->second.context;
+  const bool owned_by_lib = mit->second.owned_by_library;
+
+  for (const auto& kv : mit->second.globals) {
+    if (kv.second.dev_ptr) (void)do_free_locked(s, kv.second.dev_ptr, false);
+  }
+  for (CUfunction fh : mit->second.functions) {
+    s.functions.erase(fh);
+  }
+  s.modules.erase(mit);
+
+  auto lit = s.libraries.find(lib_h);
+  if (lit != s.libraries.end()) {
+    auto cit = lit->second.context_modules.find(ctx);
+    if (cit != lit->second.context_modules.end() && cit->second == hmod) {
+      lit->second.context_modules.erase(cit);
+    }
+    if (!owned_by_lib) {
+      for (const auto& kv : lit->second.managed_globals) {
+        if (kv.second.dev_ptr) (void)do_free_locked(s, kv.second.dev_ptr, false);
+      }
+      for (CUkernel kh : lit->second.kernels) {
+        s.kernels.erase(kh);
+      }
+      s.libraries.erase(lit);
+    }
+  }
+  return CUDA_SUCCESS;
+}
+
+static CUresult load_ptx_library_locked(RuntimeState& s, const char* ptx_text, bool is_library, CUcontext ctx,
+                                        CUlibrary* out_lib, CUmodule* out_mod) {
+  ParsedPtxModule parsed;
+  if (!parse_ptx_module(ptx_text, parsed)) return CUDA_ERROR_INVALID_IMAGE;
+
+  LibraryModuleRecord rec;
+  rec.lib_handle = reinterpret_cast<CUlibrary>(static_cast<uintptr_t>(s.next_lib_handle));
+  s.next_lib_handle += 8u;
+  rec.is_library = is_library;
+  for (auto& g : parsed.globals) {
+    if (g.is_managed) {
+      const size_t total_bytes = g.elem_size * g.count;
+      void* dptr = nullptr;
+      const cudaError_t ae = do_alloc_locked(s, &dptr, total_bytes, AllocKind::Managed, CU_MEM_ATTACH_GLOBAL, nullptr);
+      if (ae != cudaSuccess) {
+        for (const auto& kv : rec.managed_globals) {
+          if (kv.second.dev_ptr) (void)do_free_locked(s, kv.second.dev_ptr, false);
+        }
+        return rt_to_cu(ae);
+      }
+      auto ait = s.allocs.find(reinterpret_cast<uintptr_t>(dptr));
+      if (ait != s.allocs.end()) ait->second.is_library_managed = true;
+      memset(dptr, 0, total_bytes);
+      uint8_t* dst = static_cast<uint8_t*>(dptr);
+      for (size_t i = 0; i < g.count && i < g.init_vals.size(); ++i) {
+        const uint64_t v = g.init_vals[i];
+        for (size_t b = 0; b < g.elem_size; ++b) {
+          dst[i * g.elem_size + b] = static_cast<uint8_t>((v >> (8u * b)) & 0xFFu);
+        }
+      }
+      rec.managed_globals.emplace(g.name, ModuleGlobalRecord{g.name, dptr, total_bytes});
+    } else {
+      rec.parsed_globals.push_back(std::move(g));
+    }
   }
 
   for (const auto& pk : parsed.kernels) {
     KernelRecord kr;
     kr.handle = reinterpret_cast<CUkernel>(static_cast<uintptr_t>(s.next_kern_handle));
     s.next_kern_handle += 8u;
-    kr.func_handle = reinterpret_cast<CUfunction>(static_cast<uintptr_t>(s.next_func_handle));
-    s.next_func_handle += 8u;
     kr.library = rec.lib_handle;
-    kr.module = rec.mod_handle;
     kr.name = pk.name;
     kr.params = pk.params;
     kr.body_is_noop = pk.body_is_noop;
     kr.ptx_version = parsed.ptx_version;
     rec.kernels.push_back(kr.handle);
     rec.kernels_by_name[kr.name] = kr.handle;
-    s.func_to_kern[kr.func_handle] = kr.handle;
     s.kernels.emplace(kr.handle, std::move(kr));
   }
 
-  s.mod_to_lib[rec.mod_handle] = rec.lib_handle;
-  if (out_lib) *out_lib = rec.lib_handle;
-  if (out_mod) *out_mod = rec.mod_handle;
-  s.libraries.emplace(rec.lib_handle, std::move(rec));
+  const CUlibrary lh = rec.lib_handle;
+  auto ins = s.libraries.emplace(lh, std::move(rec));
+  if (!is_library) {
+    ModuleInstanceRecord* mod = nullptr;
+    const CUresult mr = materialize_library_for_context_locked(s, ins.first->second, ctx, &mod);
+    if (mr != CUDA_SUCCESS) {
+      for (CUkernel kh : ins.first->second.kernels) s.kernels.erase(kh);
+      s.libraries.erase(ins.first);
+      return mr;
+    }
+    if (out_mod) *out_mod = mod->mod_handle;
+  }
+  if (out_lib) *out_lib = lh;
   return CUDA_SUCCESS;
 }
 
@@ -12916,19 +13099,33 @@ static CUresult unload_library_locked(RuntimeState& s, CUlibrary lib) {
   if (!lib) return CUDA_ERROR_INVALID_HANDLE;
   auto it = s.libraries.find(lib);
   if (it == s.libraries.end()) return CUDA_ERROR_INVALID_HANDLE;
-  for (const auto& kv : it->second.globals) {
-    if (kv.second.dev_ptr) (void)do_free_locked(s, kv.second.dev_ptr, false);
+  std::vector<CUmodule> mods;
+  mods.reserve(it->second.context_modules.size());
+  for (const auto& kv : it->second.context_modules) mods.push_back(kv.second);
+  for (CUmodule mh : mods) {
+    (void)unload_module_instance_locked(s, mh);
   }
-  for (CUkernel kh : it->second.kernels) {
-    auto kit = s.kernels.find(kh);
-    if (kit != s.kernels.end()) {
-      s.func_to_kern.erase(kit->second.func_handle);
-      s.kernels.erase(kit);
+  it = s.libraries.find(lib);
+  if (it != s.libraries.end()) {
+    for (const auto& kv : it->second.managed_globals) {
+      if (kv.second.dev_ptr) (void)do_free_locked(s, kv.second.dev_ptr, false);
     }
+    for (CUkernel kh : it->second.kernels) {
+      s.kernels.erase(kh);
+    }
+    s.libraries.erase(it);
   }
-  s.mod_to_lib.erase(it->second.mod_handle);
-  s.libraries.erase(it);
   return CUDA_SUCCESS;
+}
+
+static void unload_context_modules_locked(RuntimeState& s, CUcontext context) {
+  std::vector<CUmodule> mods;
+  for (const auto& kv : s.modules) {
+    if (kv.second.context == context) mods.push_back(kv.first);
+  }
+  for (CUmodule mh : mods) {
+    (void)unload_module_instance_locked(s, mh);
+  }
 }
 
 static CUresult kernel_get_attr_locked(const KernelRecord& kr, CUfunction_attribute attrib, int* pi) {
@@ -12993,6 +13190,34 @@ static CUresult kernel_set_attr_locked(KernelRecord& kr, CUfunction_attribute at
     default:
       return CUDA_ERROR_INVALID_VALUE;
   }
+}
+
+static CUresult kernel_set_attr_propagate_locked(RuntimeState& s, KernelRecord& kr,
+                                                 CUfunction_attribute attrib, int val) {
+  const CUresult r = kernel_set_attr_locked(kr, attrib, val);
+  if (r != CUDA_SUCCESS) return r;
+  const uint64_t bit = (static_cast<unsigned>(attrib) < 64u) ? (uint64_t(1) << static_cast<unsigned>(attrib)) : 0u;
+  if (kr.library != nullptr) {
+    auto lit = s.libraries.find(kr.library);
+    if (lit != s.libraries.end()) {
+      for (const auto& kv : lit->second.context_modules) {
+        auto mit = s.modules.find(kv.second);
+        if (mit == s.modules.end()) continue;
+        auto fkit = mit->second.func_by_kernel.find(kr.handle);
+        if (fkit == mit->second.func_by_kernel.end()) continue;
+        auto fit = s.functions.find(fkit->second);
+        if (fit != s.functions.end() && (fit->second.overridden_attr_mask & bit) == 0u) {
+          (void)kernel_set_attr_locked(fit->second, attrib, val);
+        }
+      }
+    }
+  } else if (kr.func_handle != nullptr) {
+    auto fit = s.functions.find(kr.func_handle);
+    if (fit != s.functions.end() && (fit->second.overridden_attr_mask & bit) == 0u) {
+      (void)kernel_set_attr_locked(fit->second, attrib, val);
+    }
+  }
+  return CUDA_SUCCESS;
 }
 
 }  // namespace
@@ -13060,9 +13285,10 @@ CUresult CUDAAPI cuModuleUnload(CUmodule hmod) {
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  auto mit = s.mod_to_lib.find(hmod);
-  if (mit == s.mod_to_lib.end()) return CUDA_ERROR_INVALID_HANDLE;
-  return unload_library_locked(s, mit->second);
+  auto mit = s.modules.find(hmod);
+  if (mit == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (mit->second.owned_by_library) return CUDA_ERROR_NOT_PERMITTED;
+  return unload_module_instance_locked(s, hmod);
 }
 
 CUresult CUDAAPI cuModuleGetFunction(CUfunction* hfunc, CUmodule hmod, const char* name) {
@@ -13072,13 +13298,11 @@ CUresult CUDAAPI cuModuleGetFunction(CUfunction* hfunc, CUmodule hmod, const cha
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!hfunc || !name) return CUDA_ERROR_INVALID_VALUE;
-  auto mit = s.mod_to_lib.find(hmod);
-  if (mit == s.mod_to_lib.end()) return CUDA_ERROR_INVALID_HANDLE;
-  auto lit = s.libraries.find(mit->second);
-  if (lit == s.libraries.end()) return CUDA_ERROR_INVALID_HANDLE;
-  auto kit = lit->second.kernels_by_name.find(name);
-  if (kit == lit->second.kernels_by_name.end()) return CUDA_ERROR_NOT_FOUND;
-  *hfunc = s.kernels.at(kit->second).func_handle;
+  auto mit = s.modules.find(hmod);
+  if (mit == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
+  auto fit = mit->second.functions_by_name.find(name);
+  if (fit == mit->second.functions_by_name.end()) return CUDA_ERROR_NOT_FOUND;
+  *hfunc = fit->second;
   return CUDA_SUCCESS;
 }
 
@@ -13089,11 +13313,9 @@ CUresult CUDAAPI cuModuleGetFunctionCount(unsigned int* count, CUmodule mod) {
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!count) return CUDA_ERROR_INVALID_VALUE;
-  auto mit = s.mod_to_lib.find(mod);
-  if (mit == s.mod_to_lib.end()) return CUDA_ERROR_INVALID_HANDLE;
-  auto lit = s.libraries.find(mit->second);
-  if (lit == s.libraries.end()) return CUDA_ERROR_INVALID_HANDLE;
-  *count = static_cast<unsigned int>(lit->second.kernels.size());
+  auto mit = s.modules.find(mod);
+  if (mit == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
+  *count = static_cast<unsigned int>(mit->second.functions.size());
   return CUDA_SUCCESS;
 }
 
@@ -13104,13 +13326,11 @@ CUresult CUDAAPI cuModuleEnumerateFunctions(CUfunction* functions, unsigned int 
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (numFunctions > 0 && !functions) return CUDA_ERROR_INVALID_VALUE;
-  auto mit = s.mod_to_lib.find(mod);
-  if (mit == s.mod_to_lib.end()) return CUDA_ERROR_INVALID_HANDLE;
-  auto lit = s.libraries.find(mit->second);
-  if (lit == s.libraries.end()) return CUDA_ERROR_INVALID_HANDLE;
-  const size_t n = lit->second.kernels.size() < numFunctions ? lit->second.kernels.size() : numFunctions;
+  auto mit = s.modules.find(mod);
+  if (mit == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
+  const size_t n = mit->second.functions.size() < numFunctions ? mit->second.functions.size() : numFunctions;
   for (size_t i = 0; i < n; ++i) {
-    functions[i] = s.kernels.at(lit->second.kernels[i]).func_handle;
+    functions[i] = mit->second.functions[i];
   }
   return CUDA_SUCCESS;
 }
@@ -13122,12 +13342,21 @@ CUresult CUDAAPI cuModuleGetGlobal_v2(CUdeviceptr* dptr, size_t* bytes, CUmodule
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if ((!dptr && !bytes) || !name) return CUDA_ERROR_INVALID_VALUE;
-  auto mit = s.mod_to_lib.find(hmod);
-  if (mit == s.mod_to_lib.end()) return CUDA_ERROR_INVALID_HANDLE;
-  auto lit = s.libraries.find(mit->second);
-  if (lit == s.libraries.end()) return CUDA_ERROR_INVALID_HANDLE;
-  auto git = lit->second.globals.find(name);
-  if (git == lit->second.globals.end()) return CUDA_ERROR_NOT_FOUND;
+  auto mit = s.modules.find(hmod);
+  if (mit == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
+  auto git = mit->second.globals.find(name);
+  if (git == mit->second.globals.end()) {
+    auto lit = s.libraries.find(mit->second.lib_handle);
+    if (lit != s.libraries.end()) {
+      auto mgit = lit->second.managed_globals.find(name);
+      if (mgit != lit->second.managed_globals.end()) {
+        if (dptr) *dptr = reinterpret_cast<CUdeviceptr>(mgit->second.dev_ptr);
+        if (bytes) *bytes = mgit->second.size;
+        return CUDA_SUCCESS;
+      }
+    }
+    return CUDA_ERROR_NOT_FOUND;
+  }
   if (dptr) *dptr = reinterpret_cast<CUdeviceptr>(git->second.dev_ptr);
   if (bytes) *bytes = git->second.size;
   return CUDA_SUCCESS;
@@ -13140,7 +13369,7 @@ CUresult CUDAAPI cuModuleGetTexRef(CUtexref* pTexRef, CUmodule hmod, const char*
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!pTexRef || !name) return CUDA_ERROR_INVALID_VALUE;
-  if (s.mod_to_lib.find(hmod) == s.mod_to_lib.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (s.modules.find(hmod) == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
   return CUDA_ERROR_NOT_FOUND;
 }
 
@@ -13151,7 +13380,7 @@ CUresult CUDAAPI cuModuleGetSurfRef(CUsurfref* pSurfRef, CUmodule hmod, const ch
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!pSurfRef || !name) return CUDA_ERROR_INVALID_VALUE;
-  if (s.mod_to_lib.find(hmod) == s.mod_to_lib.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (s.modules.find(hmod) == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
   return CUDA_ERROR_NOT_FOUND;
 }
 
@@ -13166,9 +13395,7 @@ CUresult CUDAAPI cuLibraryLoadData(CUlibrary* library, const void* code, CUjit_o
   if (!library || !code) return CUDA_ERROR_INVALID_VALUE;
   if (numJitOptions > 0 && (!jitOptions || !jitOptionsValues)) return CUDA_ERROR_INVALID_VALUE;
   if (numLibraryOptions > 0 && (!libraryOptions || !libraryOptionValues)) return CUDA_ERROR_INVALID_VALUE;
-  (void)s.ensure_primary_locked();
-  CUcontext ctx = g_tls.ctx_stack.empty() ? s.primary_ctx_handle() : g_tls.ctx_stack.back();
-  return load_ptx_library_locked(s, static_cast<const char*>(code), true, ctx, library, nullptr);
+  return load_ptx_library_locked(s, static_cast<const char*>(code), true, nullptr, library, nullptr);
 }
 
 CUresult CUDAAPI cuLibraryLoadFromFile(CUlibrary* library, const char* fileName, CUjit_option* jitOptions,
@@ -13182,9 +13409,7 @@ CUresult CUDAAPI cuLibraryLoadFromFile(CUlibrary* library, const char* fileName,
   if (!library || !fileName) return CUDA_ERROR_INVALID_VALUE;
   if (numJitOptions > 0 && (!jitOptions || !jitOptionsValues)) return CUDA_ERROR_INVALID_VALUE;
   if (numLibraryOptions > 0 && (!libraryOptions || !libraryOptionValues)) return CUDA_ERROR_INVALID_VALUE;
-  (void)s.ensure_primary_locked();
-  CUcontext ctx = g_tls.ctx_stack.empty() ? s.primary_ctx_handle() : g_tls.ctx_stack.back();
-  return load_ptx_from_file_locked(s, fileName, true, ctx, library, nullptr);
+  return load_ptx_from_file_locked(s, fileName, true, nullptr, library, nullptr);
 }
 
 CUresult CUDAAPI cuLibraryUnload(CUlibrary library) {
@@ -13241,7 +13466,10 @@ CUresult CUDAAPI cuLibraryGetModule(CUmodule* pMod, CUlibrary library) {
   if (!pMod) return CUDA_ERROR_INVALID_VALUE;
   auto lit = s.libraries.find(library);
   if (lit == s.libraries.end()) return CUDA_ERROR_INVALID_HANDLE;
-  *pMod = lit->second.mod_handle;
+  ModuleInstanceRecord* mod = nullptr;
+  const CUresult mr = materialize_library_for_context_locked(s, lit->second, g_tls.ctx_stack.back(), &mod);
+  if (mr != CUDA_SUCCESS) return mr;
+  *pMod = mod->mod_handle;
   return CUDA_SUCCESS;
 }
 
@@ -13254,8 +13482,17 @@ CUresult CUDAAPI cuLibraryGetGlobal(CUdeviceptr* dptr, size_t* bytes, CUlibrary 
   if ((!dptr && !bytes) || !name) return CUDA_ERROR_INVALID_VALUE;
   auto lit = s.libraries.find(library);
   if (lit == s.libraries.end()) return CUDA_ERROR_INVALID_HANDLE;
-  auto git = lit->second.globals.find(name);
-  if (git == lit->second.globals.end()) return CUDA_ERROR_NOT_FOUND;
+  ModuleInstanceRecord* mod = nullptr;
+  const CUresult mr = materialize_library_for_context_locked(s, lit->second, g_tls.ctx_stack.back(), &mod);
+  if (mr != CUDA_SUCCESS) return mr;
+  auto git = mod->globals.find(name);
+  if (git == mod->globals.end()) {
+    auto mgit = lit->second.managed_globals.find(name);
+    if (mgit == lit->second.managed_globals.end()) return CUDA_ERROR_NOT_FOUND;
+    if (dptr) *dptr = reinterpret_cast<CUdeviceptr>(mgit->second.dev_ptr);
+    if (bytes) *bytes = mgit->second.size;
+    return CUDA_SUCCESS;
+  }
   if (dptr) *dptr = reinterpret_cast<CUdeviceptr>(git->second.dev_ptr);
   if (bytes) *bytes = git->second.size;
   return CUDA_SUCCESS;
@@ -13266,8 +13503,13 @@ CUresult CUDAAPI cuLibraryGetManaged(CUdeviceptr* dptr, size_t* bytes, CUlibrary
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if ((!dptr && !bytes) || !name) return CUDA_ERROR_INVALID_VALUE;
-  if (s.libraries.find(library) == s.libraries.end()) return CUDA_ERROR_INVALID_HANDLE;
-  return CUDA_ERROR_NOT_FOUND;
+  auto lit = s.libraries.find(library);
+  if (lit == s.libraries.end()) return CUDA_ERROR_INVALID_HANDLE;
+  auto mgit = lit->second.managed_globals.find(name);
+  if (mgit == lit->second.managed_globals.end()) return CUDA_ERROR_NOT_FOUND;
+  if (dptr) *dptr = reinterpret_cast<CUdeviceptr>(mgit->second.dev_ptr);
+  if (bytes) *bytes = mgit->second.size;
+  return CUDA_SUCCESS;
 }
 
 CUresult CUDAAPI cuLibraryGetUnifiedFunction(void** fptr, CUlibrary library, const char* symbol) {
@@ -13288,6 +13530,17 @@ CUresult CUDAAPI cuKernelGetFunction(CUfunction* pFunc, CUkernel kernel) {
   if (!pFunc) return CUDA_ERROR_INVALID_VALUE;
   auto kit = s.kernels.find(kernel);
   if (kit == s.kernels.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (kit->second.library != nullptr) {
+    auto lit = s.libraries.find(kit->second.library);
+    if (lit == s.libraries.end()) return CUDA_ERROR_INVALID_HANDLE;
+    ModuleInstanceRecord* mod = nullptr;
+    const CUresult mr = materialize_library_for_context_locked(s, lit->second, g_tls.ctx_stack.back(), &mod);
+    if (mr != CUDA_SUCCESS) return mr;
+    auto fit = mod->func_by_kernel.find(kernel);
+    if (fit == mod->func_by_kernel.end()) return CUDA_ERROR_INVALID_HANDLE;
+    *pFunc = fit->second;
+    return CUDA_SUCCESS;
+  }
   *pFunc = kit->second.func_handle;
   return CUDA_SUCCESS;
 }
@@ -13321,7 +13574,7 @@ CUresult CUDAAPI cuKernelSetAttribute(CUfunction_attribute attrib, int val, CUke
   if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
   auto kit = s.kernels.find(kernel);
   if (kit == s.kernels.end()) return CUDA_ERROR_INVALID_HANDLE;
-  return kernel_set_attr_locked(kit->second, attrib, val);
+  return kernel_set_attr_propagate_locked(s, kit->second, attrib, val);
 }
 
 CUresult CUDAAPI cuKernelSetCacheConfig(CUkernel kernel, CUfunc_cache config, CUdevice dev) {
@@ -13333,6 +13586,26 @@ CUresult CUDAAPI cuKernelSetCacheConfig(CUkernel kernel, CUfunc_cache config, CU
   auto kit = s.kernels.find(kernel);
   if (kit == s.kernels.end()) return CUDA_ERROR_INVALID_HANDLE;
   kit->second.cache_config = config;
+  if (kit->second.library != nullptr) {
+    auto lit = s.libraries.find(kit->second.library);
+    if (lit != s.libraries.end()) {
+      for (const auto& kv : lit->second.context_modules) {
+        auto mit = s.modules.find(kv.second);
+        if (mit == s.modules.end()) continue;
+        auto fkit = mit->second.func_by_kernel.find(kernel);
+        if (fkit == mit->second.func_by_kernel.end()) continue;
+        auto fit = s.functions.find(fkit->second);
+        if (fit != s.functions.end() && !fit->second.cache_config_overridden) {
+          fit->second.cache_config = config;
+        }
+      }
+    }
+  } else if (kit->second.func_handle != nullptr) {
+    auto fit = s.functions.find(kit->second.func_handle);
+    if (fit != s.functions.end() && !fit->second.cache_config_overridden) {
+      fit->second.cache_config = config;
+    }
+  }
   return CUDA_SUCCESS;
 }
 
@@ -13437,8 +13710,17 @@ cudaError_t CUDARTAPI cudaLibraryGetGlobal(void** dptr, size_t* bytes, cudaLibra
   (void)s.ensure_rt_ctx_locked();
   auto lit = s.libraries.find(library);
   if (lit == s.libraries.end()) return rt_ret(cudaErrorInvalidResourceHandle);
-  auto git = lit->second.globals.find(name);
-  if (git == lit->second.globals.end()) return rt_ret(cudaErrorSymbolNotFound);
+  ModuleInstanceRecord* mod = nullptr;
+  const CUresult mr = materialize_library_for_context_locked(s, lit->second, g_tls.ctx_stack.back(), &mod);
+  if (mr != CUDA_SUCCESS) return rt_ret(static_cast<cudaError_t>(static_cast<int>(mr)));
+  auto git = mod->globals.find(name);
+  if (git == mod->globals.end()) {
+    auto mgit = lit->second.managed_globals.find(name);
+    if (mgit == lit->second.managed_globals.end()) return rt_ret(cudaErrorSymbolNotFound);
+    if (dptr) *dptr = mgit->second.dev_ptr;
+    if (bytes) *bytes = mgit->second.size;
+    return cudaSuccess;
+  }
   if (dptr) *dptr = git->second.dev_ptr;
   if (bytes) *bytes = git->second.size;
   return cudaSuccess;
@@ -13449,8 +13731,13 @@ cudaError_t CUDARTAPI cudaLibraryGetManaged(void** dptr, size_t* bytes, cudaLibr
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  if (s.libraries.find(library) == s.libraries.end()) return rt_ret(cudaErrorInvalidResourceHandle);
-  return rt_ret(cudaErrorSymbolNotFound);
+  auto lit = s.libraries.find(library);
+  if (lit == s.libraries.end()) return rt_ret(cudaErrorInvalidResourceHandle);
+  auto mgit = lit->second.managed_globals.find(name);
+  if (mgit == lit->second.managed_globals.end()) return rt_ret(cudaErrorSymbolNotFound);
+  if (dptr) *dptr = mgit->second.dev_ptr;
+  if (bytes) *bytes = mgit->second.size;
+  return cudaSuccess;
 }
 
 cudaError_t CUDARTAPI cudaLibraryGetUnifiedFunction(void** fptr, cudaLibrary_t library, const char* symbol) {
@@ -13505,7 +13792,7 @@ cudaError_t CUDARTAPI cudaKernelSetAttributeForDevice(cudaKernel_t kernel, enum 
     case cudaFuncAttributeSharedMemoryMode: ca = CU_FUNC_ATTRIBUTE_SHARED_MEMORY_MODE; break;
     default: return rt_ret(cudaErrorInvalidValue);
   }
-  return rt_ret(static_cast<cudaError_t>(static_cast<int>(kernel_set_attr_locked(kit->second, ca, value))));
+  return rt_ret(static_cast<cudaError_t>(static_cast<int>(kernel_set_attr_propagate_locked(s, kit->second, ca, value))));
 }
 
 cudaError_t CUDARTAPI cudaGetKernel(cudaKernel_t* kernelPtr, const void* entryFuncAddr) {
@@ -13526,7 +13813,7 @@ cudaError_t CUDARTAPI cudaGetKernel(cudaKernel_t* kernelPtr, const void* entryFu
   s.next_func_handle += 8u;
   kr.host_entry = entryFuncAddr;
   kr.name = "host_kernel";
-  s.func_to_kern[kr.func_handle] = kr.handle;
+  s.functions.emplace(kr.func_handle, kr);
   s.host_kernels[entryFuncAddr] = kr.handle;
   *kernelPtr = kr.handle;
   s.kernels.emplace(kr.handle, std::move(kr));
@@ -13542,11 +13829,9 @@ cudaError_t CUDARTAPI cudaGetKernel(cudaKernel_t* kernelPtr, const void* entryFu
 namespace {
 
 static KernelRecord* resolve_func_locked(RuntimeState& s, CUfunction hfunc) {
-  auto fit = s.func_to_kern.find(hfunc);
-  if (fit == s.func_to_kern.end()) return nullptr;
-  auto kit = s.kernels.find(fit->second);
-  if (kit == s.kernels.end()) return nullptr;
-  return &kit->second;
+  auto fit = s.functions.find(hfunc);
+  if (fit == s.functions.end()) return nullptr;
+  return &fit->second;
 }
 
 static int gb10_occ_active_blocks(const KernelRecord& kr, int blockSize, size_t dynamicSMemSize) {
@@ -13719,7 +14004,11 @@ CUresult CUDAAPI cuFuncSetAttribute(CUfunction hfunc, CUfunction_attribute attri
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   KernelRecord* kr = resolve_func_locked(s, hfunc);
   if (!kr) return CUDA_ERROR_INVALID_HANDLE;
-  return kernel_set_attr_locked(*kr, attrib, value);
+  const CUresult r = kernel_set_attr_locked(*kr, attrib, value);
+  if (r == CUDA_SUCCESS && static_cast<unsigned>(attrib) < 64u) {
+    kr->overridden_attr_mask |= (uint64_t(1) << static_cast<unsigned>(attrib));
+  }
+  return r;
 }
 
 CUresult CUDAAPI cuFuncSetCacheConfig(CUfunction hfunc, CUfunc_cache config) {
@@ -13732,6 +14021,7 @@ CUresult CUDAAPI cuFuncSetCacheConfig(CUfunction hfunc, CUfunc_cache config) {
   KernelRecord* kr = resolve_func_locked(s, hfunc);
   if (!kr) return CUDA_ERROR_INVALID_HANDLE;
   kr->cache_config = config;
+  kr->cache_config_overridden = true;
   return CUDA_SUCCESS;
 }
 

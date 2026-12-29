@@ -98,6 +98,14 @@ See the [CUDA vector alignment table and low-level loads, §5.4.8.3](https://doc
 and [device memory size and alignment](https://docs.nvidia.com/cuda/archive/12.9.1/cuda-c-programming-guide/index.html#device-memory-accesses).
 These diagnostics do not model cache behavior or predict the result of a misaligned device access.
 
+## Kernel files without the runtime API
+
+Define `CUDA_EMU_CORE_TYPES_ONLY`, and `cuda_emu.h`, `half.h`, `small_float.h` and `fp32_pairs.h` take only
+qualifiers, vector types and `dim3`, from `cuda_core_types.h`. A file that calls the host's runtime API includes
+`cuda_runtime.h` itself, before or after them. The types and the compiled code are the same, so files with and
+without the switch can be linked. The tests here use it: a new API function then compiles about a quarter of them
+again, not nearly all. Without the switch nothing changes. Outside API 1.
+
 ## Opt-in vector types
 
 Define `CUDA_EMU_ENABLE_VECTORS` for the whole build, and `cuda_runtime.h` has all 58 vector
@@ -140,6 +148,9 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
 - **sRGB** codes become floats of 8 digits, and a filtered result has 11.
 - **Normalized integers** are blended as integers and divided once.
 - **NaN** coordinates are 0. So are infinite ones with wrap or mirror. Without normalized coordinates, wrap and mirror act as clamp.
+- **Sizes** have the limits of a GB10: 131,072 texels for a line, 131,072 x 65,536 for a plane, 131,072 x 65,000 and a pitch of 2,097,120 bytes for pitched
+  memory, 16,384 on each side of a volume, or 8,192 x 8,192 x 32,768, and 32,768 with layers, levels, gather or six faces. Layers end at 2,048, those of
+  cubemaps at 2,046 faces. More gives `cudaErrorInvalidValue`. See [what was measured](../tests/texture/README.md#long-sides).
 - **`tex1D`** reads a plane at height 0. If `addressMode[1]` is border, half of the border color is in every linear read.
 - **`tex1Dfetch`** gives 0 out of range. Other functions give 0 on linear memory, and `tex1Dfetch` gives 0 on an array.
 
@@ -153,7 +164,7 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
   or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
 Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
-except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views, a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views, derivatives on a cubemap with a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
@@ -369,7 +380,11 @@ On a GB10 all nine and `__ldg` gave the bytes of a plain copy for each of CUDA's
 
 With `CUDA_EMU_ENABLE_ADDRESS_SPACES` or `nvcc.h`, the number that `__cvta_generic_to_shared`, `_local` or `_global` gives leads back to the pointer.
 
-- **Distances are those of a device,** and so is the way back, in 32 bits too for shared and local memory. The number itself is the address on the host: not small, and not the same in all blocks. Do not compare it between blocks.
+- **Distances are those of a device,** and so is the way back, in 32 bits too for shared and local memory. The number itself is the address on the host: not small, and not the same in all blocks. Do not compare it between blocks,
+  or ask for the numbers of a device.
+- **`emu::device_shared_addresses(true)`** before a launch gives the numbers of a GB10 for shared memory: rank * 2^24 + 1024 + the place, the same in every block. Inline PTX, bulk copies and multicasts take them. A number that is the host's address then stops.
+  If the kernel has `__shared__` variables of its own, say how many bytes they take up to the launch memory, `emu::device_shared_addresses(true, 80)`, as only the device's compiler knows it. To take the number of such a variable, the kernel
+  also has to name each in the order of the source, `emu::shared_variable(v, sizeof(v), __alignof__(v))`; one that it did not name stops. See the [test](../tests/shared_base/README.md).
 - **In a cluster** the number of a place in another block leads back to that block, as on a GB10.
 - **Stops:** a number of another block outside the cluster, of another lane's local memory, or of another memory. On a device such a number would mean another place without a word.
 - **`__isShared` is also 1 for a `__shared__` array with a size of its own.** To the emulator any `thread_local` of the program is one.
@@ -819,6 +834,18 @@ python3 tools/check_schedules.py --report evidence.json -- ./my_fixture '{output
 
 The tool runs 15 fixed block/warp combinations in fresh processes, rejects failures, timeouts, missing/empty output and any byte or length difference, and records the output sizes, hashes and first differing offset. The comparison is not an independent numeric oracle: a fixture still needs an expected result or independent reference. These CPU schedules are neither exhaustive nor physical GPU performance/race certification.
 
+## Cooperative launches
+
+`emu::run_cooperative_grid(grid, block, smem, body)` launches a grid whose blocks are all there together and can meet at one barrier, outside API 1. `grid_group` of `cooperative_groups.h` does not use it yet.
+
+- **It needs `emu::blocks_together` for as many blocks as the grid has,** up to 256. Otherwise it stops before the first block runs. Only this launch is cooperative, and the next `run_grid` is not.
+- **The barrier:** `emu::grid_sync()`, or `emu::grid_arrive()` and `emu::grid_wait(arrival)` with work between them. Each part is also a barrier of the block, barrier 0, as in CUDA's own.
+- **In an ordinary launch** the barrier stops at the first thread that comes to it, so nothing behind it is done. What threads did before it, they did. `emu::cooperative()` says which launch it is.
+- **Stops too:** a block that ends while others wait for it, a block whose thread 0 has ended before it arrives or waits, a second arrival before the wait, and a wait without an arrival or for an old one.
+- **The race check** orders all before an arrival with all behind a wait, and nothing between the two.
+
+See the [tests](../tests/grid_barrier/README.md).
+
 ## Opt-in race check for shared memory
 
 Explicitly registered global memory is also supported; see the scope and registration rules below.
@@ -1050,6 +1077,11 @@ CUDA_EMU_MOVMATRIX("movmatrix.sync.aligned.m8n8.trans.b16", d, a);
 
 All with no space, `.shared` or `.shared::cta`. Another name does not compile, and `emu::mma::rows(name)` says why. [The registers and bytes are those of a GB10](../tests/mma_rows/README.md).
 A row outside the launch's shared memory or not aligned stops, and so do lanes at different instructions. The [race check](#opt-in-race-check-for-shared-memory) takes a row as a load or store of the lane that gives its address.
+
+## Tiles of tensors
+
+`cp.async.bulk.tensor`, `cp.reduce.async.bulk.tensor` and `tensormap` work from inline PTX, [as a GB10 runs them](PTX_BULK.md#tiles-of-tensors). What `<cuda/ptx>` of CUDA 13.5 names and an `sm_121a` does not have, as `ptxas` 13.5 says for it: `im2col`,
+`tile::scatter4`, `tile::gather4` with a multicast, `cta_group`, `override::global_address` and its like, `multicast::cluster::32b`, and `L2::evict_last` for a prefetch. The translator refuses these. Maps of the packed types `16U4` and `16U6` are open.
 
 ## Warp matrix functions
 

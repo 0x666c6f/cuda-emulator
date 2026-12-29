@@ -1,6 +1,5 @@
 """falsify.py: faults put into a copy of emu/texture.cpp, one at a time. Each must change a case of golden.txt or,
-for the faults of maxAnisotropy and of copies, of aniso.txt, copies.txt, aniso_mixed.txt,
-aniso_mixed_cube.txt and zero_weight.txt.
+for the faults of maxAnisotropy, of copies and of long sides, of the file of their name.
 
 Not part of CTest: it builds the emulator once for each fault. Needs GNU C++."""
 import subprocess, sys, tempfile
@@ -13,8 +12,8 @@ from check import OTHER_KIND, differing
 ROOT = Path(__file__).resolve().parents[2]
 FAULTS = [
     ('a texel keeps three bits more, not four', 'curve ? 0 : 4', 'curve ? 0 : 3'),
-    ('a coordinate keeps one bit more', 'return n > 8192 ? 22 : 21', 'return n > 8192 ? 23 : 22'),
-    ('a coordinate of a large side keeps 21 bits', 'return n > 8192 ? 22 : 21', 'return 21'),
+    ('a coordinate keeps one bit more', ': longer > 8192 ? 22 : 21', ': longer > 8192 ? 23 : 22'),
+    ('a coordinate of a large side keeps 21 bits', ': longer > 8192 ? 22 : 21', ': 21'),
     ('a weight is cut, not rounded', 'v * 256 - 127.5', 'v * 256 - 128'),
     ('the first half of a plane rounds a tie up', '(x0 * ky + 127) >> 8', '(x0 * ky + 128) >> 8'),
     ('the second half of a volume rounds a tie up', '(whole * z.weight + 127) >> 8', '(whole * z.weight + 128) >> 8'),
@@ -105,6 +104,27 @@ ZERO_FAULTS = [
     ('a subnormal of FP16 with a weight of zero is a zero', 'if (exp || (half && frac)) negative = false;', 'if (exp) negative = false;'),
     ('a NaN at a corner is left out with its weight', ', g.at[i].there = whole > 0;', ';'),
 ]
+LIMIT_FAULTS = [
+    ('one limit of 16,384 for every side', 'if (too_large(e, flags, mipmap)) return', 'if (std::max({e.width, e.height, e.depth}) > 16384) return'),
+    ('no limit', 'if (too_large(e, flags, mipmap)) return', 'if (false) return'),
+    ('a deep volume may be as wide as others', 'over(8192, 8192, 32768)', 'over(16384, 16384, 32768)'),
+    ('a deep volume may be used by surfaces', '(surface || over(8192', '(over(8192'),
+    ('a line for surfaces is as long as others', '|| (!e.height && surface)', ''),
+    ('a mipmap is as long as an array', 'if (mipmap || flags', 'if (flags'),
+    ('there is no limit for layers', 'over(32768, 32768, 2048)', 'over(32768, 32768, 32768)'),
+    ('a pitch has no limit', ' || l.pitchInBytes > 2097120', ''),
+    ('pitched memory is as high as an array', 'l.height > 65000', 'l.height > 65536'),
+]
+LONG_FAULTS = [
+    ('one limit of 16,384 for every side stops reads', 'l->digits = std::max(', 'if (std::max(longer, depth) > 16384) stop("old limit");\n  l->digits = std::max('),
+    ('22 digits at most', '? 23 : longer > 8192', '? 22 : longer > 8192'),
+    ('a plain line has 23 digits as soon as others', '(plain ? 65536u : 16384u)', '16384u'),
+    ('the depth has 22 digits over 8,192', 'depth > 2300 ? 22', 'depth > 8192 ? 22'),
+    ('the depth has 22 digits over 2,048', 'depth > 2300 ? 22', 'depth > 2048 ? 22'),
+    ('width and height do not go by the depth', ': 21, l->deep_digits);', ': 21, 21);'),
+    ('the depth goes by width and height', 'd == 2 ? l.deep_digits : l.digits', 'l.digits'),
+    ('each side has digits of its own', 'std::max(l->width, l->height), depth', 'std::min(l->width, l->height), depth'),
+]
 FLAGS = '-std=c++17 -O1 -w -ffp-contract=off -fno-strict-aliasing -U_FORTIFY_SOURCE -fno-extern-tls-init -pthread'.split()
 
 
@@ -113,13 +133,14 @@ def build(out, texture, objects):
 
 
 def main():
-    golden = [(Path(__file__).parent / name).read_text().split() for name in ('golden.txt', 'aniso.txt', 'copies.txt', 'aniso_mixed.txt', 'aniso_mixed_cube.txt', 'zero_weight.txt')]
+    names = ('golden', 'aniso', 'copies', 'aniso_mixed', 'aniso_mixed_cube', 'zero_weight', 'side_limits', 'long_filter')
+    golden = [[line.split(' ')[-1] for line in (Path(__file__).parent / f'{name}.txt').read_text().splitlines()] for name in names]
     source = (ROOT / 'emu/texture.cpp').read_text()
-    sets = (FAULTS, ANISO_FAULTS, COPY_FAULTS, MIXED_FAULTS, CUBE_FAULTS, ZERO_FAULTS)
+    sets = (FAULTS, ANISO_FAULTS, COPY_FAULTS, MIXED_FAULTS, CUBE_FAULTS, ZERO_FAULTS, LIMIT_FAULTS, LONG_FAULTS)
     all_faults = [(which, *fault) for which, faults in enumerate(sets) for fault in faults]
-    programs = ('reads', 'aniso', 'copies', 'mixed', 'mixed_cube', 'zero')
-    defines = {'aniso': ['-DTEXTURE_ANISO'], 'copies': ['-DTEXTURE_COPIES'], 'mixed': ['-DTEXTURE_MIXED'],
-               'mixed_cube': ['-DTEXTURE_MIXED_CUBE'], 'zero': ['-DTEXTURE_ZERO']}
+    programs = ('reads', 'aniso', 'copies', 'mixed', 'mixed_cube', 'zero', 'limits', 'long')
+    defines = {'aniso': ['-DTEXTURE_ANISO'], 'copies': ['-DTEXTURE_COPIES'], 'mixed': ['-DTEXTURE_MIXED'], 'mixed_cube': ['-DTEXTURE_MIXED_CUBE'], 'zero': ['-DTEXTURE_ZERO'],
+               'limits': ['-DTEXTURE_LIMITS'], 'long': ['-DTEXTURE_LONG_FILTER']}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         parts = [(name, 'tests/texture/emulator.cpp') for name in programs] + [('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp'), ('runtime', 'emu/runtime_core.cpp')]
@@ -140,7 +161,7 @@ def main():
             rejected = {n for n, line in enumerate(lines) if line.endswith(' rejected')}
             if which == 2:
                 rejected = {n for n, line in enumerate(lines) if line.split(' ')[1] in OTHER_KIND}
-            wrong = len(differing(lines, golden[which], (0, 2, 1, 1, 1, 1)[which]) - rejected)
+            wrong = len(differing(lines, golden[which], {0: 0, 1: 2}.get(which, 1)) - rejected)
             return f'{name}: {wrong} cases', (wrong == 0) == (k < 0)
 
         with ThreadPoolExecutor(6) as pool:

@@ -1,0 +1,7 @@
+mem_info r=0 valid=1 r_null=0
+managed_init r=0,0,0 vals=0,-2,-2
+managed_adv r=0,0,0,0 rgs=0 vals=1,0,0,0
+managed_unset_rt r=0,0,0 rgs=0 vals=0,-2,-1
+host_mem ah=0 ha=0 hgdp=0 dev_nz=1 fl=0,2,0,2 reg=0,712,0,2 unreg=0,713
+ptr_attrs pset=0 dev=0,2,0,0,1 host=0,1,0 unreg=0,0,0
+mempool gdp=0 gmp=0 same_def=1 dest_def=1 create=0 smp=0 same_cust=1 thr=0,0,1048576 acc=0,0,3 alloc=0 live=1 free=0 trim=0 after=0 dest=0

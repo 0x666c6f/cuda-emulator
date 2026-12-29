@@ -41,10 +41,20 @@ inline uint8_t* aligned(uint8_t* p) {
 
 template <Space S, class A>
 inline uint64_t arrive(A word, uint32_t count, uint32_t expect, bool drop) { return engine::arrive(barrier<S>(word), count, expect, drop); }
+/* .noComplete: the phase goes on, so more arrivals must be missing. The state has their number. */
+template <Space S, class A>
+inline uint64_t arrive_part(A word, uint32_t count, bool drop) {
+  const uint64_t state = engine::arrive(barrier<S>(word), count, 0, drop);
+  if (!count || count >= mbarrier_pending(state)) stop("an mbarrier.arrive.noComplete that ends the phase, or of no arrival");
+  return state;
+}
+/* Bit 0 of the word is set in layout v1. */
+template <class A>
+inline bool layout(A word, uint32_t version) { return (*barrier<Space::cta>(word) & 1u) == version; }
 template <Space S, class A>
 inline void transact(A word, uint32_t bytes, bool more) { engine::transact(barrier<S>(word), bytes, more); }
 template <class A>
-inline void init(A word, uint32_t count) { mbarrier_init(barrier<Space::cta>(word), count); }
+inline void init(A word, uint32_t count, uint32_t version = 0) { mbarrier_init(barrier<Space::cta>(word), count, version); }
 template <class A>
 inline void inval(A word) { mbarrier_inval(barrier<Space::cta>(word)); }
 /* The parity of a phase, or a state, of which bit 63 is the parity. */
@@ -207,6 +217,29 @@ inline void prefetch(uint64_t address, uint32_t) {
   running_lane();
   if (!address) stop("cp.async.bulk.prefetch of a null address");
 }
+/* ---- clusterlaunchcontrol. The answer as a GB10 has it: x in 32 bits, y and z in 16 each, and bit 64 is set if a cluster was canceled ---- */
+
+inline bool canceled(Register128 answer) { return uint64_t(answer >> 64) & 1u; }
+inline uint3 first_block(Register128 answer) {
+  const uint64_t v = uint64_t(answer);
+  return {uint32_t(v), uint32_t(v >> 32) & 0xFFFFu, uint32_t(v >> 48)};
+}
+inline void try_cancel(uint32_t to, uint32_t word, bool all) {
+  running_lane();
+  uint8_t* const target = aligned(place<Space::cta>(to, 16));
+  uint64_t* const mine = barrier<Space::cta>(word);
+  uint3 first = {};
+  const bool yes = engine::cancel_cluster(first);
+  const uint64_t answer[2] = {yes ? first.x | uint64_t(first.y) << 32 | uint64_t(first.z) << 48 : 0, yes};
+  static const uint64_t nowhere[2] = {};
+  const engine::Place here = engine::here();
+  for (uint32_t rank = all ? 0 : here.rank; rank < (all ? here.size : here.rank + 1); ++rank) {
+    uint8_t* const there = all ? engine::at_rank(target, rank) : target;
+    engine::start({all ? reinterpret_cast<uint64_t*>(engine::at_rank(reinterpret_cast<uint8_t*>(mine), rank)) : mine, there, nowhere, 16, 16, true,
+                   [there, a = answer[0], b = answer[1]](uint32_t, uint32_t) { memcpy(there, &a, 8), memcpy(there + 8, &b, 8); }});
+  }
+}
+
 /* The emulator has one path to memory, so an order between two of them asks for nothing. A missing fence.proxy is not found. */
 inline void proxy_fence() {
   running_lane();

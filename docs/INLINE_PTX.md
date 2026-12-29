@@ -7,6 +7,7 @@ the production census, which groups several cache modifiers together and stops a
 letters. No CUDA intrinsic name, API number or launch ABI changes.
 
 See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and ternary forms.
+[Integer bit operations](PTX_BITS.md) covers field limits, offsets, shifts, permutations, truth tables and packed dot products.
 [CTA barrier states](PTX_MBARRIER.md) lists the supported private arrival tokens, waits and copy completion forms.
 
 ## Using the pass
@@ -22,6 +23,30 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target cuda_emulator_sim hosttest_smoke
 ctest --test-dir build -R 'inline_ptx|plain_ptx|volatile_ptx' --output-on-failure
 ```
+
+### `<cuda/ptx>` of CUDA
+
+The functions of `cuda::ptx` work from CUDA's own header, which has a statement of PTX in each. Put the toolkit's `include/cccl` behind the emulator's `include`, and [nvcc.h](CUDA_SCOPE.md#unchanged-source) in front of the source:
+
+```sh
+g++ $flags -include nvcc.h -Iemu -Iemu/include -isystem /usr/local/cuda-13.5/include/cccl -x c++ -E -P -DCUDA_EMULATOR_TRANSLATE_PTX kernel.cu -o "$work/input.ii"
+python3 -IB tools/inline_ptx.py "$work/input.ii" -o "$work/lowered.ii"
+```
+
+`ptx_traps.h` is only for `asm` of your own, and then comes after `<cuda/ptx>`. Without the translation the header is empty, so a call does not compile.
+
+| Of the header's functions | What there is |
+|---|---|
+| `cp_async_bulk`, `cp_reduce_async_bulk`, both of tensors, `tensormap_replace`, `st_async`, `red_async`, `mbarrier`, `fence_proxy` | [As a GB10 has them](PTX_BULK.md) |
+| `ld`, `st`, `ldmatrix`, `stmatrix`, `prefetch`, `fence`, `barrier_cluster`, `elect_sync`, `exit`, `getctarank`, `get_sreg` | All but the registers of `smid`, `warpid`, `gridid`, `globaltimer`, `total_smem_size`, `aggr_smem_size` and `current_graph_exec` |
+| `bfind`, `bmsk`, `prmt`, `shl`, `shr` | [As a GB10 has them](PTX_BITS.md) |
+| `clusterlaunchcontrol` | The next cluster in the order of the launch that has not started never does, and the caller gets its first block. A cluster can so take all of the work, more than on a GB10. Not in a launch with a preferred cluster dimension |
+| `multimem`, `fabric` | Not there. They need several GPUs |
+| `tcgen05`, `cta_group`, `gather4` with a multicast, `scatter4`, overrides | Not there, as on an `sm_121a` |
+
+Of the 1,170 statements of the header that `ptxas` 13.5 takes for an `sm_121a`, the translator has 661. [Their list and the replay against a GB10](../tests/cuda_ptx/README.md). `<cuda/tma>` needs DLPack, which the toolkit does not have, and was not tried.
+
+### One file
 
 To translate one file directly, keep the same compile options for preprocessing and compilation.
 Use a fresh output directory and stop if a command fails.
@@ -110,7 +135,21 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 
 All other matrix products, `ldmatrix`, `stmatrix` and `movmatrix` of an `sm_121a` are taken too: see [their replay and limits](../tests/ptx_tensor/README.md).
 
-So are `cp.async.bulk`, `cp.reduce.async.bulk`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies](PTX_BULK.md).
+And with `CUDA_EMU_ENABLE_TEXTURES` for the whole build, reads of texture objects:
+
+### Texture reads
+
+| | What is there |
+|---|---|
+| `tex`, `tex.base`, `tex.level`, `tex.grad` | `.1d`, `.2d`, `.3d`, `.a1d`, `.a2d`, `.cube` and `.acube` with `.f32` coordinates, and `.1d` with `.s32` for linear memory |
+| `tld4` | Each component of `.2d` |
+| Types | `.v4.u32`, `.v4.s32` and `.v4.f32` give the same words. `.v4.f16` and `.v2.f16x2` round each word, taken as FP32, to nearest even |
+| The predicate <code>&#124;p</code> | Always true: no array here is sparse |
+| A value to compare with | Read and without effect, as on a GB10 for arrays of colors. Not with `.grad` |
+
+The words are [those of a GB10](../tests/ptx_texture/README.md), as in [C++](CUDA_SCOPE.md#opt-in-texture-objects). Refused by name: offsets, `.s32` coordinates of arrays, samplers of their own, `tld4` of layers and cubes, `txq`, and `.2dms`.
+
+Taken without a switch are `cp.async.bulk`, `cp.async.bulk.tensor`, both as reductions, `tensormap`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies and tiles of tensors](PTX_BULK.md).
 
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,
 and checks the entire range of `.nc` loads against `emu::weights`. Shared rows and copies must lie
