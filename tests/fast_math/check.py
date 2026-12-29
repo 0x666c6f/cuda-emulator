@@ -21,14 +21,6 @@ NAMED = {"erff": {
     0x3F8060FD: (0x3F580B86, 0x3F580B86), 0x3F8060FE: (0x3F580B86, 0x3F580B87), 0x3F806E00: (0x3F581642, 0x3F581641), 0x3F807B21: (0x3F582114, 0x3F582115),
     0x3F807B27: (0x3F582119, 0x3F582119), 0x3F807B28: (0x3F58211A, 0x3F58211A), 0x407A807E: (0x3F7FFFFF, 0x3F7FFFFF), 0x407A807F: (0x3F800000, 0x3F7FFFFF),
     0x407A9000: (0x3F800000, 0x3F7FFFFF), 0x407AA81B: (0x3F800000, 0x3F7FFFFF), 0x407AA81C: (0x3F800000, 0x3F800000), 0x00800008: (0x00906EC3, 0x00906EC4)}}
-# Inputs of the functions of ACCURATE that the sample misses, with a GB10's answers for subnormals kept and for -ftz=true, the same with 13.0 and 13.5. erfcf(x) is subnormal from
-# 41131CE0 on and 0 from 4120E149 on, by a comparison with x, and erfcf(-x) is 2 from 407547CB on. None of the sample's inputs shows that comparison to be a few words early.
-EDGES = {"erfcf": {
-    0x00000001: (0x3F800000, 0x3F800000), 0x80000001: (0x3F800000, 0x3F800000), 0x33A00000: (0x3F800000, 0x3F800000), 0x33A00001: (0x3F7FFFFF, 0x3F7FFFFF),
-    0x407547CA: (0x3380000D, 0x3380000D), 0xC07547CA: (0x3FFFFFFF, 0x3FFFFFFF), 0x407547CB: (0x337FFFFA, 0x337FFFFA), 0xC07547CB: (0x40000000, 0x40000000),
-    0x41131CDF: (0x00800083, 0x00800083), 0x41131CE0: (0x007FFFEE, 0x00000000), 0x4120E000: (0x00000001, 0x00000000), 0x4120E001: (0x00000001, 0x00000000),
-    0x4120E147: (0x00000001, 0x00000000), 0x4120E148: (0x00000001, 0x00000000), 0x4120E149: (0x00000000, 0x00000000), 0x4120F000: (0x00000000, 0x00000000),
-    0xC120E148: (0x40000000, 0x40000000), 0xC120E149: (0x40000000, 0x40000000), 0x7F800001: (0x7FFFFFFF, 0x7FFFFFFF), 0xFFC12345: (0x7FFFFFFF, 0x7FFFFFFF)}}
 EXACT = "logbf sqrtf floorf ceilf truncf rintf nearbyintf roundf".split()  # one right answer, so the C library has it too
 # What the functions give at 0, -0, 1, -1, inf, -inf: from the definitions, but for the ones that a comment names. NaN is one word.
 SPECIAL = {
@@ -118,12 +110,16 @@ def main():
     for name, words in sampled(program, "host").items():
         if name not in EXACT and hashlib.sha256(words).hexdigest() == golden[name][0]: wrong.append(f"{name}: the control has the digest too")
     if kind == "accurate":
-        for name, table in EDGES.items():
-            words = run(program, "at", names.index(name), *(f"{x:08X}" for x in table)).decode().split()
-            if len(words) != len(table): wrong.append(f"{name}: {len(words)} answers for {len(table)} words")
-            for (x, want), is_ in zip(table.items(), words):
+        # edges.txt: the inputs on both sides of each comparison with a constant, which the sample mostly misses. Function, input, a GB10's answers with subnormals kept and with -ftz=true.
+        edges = [line.split() for line in path.with_name("edges.txt").read_text().splitlines()]
+        if len(edges) < 100: wrong.append(f"edges.txt has {len(edges)} lines")
+        for name in dict.fromkeys(line[0] for line in edges):
+            table = [(x, want[mode == "ftz"]) for n, x, *want in edges if n == name]
+            words = run(program, "at", names.index(name), *(x for x, _ in table)).decode().split()
+            if len(words) != len(table): wrong.append(f"{name}: {len(words)} answers for {len(table)} inputs")
+            for (x, want), is_ in zip(table, words):
                 special += 1
-                if int(is_, 16) != want[mode == "ftz"]: wrong.append(f"{name}({x:08X}) is {is_}, not {want[mode == 'ftz']:08X}")
+                if is_ != want: wrong.append(f"{name}({x}) is {is_}, not {want}")
     if kind == "accurate-13.5":  # the names of the header stay 13.0's, and have to miss here
         lines = [line.split() for line in path.with_name("golden.txt").read_text().splitlines()]
         old = {name: a for m, name, a, _ in lines if m == mode and name in names}
