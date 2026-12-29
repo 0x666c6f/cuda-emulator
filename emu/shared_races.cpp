@@ -841,6 +841,7 @@ void races_cluster_wait(uint32_t warp, uint32_t lanes, uint64_t generation) {
   if (found != S.all->barriers.end()) learn(warp, lanes, found->second);
 }
 void races_block_atomic() { S.own_block = true; }
+void races_atomic(const void* word, size_t n, bool writes, const void* code) { access(word, n, writes ? ATOMIC_WRITE : ATOMIC_READ, code); }
 void races_block_start() {
   if (S.all->blocks + 1u == kSeveral) stop("race check block counter overflow");
   S.all->running.erase(S.block);

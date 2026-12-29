@@ -4,7 +4,7 @@
 // is worked out in integers, so the rounding of the host has no part in it. hrsqrt, the logarithms, the exponentials, hsin, hcos and htanh go through the
 // host's FP64 functions and are rounded in integers.
 //
-// Absent, so that a kernel with one does not compile: loads and stores with a cache hint; shuffles of FP16.
+// Absent, so that a kernel with one does not compile: shuffles of FP16.
 // `half` is the struct of API 1: write __float2half(1.5f), not half(1.5f). With CUDA_EMU_ENABLE_HALF_CLASSES it is CUDA's class, and both are right.
 #ifndef CUDA_EMULATOR_HALF_H
 #define CUDA_EMULATOR_HALF_H
@@ -135,5 +135,16 @@ CUDA_EMU_FP16_MEMBERS(__half, half)
 #endif
 
 #undef CUDA_EMU_FN
+
+#ifdef CUDA_EMU_ATOMICS
+/* A GB10 adds as __hadd does, in both of its memories. Of a pair each half is an access by itself. */
+#include "atomics.h"
+static inline half atomicAdd(half* const address, const half val) {
+  return emu::atomics::each<emu::atomics::DEVICE, half>("atomicAdd", address, val, [](half a, half b) { return __hadd(a, b); });
+}
+static inline half2 atomicAdd(half2* const address, const half2 val) {
+  return emu::atomics::each<emu::atomics::DEVICE, half>("atomicAdd", address, val, [](half a, half b) { return __hadd(a, b); });
+}
+#endif
 
 #endif
