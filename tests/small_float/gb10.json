@@ -1,0 +1,22 @@
+{
+  "finite": {
+    "input_sha256": "30e5a615ce0f0db8f50cfe995e814b46389234c4038ea3a2d9e7ec2353c0f3b5",
+    "output_bytes": 28311552,
+    "output_sha256": "83ef6aa07717baed1d6cfe5216544ccd5e46b64b09ea30791783cadc529ac28d"
+  },
+  "narrow": {
+    "input_sha256": "1e30b2c8fc15fe000cabef223e459147540e4ea9e5bcdd4af0098e1f959ee77a",
+    "output_bytes": 37748736,
+    "output_sha256": "83e45c7750be6ef0f4c4845fd45198092653336c7274ce3cd7e79a5390ce6f6c"
+  },
+  "expand": {
+    "input_sha256": null,
+    "output_bytes": 3670016,
+    "output_sha256": "3472b029daffd1f631b2ee6fba1e7a8c181cfd993cdd6a5e9301be6c0581fb36"
+  },
+  "specials": {
+    "input_sha256": null,
+    "output_bytes": 2644,
+    "output_sha256": "1d9c18c1b8d9f52b939f74fa6601d00a77dbe2017606144565780a217108a936"
+  }
+}

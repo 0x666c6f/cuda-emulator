@@ -81,13 +81,16 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/cycles/check.py" "$<TARGET_FILE:gb10_cycles>")
   set_tests_properties(gb10_cycles PROPERTIES TIMEOUT 240)
 
-  foreach(part IN ITEMS finite pairs expand narrow)
+  foreach(part IN ITEMS finite pairs expand narrow specials)
     add_executable(small_${part} tests/small_float/${part}.cpp)
     target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME small_${part} COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/small_float/check.py" ${part} "$<TARGET_FILE:small_${part}>")
     set_tests_properties(small_${part} PROPERTIES TIMEOUT 90)
   endforeach()
+  # This exhaustive sweep alone makes over two billion conversion calls.
+  # Keep the regular conversion probes at the selected build optimization.
+  target_compile_options(small_specials PRIVATE $<$<CONFIG:Debug>:-O2>)
 
   add_executable(e2m1x2_values tests/e2m1x2/check.cpp)
   target_link_libraries(e2m1x2_values PRIVATE cuda_emulator::cuda_emulator)
@@ -155,6 +158,17 @@ if(BUILD_TESTING)
     set_tests_properties(${type}_functions PROPERTIES TIMEOUT 90)
   endforeach()
   target_compile_definitions(bf16_functions PRIVATE TEST_BF16)
+
+  # The fast FP32 functions as nvcc compiles them by default, and as with -ftz=true.
+  foreach(mode keep ftz)
+    add_executable(fast_math_${mode} tests/fast_math/check.cpp)
+    target_link_libraries(fast_math_${mode} PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_options(fast_math_${mode} PRIVATE -Werror)
+    add_test(NAME fast_math_${mode} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_math/check.py" "$<TARGET_FILE:fast_math_${mode}>" ${mode})
+    set_tests_properties(fast_math_${mode} PROPERTIES TIMEOUT 90)
+  endforeach()
+  target_compile_definitions(fast_math_ftz PRIVATE CUDA_EMU_FTZ)
 
   add_executable(rounding_functions tests/rounding/check.cpp)
   target_link_libraries(rounding_functions PRIVATE cuda_emulator::cuda_emulator)
@@ -230,6 +244,15 @@ if(BUILD_TESTING)
   target_link_libraries(launch_limits PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME launch_limits COMMAND launch_limits)
   set_tests_properties(launch_limits PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED launch_inside)
+
+  add_executable(w25_groups tests/w25/check.cpp)
+  target_link_libraries(w25_groups PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME w25_groups COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/check.py" $<TARGET_FILE:w25_groups>)
+  set_tests_properties(w25_groups PROPERTIES TIMEOUT 30)
+  add_executable(w25_replay tests/w25/replay.cpp)
+  target_link_libraries(w25_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME w25_replay COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/replay.py" $<TARGET_FILE:w25_replay>)
+  set_tests_properties(w25_replay PROPERTIES TIMEOUT 150)
 
   # Two rows of a slot reduction as a GB10 wrote them.
   add_executable(slot_reduce_gb10 tests/slot_reduce_gb10/check.cpp)
@@ -728,6 +751,13 @@ if(BUILD_TESTING)
   add_executable(atomics_fence tests/atomics_fence/check.cpp)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
+
+  add_executable(vector_types tests/vector_types/check.cpp)
+  target_link_libraries(vector_types PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_definitions(vector_types PRIVATE CUDA_EMU_ENABLE_VECTORS)
+  add_test(NAME vector_types COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vector_types/check.py" "$<TARGET_FILE:vector_types>")
+  add_test(NAME vector_types_switches COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vector_types/check.py" --switches "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(vector_types vector_types_switches PROPERTIES TIMEOUT 120)
 
   add_executable(kernel_names tests/kernel_names/check.cpp)
   target_link_libraries(kernel_names PRIVATE cuda_emulator::cuda_emulator)
