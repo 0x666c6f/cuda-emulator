@@ -1997,6 +1997,10 @@ if(BUILD_TESTING)
     set_tests_properties(bf16_activation_installed PROPERTIES
       LABELS standalone_fixture TIMEOUT 180 RUN_SERIAL TRUE)
 
+    # It builds its own programs with g++, as Debug and Release.
+    add_test(NAME atan2_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/atan2_edges/check.py")
+    set_tests_properties(atan2_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
     add_test(NAME cluster_mode_installed COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_mode_installed/check.py"
       "${CMAKE_CURRENT_BINARY_DIR}"
