@@ -175,6 +175,11 @@ if(BUILD_TESTING)
   target_link_libraries(router_ties PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME router_ties COMMAND router_ties)
 
+  add_executable(gb10_device_queries tests/device_queries/probe.cpp)
+  target_link_libraries(gb10_device_queries PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME gb10_device_queries COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_queries/check.py" "$<TARGET_FILE:gb10_device_queries>")
+
   add_executable(launch_ex tests/launch_ex/check.cpp)
   target_link_libraries(launch_ex PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME launch_ex_values COMMAND launch_ex values)
