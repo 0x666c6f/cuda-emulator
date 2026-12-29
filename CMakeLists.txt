@@ -11,6 +11,7 @@ add_library(cuda_emulator::sim ALIAS cuda_emulator_sim)
 add_library(cuda_emulator INTERFACE)
 target_link_libraries(cuda_emulator INTERFACE cuda_emulator_sim)
 add_library(cuda_emulator::cuda_emulator ALIAS cuda_emulator)
+target_link_libraries(cuda_emulator_sim PUBLIC -pthread) # blocks side by side have a host thread each
 target_compile_features(cuda_emulator_sim PUBLIC cxx_std_17)
 target_compile_options(cuda_emulator_sim PUBLIC
   -fno-strict-aliasing
@@ -602,6 +603,15 @@ if(BUILD_TESTING)
   add_abort_test(atomic_max_guard "atomicMax outside launch shared memory" atomic_max_u32)
   add_abort_test(atomic_max_weights "atomicMax to read-only weights" atomic_max_u32)
   add_abort_test(atomic_max_overlap "atomicMax to read-only weights" atomic_max_u32)
+
+  # Blocks of a launch side by side, which wait for each other.
+  add_executable(blocks_together tests/blocks_together/check.cpp)
+  target_link_libraries(blocks_together PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME blocks_together COMMAND blocks_together)
+  add_executable(blocks_together_races tests/blocks_together/races.cpp)
+  target_link_libraries(blocks_together_races PRIVATE cuda_emulator::races)
+  add_test(NAME blocks_together_races COMMAND blocks_together_races)
+  set_tests_properties(blocks_together blocks_together_races PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED launch_inside)
 
   # Atomic XOR, the add of 64 bits and the memory fences.
   add_executable(atomics_fence tests/atomics_fence/check.cpp)
