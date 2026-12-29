@@ -1,0 +1,987 @@
+// SPDX-License-Identifier: Apache-2.0
+// CUDA's <math.h> functions of FP32 numbers with the bits of a GB10: sinf, expf, powf, erff, tgammaf and the others listed at the end, and the overloads
+// sin(float), std::sin(float) and so on. A file has them when it includes this header, after those of the C++ library. half.h and cuda_bf16.h have to stand on
+// the same side of it. Outside API 1.
+//
+// nvcc compiles each into a sequence of operations that round once, some with a start from the approximate unit (approx_unit.h). Here is the same sequence, so
+// a host's C library, which is often nearer to the exact answer, has no part in the values. Subnormals stay, as nvcc has it by default. Define CUDA_EMU_FTZ
+// before the include for `nvcc -ftz=true`. -use_fast_math makes other sequences of sinf and its like: see fast_math.h for those.
+//
+// The names become macros, since the library declares functions of the same names and the host compiler knows their values. An overload for double goes to
+// the C library as before; where it has none, as for sinpi(double), the call does not compile. Not here: the Bessel functions, normf, rnormf, powif, lroundf and
+// its like, and ilogbf.
+#ifndef CUDA_EMULATOR_DEVICE_MATH_H
+#define CUDA_EMULATOR_DEVICE_MATH_H
+
+#include <math.h>
+#include <type_traits>
+
+#include "approx_unit.h"
+#include "arith.h"
+#include "fast_math.h"
+#include "fdiv_rn.h"
+#include "rounding.h"
+
+namespace emu {
+namespace device_math {
+
+constexpr float kInf = __builtin_inff();
+
+// The operations of PTX that the functions below use. FTZ: subnormal operands and results are zeros, as with nvcc -ftz=true.
+template <bool FTZ> struct Operations {
+  static float word(uint32_t w) { return bits<float>(w); }
+  static uint32_t code(float v) { return bits<uint32_t>(v); }
+  static float in(float v) { return FTZ && (code(v) & 0x7FFFFFFFu) < 0x00800000u ? word(code(v) & 0x80000000u) : v; }
+  static float add(float a, float b) { return in(add_rn(in(a), in(b))); }
+  static float sub(float a, float b) { return in(add_rn(in(a), -in(b))); }
+  static float mul(float a, float b) { return fast_math::mul<FTZ>(a, b); }
+  static float fma(float a, float b, float c) {
+    if (!FTZ) return fma_rn(a, b, c);
+    a = in(a), b = in(b), c = in(c);
+    return fast_math::flush_result(fma_rn(a, b, c), [=] { return ::fabsf(a) < ::fabsf(b) ? fma_rn(a * 0x1p24f, b, c * 0x1p24f) : fma_rn(a, b * 0x1p24f, c * 0x1p24f); });
+  }
+  template <int N> static float poly(float x, const float (&c)[N]) {
+    float v = c[0];
+    for (int i = 1; i < N; ++i) v = fma(v, x, c[i]);
+    return v;
+  }
+  static float abs(float v) { return result(word(code(in(v)) & 0x7FFFFFFFu)); }
+  static float neg(float v) { return result(word(code(in(v)) ^ 0x80000000u)); }
+  static float signed_as(float sign, float v) { return word((code(v) & 0x7FFFFFFFu) | (code(sign) & 0x80000000u)); }
+  static bool eq(float a, float b) { return in(a) == in(b); }
+  static bool lt(float a, float b) { return in(a) < in(b); }
+  static bool le(float a, float b) { return in(a) <= in(b); }
+  static bool gt(float a, float b) { return in(a) > in(b); }
+  static bool ge(float a, float b) { return in(a) >= in(b); }
+
+  // Toward zero: an exact FP64 value, or one with its lost part, whose last bits then go.
+  static float cut(double v) {
+    const float r = float(v);
+    return ::fabs(double(r)) > ::fabs(v) ? word(code(r) - 1u) : r;
+  }
+  static float mul_rz(float a, float b) { const double p = double(in(a)) * double(in(b)); return in(p - p == 0.0 ? cut(p) : mul_rn(in(a), in(b))); }
+  static float add_rz(float a, float b) {
+    const double x = in(a), y = in(b), s = x + y;
+    if (s - s != 0.0 || s == 0.0) return add_rn(in(a), in(b));
+    const double t = s - x, lost = (x - (s - t)) + (y - t);
+    return in(cut(lost != 0.0 && (lost < 0.0) == (s > 0.0) ? bits<double>(bits<uint64_t>(s) - 1u) : s));
+  }
+  static float fma_rz(float a, float b, float c) { return in(result(rounding::fma<rounding::F32, rounding::rz>(in(a), in(b), in(c)))); }
+  static float div_rn(float a, float b) {
+    a = in(a), b = in(b);
+    const float v = emu::div_rn(a, b);
+    return FTZ ? fast_math::flush_result(v, [=] { return emu::div_rn(a * 0x1p24f, b); }) : v;
+  }
+  // One NaN gives the other number, and of two zeros the positive one is the larger.
+  static float max(float a, float b) { a = in(a), b = in(b); return a != a ? result(b) : b != b || a > b || (a == b && !(code(a) >> 31)) ? a : b; }
+  static float min(float a, float b) { a = in(a), b = in(b); return a != a ? result(b) : b != b || a < b || (a == b && code(a) >> 31) ? a : b; }
+  // 252 * v + (2^23 + 2^22 + 1) rounded down, for v held between 0 and 1. The sum's last place is 1.
+  static float notches(float v) {
+    v = in(v);
+    return 0x1.800002p+23f + float(::floor(252.0 * double(v > 0.0f ? v < 1.0f ? v : 1.0f : 0.0f)));
+  }
+  static float whole_number(float v, double (*round)(double)) { return result(float(round(double(in(v))))); }
+  static float nearest(float v) { return whole_number(v, ::rint); }
+  static float whole(float v) { return whole_number(v, ::trunc); }
+  static float down(float v) { return whole_number(v, ::floor); }
+  static float up(float v) { return whole_number(v, ::ceil); }
+  static uint32_t to_int(float v) { return v != v ? 0u : v >= 0x1p31f ? 0x7FFFFFFFu : v < -0x1p31f ? 0x80000000u : uint32_t(int32_t(v)); }
+  static uint32_t to_uint(float v) { return v > 0.0f ? v < 0x1p32f ? uint32_t(v) : 0xFFFFFFFFu : 0u; }
+  static uint32_t to_int_near(float v) { return uint32_t(int_rn(v)); }
+  static float from_int(uint32_t v) { return float(int32_t(v)); }
+  static uint32_t clz(uint32_t v) { return v ? uint32_t(__builtin_clz(v)) : 32u; }
+  static float reduced(uint64_t v) { return float(double(int64_t(v)) * 0x1.921fb54442d19p-64); }
+  static float sqrt(float v) { return result(::sqrtf(in(v))); }
+
+  // The approximate unit alone, which takes subnormals as zeros, and the PTX instructions that scale them
+  static float unit_rcp(float v) { return word(approx_unit::rcp(code(v))); }
+  static float unit_rsqrt(float v) { return word(approx_unit::rsqrt(code(v))); }
+  static float unit_ex2(float v) { return word(approx_unit::ex2(code(v))); }
+  static float unit_lg2(float v) { return word(approx_unit::lg2(code(v))); }
+  static float unit_div(float a, float b) { return Operations<true>::mul(a, unit_rcp(b)); }
+  static bool small(float v) { return (code(v) & 0x7FFFFFFFu) < 0x00800000u; }
+  static float rsqrt(float v) { return !FTZ && small(v) ? mul(unit_rsqrt(mul(v, 0x1p24f)), 0x1p12f) : unit_rsqrt(v); }
+  static float div(float a, float b) { return !FTZ && small(b) ? mul(mul(a, 0x1p24f), unit_rcp(mul(b, 0x1p24f))) : mul(a, unit_rcp(b)); }
+  static float ex2(float v) { return fast_math::ex2<FTZ>(v); }
+  static float lg2(float v) { return fast_math::lg2<FTZ>(v); }
+};
+
+// What nvcc makes of <math.h>'s functions of one float. Each name is CUDA's without its last f.
+// The operations round once and are not contracted: a fused one is written fma. poly(x, {a, b, c}) is (a * x + b) * x + c, fused.
+template <bool FTZ> struct Device : Operations<FTZ> {
+  typedef Operations<FTZ> O;
+  using O::abs; using O::add; using O::add_rz; using O::clz; using O::code; using O::signed_as; using O::div; using O::div_rn; using O::down; using O::eq; using O::ex2; using O::fma; using O::fma_rz; using O::from_int; using O::ge; using O::gt;
+  using O::le; using O::lg2; using O::lt; using O::max; using O::min; using O::mul; using O::mul_rz; using O::nearest; using O::neg; using O::notches; using O::poly; using O::rsqrt; using O::sub; using O::to_int; using O::to_uint; using O::unit_div;
+  using O::unit_ex2; using O::unit_lg2; using O::unit_rcp; using O::unit_rsqrt; using O::up; using O::whole; using O::word;
+
+  // Trigonometry: x less k quarter turns, |rest| up to pi / 4
+  struct Quarter { float rest; uint32_t k; };
+  static Quarter quarter(float x) {
+    if (!ge(abs(x), 105615.0f)) {
+      const uint32_t k = O::to_int_near(mul(x, 0x1.45f306p-1f));
+      const float n = from_int(k);
+      return {fma(n, -0x1.84698ap-48f, fma(n, -0x1.4442dp-24f, fma(n, -0x1.921fb4p+0f, x))), k};
+    }
+    if (eq(abs(x), kInf)) return {mul(x, 0.0f), 0};
+    // 2 / pi in 192 bits times the mantissa, of which the 96 bits around the binary point are needed
+    const uint32_t digits[] = {0x3C439041u, 0xDB629599u, 0xF534DDC0u, 0xFC2757D1u, 0x4E441529u, 0xA2F9836Eu}, w = code(x), m = w << 8 | 0x80000000u;
+    uint32_t r[7]; uint64_t carry = 0;
+    for (int i = 0; i < 6; ++i) carry += uint64_t(digits[i]) * m, r[i] = uint32_t(carry), carry >>= 32;
+    r[6] = uint32_t(carry);
+    const uint32_t shift = w >> 23 & 31u, at = 6u - (((w >> 23 & 0xE0u) - 128u) >> 5);
+    uint32_t high = r[at], low = r[at - 1];
+    if (shift) high = high << shift | low >> (32u - shift), low = low << shift | r[at - 2] >> (32u - shift);
+    const uint32_t top = high << 2 | low >> 30, flip = 0u - (top >> 31), k = (top >> 31) + (high >> 30);
+    const float rest = O::reduced(uint64_t(top ^ flip) << 32 | (low << 2 ^ flip));
+    return {(top ^ w) >> 31 ? neg(rest) : rest, w >> 31 ? 0u - k : k};
+  }
+  static float wave(Quarter q, uint32_t k) {
+    const float s = mul(q.rest, q.rest), first = k & 1u ? 1.0f : q.rest;
+    const float p = k & 1u ? poly(s, {0x1.9758p-16f, -0x1.6c0fdap-10f, 0x1.555576p-5f, -0x1.fffffep-2f}) : poly(s, {-0x1.9a82a6p-13f, 0x1.110bc8p-7f, -0x1.55555p-3f});
+    const float v = fma(p, fma(s, first, 0.0f), first);
+    return k & 2u ? sub(0.0f, v) : v;
+  }
+  static float sin(float x) { const Quarter q = quarter(x); return wave(q, q.k); }
+  static float cos(float x) { const Quarter q = quarter(x); return wave(q, q.k + 1u); }
+  static float tan(float x) {
+    const Quarter q = quarter(x);
+    const float s = mul(q.rest, q.rest);
+    const float p = poly(s, {0x1.32p-7f, 0x1.acp-9f, 0x1.8ep-6f, 0x1.b6p-5f, 0x1.11287p-3f, 0x1.55551p-2f});
+    const float t = eq(abs(q.rest), 0x1.016878p-11f) ? q.rest : fma(p, mul(s, q.rest), q.rest);
+    return q.k & 1u ? unit_rcp(neg(t)) : t;
+  }
+  // sin and cos of pi * rest, by the parity of k
+  static float half_turns(float rest, uint32_t k) {
+    const float s = mul(rest, rest);
+    const float odd = poly(s, {0x1.d09c24p-3f, -0x1.55a5cp+0f, 0x1.03c19ep+2f, -0x1.3bd3ccp+2f, 1.0f});
+    const float even = fma(rest, 0x1.921fb6p+1f, fma(poly(s, {-0x1.2f5992p-1f, 0x1.466b2p+1f, -0x1.4abbecp+2f}), fma(s, rest, 0.0f), 0.0f));
+    const float v = k & 1u ? odd : even;
+    return k & 2u ? sub(0.0f, v) : v;
+  }
+  static float sinpi(float x) {
+    const float n = nearest(add(x, x));
+    return eq(x, whole(x)) ? mul(x, 0.0f) : half_turns(fma(n, -0.5f, x), to_int(n));
+  }
+  static float cospi(float x) {
+    if (gt(abs(x), 0x1p+24f)) x = mul(x, 0.0f);
+    const float n = nearest(add(x, x));
+    return half_turns(fma(n, -0.5f, x), to_int(n) + 1u);
+  }
+
+  // Exponentials
+  struct Scaled { float value, scale; };  // e^x is their product
+  static Scaled exp_parts(float x, float per_ln2_252, float log2e, float rest) {
+    const float n = notches(poly(x, {per_ln2_252, 0.5f}));
+    return {unit_ex2(fma(x, rest, fma(x, log2e, neg(add(n, -0x1.8000fep+23f))))), word(code(n) << 23)};
+  }
+  static float exp(float x) { const Scaled e = exp_parts(x, 0x1.77313ap-8f, 0x1.715476p+0f, 0x1.4ae0cp-26f); return mul(e.value, e.scale); }
+  static float exp10(float x) { const Scaled e = exp_parts(x, 0x1.aff4c4p-7f, 0x1.a934fp+1f, 0x1.2f346ep-24f); return mul(e.value, e.scale); }
+  static float exp2(float x) { return ex2(x); }
+  static float expm1(float x) {
+    const float n = lt(abs(x), 0x1.a3d70ap-2f) ? 0.0f : nearest(mul(x, 0x1.715476p+0f));
+    const float r = fma(n, -0x1.7f7d1cp-20f, fma(n, -0x1.62e4p-1f, x));
+    const bool end = eq(n, 128.0f);
+    const float k = end ? 127.0f : n, scale = ex2(k);
+    const float p = mul(r, poly(r, {0x1.6bd7ccp-10f, 0x1.12acc6p-7f, 0x1.5557c6p-5f, 0x1.5553ecp-3f, 0x1.fffffcp-2f}));
+    const float v = fma(fma(p, r, r), scale, add(scale, -1.0f));
+    if (eq(x, 0.0f)) return add(x, x);
+    return lt(k, -25.0f) ? -1.0f : gt(k, 128.0f) ? kInf : end ? add(v, v) : v;
+  }
+  // e^x / 4 for sinh and cosh, e^x for erfc
+  static float exp_near(float x, float bias) {
+    float n = whole(mul(x, 0x1.715476p+0f));
+    if (gt(abs(n), 126.0f)) n = signed_as(n, 126.0f);
+    const float r = mul(fma(n, 0x1.05c61p-29f, fma(n, -0x1.62e43p-1f, x)), 0x1.715476p+0f);
+    return mul(unit_ex2(r), word(code(add(n, bias)) << 23));
+  }
+  static float sinh(float x) {
+    const float a = abs(x), s = mul(x, x);
+    if (ge(a, 1.0f)) { const float e = exp_near(a, 0x1.8000fap+23f); return signed_as(x, fma(e, 2.0f, unit_div(-0.125f, e))); }
+    return fma(mul(s, poly(s, {0x1.7a15b4p-19f, 0x1.9ffe92p-13f, 0x1.111134p-7f, 0x1.555556p-3f})), x, x);
+  }
+  static float cosh(float x) { const float e = exp_near(abs(x), 0x1.8000fap+23f); return fma(e, 2.0f, unit_div(0.125f, e)); }
+  static float tanh(float x) {
+    const float a = abs(x), s = mul(x, x);
+    if (ge(a, 0x1.333334p-1f)) return signed_as(x, ge(a, 0x1.205968p+3f) ? 1.0f : poly(unit_rcp(add(unit_ex2(mul(a, 0x1.715476p+1f)), 1.0f)), {-2.0f, 1.0f}));
+    return fma(poly(s, {0x1.01e104p-6f, -0x1.ac795cp-5f, 0x1.10b282p-3f, -0x1.5553dap-2f, 0.0f}), x, x);
+  }
+
+  // Logarithms: x = m * 2^e with m near 1. The word of 2^-e's exponent comes from a subtraction, which carries for m below the middle.
+  struct Parts { float x, m, e; };
+  static Parts parts(float x, uint32_t middle) {
+    const bool low = lt(x, 0x1p-126f);
+    if (low) x = mul(x, 0x1p23f);
+    const uint32_t w = code(x), e = (w - middle) & 0xFF800000u;
+    return {x, add(word(w - e), -1.0f), fma(from_int(e), 0x1p-23f, low ? -23.0f : 0.0f)};
+  }
+  static float log_end(float x, float v) { return eq(x, 0.0f) ? -kInf : code(x) > 0x7F7FFFFFu ? fma(x, kInf, kInf) : v; }
+  static float log(float x) {
+    const Parts p = parts(x, 0x3F2AAAABu);
+    const float t = mul(p.m, poly(p.m, {-0x1.0aa04ep-3f, 0x1.2073ecp-3f, -0x1.f19b98p-4f, 0x1.1e52aap-3f, -0x1.55b172p-3f, 0x1.99da16p-3f, -0x1.fffe44p-3f, 0x1.5554fp-2f, -0.5f}));
+    return log_end(p.x, fma(p.e, 0x1.62e43p-1f, fma(t, p.m, p.m)));
+  }
+  static float log10(float x) { return mul(log(x), 0x1.bcb7b2p-2f); }
+  static float log2(float x) {
+    const Parts p = parts(x, 0x3F3504F3u);
+    const float t = poly(p.m, {0x1.8d64fep-4f, -0x1.58fe6p-3f, 0x1.5f9e54p-3f, -0x1.6e9c86p-3f, 0x1.a417e8p-3f, -0x1.ec7916p-3f, 0x1.277f32p-2f, -0x1.715492p-2f, 0x1.ec7094p-2f, -0x1.715476p-1f});
+    return log_end(p.x, add(p.e, fma(p.m, 0x1.715476p+0f, mul(p.m, mul(p.m, t)))));
+  }
+  static float log1p(float x) {
+    const uint32_t w = code(x), e = (code(add_rz(x, 1.0f)) - 0x3F400000u) & 0xFF800000u;
+    if (w >= 0x7F800000u) {
+      if (eq(x, 0.0f)) return -0.0f;
+      if (int32_t(w) > int32_t(0xBF800000u)) return fma(x, kInf, kInf);
+    }
+    const float m = add(poly(word(0x40800000u - e), {0.25f, -1.0f}), word(w - e));
+    const float t = mul(m, poly(m, {-0x1.737efp-5f, 0x1.b00024p-4f, -0x1.0ef1cp-3f, 0x1.28c8eap-3f, -0x1.54d1bap-3f, 0x1.995f3cp-3f, -0x1.000084p-2f, 0x1.5555ccp-2f, -0.5f}));
+    return fma(mul(from_int(e), 0x1p-23f), 0x1.62e43p-1f, fma(t, m, m));
+  }
+  static float logb(float x) {
+    const uint32_t w = code(abs(x));
+    if (w < 0x00800000u) return eq(x, 0.0f) ? -kInf : from_int(uint32_t(-118) - clz(w));
+    return w >= 0x7F800000u ? mul(x, x) : from_int((w >> 23) - 127u);
+  }
+  static float asinh(float x) {
+    const float a = abs(x), s = fma(x, x, 1.0f);
+    const bool large = gt(a, 0x1p23f);
+    const float v = log1p(large ? a : fma(a, mul(a, unit_rcp(fma(s, unit_rsqrt(s), 1.0f))), a));
+    return a != a ? v : signed_as(x, large ? add(v, 0x1.62e43p-1f) : v);
+  }
+  static float acosh(float x) {
+    const float t = sub(x, 1.0f), s = fma(x, x, -1.0f), r = unit_rsqrt(s), q = mul(s, r);
+    const bool large = code(t) > 0x4B000000u;
+    const float root = eq(s, 0.0f) ? 0.0f : fma(fma(neg(q), q, s), mul(r, 0.5f), q);
+    const float v = log1p(add(t, large ? -0x1.000002p+0f : root));
+    return large ? add(v, 0x1.62e43p-1f) : v;
+  }
+  static float atanh(float x) {
+    const float a = abs(x), r = unit_rcp(sub(1.0f, a));
+    return mul(signed_as(x, 0.5f), log1p(gt(a, 0x1p+126f) ? -2.0f : mul(a, add(r, r))));
+  }
+
+  // Inverse trigonometry. Above 0.56 the half angle, whose sine is the root of (1 - a) / 2.
+  static float half_angle(float a) {
+    const float s = poly(a, {-0.5f, 0.5f}), r = unit_rsqrt(s), q = mul(r, s);
+    return eq(a, 1.0f) ? 0.0f : fma(q, fma(q, mul(r, -0.5f), 0.5f), q);
+  }
+  static float asin(float x) {
+    const float a = abs(x);
+    const bool large = gt(a, 0x1.1eb852p-1f);
+    const float t = large ? half_angle(a) : a, s = mul(t, t);
+    const float v = fma(mul(s, poly(s, {0x1.9ba5eep-5f, 0x1.33952ep-6f, 0x1.7f21dp-5f, 0x1.32799ep-4f, 0x1.555808p-3f})), t, t);
+    const float r = large ? fma(0x1.ddcb02p-1f, 0x1.aee9d6p+0f, mul(v, -2.0f)) : v;
+    return r == r ? signed_as(x, r) : r;
+  }
+  static float acos(float x) {
+    const float a = abs(x);
+    const bool large = gt(a, 0x1.1eb852p-1f);
+    const float t = signed_as(x, large ? half_angle(a) : a), s = mul(t, t);
+    const float v = fma(mul(s, poly(s, {0x1.21d9dep-5f, 0x1.163576p-6f, 0x1.f80518p-6f, 0x1.6e4272p-5f, 0x1.3327b6p-4f, 0x1.55558cp-3f})), t, t);
+    const float r = gt(x, 0x1.1eb852p-1f) ? v : fma(0x1.ddcb02p-1f, 0x1.aee9d6p+0f, large ? v : neg(v));
+    return large ? add(r, r) : r;
+  }
+  static float atan(float x) {
+    const float a = abs(x);
+    const bool large = gt(a, 1.0f);
+    const float t = large ? unit_rcp(a) : a, s = mul(t, t);
+    const float v = fma(mul(s, poly(s, {0x1.412154p-9f, -0x1.d7c29ep-7f, 0x1.4672fcp-5f, -0x1.2914f4p-4f, 0x1.aed642p-4f, -0x1.223d1p-3f, 0x1.995ecp-3f, -0x1.55544ep-2f})), t, t);
+    const float r = large ? fma(0x1.ddcb02p-1f, 0x1.aee9d6p+0f, neg(v)) : v;
+    return a == a ? signed_as(x, r) : r;
+  }
+
+  // Roots
+  static float cbrt(float x) {
+    const float a = abs(x), r = unit_ex2(mul(lg2(a), -0x1.555556p-1f)), q = mul(a, r);
+    const float v = fma(q, mul(fma(q, mul(r, neg(q)), 1.0f), 0x1.555556p-2f), q);
+    return eq(add(x, x), x) ? add(x, x) : lt(x, 0.0f) ? neg(v) : v;
+  }
+  static float rcbrt(float x) {
+    const float a = abs(x), r = unit_ex2(mul(lg2(a), -0x1.555556p-2f));
+    const float v = fma(fma(mul(r, r), mul(r, neg(a)), 1.0f), mul(r, 0x1.555556p-2f), r);
+    return eq(add(x, x), x) ? word(code(add(x, x)) ^ 0x7F800000u) : lt(x, 0.0f) ? neg(v) : v;
+  }
+
+  // Error functions
+  static float erf(float x) {
+    const float a = abs(x);
+    if (!ge(a, 0x1.00c1fcp+0f)) return fma(poly(mul(x, x), {0x1.63d2d4p-14f, -0x1.ae9a4p-11f, 0x1.55abd4p-8f, -0x1.b837cep-6f, 0x1.ce315ep-4f, -0x1.812758p-2f, 0x1.06eba6p-3f}), x, x);
+    const float t = fma(poly(a, {0x1.d69874p-14f, -0x1.5c00b6p-10f, 0x1.13233ep-7f, -0x1.49b334p-5f, 0x1.46aa32p-3f, 0x1.d369f2p-1f, 0x1.421428p-1f}), neg(a), neg(a));
+    return signed_as(x, sub(1.0f, unit_ex2(t)));
+  }
+  // e^(a^2) * erfc(a) for a from 0 to 10.055
+  static float erfc_scaled(float a) {
+    const float r = unit_rcp(add(a, 4.0f)), q = mul(add(a, -4.0f), r);
+    const float t = fma(r, fma(neg(q), a, fma(add(q, 1.0f), -4.0f, a)), q);
+    const float p = poly(t, {0x1.d34122p-11f, 0x1.cdc0b6p-8f, -0x1.03f696p-6f, 0x1.2a6e76p-5f, -0x1.10f8b4p-4f, 0x1.8043aap-4f, -0x1.9da848p-4f, 0x1.16e9bcp-4f, 0x1.f7e2ep-7f, -0x1.1df1a8p-3f, 0x1.3ba592p+0f});
+    const float d = unit_rcp(poly(a, {2.0f, 1.0f})), v = mul(p, d);
+    return fma(sub(fma(a, mul(v, -2.0f), p), v), d, v);
+  }
+  static float erfc(float x) {
+    const float a = abs(x), n = neg(a), s = mul(a, n), e = exp_near(s, 0x1.8000fep+23f);
+    const float v = gt(a, 0x1.41c28fp+3f) ? 0.0f : mul(fma(e, fma(n, a, neg(s)), e), erfc_scaled(a));
+    return lt(x, 0.0f) ? sub(2.0f, v) : v;
+  }
+  static float erfcx(float x) {
+    const float a = abs(x);
+    float v;
+    if (lt(a, 0x1.41c28fp+3f)) v = erfc_scaled(a);
+    else {
+      const float r = div(0.25f, mul(a, 0.25f)), s = mul(r, r);
+      v = mul(mul(r, 0x1.20dd76p-1f), poly(s, {6.5625f, -1.875f, 0.75f, -0.5f, 1.0f}));
+    }
+    if (!lt(x, 0.0f)) return v;
+    const float s = mul_rz(a, a);
+    const Scaled e = exp_parts(s, 0x1.77313ap-8f, 0x1.715476p+0f, 0x1.4ae0cp-26f);
+    const float twice = fma(e.value, e.scale, mul(e.value, e.scale));
+    return eq(twice, kInf) ? kInf : sub(fma(twice, fma(a, a, neg(s)), twice), v);
+  }
+  static float normcdf(float x) {
+    if (gt(abs(x), 14.5f)) x = signed_as(x, 14.5f);
+    const float high = mul(x, -0x1.6a09e6p-1f), low = fma(x, -0x1.9fcef4p-27f, fma(x, -0x1.6a09e6p-1f, neg(high))), t = add(high, low);
+    float v = erfc(t);
+    if (lt(x, -1.0f)) v = fma(mul(mul(t, -2.0f), v), add(sub(high, t), low), v);
+    return mul(v, 0.5f);
+  }
+  // erfinv(x) / x from the logarithm of 1 - x^2
+  static float erfinv_ratio(float log) {
+    const float t = neg(log);
+    return poly(t, {-0x1.14c6ep-32f, 0x1.43ec8ap-27f, -0x1.02dfb4p-23f, 0x1.d1f08cp-23f, 0x1.0e8554p-17f, -0x1.09b69ap-15f, -0x1.95fd42p-11f, 0x1.6b804ep-8f, 0x1.495c1ep-3f, 0x1.c5bf88p-1f});
+  }
+  static float erfinv(float x) {
+    const float l = unit_lg2(fma(x, neg(x), 1.0f));
+    if (!lt(l, -0x1.066666p+3f)) return mul(x, erfinv_ratio(l));
+    const float t = neg(l), r = unit_rsqrt(t);
+    return signed_as(x, eq(l, -kInf) ? kInf : mul(mul(r, t), poly(r, {-0x1.2e0942p-1f, -0x1.53754ap-1f, 0x1.98d5b8p+0f, -0x1.59b5dap-1f, -0x1.860a6ep-4f, 0x1.abb372p-1f})));
+  }
+  static float erfcinv(float x) {
+    const float n = neg(x), other = add(2.0f, n);
+    if (ge(x, 0x1.bda512p-9f) && le(x, 0x1.ff212ep+0f)) { const float v = erfinv_ratio(unit_lg2(mul(other, x))); return fma(v, n, v); }
+    const bool large = gt(x, 1.0f);
+    const float l = lg2(large ? other : x), t = neg(l), r = unit_rsqrt(t), q = eq(l, -kInf) ? kInf : mul(r, t);
+    return mul(poly(r, {-0x1.f8e7e2p+5f, 0x1.fdf052p+6f, -0x1.c86c38p+6f, 0x1.e29b36p+5f, -0x1.5ca366p+4f, 0x1.9dea08p+2f, -0x1.d53c0ap+0f, -0x1.f0e3e8p-6f, 0x1.aa6eeap-1f}), large ? neg(q) : q);
+  }
+  static float normcdfinv(float x) { return fma(erfcinv(add(x, x)), -0x1.6a09e6p+0f, 0.0f); }
+
+  // Two and more numbers
+  struct Two { float high, low; };
+  // log2 in two parts of x = m * 2^e, given m and e. `cubic` adds a term that pow has and tgamma has not.
+  static Two log2_two(float m, float e, bool cubic) {
+    const float f = add(m, -1.0f), r = unit_rcp(add(m, 1.0f)), q = mul(add(f, f), r), s = mul(q, q), d = sub(f, q);
+    const float rest = mul(r, fma(neg(q), f, add(d, d))), series = mul(poly(s, {0x1.5865c8p-11f, 0x1.a5cfb6p-9f, 0x1.2776e6p-6f, 0x1.ec709ep-4f}), s);
+    const float h = fma(q, 0x1.715476p+0f, e);
+    float l = fma(q, 0x1.4abc68p-26f, fma(rest, 0x1.715476p+0f, fma(q, 0x1.715476p+0f, sub(e, h))));
+    if (cubic) l = fma(mul(series, 3.0f), rest, l);
+    l = fma(series, q, l);
+    const float high = add(h, l);
+    return {high, add(l, neg(add(high, neg(h))))};
+  }
+  // 2^(n + low), in two steps so that a subnormal result rounds once
+  static float exp2_two(float n, float low) {
+    const float k = nearest(n), t = add(low, sub(n, k));
+    const uint32_t bias = gt(k, 0.0f) ? 0u : 0x83000000u;
+    const float p = poly(t, {0x1.3f971cp-13f, 0x1.5f0bdap-10f, 0x1.3b30acp-7f, 0x1.c6af76p-5f, 0x1.ebfbd8p-3f, 0x1.62e43p-1f, 1.0f});
+    return mul(mul(p, word(bias + 0x7F000000u)), word((to_int(k) << 23) - bias));
+  }
+  static float pow(float x, float y) {
+    if (eq(x, 1.0f) || eq(y, 0.0f)) return 1.0f;
+    const float a = abs(x), b = abs(y);
+    if (a != a || b != b) return add(x, y);
+    const float half = whole(mul(y, 0.5f));
+    const bool odd = eq(abs(sub(y, add(half, half))), 1.0f);
+    if (eq(x, 0.0f) || eq(a, kInf)) {
+      uint32_t w = code(add(x, x));
+      if (lt(y, 0.0f)) w ^= 0x7F800000u;
+      return word(odd ? w : w & 0x7FFFFFFFu);
+    }
+    if (eq(x, -1.0f) && eq(b, kInf)) return 1.0f;
+    const bool low = !FTZ && lt(a, 0x1p-126f);
+    const uint32_t w = code(low ? mul(a, 0x1p24f) : a), e = (w - 0x3F3504F3u) & 0xFF800000u;
+    const Two l = log2_two(word(w - e), fma(from_int(e), 0x1p-23f, low ? -24.0f : 0.0f), true);
+    const float n = mul(l.high, y);
+    const float v = gt(abs(n), 152.0f) ? lt(n, 0.0f) ? 0.0f : kInf : exp2_two(n, fma(l.low, y, fma(l.high, y, neg(n))));
+    if (!lt(x, 0.0f)) return v;
+    return !eq(y, down(y)) ? word(0x7FFFFFFFu) : odd ? neg(v) : v;
+  }
+  static float atan2(float y, float x) {
+    const float a = abs(y), b = abs(x), sum = add(a, b);
+    if (sum != sum) return sum;
+    const bool steep = gt(a, b), left = code(x) >> 31;
+    const float large = steep ? a : b, t = div_rn(steep ? b : a, large), s = mul(t, t);
+    const float v = fma(mul(s, poly(s, {0x1.66e216p-9f, -0x1.00ee9p-6f, 0x1.59b564p-5f, -0x1.325a2p-4f, 0x1.b3d4d8p-4f, -0x1.22f962p-3f, 0x1.9979cp-3f, -0x1.5554fap-2f})), t, t);
+    float r = steep ? fma(0x1.ddcb02p-1f, 0x1.aee9d6p+0f, neg(v)) : v;
+    if (left) r = fma(steep ? 0x1.ddcb02p-1f : 0x1.ddcb02p+0f, 0x1.aee9d6p+0f, steep ? v : neg(v));
+    if (eq(b, a)) r = left ? 0x1.2d97c8p+1f : 0x1.921fb6p-1f;
+    if (eq(large, 0.0f)) r = left ? 0x1.921fb6p+1f : 0.0f;
+    return signed_as(y, r);
+  }
+
+  // The rest of |x| / |y| cut to a whole number, twice that, which can be normal where the rest is flushed, and the whole number's last bits
+  struct Division { float rest, twice; uint32_t quotient; };
+  static Division divide(float a, float b) {
+    typedef Operations<false> Keep;
+    if (lt(a, b)) return {a, add(a, a), 0};
+    const float far = mul(b, 0x1p23f);
+    if (le(a, far)) {
+      float n = whole(div(a, b));
+      const float r = Keep::fma(neg(b), n, a);
+      if (code(r) >= code(b)) {  // the estimate is off by up to two; a negative rest has a large word
+        if (code(r) >= 0x80000001u) n = lt(r, neg(b)) ? add(add(n, -1.0f), -1.0f) : add(n, -1.0f);
+        else {
+          n = add(n, 1.0f);
+          if (ge(r, add(b, b))) n = ge(fma(b, -3.0f, r), 0.0f) ? add(add(n, 1.0f), 1.0f) : add(n, 1.0f);
+        }
+      }
+      return {fma(neg(b), n, a), Keep::fma(2.0f, Keep::fma(neg(b), n, a), 0.0f), to_uint(n)};
+    }
+    const uint32_t w = code(a), v = code(far), exponent = v & 0xFF800000u;
+    const float d = word((v & 0x7FFFFFu) | 0x3F800000u), r = unit_rcp(d);
+    float m = word((w & 0x7FFFFFu) | 0x3F800000u);
+    uint32_t left = (w - exponent + 0x0B800000u) & 0xFF800000u, quotient = 0;
+    while (left && code(m)) {  // 23 bits at a time
+      const uint32_t step = left < 0x0B800000u ? left : 0x0B800000u;
+      const float t = word(code(m) + step), q = mul(r, t), better = fma(fma(neg(d), q, t), r, q);
+      const float n = whole(fma_rz(fma(neg(d), better, t), r, better));
+      m = fma(neg(d), n, t);
+      left -= step;
+      quotient = (quotient << (step >> 23)) + to_uint(n);
+    }
+    quotient <<= (left < 0x1FFFFFFu ? left : 0x1FFFFFFu) >> 23;
+    const float scale = !gt(b, 0.0f) || w > 0x7F7FFFFFu ? word(0x7FFFFFFFu) : word(exponent);
+    return {mul(scale, mul(m, 0x1p-23f)), mul(scale, mul(m, 0x1p-22f)), quotient};
+  }
+  static float fmod(float x, float y) {
+    const float r = divide(abs(x), abs(y)).rest;
+    return r == r ? signed_as(x, r) : r;
+  }
+  static float remquo(float x, float y, int* quo) {
+    const float b = abs(y);
+    Division d = divide(abs(x), b);
+    if (gt(d.twice, b) || (eq(d.twice, b) && (d.quotient & 1u))) {
+      d.rest = lt(d.rest, 0x1p-126f) ? mul(fma(b, -2.0f, d.twice), 0.5f) : sub(d.rest, b);
+      ++d.quotient;
+    }
+    const int last = int(d.quotient & 7u);
+    *quo = d.rest != d.rest ? 0 : (code(x) ^ code(y)) >> 31 ? -last : last;
+    return code(x) >> 31 && d.rest == d.rest ? neg(d.rest) : d.rest;
+  }
+  static float remainder(float x, float y) { int quo; return remquo(x, y, &quo); }
+
+  // Lengths: the numbers from the largest on, scaled by an even power of two near it
+  static float squares(float s, float scale, float v) { v = mul(v, scale); return fma(v, v, s); }
+  static uint32_t binade(float largest) { return code(largest) & 0xFE000000u; }
+  static float scale_of(float largest) { return word(binade(largest) ^ 0x7E800000u); }
+  static float length(float largest, float s) { return mul(O::sqrt(s), word(binade(largest) | 0x00800000u)); }
+  static float hypot(float x, float y) {
+    const uint32_t a = code(abs(x)), b = code(abs(y));
+    const float low = word(a < b ? a : b), high = word(a < b ? b : a), k = scale_of(high), t = mul(low, k);
+    if (eq(low, kInf)) return kInf;
+    return eq(low, 0.0f) ? high : length(high, squares(mul(t, t), k, high));
+  }
+  static float rhypot(float x, float y) {
+    const uint32_t a = code(abs(x)), b = code(abs(y));
+    const float low = word(a < b ? a : b), high = word(a < b ? b : a), k = scale_of(high), t = mul(low, k);
+    return eq(low, kInf) ? 0.0f : mul(rsqrt(squares(mul(t, t), k, high)), k);
+  }
+  static float norm3d(float x, float y, float z, bool inverse = false) {
+    const float a = abs(x), b = abs(y), c = abs(z), sum = add(add(a, b), c), ab = max(a, b), high = max(ab, c), k = scale_of(high), t = mul(min(ab, c), k);
+    const float s = squares(squares(mul(t, t), k, min(a, b)), k, high);
+    if (eq(high, kInf)) return inverse ? 0.0f : kInf;
+    if (inverse) return sum != sum ? sum : mul(rsqrt(s), k);
+    return gt(sum, high) ? length(high, s) : sum;
+  }
+  static float norm4d(float x, float y, float z, float u, bool inverse = false) {
+    const float a = abs(x), b = abs(y), c = abs(z), d = abs(u), sum = add(c, add(add(a, b), d)), ab = max(a, b), abc = max(ab, c), high = max(abc, d);
+    const float k = scale_of(high), t = mul(min(abc, d), k), s = squares(squares(squares(mul(t, t), k, min(ab, c)), k, min(a, b)), k, high);
+    if (eq(high, kInf)) return inverse ? 0.0f : kInf;
+    if (inverse) return sum != sum ? sum : mul(rsqrt(s), k);
+    return gt(sum, high) ? length(high, s) : sum;
+  }
+  static float rnorm3d(float x, float y, float z) { return norm3d(x, y, z, true); }
+  static float rnorm4d(float x, float y, float z, float u) { return norm4d(x, y, z, u, true); }
+
+  // Parts of a number
+  static float ldexp(float x, int n) {
+    n = n < -278 ? -278 : n > 278 ? 278 : n;
+    if (n > -101 && n < 101) return mul(mul(mul(mul(x, word(uint32_t(n + 127) << 23)), 1.0f), 1.0f), 1.0f);
+    const uint32_t all = uint32_t(n + 508), quarter = all >> 2;  // four factors, each with a quarter of the exponent
+    const float q = word(quarter << 23);
+    return mul(mul(mul(mul(x, word((quarter * 509u + all) << 23)), q), q), q);
+  }
+  static float frexp(float x, int* exponent) {
+    const float a = abs(x);
+    const bool low = lt(a, 0x1p-126f);
+    const float v = low ? mul(x, 0x1p24f) : x;
+    const uint32_t e = code(v) >> 23 & 255u;
+    if (eq(a, 0.0f) || e == 255u) { *exponent = 0; return add(v, v); }
+    *exponent = int(e) - (low ? 150 : 126);
+    return word((code(v) & 0x807FFFFFu) | 0x3F000000u);
+  }
+  static float modf(float x, float* n) {
+    *n = whole(x);
+    return eq(x, *n) ? word(code(x) & 0x80000000u) : sub(x, *n);
+  }
+  static float nextafter(float x, float y) {
+    if (x != x || y != y) return add(x, y);
+    x = O::in(x), y = O::in(y);
+    if (((code(x) | code(y)) & 0x7FFFFFFFu) == 0u) return y;
+    if (x == 0.0f) return signed_as(y, word(FTZ ? 0x00800000u : 1u));
+    return x == y ? x : O::in(word((x < y) == (x < 0.0f) ? code(x) - 1u : code(x) + 1u));
+  }
+  static float copysign(float x, float y) { return signed_as(y, x); }
+  static float fmax(float x, float y) { return max(x, y); }
+  static float fmin(float x, float y) { return min(x, y); }
+  static float scalbn(float x, int n) { return ldexp(x, n); }
+  static float scalbln(float x, long n) { return ldexp(x, n < -278 ? -278 : n > 278 ? 278 : int(n)); }
+  static float fdim(float x, float y) { return le(x, y) ? 0.0f : sub(x, y); }
+  static void sincos(float x, float* s, float* c) { const Quarter q = quarter(x); *s = wave(q, q.k); *c = wave(q, q.k + 1u); }
+  static void sincospi(float x, float* s, float* c) { *s = sinpi(x); *c = cospi(x); }
+
+  // Gamma functions
+  static float lgamma(float x) {
+    const float a = abs(x);
+    float v;
+    if (ge(a, 3.0f) || a != a) {
+      if (ge(a, 0x1.f33334p+2f) || a != a) {
+        const float r = unit_rcp(a), s = mul(r, r), half = mul(mul(log(a), 0.5f), add(a, -0.5f));
+        v = eq(a, kInf) ? kInf : add(sub(half, a), add(half, fma(poly(s, {0x1.97ceaap-11f, -0x1.6c12a6p-9f, 0x1.555546p-4f}), r, 0x1.d67f1cp-1f)));
+      } else {
+        const float t = add(a, -3.0f);
+        v = fma(poly(t, {-0x1.7671f6p+9f, -0x1.81edfp+13f, -0x1.40cacp+15f, -0x1.796d54p+15f, -0x1.175cb4p+17f}), unit_rcp(poly(t, {1.0f, -0x1.03404p+8f, -0x1.50c97p+13f, -0x1.6a0d0cp+16f, -0x1.9308cap+17f})), t);
+      }
+    } else if (ge(a, 1.5f)) {
+      const float t = add(a, -2.0f);
+      v = mul(t, poly(t, {0x1.a00ff4p-15f, -0x1.cf4004p-13f, 0x1.1bcdf8p-11f, -0x1.3bc1c4p-10f, 0x1.7a0b6ep-9f, -0x1.e3d62p-8f, 0x1.51345p-6f, -0x1.13e034p-4f, 0x1.4a34ccp-2f, 0x1.b0ee6p-2f}));
+    } else if (ge(a, 0x1.666666p-1f)) {
+      const float t = sub(1.0f, a);
+      v = mul(t, poly(t, {0x1.77deecp-5f, 0x1.a8eaeep-4f, 0x1.f700f2p-4f, 0x1.052b6ap-3f, 0x1.254ecap-3f, 0x1.5ad0cep-3f, 0x1.a8c57ep-3f, 0x1.1514e4p-2f, 0x1.9a4d48p-2f, 0x1.a51a64p-1f, 0x1.2788dp-1f}));
+    } else {
+      const float t = mul(a, poly(a, {0x1.d6390cp-9f, -0x1.6690fp-8f, -0x1.6d95dep-5f, 0x1.56aaaap-3f, -0x1.592d8ep-5f, -0x1.4fcdd6p-1f, 0x1.2788c6p-1f}));
+      v = neg(log(fma(t, a, a)));
+    }
+    if (ge(x, 0.0f)) return v;
+    if (eq(a, down(a))) return kInf;
+    if (lt(a, 0x1.d83c94p-64f)) return neg(log(a));
+    const float n = nearest(add(a, a));
+    const float s = abs(wave({mul(fma(n, -0.5f, a), 0x1.921fb6p+1f), 0}, to_int(n)));
+    return sub(sub(0x1.250d04p+0f, log(mul(a, s))), v);
+  }
+  static float tgamma(float x) {
+    const float a = abs(x);
+    float v;
+    if (ge(a, 1.5f) || a != a) {
+      // Stirling's series: a^(a - 1/2) / e^a with a logarithm and an exponent in two parts
+      const bool negative = lt(x, 0.0f);
+      const float b = gt(a, 0x1.48ccccp+5f) ? 0x1.48ccccp+5f : x, c = abs(b);
+      const uint32_t w = code(c), e = (w - 0x3F3504F3u) & 0xFF800000u;
+      const Two l = log2_two(word(w - e), fma(from_int(e), 0x1p-23f, 0.0f), false);
+      const float y = add(c, -0.5f), p = mul(l.high, y), p_low = fma(l.low, y, fma(l.high, y, neg(p)));
+      const float z = mul(0x1.715476p+0f, c), z_low = fma(c, 0x1.4ae0cp-26f, fma(c, 0x1.715476p+0f, neg(z)));
+      float n = add(p, neg(z));
+      const float back = add(n, z);
+      float n_low = add(sub(p_low, z_low), add(add(p, neg(back)), add(neg(z), neg(add(n, neg(back))))));
+      if (negative) n_low = neg(n_low), n = gt(c, 33.0f) ? sub(48.0f, n) : neg(n);
+      const float g = mul(exp2_two(n, n_low), 0x1.40d932p+1f);
+      const float j = unit_rcp(c);
+      const float tail = mul(j, poly(j, {0x1.1ef2e2p-14f, -0x1.a87dbp-15f, -0x1.bb4d7cp-12f, 0x1.04157cp-10f, -0x1.2415fap-12f, -0x1.5e9ac8p-9f, 0x1.c70e64p-9f, 0x1.555558p-4f}));
+      if (!negative) return fma(tail, g, g);
+      // Reflection, with the product in two parts
+      const float o = nearest(add(c, c)), u = fma(tail, b, b), sine = half_turns(fma(o, -0.5f, c), to_int(o));
+      const float us = mul(u, sine), us_low = fma(u, sine, neg(us)), inverse = div(1.0f, us);
+      v = mul(fma(g, inverse, mul(g, mul(us_low, mul(inverse, neg(inverse))))), 0.5f);
+      if (gt(c, 33.0f)) v = mul(v, 0x1p-48f);
+    } else {
+      const float t = eq(x, 0.0f) ? x : sub(x, nearest(x));
+      const float s = mul(lt(x, -0.5f) ? x : 1.0f, le(x, 0.5f) ? t : 1.0f);
+      const float p = poly(t, {-0x1.193eccp-10f, 0x1.d207aep-8f, -0x1.3c016p-7f, -0x1.598a44p-5f, 0x1.551366p-3f, -0x1.58180ap-5f, -0x1.4fcf44p-1f, 0x1.2788dp-1f});
+      v = div(1.0f, fma(fma(p, s, 0.0f), t, s));
+      if (!lt(x, 0.0f)) return v;
+    }
+    if (eq(x, whole(x))) return word(0x7FFFFFFFu);
+    return lt(x, -0x1.48ccccp+5f) && (to_int(x) & 1u) ? 0.0f : v;
+  }
+
+  // Whole numbers
+  static float floor(float x) { return down(x); }
+  static float ceil(float x) { return up(x); }
+  static float trunc(float x) { return whole(x); }
+  static float rint(float x) { return nearest(x); }
+  static float nearbyint(float x) { return nearest(x); }
+  static float round(float x) { return whole(add_rz(x, signed_as(x, 0.5f))); }
+};
+
+typedef Device<fast_math::kFtz> Functions;
+template <class... T> using Doubles = typename std::enable_if<!(std::is_same<T, float>::value && ...), double>::type;  // as in C++: a float among others
+
+}  // namespace device_math
+}  // namespace emu
+
+#define CUDA_EMU_MATH_FLOAT(name)                                                                            \
+  static inline float cuda_emu_##name##f(float x) { return emu::device_math::Functions::name(x); }           \
+  static inline float cuda_emu_##name(float x) { return emu::device_math::Functions::name(x); }
+#define CUDA_EMU_MATH_ONE(name)                                                                              \
+  CUDA_EMU_MATH_FLOAT(name)                                                                                  \
+  template <class T> static inline emu::device_math::Doubles<T> cuda_emu_##name(T x) { return ::name(double(x)); } \
+  namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
+#define CUDA_EMU_MATH_OWN(name) CUDA_EMU_MATH_FLOAT(name) template <class T> float cuda_emu_##name(T) = delete;
+#define CUDA_EMU_MATH_TWO(name)                                                                              \
+  static inline float cuda_emu_##name##f(float x, float y) { return emu::device_math::Functions::name(x, y); } \
+  static inline float cuda_emu_##name(float x, float y) { return emu::device_math::Functions::name(x, y); }  \
+  template <class T, class U> static inline emu::device_math::Doubles<T, U> cuda_emu_##name(T x, U y) { return ::name(double(x), double(y)); } \
+  namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
+CUDA_EMU_MATH_ONE(sin)
+CUDA_EMU_MATH_ONE(cos)
+CUDA_EMU_MATH_ONE(tan)
+CUDA_EMU_MATH_ONE(exp)
+CUDA_EMU_MATH_ONE(exp2)
+CUDA_EMU_MATH_ONE(expm1)
+CUDA_EMU_MATH_ONE(sinh)
+CUDA_EMU_MATH_ONE(cosh)
+CUDA_EMU_MATH_ONE(tanh)
+CUDA_EMU_MATH_ONE(log)
+CUDA_EMU_MATH_ONE(log10)
+CUDA_EMU_MATH_ONE(log2)
+CUDA_EMU_MATH_ONE(log1p)
+CUDA_EMU_MATH_ONE(logb)
+CUDA_EMU_MATH_ONE(asinh)
+CUDA_EMU_MATH_ONE(acosh)
+CUDA_EMU_MATH_ONE(atanh)
+CUDA_EMU_MATH_ONE(asin)
+CUDA_EMU_MATH_ONE(acos)
+CUDA_EMU_MATH_ONE(atan)
+CUDA_EMU_MATH_ONE(cbrt)
+CUDA_EMU_MATH_ONE(erf)
+CUDA_EMU_MATH_ONE(erfc)
+CUDA_EMU_MATH_ONE(lgamma)
+CUDA_EMU_MATH_ONE(tgamma)
+CUDA_EMU_MATH_ONE(sqrt)
+CUDA_EMU_MATH_ONE(floor)
+CUDA_EMU_MATH_ONE(ceil)
+CUDA_EMU_MATH_ONE(trunc)
+CUDA_EMU_MATH_ONE(rint)
+CUDA_EMU_MATH_ONE(nearbyint)
+CUDA_EMU_MATH_ONE(round)
+CUDA_EMU_MATH_OWN(exp10)
+CUDA_EMU_MATH_OWN(sinpi)
+CUDA_EMU_MATH_OWN(cospi)
+CUDA_EMU_MATH_OWN(rsqrt)
+CUDA_EMU_MATH_OWN(rcbrt)
+CUDA_EMU_MATH_OWN(erfcx)
+CUDA_EMU_MATH_OWN(normcdf)
+CUDA_EMU_MATH_OWN(erfinv)
+CUDA_EMU_MATH_OWN(erfcinv)
+CUDA_EMU_MATH_OWN(normcdfinv)
+CUDA_EMU_MATH_TWO(pow)
+CUDA_EMU_MATH_TWO(atan2)
+CUDA_EMU_MATH_TWO(fmod)
+CUDA_EMU_MATH_TWO(remainder)
+CUDA_EMU_MATH_TWO(hypot)
+CUDA_EMU_MATH_TWO(fdim)
+CUDA_EMU_MATH_TWO(copysign)
+CUDA_EMU_MATH_TWO(nextafter)
+CUDA_EMU_MATH_TWO(fmax)
+CUDA_EMU_MATH_TWO(fmin)
+#undef CUDA_EMU_MATH_TWO
+#undef CUDA_EMU_MATH_OWN
+#undef CUDA_EMU_MATH_ONE
+#undef CUDA_EMU_MATH_FLOAT
+
+static inline float cuda_emu_fmaf(float x, float y, float z) { return emu::device_math::Functions::fma(x, y, z); }
+static inline float cuda_emu_fma(float x, float y, float z) { return cuda_emu_fmaf(x, y, z); }
+template <class T, class U, class V> static inline emu::device_math::Doubles<T, U, V> cuda_emu_fma(T x, U y, V z) { return ::fma(double(x), double(y), double(z)); }
+// A second operand of another type, or a second result. X(name, its type)
+#define CUDA_EMU_MATH_PARTS(X) X(ldexp, int) X(scalbn, int) X(scalbln, long)
+#define CUDA_EMU_MATH_PART(name, N)                                                                          \
+  static inline float cuda_emu_##name##f(float x, N n) { return emu::device_math::Functions::name(x, n); }   \
+  static inline float cuda_emu_##name(float x, N n) { return emu::device_math::Functions::name(x, n); }      \
+  template <class T> static inline emu::device_math::Doubles<T> cuda_emu_##name(T x, N n) { return ::name(double(x), n); } \
+  namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
+CUDA_EMU_MATH_PARTS(CUDA_EMU_MATH_PART)
+#undef CUDA_EMU_MATH_PART
+#undef CUDA_EMU_MATH_PARTS
+static inline float cuda_emu_frexpf(float x, int* n) { return emu::device_math::Functions::frexp(x, n); }
+static inline float cuda_emu_frexp(float x, int* n) { return cuda_emu_frexpf(x, n); }
+static inline double cuda_emu_frexp(double x, int* n) { return ::frexp(x, n); }
+static inline float cuda_emu_modff(float x, float* n) { return emu::device_math::Functions::modf(x, n); }
+static inline float cuda_emu_modf(float x, float* n) { return cuda_emu_modff(x, n); }
+static inline double cuda_emu_modf(double x, double* n) { return ::modf(x, n); }
+static inline float cuda_emu_remquof(float x, float y, int* n) { return emu::device_math::Functions::remquo(x, y, n); }
+static inline float cuda_emu_remquo(float x, float y, int* n) { return cuda_emu_remquof(x, y, n); }
+static inline double cuda_emu_remquo(double x, double y, int* n) { return ::remquo(x, y, n); }
+namespace std {
+using ::cuda_emu_fma; using ::cuda_emu_fmaf; using ::cuda_emu_frexp; using ::cuda_emu_frexpf; using ::cuda_emu_modf; using ::cuda_emu_modff; using ::cuda_emu_remquo; using ::cuda_emu_remquof;
+}
+static inline void cuda_emu_sincosf(float x, float* s, float* c) { emu::device_math::Functions::sincos(x, s, c); }
+static inline void cuda_emu_sincos(float x, float* s, float* c) { cuda_emu_sincosf(x, s, c); }
+static inline void cuda_emu_sincos(double x, double* s, double* c) { ::sincos(x, s, c); }
+static inline void cuda_emu_sincospif(float x, float* s, float* c) { emu::device_math::Functions::sincospi(x, s, c); }
+static inline void cuda_emu_sincospi(float x, float* s, float* c) { cuda_emu_sincospif(x, s, c); }
+static inline float cuda_emu_rhypotf(float x, float y) { return emu::device_math::Functions::rhypot(x, y); }
+static inline float cuda_emu_norm3df(float x, float y, float z) { return emu::device_math::Functions::norm3d(x, y, z); }
+static inline float cuda_emu_rnorm3df(float x, float y, float z) { return emu::device_math::Functions::rnorm3d(x, y, z); }
+static inline float cuda_emu_norm4df(float x, float y, float z, float w) { return emu::device_math::Functions::norm4d(x, y, z, w); }
+static inline float cuda_emu_rnorm4df(float x, float y, float z, float w) { return emu::device_math::Functions::rnorm4d(x, y, z, w); }
+
+// The functions of rounding.h that have two of these names, for the emulator's headers that a file includes after this one.
+namespace emu {
+namespace rounding {
+template <class F, Mode mode, class T> inline T cuda_emu_fma(T a, T b, T c) { return fma<F, mode>(a, b, c); }
+template <class F, Mode mode, class T> inline T cuda_emu_sqrt(T a) { return sqrt<F, mode>(a); }
+}  // namespace rounding
+}  // namespace emu
+
+#undef sin
+#define sin cuda_emu_sin
+#undef sinf
+#define sinf cuda_emu_sinf
+#undef cos
+#define cos cuda_emu_cos
+#undef cosf
+#define cosf cuda_emu_cosf
+#undef tan
+#define tan cuda_emu_tan
+#undef tanf
+#define tanf cuda_emu_tanf
+#undef exp
+#define exp cuda_emu_exp
+#undef expf
+#define expf cuda_emu_expf
+#undef exp2
+#define exp2 cuda_emu_exp2
+#undef exp2f
+#define exp2f cuda_emu_exp2f
+#undef expm1
+#define expm1 cuda_emu_expm1
+#undef expm1f
+#define expm1f cuda_emu_expm1f
+#undef sinh
+#define sinh cuda_emu_sinh
+#undef sinhf
+#define sinhf cuda_emu_sinhf
+#undef cosh
+#define cosh cuda_emu_cosh
+#undef coshf
+#define coshf cuda_emu_coshf
+#undef tanh
+#define tanh cuda_emu_tanh
+#undef tanhf
+#define tanhf cuda_emu_tanhf
+#undef log
+#define log cuda_emu_log
+#undef logf
+#define logf cuda_emu_logf
+#undef log10
+#define log10 cuda_emu_log10
+#undef log10f
+#define log10f cuda_emu_log10f
+#undef log2
+#define log2 cuda_emu_log2
+#undef log2f
+#define log2f cuda_emu_log2f
+#undef log1p
+#define log1p cuda_emu_log1p
+#undef log1pf
+#define log1pf cuda_emu_log1pf
+#undef logb
+#define logb cuda_emu_logb
+#undef logbf
+#define logbf cuda_emu_logbf
+#undef asinh
+#define asinh cuda_emu_asinh
+#undef asinhf
+#define asinhf cuda_emu_asinhf
+#undef acosh
+#define acosh cuda_emu_acosh
+#undef acoshf
+#define acoshf cuda_emu_acoshf
+#undef atanh
+#define atanh cuda_emu_atanh
+#undef atanhf
+#define atanhf cuda_emu_atanhf
+#undef asin
+#define asin cuda_emu_asin
+#undef asinf
+#define asinf cuda_emu_asinf
+#undef acos
+#define acos cuda_emu_acos
+#undef acosf
+#define acosf cuda_emu_acosf
+#undef atan
+#define atan cuda_emu_atan
+#undef atanf
+#define atanf cuda_emu_atanf
+#undef cbrt
+#define cbrt cuda_emu_cbrt
+#undef cbrtf
+#define cbrtf cuda_emu_cbrtf
+#undef erf
+#define erf cuda_emu_erf
+#undef erff
+#define erff cuda_emu_erff
+#undef erfc
+#define erfc cuda_emu_erfc
+#undef erfcf
+#define erfcf cuda_emu_erfcf
+#undef lgamma
+#define lgamma cuda_emu_lgamma
+#undef lgammaf
+#define lgammaf cuda_emu_lgammaf
+#undef tgamma
+#define tgamma cuda_emu_tgamma
+#undef tgammaf
+#define tgammaf cuda_emu_tgammaf
+#undef sqrt
+#define sqrt cuda_emu_sqrt
+#undef sqrtf
+#define sqrtf cuda_emu_sqrtf
+#undef floor
+#define floor cuda_emu_floor
+#undef floorf
+#define floorf cuda_emu_floorf
+#undef ceil
+#define ceil cuda_emu_ceil
+#undef ceilf
+#define ceilf cuda_emu_ceilf
+#undef trunc
+#define trunc cuda_emu_trunc
+#undef truncf
+#define truncf cuda_emu_truncf
+#undef rint
+#define rint cuda_emu_rint
+#undef rintf
+#define rintf cuda_emu_rintf
+#undef nearbyint
+#define nearbyint cuda_emu_nearbyint
+#undef nearbyintf
+#define nearbyintf cuda_emu_nearbyintf
+#undef round
+#define round cuda_emu_round
+#undef roundf
+#define roundf cuda_emu_roundf
+#undef exp10
+#define exp10 cuda_emu_exp10
+#undef exp10f
+#define exp10f cuda_emu_exp10f
+#undef sinpi
+#define sinpi cuda_emu_sinpi
+#undef sinpif
+#define sinpif cuda_emu_sinpif
+#undef cospi
+#define cospi cuda_emu_cospi
+#undef cospif
+#define cospif cuda_emu_cospif
+#undef rsqrt
+#define rsqrt cuda_emu_rsqrt
+#undef rsqrtf
+#define rsqrtf cuda_emu_rsqrtf
+#undef rcbrt
+#define rcbrt cuda_emu_rcbrt
+#undef rcbrtf
+#define rcbrtf cuda_emu_rcbrtf
+#undef erfcx
+#define erfcx cuda_emu_erfcx
+#undef erfcxf
+#define erfcxf cuda_emu_erfcxf
+#undef normcdf
+#define normcdf cuda_emu_normcdf
+#undef normcdff
+#define normcdff cuda_emu_normcdff
+#undef erfinv
+#define erfinv cuda_emu_erfinv
+#undef erfinvf
+#define erfinvf cuda_emu_erfinvf
+#undef erfcinv
+#define erfcinv cuda_emu_erfcinv
+#undef erfcinvf
+#define erfcinvf cuda_emu_erfcinvf
+#undef normcdfinv
+#define normcdfinv cuda_emu_normcdfinv
+#undef normcdfinvf
+#define normcdfinvf cuda_emu_normcdfinvf
+#undef pow
+#define pow cuda_emu_pow
+#undef powf
+#define powf cuda_emu_powf
+#undef atan2
+#define atan2 cuda_emu_atan2
+#undef atan2f
+#define atan2f cuda_emu_atan2f
+#undef fmod
+#define fmod cuda_emu_fmod
+#undef fmodf
+#define fmodf cuda_emu_fmodf
+#undef remainder
+#define remainder cuda_emu_remainder
+#undef remainderf
+#define remainderf cuda_emu_remainderf
+#undef hypot
+#define hypot cuda_emu_hypot
+#undef hypotf
+#define hypotf cuda_emu_hypotf
+#undef fdim
+#define fdim cuda_emu_fdim
+#undef fdimf
+#define fdimf cuda_emu_fdimf
+#undef copysign
+#define copysign cuda_emu_copysign
+#undef copysignf
+#define copysignf cuda_emu_copysignf
+#undef nextafter
+#define nextafter cuda_emu_nextafter
+#undef nextafterf
+#define nextafterf cuda_emu_nextafterf
+#undef fmax
+#define fmax cuda_emu_fmax
+#undef fmaxf
+#define fmaxf cuda_emu_fmaxf
+#undef fmin
+#define fmin cuda_emu_fmin
+#undef fminf
+#define fminf cuda_emu_fminf
+#undef fma
+#define fma cuda_emu_fma
+#undef fmaf
+#define fmaf cuda_emu_fmaf
+#undef ldexp
+#define ldexp cuda_emu_ldexp
+#undef ldexpf
+#define ldexpf cuda_emu_ldexpf
+#undef scalbn
+#define scalbn cuda_emu_scalbn
+#undef scalbnf
+#define scalbnf cuda_emu_scalbnf
+#undef scalbln
+#define scalbln cuda_emu_scalbln
+#undef scalblnf
+#define scalblnf cuda_emu_scalblnf
+#undef frexp
+#define frexp cuda_emu_frexp
+#undef frexpf
+#define frexpf cuda_emu_frexpf
+#undef modf
+#define modf cuda_emu_modf
+#undef modff
+#define modff cuda_emu_modff
+#undef remquo
+#define remquo cuda_emu_remquo
+#undef remquof
+#define remquof cuda_emu_remquof
+#undef sincos
+#define sincos cuda_emu_sincos
+#undef sincosf
+#define sincosf cuda_emu_sincosf
+#undef sincospi
+#define sincospi cuda_emu_sincospi
+#undef sincospif
+#define sincospif cuda_emu_sincospif
+#undef rhypotf
+#define rhypotf cuda_emu_rhypotf
+#undef norm3df
+#define norm3df cuda_emu_norm3df
+#undef rnorm3df
+#define rnorm3df cuda_emu_rnorm3df
+#undef norm4df
+#define norm4df cuda_emu_norm4df
+#undef rnorm4df
+#define rnorm4df cuda_emu_rnorm4df
+
+#endif

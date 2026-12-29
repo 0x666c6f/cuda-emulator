@@ -3,6 +3,7 @@
 // fast_math every FUNCTION PART    the 2^28 answers of a function for the inputs from PART * 2^28 on
 // fast_math host                   as sample, with the C library's functions in their place: check.py has to refuse it
 // With device.cu (see README.md) the answers are the GPU's.
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,35 +18,103 @@ constexpr int kFunctions = sizeof kNames / sizeof *kNames;
 #ifdef WITH_DEVICE
 void answers(uint32_t* out, uint32_t from, uint32_t count, int f, bool all);
 #else
+// The C library's function, or NaN where it has none. Before the header, which takes its names over.
+#ifdef ACCURATE
+static float host(int f, float x, float) {
+  constexpr float none = __builtin_nanf("");
+  switch (f) {
+    case 0: return sinf(x);
+    case 1: return cosf(x);
+    case 2: return tanf(x);
+    case 5: return expf(x);
+    case 6: return exp2f(x);
+    case 7: return exp10f(x);
+    case 8: return expm1f(x);
+    case 9: return sinhf(x);
+    case 10: return coshf(x);
+    case 11: return tanhf(x);
+    case 12: return logf(x);
+    case 13: return log2f(x);
+    case 14: return log10f(x);
+    case 15: return log1pf(x);
+    case 16: return logbf(x);
+    case 17: return asinhf(x);
+    case 18: return acoshf(x);
+    case 19: return atanhf(x);
+    case 20: return asinf(x);
+    case 21: return acosf(x);
+    case 22: return atanf(x);
+    case 24: return cbrtf(x);
+    case 26: return erff(x);
+    case 27: return erfcf(x);
+    case 33: return lgammaf(x);
+    case 34: return tgammaf(x);
+    case 35: return sqrtf(x);
+    case 36: return floorf(x);
+    case 37: return ceilf(x);
+    case 38: return truncf(x);
+    case 39: return rintf(x);
+    case 40: return nearbyintf(x);
+    case 41: return roundf(x);
+  }
+  return none;
+}
+#include "device_math.h"
+#elif defined(SEVERAL)
+static float host(int f, float x, float y) {
+  switch (f) {
+    case 0: return powf(x, y);
+    case 1: return atan2f(x, y);
+    case 6: return hypotf(x, y);
+    case 25: return sinf(x);
+    case 26: return cosf(x);
+  }
+  return __builtin_nanf("");  // the others have one right answer, or are not there
+}
+#include "device_math.h"
+#else
+static float host(int f, float x, float y) {
+  const float v[] = {sinf(x), cosf(x), tanf(x), sinf(x), cosf(x), expf(x), exp10f(x), logf(x), log2f(x), log10f(x), tanhf(x), powf(x, y)};
+  static_assert(sizeof v / sizeof *v == kFunctions, "one for each function");
+  return v[f];
+}
 #include "fast_math.h"
-static float answer(int f, float x, float y) {
+#endif
+static float answer(int f, const Words& in) {
+  const float x = emu::bits<float>(in.x), y = emu::bits<float>(in.y), z = emu::bits<float>(in.z), w = emu::bits<float>(in.w);
+  const int n = in.n;
   float s = 0, c = 0;
-  int k = 0;
-#define X(name, e) if (f == k++) return e;
+  int k = 0, at = 0;
+  (void)y, (void)z, (void)w, (void)n, (void)s, (void)c, (void)k;
+#define X(name, e) if (f == at++) return e;
   FUNCTIONS(X)
 #undef X
   abort();
 }
 static void answers(uint32_t* out, uint32_t from, uint32_t count, int f, bool all) {
-  const bool two = f == kFunctions - 1;
-  for (uint32_t i = 0; i < count; ++i) {
-    const Words in = all ? every(from + i, two) : sample(from + i, two);
-    out[i] = emu::bits<uint32_t>(answer(f, emu::bits<float>(in.x), emu::bits<float>(in.y)));
-  }
-}
-static void host(uint32_t* out, int f) {
-  for (uint32_t i = 0; i < kSample; ++i) {
-    const Words in = sample(i, f == kFunctions - 1);
-    const float x = emu::bits<float>(in.x), y = emu::bits<float>(in.y);
-    const float v[] = {sinf(x), cosf(x), tanf(x), sinf(x), cosf(x), expf(x), exp10f(x), logf(x), log2f(x), log10f(x), tanhf(x), powf(x, y)};
-    static_assert(sizeof v / sizeof *v == kFunctions, "one for each function");
-    out[i] = emu::bits<uint32_t>(emu::result(v[f]));
-  }
+  for (uint32_t i = 0; i < count; ++i) out[i] = emu::bits<uint32_t>(answer(f, all ? every(from + i, f) : sample(from + i, f)));
 }
 // The addresses and types are those of CUDA's declarations.
+#if defined(SEVERAL)
+float (*const kTwo[])(float, float) = {powf, atan2f, fmodf, remainderf, hypotf, rhypotf, fdimf, fmaxf, fminf, copysignf, nextafterf};
+float (*const kThree[])(float, float, float) = {norm3df, rnorm3df, fmaf};
+float (*const kFour[])(float, float, float, float) = {norm4df, rnorm4df};
+float (*const kPower[])(float, int) = {ldexpf, scalbnf};
+float (*const kPowerLong)(float, long) = scalblnf;
+void (*const kBoth[])(float, float*, float*) = {sincosf, sincospif};
+static_assert(std::is_same<decltype(pow(1.0f, 1.0f)), float>::value && std::is_same<decltype(std::pow(1.0f, 1.0)), double>::value, "pow(float, float) and pow(float, double)");
+#elif defined(ACCURATE)
+#define X(name, e) name,
+float (*const kTypes[])(float) = {FUNCTIONS(X)};
+#undef X
+// The overloads: float to float by these functions, double and whole numbers to double by the C library.
+static_assert(std::is_same<decltype(sin(1.0f)), float>::value && std::is_same<decltype(std::sin(1.0f)), float>::value, "sin(float)");
+static_assert(std::is_same<decltype(sin(1.0)), double>::value && std::is_same<decltype(std::sin(1)), double>::value, "sin(double) and sin(int)");
+#else
 float (*const kOne[])(float) = {__sinf, __cosf, __tanf, __expf, __exp10f, __logf, __log2f, __log10f, __tanhf};
 float (*const kTwo)(float, float) = __powf;
 void (*const kBoth)(float, float*, float*) = __sincosf;
+#endif
 #endif
 
 int main(int argc, char** argv) {
@@ -64,8 +133,12 @@ int main(int argc, char** argv) {
   std::vector<uint32_t> out(kSample);
   for (int f = 0; f < kFunctions; ++f) {
 #ifndef WITH_DEVICE
-    if (library) host(out.data(), f);
-    else
+    if (library) {
+      for (uint32_t i = 0; i < kSample; ++i) {
+        const Words in = sample(i, f);
+        out[i] = emu::bits<uint32_t>(emu::result(host(f, emu::bits<float>(in.x), emu::bits<float>(in.y))));
+      }
+    } else
 #endif
       answers(out.data(), 0, kSample, f, false);
     puts(kNames[f]);
