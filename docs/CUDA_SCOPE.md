@@ -392,6 +392,16 @@ With `CUDA_EMU_ENABLE_ADDRESS_SPACES` or `nvcc.h`, the number that `__cvta_gener
 
 `CUDA_EMU_ENABLE_SYNCTHREADS_NAMES`, beside the three switches of the [block votes](../tests/block_votes/README.md), gives them their old names `syncthreads_count`, `syncthreads_and` and `syncthreads_or`, which take a `bool`. See the [tests](../tests/address_back/README.md).
 
+## Waiting in libcu++
+
+A lane that waits in `cuda::atomic::wait`, `cuda::latch`, `cuda::counting_semaphore` or `cuda::barrier` lets the others run, also in `cuda::std`. There is no switch: it is enough that `emu/include` is in front of the toolkit's `include/cccl`.
+
+- **Tried** at block scope against a GB10, in 15 orders of the warps, where the last thread of a block releases all others ([test](../tests/libcu_wait/README.md)).
+- **When nobody comes,** the launch stops with "what they wait for never comes". With [blocks side by side](#blocks-side-by-side) it is their limit of turns that stops it.
+- **A wait for another block** needs blocks side by side.
+- **Times are not a device's.** A wait with a time limit, `try_acquire_for`, looks at the clock of the host.
+- **With the race check** a publisher that releases before it writes is [reported](#release-and-acquire-in-the-race-check). Without it nobody notices, as a lane runs on until it waits.
+
 ## Asynchronous copies and barriers in shared memory
 
 `#include <cuda_pipeline.h>` and `<cuda_awbarrier.h>` work without a change to the kernel, outside API 1. They have the toolkit's names, types and answers: `__pipeline_memcpy_async`, `__pipeline_commit`, `__pipeline_wait_prior`, `__pipeline_arrive_on`, the
@@ -869,7 +879,7 @@ the library. A program that links only `cuda_emulator::cuda_emulator` has no par
 The process then stops at the second of two unordered accesses to the same checked byte if two device threads make them and
 at least one is a store (except compatible supported relaxed atomics on the same aligned object). Same-lane program order,
 completed block barriers, and actual participants of `__syncwarp(mask)` establish ordering, including transitive ordering across
-overlapping masks. A relaxed atomic operation does not order other memory, but [with fences](#fences-in-the-race-check) it does. Two stores of the same value are a race too.
+overlapping masks. A relaxed atomic operation does not order other memory, but [with fences](#fences-in-the-race-check) it does, and so do [release and acquire](#release-and-acquire-in-the-race-check). Two stores of the same value are a race too.
 `addr2line -i -e PROGRAM CODE` gives the reported code locations' lines if the file was compiled with `-g`.
 
 The check adds no wait, changes no value and leaves the order of the lanes as it is. On the path that a run takes, whether
@@ -884,7 +894,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | `cp.async`, as a store where it is issued and one where the thread waits for it or has a barrier track it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
-| The supported relaxed atomics above, with same-object atomic pairs exempted | A file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
+| The compiler's atomics of up to 64 bits in every order, also those of libcu++, with same-object atomic pairs exempted, and C++ fences | A file with an atomic of 128 bits does not link |
 
 A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
 update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store
@@ -913,6 +923,18 @@ not have seen the update. That this also holds through a chain of atomics is tak
 - **Which blocks:** one after the other, a block can only wait for blocks before it, so a fence that matters when two wait for each other needs [blocks side by side](#blocks-side-by-side).
 
 See the [tests](../tests/race_fence/README.md).
+
+### Release and acquire in the race check
+
+Atomics of the compiler and of libcu++ order other memory by the rules of C++. All that is before a release is before all that is behind an acquire which reads its value, or a value that atomic updates have made of it since.
+
+- **A plain atomic store in between ends that,** as the reader then has another value. A relaxed update does not.
+- **C++ fences count,** and go together with release, acquire and `__threadfence`. A release fence does not acquire, and the other way round.
+- **`seq_cst`** is taken as release and acquire. That there is one order of all such operations gives no more.
+- **A swap that fails** is a read, with the order given for that case.
+- **Scopes of libcu++ are not known.** Its functions for the host leave them out, so an atomic of `thread_scope_block` is taken as one of the device, and its use between two blocks is not found.
+
+See the [tests](../tests/race_order/README.md).
 
 A launch stops instead of running unchecked in these cases:
 

@@ -16,7 +16,7 @@ ROOT = HERE.parents[1]
 PASS = [sys.executable, '-IB', ROOT / 'tools' / 'inline_ptx.py']
 GOLD = json.loads((HERE / 'gb10.json').read_text())
 FLAGS = ['-std=c++17', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-ffp-contract=off',
-         '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
+         '-DCUDA_EMU_CORE_TYPES_ONLY', '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
 APPROX = ('ex2', 'rcp', 'rsqrt')
 
 

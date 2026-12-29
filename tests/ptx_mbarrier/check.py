@@ -20,7 +20,7 @@ import variants
 GOLD = json.loads((HERE / 'gb10.json').read_text())
 CXX, LIB, OPT = sys.argv[1:4]
 FLAGS = [CXX, '-std=c++17', '-O' + OPT, '-U_FORTIFY_SOURCE', '-fno-extern-tls-init',
-         '-fno-strict-aliasing', '-ffp-contract=off', '-pthread', '-Wall', '-Wextra', '-Werror']
+         '-fno-strict-aliasing', '-ffp-contract=off', '-DCUDA_EMU_CORE_TYPES_ONLY', '-pthread', '-Wall', '-Wextra', '-Werror']
 
 
 def digest(path):

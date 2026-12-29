@@ -25,9 +25,9 @@ of an instrumented access. It retains a last plain write and causal read/atomic 
 barriers and actual participants of warp barriers order accesses. Whole-block/whole-warp phases use compact epochs; partial-mask
 barriers expand to vector clocks to preserve transitive publication across overlapping masks, then a completed block barrier
 collapses the state again. Two different CTAs' accesses are never made ordered by the emulator's serial block traversal. The
-supported, naturally aligned relaxed atomic operations on the same object are mutually compatible; atomics do **not** establish
-memory ordering for other locations. Overlapping incompatible atomics with a write, atomic/plain conflicts and unsupported
-nonrelaxed atomics in checked device memory refuse rather than claim parity. Both previous and current CTA/lane are identified in
+supported, naturally aligned relaxed atomic operations on the same object are mutually compatible; they do **not** establish
+memory ordering for other locations, while release and acquire do ([rules and tests](../race_order/README.md)). Overlapping incompatible
+atomics with a write and atomic/plain conflicts are refused. Both previous and current CTA/lane are identified in
 a race diagnostic, with the first overlapping byte offset and registration index for global memory.
 
 `check.cpp` uses three block traversal modes and three seeds. It covers distinct and overlapping bytes, RAW/WAR/WAW across

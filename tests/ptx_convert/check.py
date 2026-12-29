@@ -19,7 +19,7 @@ ROOT = HERE.parents[1]
 GOLD = json.loads((HERE / 'gb10.json').read_text())
 TOOL = ROOT / 'tools' / 'inline_ptx.py'
 FLAGS = ['-std=c++17', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-ffp-contract=off',
-         '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
+         '-DCUDA_EMU_CORE_TYPES_ONLY', '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
 
 
 def need(ok, message):
