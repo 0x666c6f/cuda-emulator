@@ -74,13 +74,16 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/approx_ftz/gb10.py" "$<TARGET_FILE:approx_gb10>")
   set_tests_properties(approx_ftz_gb10 PROPERTIES TIMEOUT 240)
 
-  foreach(part IN ITEMS finite pairs expand narrow)
+  foreach(part IN ITEMS finite pairs expand narrow specials)
     add_executable(small_${part} tests/small_float/${part}.cpp)
     target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME small_${part} COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/small_float/check.py" ${part} "$<TARGET_FILE:small_${part}>")
     set_tests_properties(small_${part} PROPERTIES TIMEOUT 90)
   endforeach()
+  # This exhaustive sweep alone makes over two billion conversion calls.
+  # Keep the regular conversion probes at the selected build optimization.
+  target_compile_options(small_specials PRIVATE $<$<CONFIG:Debug>:-O2>)
 
   add_executable(e2m1x2_values tests/e2m1x2/check.cpp)
   target_link_libraries(e2m1x2_values PRIVATE cuda_emulator::cuda_emulator)
@@ -736,6 +739,18 @@ if(BUILD_TESTING)
   target_link_libraries(blocks_together_races PRIVATE cuda_emulator::races)
   add_test(NAME blocks_together_races COMMAND blocks_together_races)
   set_tests_properties(blocks_together blocks_together_races PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED launch_inside)
+
+  # Clusters of blocks: the words of a GB10, all orders of small launches with the refusals, and the race check.
+  add_executable(cluster_replay tests/cluster/replay.cpp)
+  add_executable(cluster_check tests/cluster/check.cpp)
+  add_executable(cluster_races tests/cluster/races.cpp)
+  target_link_libraries(cluster_replay PRIVATE cuda_emulator::cuda_emulator)
+  target_link_libraries(cluster_check PRIVATE cuda_emulator::cuda_emulator)
+  target_link_libraries(cluster_races PRIVATE cuda_emulator::races)
+  add_test(NAME cluster_gb10 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/check.py" "$<TARGET_FILE:cluster_replay>")
+  add_test(NAME cluster_check COMMAND cluster_check)
+  add_test(NAME cluster_races COMMAND cluster_races)
+  set_tests_properties(cluster_gb10 cluster_check cluster_races PROPERTIES TIMEOUT 120)
 
   # Atomic XOR, the add of 64 bits and the memory fences.
   add_executable(atomics_fence tests/atomics_fence/check.cpp)
