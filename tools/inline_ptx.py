@@ -629,7 +629,8 @@ class Program:
         """Keep local arrival tokens opaque. Honor the transaction API for
         external state registers, extended operands and wider scopes."""
         op = self.op
-        if op in MB_COPY or '.noComplete.' in op:
+        # Keep the private address checks for a noComplete sink.
+        if op in MB_COPY or (op in MB_ARRIVE and MB_ARRIVE[op][1] and args and args[0] == '_'):
             return True
         if op == 'mbarrier.pending_count.b64':
             return len(args) == 2 and args[1] in self.tokens
@@ -650,6 +651,19 @@ class Program:
             return False
         reg = self.regs.get(m[1])
         return not (reg and reg.kind == 'l' and '.shared' in op)
+
+    def counted_state(self, args):
+        # A CTA noComplete with a CUDA output. As for private states,
+        # the last arrival is legal if bytes are still missing. An
+        # empty pending-arrival field alone does not end a phase.
+        require(len(args) == 3, 'expected a state, address and count')
+        dest, address, count = args
+        word = self.spot(address, '.shared' if '.shared' in self.op else '')
+        obj = f'::emu::ptx::bulk::barrier<::emu::ptx::bulk::Space::cta>({word})'
+        drop = str(MB_ARRIVE[self.op][0]).lower()
+        reason = f'"{self.op}: invalid shared object, count or phase"'
+        call = f'::emu::ptx::mbar_arrive({obj}, {self.word(count)}, {drop}, true, {reason})'
+        self.write(dest, 'l', call)
 
     def private_barrier(self, args):
         op = self.op
@@ -1096,6 +1110,8 @@ class Program:
             self.cache(args)
         elif op in MB_OPS and self.has_private_barrier(args):
             self.private_barrier(args)
+        elif op in MB_ARRIVE and MB_ARRIVE[op][1]:
+            self.counted_state(args)
         elif self.tensor(args) or self.bulk(args):
             pass
         elif op in MMA:

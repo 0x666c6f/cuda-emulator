@@ -48,9 +48,9 @@ The complete comparison covers 764,411,904 bytes including the input
 echoes. It is not that many independent trials.
 
 [CTest](../tests/ptx_mbarrier/check.py) pins each generated source
-and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 22
+and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 26
 translation failures in both modes, the six positive cases for visible
-states and other scopes, and 18 execution failures in child
+states and other scopes, and 22 execution failures in child
 processes. Reversing the predicate arms changes 65,536 rows. Reading
 the wrong completed lane changes 98,304 copied words. Each control
 leaves the other outputs and inputs unchanged.
@@ -83,7 +83,9 @@ token passing across asm statements or arbitrary predication.
 
 [Transaction barriers](PTX_BULK.md) have a separate path. A CUDA input
 or output binding for an ordinary state belongs to that path, as do
-extended addresses, cluster operations and transactions. Keep external
+extended addresses, cluster operations and transactions. For CTA
+`.noComplete`, a CUDA output binding uses the bulk
+address lookup with the same phase check as a private state. Keep external
 states opaque too. The representation measured by the bulk fixture
 cannot predict arbitrary low register bits in other compiled kernels.
 Do not rely on them. A local state of the private subset cannot be
@@ -135,6 +137,17 @@ nvcc -std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a -lineinfo -Xptxas=-v
 ./mix
 sha256sum tests/ptx_mbarrier/interleave.cu interleave.in interleave.out
 ```
+
+[The external-state check](../tests/ptx_mbarrier/external.cu) takes a
+counted drop at a wide shared address with an offset. It then uses a
+64-bit CUDA output for the last arrival, with 16 bytes outstanding.
+All 65,536 cases still report a pending phase after 15 bytes. The last
+byte completes it, and the next phase needs the reduced number of
+arrivals. One build uses `-Xptxas=-O3` and one `-Xptxas=-O0` with
+the same other flags as the mixed case above. Both give identical
+2,097,152-byte `external.out` files. The test only reads the public
+pending count and predicates. A 32-bit output, a missing count and
+attempts to move a private state into an output remain errors.
 
 These limits follow the
 [PTX mbarrier object and instruction rules](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-mbarrier).

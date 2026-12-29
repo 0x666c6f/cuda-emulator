@@ -68,6 +68,18 @@ void bad(int n) {
       } else {
         asm volatile("mbarrier.arrive_drop.noComplete.shared.b64 _, [%0], 1;" :: "r"(addr) : "memory");
       }
+    } else if (n >= 18 && n <= 21) {
+      // External states must still reject zero counts, an excessive
+      // count, a completed phase, and any extra arrival with bytes due.
+      if (n == 21) {
+        asm volatile("mbarrier.expect_tx.shared.b64 [%0], 16;" :: "r"(addr) : "memory");
+        asm volatile("mbarrier.arrive.shared.b64 _, [%0], 2;" :: "r"(addr) : "memory");
+      }
+      const U count = n == 18 ? 0u : n == 19 ? 3u : n == 20 ? 2u : 1u;
+      L state;
+      asm volatile("mbarrier.arrive.noComplete.shared.b64 %0, [%1], %2;"
+                   : "=l"(state) : "r"(addr), "r"(count) : "memory");
+      (void)state;
     }
   }
   (void)out;

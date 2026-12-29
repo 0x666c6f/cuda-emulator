@@ -58,6 +58,9 @@ def dispatch():
     # crosses assembly boundaries. Local states carry an object identity.
     bind = 'cuda_emu_ptx_translation_required cuda_emu_ptx_asm volatile('
     outside = [
+        ('mbarrier.arrive.noComplete.shared.b64 %0, [%1], 1;', '"=l"(z)', '"r"(a)', 'mbar_arrive('),
+        ('mbarrier.arrive_drop.noComplete.release.cta.shared::cta.b64 %0, [%1+8], 1;',
+         '"=l"(z)', '"l"(a)', 'mbar_arrive('),
         ('mbarrier.arrive.shared.b64 %0, [%1];', '"=l"(z)', '"r"(a)', 'bulk::arrive'),
         ('mbarrier.pending_count.b64 %0, %1;', '"=r"(z)', '"l"(s)', 'mbarrier_pending('),
         ('{ .reg .pred p; mbarrier.test_wait.shared.b64 p, [%1], %2; selp.b32 %0,1,0,p; }',
@@ -89,7 +92,14 @@ def syntax():
         (partial + copy + 'mbarrier.inval.shared.b64 [%1];' + wait, 'mbarrier.test_wait.shared.b64', 'r'),
         (partial + copy + 'mbarrier.arrive.shared.b64 _, [%1];' + query, 'mbarrier.pending_count.b64', 'r'),
         (partial + copy + 'prefetch.global.L2 [s];', 'prefetch.global.L2', 'r'),
-        ('mbarrier.arrive.noComplete.shared.b64 %0, [%1], 1;', 'mbarrier.arrive.noComplete.shared.b64', 'l'),
+        # A CUDA output of the right width is valid (dispatch and
+        # external below). A private token still cannot escape.
+        ('mbarrier.arrive.noComplete.shared.b64 %0, [%1], 1;', 'mbarrier.arrive.noComplete.shared.b64', 'r'),
+        ('mbarrier.arrive.noComplete.shared.b64 %0, [%1];', 'mbarrier.arrive.noComplete.shared.b64', 'l'),
+        ('mbarrier.arrive.noComplete.shared.b64 _, [%1+8], 1; mov.u32 %0, %%tid.x;',
+         'mbarrier.arrive.noComplete.shared.b64', 'r'),
+        (partial + 'mov.b64 %0, s;', 'mov.b64', 'l'),
+        (partial + 'mbarrier.arrive.noComplete.shared.b64 s, [%1], 1;', 'mbarrier.arrive.noComplete.shared.b64', 'l'),
         ('mbarrier.arrive.shared.b64 %0, [%1];', 'mbarrier.arrive.shared.b64', 'r'),
         ('mbarrier.pending_count.b64 %0, %1;', 'mbarrier.pending_count.b64', 'r'),
         ('mbarrier.test_wait.shared.b64 p, [%1], %1;', 'mbarrier.test_wait.shared.b64', 'r'),
@@ -144,7 +154,9 @@ def runtime(work):
         'mbarrier.arrive.noComplete.shared.b64', 'mbarrier.arrive_drop.b64', 'mbarrier.arrive.b64',
         'mbarrier.test_wait.parity.b64', 'mbarrier.try_wait.b64', 'has not set up',
         'mbarrier.arrive_drop.b64', 'before a wait', 'has not made invalid',
-        'mbarrier.arrive.shared::cta.b64', 'mbarrier.arrive_drop.noComplete.shared.b64']
+        'mbarrier.arrive.shared::cta.b64', 'mbarrier.arrive_drop.noComplete.shared.b64',
+        'mbarrier.arrive.noComplete.shared.b64', 'mbarrier.arrive.noComplete.shared.b64',
+        'mbarrier.arrive.noComplete.shared.b64', 'mbarrier.arrive.noComplete.shared.b64']
     exe, _ = build(HERE / 'invalid.cu', work)
     for n, reason in enumerate(why):
         p = subprocess.run([exe, str(n)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -232,6 +244,18 @@ def transfers(work):
     print('both address forms matched the GB10 after copy, store and reduction. Reversed predicate detected.')
 
 
+def external(work):
+    # The token crosses a C++ binding but is consumed only as a token.
+    source = HERE / 'external.cu'
+    need(digest(source) == '3bcf64c5c35806092d6ea136a69b735add320a75ec9ac7bff217f20ec5778387', source)
+    program, _ = build(source, work)
+    subprocess.run([program], cwd=work, timeout=180, check=True)
+    file = work / 'external.out'
+    need(file.stat().st_size == 2097152 and
+         digest(file) == '8b72e66dcd92b510bf63895f59cd2a1305e16d20c5900c4102066ec30b03c0d5', file)
+    print('counted CUDA state with bytes outstanding matched the GB10')
+
+
 def mutations(work):
     # Both mutations stay well-defined. One reverses the observation,
     # one takes the transferred data from a different completed lane.
@@ -258,4 +282,5 @@ if __name__ == '__main__':
         positive(Path(d))
         interleaved(Path(d))
         transfers(Path(d))
+        external(Path(d))
         mutations(Path(d))
