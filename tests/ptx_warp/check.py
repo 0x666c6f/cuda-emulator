@@ -59,7 +59,7 @@ def build(work, flags, library, name):
     if name == 'groups':
         rows = json.loads(report.read_text())
         allow = runpy.run_path(str(TOOL))['WARP']
-        need(len(allow) == 26 and set(rows['lowered']) == allow and not rows['refused'], rows)
+        need(len(allow) == 27 and set(rows['lowered']) == allow and not rows['refused'], rows)
     run(work, *flags, translated, library, '-o', exe)
 
 
