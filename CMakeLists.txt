@@ -67,6 +67,12 @@ if(BUILD_TESTING)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
 
+  add_executable(rounding_functions tests/rounding/check.cpp)
+  target_link_libraries(rounding_functions PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME rounding_functions COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/rounding/check.py" "$<TARGET_FILE:rounding_functions>")
+  set_tests_properties(rounding_functions PROPERTIES TIMEOUT 90)
+
   add_executable(api tests/api.cpp)
   target_link_libraries(api PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME api_and_abi COMMAND api)

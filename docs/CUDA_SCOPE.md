@@ -343,6 +343,21 @@ conversion and a bounds-checked 16-byte load from a caller-supplied allocation.
 [Its tests](../tests/tensor_inputs/README.md) list the mappings and
 limits. These helpers are outside API 1 and do not redirect inline PTX.
 
+## Rounding with a direction, and conversions between numbers
+
+Include [rounding.h](../emu/rounding.h). It works in integers, so an answer does not depend on the rounding of the host, and subnormals stay. Outside API 1.
+`rn` is to nearest with ties to even, `rz` toward zero, `ru` up and `rd` down.
+
+| Names | Directions |
+|---|---|
+| `__fadd`, `__fsub`, `__fmul`, `__fdiv`, `__fsqrt`, `__fmaf`, `__dadd`, `__dsub`, `__dmul`, `__ddiv` | `_rz`, `_ru`, `_rd`. The `_rn` of some are in other headers |
+| `__frcp`, `__fmaf_ieee`, `__dsqrt`, `__drcp`, `__fma`, `__double2float` | all four |
+| `__float2` and `__double2` to `int`, `uint`, `ll` and `ull` | all four. `__float2int_rn` is in `cuda_emu.h` |
+| `__int2float`, `__uint2float`, `__ll2float`, `__ull2float`, `__ll2double`, `__ull2double` | all four, and `__int2double_rn`, `__uint2double_rn` |
+| `__frsqrt` | `_rn` |
+
+A number past the ends of an integer gives that end. A NaN gives 0, or 2⁶³ where the integer has 64 bits. The rules are those of IEEE 754 and of PTX; no answer is compared with a GPU yet. See the [tests](../tests/rounding/README.md).
+
 ## Square root and narrowing to BF16
 
 Include `sqrt_bf16_rn.h` explicitly. These internal operations keep subnormals and round to nearest, ties to even.
