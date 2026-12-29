@@ -948,6 +948,31 @@ void races_landed(const Copy& copy) {
   if (e.copy) early(e);
   S.waited = true;
 }
+/* A bulk copy into the block's shared memory, which races_tie has checked as a write behind all accesses so far. The reads among them have no more to say, so a read that is
+ * there when the copy comes was made while it was on its way. */
+void races_bulk(const void* p, size_t n, bool landed) {
+  const size_t first = uintptr_t(p) - uintptr_t(B.sm);
+  const auto read = [](const Record& r) { return r && (r->kind == READ || r->kind == VOLATILE_READ || r->kind == ATOMIC_READ); };
+  for (size_t i = first; i < first + n; ++i) {
+    Byte& b = S.bytes[i];
+    if (!landed) {
+      b.more.erase(std::remove_if(b.more.begin(), b.more.end(), read), b.more.end());
+      if (!read(b.first)) continue;
+      b.first.reset();
+      if (!b.more.empty()) b.first = b.more.back(), b.more.pop_back();
+      continue;
+    }
+    const auto early = read(b.first) ? &b.first : [&]() -> const Record* {
+      const auto at = std::find_if(b.more.begin(), b.more.end(), read);
+      return at == b.more.end() ? nullptr : &*at;
+    }();
+    if (!early) continue;
+    char what[48], text[256];
+    name(what, (*early)->kind, **early);
+    snprintf(text, sizeof text, "the %s by thread %u was of the destination of a cp.async.bulk in flight, in shared memory at byte %llu", what, (*early)->thread, (unsigned long long)i);
+    stop(text);
+  }
+}
 void races_warp_mask(uint32_t warp, uint32_t mask) {
   if (warp >= S.threads / 32u || !mask) stop("invalid race check warp mask");
   const uint32_t begin = warp * 32u;
