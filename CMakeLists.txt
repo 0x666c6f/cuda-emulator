@@ -1869,6 +1869,14 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_library_managed.txt")
   set_tests_properties(runtime_driver_gb10_parity_library_managed PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_gb10_parity_mem_ipc_peer_batch tests/runtime_api/gb10_parity_mem_ipc_peer_batch.cpp)
+  target_link_libraries(runtime_gb10_parity_mem_ipc_peer_batch PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_mem_ipc_peer_batch COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_mem_ipc_peer_batch.py"
+    "$<TARGET_FILE:runtime_gb10_parity_mem_ipc_peer_batch>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_mem_ipc_peer_batch.txt")
+  set_tests_properties(runtime_driver_gb10_parity_mem_ipc_peer_batch PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_test(NAME installed_device_runtime_version COMMAND bash
