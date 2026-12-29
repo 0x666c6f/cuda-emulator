@@ -147,7 +147,7 @@ ALIGNED = 'a bulk copy: a shared address that is not a multiple of 16'
 OUTSIDE = "bulk or mbarrier: an address outside the block's shared memory"
 STOPS = {0: None, 2: 'a bulk copy of bytes that are no multiple of 16', 3: ALIGNED, 4: 'a bulk copy: a global address that is null or not a multiple of 16', 5: 'a bulk copy: a shared address in place of a global one',
          6: OUTSIDE, 7: '__cluster_map_shared_rank to a block that the cluster does not have', 8: 'an mbarrier instruction on a word that mbarrier.init has not set up', 9: 'an mbarrier that waits for more than 1048575 bytes',
-         10: 'more arrivals at an mbarrier than its phase still expects', 11: 'what they wait for never comes', 12: 'a thread ends with a cp.async.bulk to global memory it never waited for',
+         10: 'mbarrier.arrive.shared::cta.b64: invalid shared object, count or phase', 11: 'what they wait for never comes', 12: 'a thread ends with a cp.async.bulk to global memory it never waited for',
          13: 'a thread ends with a cp.async.bulk to global memory it never waited for', 14: 'mbarrier.inval while a bulk copy to the mbarrier is on its way', 15: 'cp.async.bulk.ignore_oob ignores up to 15 bytes',
          16: 'a bulk copy: a shared address in place of a global one', 17: 'st.async or red.async: an address that is not a multiple of the size', 18: None, 19: None, 20: None, 21: None, 22: None}
 
