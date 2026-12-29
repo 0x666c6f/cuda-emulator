@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Every function of emu/rounding.h, and the ones that production rounds to nearest with, called once. The same text is compiled against the emulator and, in device.cu, by nvcc for the GPU.
+// Every function of emu/rounding.h, the ones that production rounds to nearest with, and those that give the bits of a number, called once. The same text is compiled against the emulator and, in device.cu, by nvcc for the GPU.
 // x, y, z are FP32, u, v, w FP64, p a word of 64 bits. An answer is its bits in one 64-bit number.
 #pragma once
 #include <stdint.h>
@@ -58,6 +58,12 @@ inline Input input(uint64_t i) {
   return in;
 }
 
+// The FP64 word for the functions of bits: that of the input, and for one in eight a NaN of any kind, of which the 16,384 inputs of golden.txt have few.
+#ifdef __CUDACC__
+__host__ __device__
+#endif
+inline uint64_t word64(uint64_t d, uint64_t p) { return p % 8 ? d : d | 0x7FF0000000000001; }
+
 #define DIRECTED(m)                                                                                                                                      \
   S(__fadd_##m, (x, y)) S(__fsub_##m, (x, y)) S(__fmul_##m, (x, y)) S(__fdiv_##m, (x, y)) S(__fmaf_##m, (x, y, z)) S(__fsqrt_##m, (x)) D(__dadd_##m, (u, v)) \
   D(__dsub_##m, (u, v)) D(__dmul_##m, (u, v)) D(__ddiv_##m, (u, v)) I(__float2int_##m, (x))
@@ -72,8 +78,12 @@ inline Input input(uint64_t i) {
 #define NEAREST                                                                                                                                              \
   S(__fadd_rn, (x, y)) S(__fsub_rn, (x, y)) S(__fmul_rn, (x, y)) S(__fdiv_rn, (x, y)) S(__fmaf_rn, (x, y, z)) S(__fsqrt_rn, (x)) D(__dadd_rn, (u, v))       \
   D(__dsub_rn, (u, v)) D(__dmul_rn, (u, v)) D(__ddiv_rn, (u, v)) I(HALF_OF_FLOAT_RN, (x)) S(FLOAT_OF_HALF, ((unsigned short)p)) I(__popc, (uint32_t(p)))    \
-  I(__clz, (uint32_t(p))) I(__byte_perm, (uint32_t(p), in_s3, uint32_t(p >> 32)))
-#define CALLS DIRECTED(rz) DIRECTED(ru) DIRECTED(rd) ALL(rn) ALL(rz) ALL(ru) ALL(rd) D(__int2double_rn, (int(p))) D(__uint2double_rn, (uint32_t(p))) S(__frsqrt_rn, (x)) NEAREST
+  I(__clz, (uint32_t(p))) I(__byte_perm, (uint32_t(p), in_s3, uint32_t(p >> 32))) I(__float2int_rn, (x))
+// The bits of a number, NaNs and all, and the one that ends at 0 and 1
+#define BITS                                                                                                                                                 \
+  S(__int_as_float, (int(in_s0))) S(__uint_as_float, (in_s0)) I(__float_as_int, (x)) I(__float_as_uint, (x)) S(__saturatef, (x))                            \
+  D(__longlong_as_double, ((long long)in_d0)) L(__double_as_longlong, (q)) I(__double2hiint, (q)) I(__double2loint, (q)) D(__hiloint2double, (int(in_s3), int(in_s0)))
+#define CALLS DIRECTED(rz) DIRECTED(ru) DIRECTED(rd) ALL(rn) ALL(rz) ALL(ru) ALL(rd) D(__int2double_rn, (int(p))) D(__uint2double_rn, (uint32_t(p))) S(__frsqrt_rn, (x)) NEAREST BITS
 
 #define S(f, a) k##f,
 #define D(f, a) k##f,
