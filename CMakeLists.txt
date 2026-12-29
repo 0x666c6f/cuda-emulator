@@ -713,6 +713,9 @@ if(BUILD_TESTING)
   add_abort_test(divergent_warp "the lanes of a warp are at different instructions")
   add_abort_test(unwaited_copy "a thread ends with a cp.async it never waited for")
   add_abort_test(shared_overrun "a write past the block's shared memory")
+  add_test(NAME inline_ptx_atomic COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_atomic/check.py"
+    "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_atomic PROPERTIES TIMEOUT 420)
   add_abort_test(plain_ptx "an instruction the emulator does not have")
   add_abort_test(volatile_ptx "an instruction the emulator does not have")
   add_test(NAME inline_ptx_extrema COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_extrema/check.py"

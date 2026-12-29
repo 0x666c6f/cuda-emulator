@@ -106,7 +106,7 @@ class Asm:
                     require(spec == '"memory"' and not self.memory, 'unexpected clobber ' + spec)
                     self.memory = True
                 else:
-                    require(re.fullmatch(r'"[=+][hrlfd]"' if field == 'out' else r'"[hrlfdn]"', spec),
+                    require(re.fullmatch(r'"[=+][hrlfdq]"' if field == 'out' else r'"[hrlfdqn]"', spec),
                             'unsupported ' + field + ' constraint ' + spec)
                     self.operands.append((spec[1:-1], self.expression()))
                 if self.text != ',':
@@ -205,6 +205,24 @@ MMA = {
         ('f', 'mma_gb10::e4m3<>'),
 }
 MATRIX = {'ldmatrix.sync.aligned.m8n8.x2.shared.b16': 2, 'ldmatrix.sync.aligned.m8n8.x4.shared.b16': 4}
+# Only ordinary implicit/explicit relaxed access. CUDA 13.5 emits the
+# space-first order for its block and system variants.
+def atomic_forms():
+    for op in ('cas', 'exch'):
+        for space, mode in (('', 'generic'), ('.global', 'global'),
+                            ('.shared', 'shared'), ('.shared::cta', 'shared')):
+            for scope, level in (('', 1), ('.cta', 0), ('.gpu', 1), ('.sys', 2)):
+                value = mode, level, op == 'cas'
+                for order in ('', '.relaxed'):
+                    yield f'atom{order}{scope}{space}.{op}.b128', value
+                if scope in ('.cta', '.sys') and space in ('.global', '.shared'):
+                    yield f'atom{space}{scope}.{op}.b128', value
+
+
+ATOM128 = dict(atomic_forms())
+TYPES['q'] = '::emu::ptx::Register128'
+LOCAL['.b128'] = 'q'
+
 LOADS = {'ld.global.u32': ('r', 1),
          'ld.global.nc.L1::no_allocate.L2::evict_first.L2::256B.v8.b32': ('r', 8),
          'ld.global.L1::no_allocate.L2::cache_hint.v4.u32': ('r', 4)}
@@ -432,6 +450,24 @@ class Program:
             values = ', '.join(self.read(x, kind) for x in items)
             self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::cache_store<{width}>({ptr}, v); }}')
 
+    def atomic(self, args):
+        space, level, compare = ATOM128[self.op]
+        require(len(args) == (4 if compare else 3), 'wrong atomic operand count')
+        ptr = self.address(args[1], 'r' if space == 'shared' else 'l')
+        values = ', '.join(self.read(x, 'q') for x in args[2:])
+        fn = f'::emu::ptx::update128<::emu::ptx::AtomicSpace::{space}, {level}, {str(compare).lower()}>'
+        self.write(args[0], 'q', f'{fn}("{self.op}", {ptr}, {values})')
+
+    def move128(self, args):
+        require(len(args) == 2, 'expected a pair of operands')
+        dst, src = args
+        if dst.startswith('{'):
+            value = self.read(src, 'q')
+            self.result(dst, 'l', 2, f'::emu::ptx::split128({value})')
+        else:
+            lo, hi = (self.read(x, 'l') for x in self.vector(src, 2))
+            self.write(dst, 'q', f'::emu::ptx::pack128({lo}, {hi})')
+
     def mma(self, args):
         kind, fn = MMA[self.op]
         scaled = fn == 'mma_gb10::e4m3<>'
@@ -468,6 +504,10 @@ class Program:
             if op in ARITHMETIC:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
             self.write(args[0], kinds[0], f'{fn}({src})')
+        elif op in ATOM128:
+            self.atomic(args)
+        elif op == 'mov.b128':
+            self.move128(args)
         elif op in CACHE:
             self.cache(args)
         elif op in MMA:

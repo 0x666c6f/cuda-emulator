@@ -12,7 +12,18 @@
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
 
+#ifdef CUDA_EMU_ATOMICS
+#include "atomics.h"
+#endif
+
 namespace emu::ptx {
+
+// q is one device register. Keep a single 16-byte operation even when the
+// host needs libatomic. Intrinsic declarations remain in the atomics layer.
+using Register128 = unsigned __int128;
+
+template <class Reg, class T>
+inline constexpr bool wide_operand = std::is_same_v<Reg, Register128> && std::is_same_v<T, __int128>;
 
 // Copy the register bits, never perform an implicit numeric conversion.
 // The only pointer constraint of this subset is "l" on a 64-bit host.
@@ -20,7 +31,7 @@ template <class Reg, class T>
 inline Reg input(T x) {
   static_assert((std::is_integral_v<T> && std::is_unsigned_v<Reg>) ||
                 (std::is_pointer_v<T> && std::is_same_v<Reg, uint64_t>) ||
-                std::is_same_v<T, Reg>, "inline PTX input constraint and type disagree");
+                std::is_same_v<T, Reg> || wide_operand<Reg, T>, "inline PTX input constraint and type disagree");
   return bits<Reg>(x);
 }
 
@@ -28,7 +39,7 @@ template <class T, class Reg>
 inline void output(T& x, Reg value) {
   using V = std::remove_cv_t<T>;
   static_assert((std::is_integral_v<V> && std::is_unsigned_v<Reg>) ||
-                std::is_same_v<V, Reg>, "inline PTX output constraint and type disagree");
+                std::is_same_v<V, Reg> || wide_operand<Reg, V>, "inline PTX output constraint and type disagree");
   x = bits<V>(value);
 }
 
@@ -394,6 +405,50 @@ inline uint8_t* shared(uint32_t addr, uint32_t size) {
   if (!B.sm || offset > B.sm_size || size > B.sm_size - offset)
     stop("cp.async/ldmatrix: address outside the launch's shared memory");
   return B.sm + offset;
+}
+
+inline Register128 pack128(uint64_t lo, uint64_t hi) { return (Register128(hi) << 64) | lo; }
+
+inline Vector<uint64_t, 2> split128(Register128 v) {
+  return {{uint64_t(v), uint64_t(v >> 64)}};
+}
+
+enum class AtomicSpace { generic, global, shared };
+
+template <AtomicSpace Space, unsigned Scope, bool Compare>
+inline Register128 update128(const char* opcode, uint64_t addr, Register128 value, Register128 next = 0) {
+  static_assert(Scope <= 2);
+  auto reject = [opcode](const char* reason) {
+    char text[144];
+    snprintf(text, sizeof(text), "%s: %s", opcode, reason);
+    stop(text);
+  };
+#if defined(CUDA_EMU_ATOMICS) && !defined(CUDA_EMU_SHARED_RACES)
+  if (!B.cur || B.cur->state != RUN) reject("outside a running lane");
+  if constexpr (Space == AtomicSpace::shared) {
+    const uint32_t offset = uint32_t(addr) - uint32_t(__cvta_generic_to_shared(B.sm));
+    if (!B.sm || offset > B.sm_size || sizeof(Register128) > B.sm_size - offset)
+      reject("outside the launch shared region");
+    addr = uintptr_t(B.sm + offset);
+  }
+  if constexpr (Space == AtomicSpace::global) {
+    if (touches(addr, sizeof(Register128), B.sm, B.sm_cap)) reject("shared address");
+  }
+  constexpr auto scope = Scope == 0 ? atomics::BLOCK : Scope == 1 ? atomics::DEVICE : atomics::SYSTEM;
+  auto* p = reinterpret_cast<Register128*>(addr);
+  if constexpr (Compare) return atomics::cas<scope>(opcode, p, value, next);
+  return atomics::exch<scope>(opcode, p, value);
+#else
+  (void)addr;
+  (void)value;
+  (void)next;
+#ifdef CUDA_EMU_SHARED_RACES
+  reject("128-bit atomics unavailable with race instrumentation");
+#else
+  reject("requires CUDA_EMU_ATOMICS");
+#endif
+  __builtin_unreachable();
+#endif
 }
 
 template <unsigned N>

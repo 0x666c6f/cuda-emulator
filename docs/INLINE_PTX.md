@@ -47,7 +47,7 @@ after the marker, checks each whole PTX template, and leaves each C++ operand fo
 It binds output lvalues and snapshots input register bits once, executes instructions in order,
 then writes outputs. A repeated placeholder reads the same register. Volatile outputs are consumed
 even if dead, and a `"memory"` clobber adds compiler barriers. The supported syntax includes
-adjacent strings, braced `.reg` locals, numbered `%0` operands, `h/r/l/f/d` registers,
+adjacent strings, braced `.reg` locals, numbered `%0` operands, `h/r/l/f/d/q` registers,
 `=` and `+` outputs, and `"n"` immediate waits. Addresses use 64-bit generic pointers and
 32-bit shared addresses from `__cvta_generic_to_shared`. No C++ expression is evaluated by Python.
 
@@ -198,6 +198,8 @@ cd "$d"
 for name in ex2 rcp rsqrt; do ./probe "$name"; done
 sha256sum *.in *.out ex2 rcp rsqrt
 ```
+
+See [128-bit atomics](PTX_ATOMIC.md) for the register interface and ordering checks.
 
 Reference semantics are in NVIDIA's [Inline PTX Assembly guide](https://docs.nvidia.com/cuda/inline-ptx-assembly/index.html)
 and [PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html). The source of
