@@ -12,7 +12,16 @@ using Result = std::enable_if_t<
     std::is_same_v<T, char> || std::is_same_v<T, signed char> || std::is_same_v<T, unsigned char> ||
     std::is_same_v<T, short> || std::is_same_v<T, unsigned short> || std::is_same_v<T, int> ||
     std::is_same_v<T, unsigned> || std::is_same_v<T, long long> || std::is_same_v<T, unsigned long long> ||
-#ifdef CUDA_EMU_SHORT2
+#ifdef CUDA_EMU_ENABLE_VECTORS
+    std::is_same_v<T, char1> || std::is_same_v<T, uchar1> || std::is_same_v<T, short1> ||
+    std::is_same_v<T, ushort1> || std::is_same_v<T, int1> || std::is_same_v<T, uint1> ||
+    std::is_same_v<T, longlong1> || std::is_same_v<T, ulonglong1> || std::is_same_v<T, float1> ||
+    std::is_same_v<T, char2> || std::is_same_v<T, uchar2> || std::is_same_v<T, ushort2> ||
+    std::is_same_v<T, int2> || std::is_same_v<T, longlong2> || std::is_same_v<T, ulonglong2> ||
+    std::is_same_v<T, char4> || std::is_same_v<T, uchar4> || std::is_same_v<T, short4> ||
+    std::is_same_v<T, ushort4> || std::is_same_v<T, int4> ||
+#endif
+#if defined(CUDA_EMU_SHORT2) || defined(CUDA_EMU_ENABLE_VECTORS)
     std::is_same_v<T, short2> ||
 #endif
     std::is_same_v<T, float> || std::is_same_v<T, uint2> || std::is_same_v<T, uint4> ||

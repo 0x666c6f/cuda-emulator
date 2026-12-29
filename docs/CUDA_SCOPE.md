@@ -884,6 +884,8 @@ capacity in bytes, bytes per element, width, height and depth. Omitted dimension
 CUDA runtime creation and destruction of objects are separate from this binding.
 
 Payloads are char, signed and unsigned char, signed and unsigned short, int and long long (both signs), float,
-uint2, uint4, float2, float4 and short2 with CUDA_EMU_SHORT2. Other vector types are unavailable in this build.
+uint2, uint4, float2, float4 and short2 with CUDA_EMU_SHORT2. With `CUDA_EMU_ENABLE_VECTORS`, all 35 payload
+types from CUDA 13.5 are supported. These include one, two and four components of signed and unsigned 8-, 16-
+and 32-bit integers and float, plus one or two components of signed and unsigned long long.
 Access must be aligned to the element size and transfer one full element. Use separate launches for writing and
 reading. Cache visibility within a launch, conflicting writes, sparse arrays and format conversion are outside this test.
