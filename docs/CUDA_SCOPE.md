@@ -35,7 +35,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Block count and all-true vote | Opt-in `__syncthreads_count(int)` returns how many threads of the block have a nonzero predicate. Opt-in `__syncthreads_and(int)` returns 1 if all have one and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_COUNT` or `CUDA_EMU_ENABLE_SYNCTHREADS_AND` before `cuda_builtins.h`. Outside API 1. All threads must take part: a kernel in which a thread ends before the vote stops. Same site limits as block barriers. They are macros of one argument, as `__syncthreads_or` is: put a predicate with a comma outside round brackets, such as `pick<1, 2>(x)`, in brackets of its own, or it does not compile. See [tests](../tests/block_votes/README.md). |
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
-| Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Checks copy alignment, shared bounds and the full registered range for `__ldg`. Ordinary global loads have no general bounds check. |
+| Memory | Shared and global memory, `cp.async` with groups and waits, [also by CUDA's own headers and with barriers in shared memory](#asynchronous-copies-and-barriers-in-shared-memory), `__ldg` from the registered weights | Checks copy alignment, shared bounds and the full registered range for `__ldg`. Ordinary global loads have no general bounds check. |
 | Tensor | `ldmatrix` x4 and x2 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
@@ -242,6 +242,32 @@ Define `CUDA_EMU_ATOMICS` before including `cuda_builtins.h` for all of these, o
   An `atomicCAS` that finds another value reads the word and writes nothing.
 
 See the [tests](../tests/atomics/README.md).
+
+## Asynchronous copies and barriers in shared memory
+
+`#include <cuda_pipeline.h>` and `<cuda_awbarrier.h>` work without a change to the kernel, outside API 1. They have the toolkit's names, types and answers: `__pipeline_memcpy_async`, `__pipeline_commit`, `__pipeline_wait_prior`, `__pipeline_arrive_on`, the
+eleven functions `__mbarrier_…`, and in `nvcuda::experimental` the classes `pipeline` and `awbarrier` with `segment` and `memcpy_async`. Only `pipeline::arrive_on` for a barrier of libcu++ is absent. The buffers and barriers must be in the
+[shared memory of the launch](#what-they-do).
+
+| Define before `cuda_builtins.h` | Names |
+|---|---|
+| `CUDA_EMU_ENABLE_MEMCPY_ASYNC` | `__nv_memcpy_async_shared_global_4`, `_8` and `_16`, and `__nv_associate_access_property`, which changes nothing here |
+| `CUDA_EMU_ENABLE_ADDRESS_SPACES` | `__isShared`, `__isLocal`, `__isGlobal`, `__isConstant`, `__cvta_generic_to_global`. There is no constant memory, so no address is in it |
+| `CUDA_EMU_ENABLE_CLOCK` | `clock64()`, `clock()` and `__nanosleep`. **This is the time of no device.** It goes up at each look at it and over a sleep. `clock` is a macro, so `std::clock()` does not compile behind it |
+
+- **Copies that a barrier tracks** come when a lane waits at that barrier, one after the other in a drawn order, and never before. So a kernel that reads too early finds the pattern 0xA5 and not, by luck, the right bytes.
+- **Waits:** a lane that waits lets the others go on, also those of its warp, and looks again. When all that is left to a block is to wait, and nothing changes any more, the launch stops: `what they wait for never comes`. A loop that looks at a word without
+  `__nanosleep` or a wait does not end.
+- **What PTX leaves undefined stops:** an arrival before a wait has seen the end of the phase before it, a barrier set up twice without `__mbarrier_inval`, more arrivals than expected, or a plain store over a barrier. A state holds only the parity of its phase, so
+  a wait with a state of an older phase than the last one is not found.
+- **Under the race check** all that a lane did before it arrives is before what another one does after a wait has seen that phase end. Of a lane that has only its copies arrive, the copies are, and nothing else.
+
+Two things in CUDA 13.5's header are not what one would expect. A GB10 confirmed them, and the emulator does the same:
+
+- **`pipe.wait(batch)` does not wait for that batch.** It lets as many groups go on as were committed from that batch on. `pipe.wait(batch + 1)` waits for it. The race check finds a read that relied on it.
+- **`memcpy_async(dst, src, pipe)` copies only the start of a large object:** 16 of 48 bytes, or 4 of 12 if the type is aligned to 4. Each unit goes from the start of the source to the start of the destination.
+
+See the [tests](../tests/async_pipeline/README.md).
 
 ## Opt-in memory fences
 
@@ -516,7 +542,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | Loads, stores and copies in dynamic shared memory and explicitly registered global ranges | Unregistered global memory, and `__shared__` arrays with a size of their own |
 | `memcpy`, `memmove` and `memset`, also of a fixed size | Other library functions, such as `memcmp`. `__builtin_memcpy` and its like by that name, inline assembly, and functions marked `no_sanitize` |
 | The rows of `emu::ldmatrix_x4`, and the 16 of `emu::ldmatrix_x2`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
-| `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | An ordered plain store between the two, which the wait overwrites |
+| `cp.async`, as a store where it is issued and one where the thread waits for it or has a barrier track it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
 | The supported relaxed atomics above, with same-object atomic pairs exempted | A file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |

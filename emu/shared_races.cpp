@@ -39,6 +39,7 @@ struct Access {
   size_t size;
   bool own_block = false; // an atomic whose name ends in _block: it holds between the lanes of a block alone
   uint64_t turn = 0; // of an ATOMIC_WRITE: how many atomics the word has had, with this one
+  uintptr_t tied = 0; // of a cp.async that an mbarrier tracks: the name of its lane, and `turn` is how often that lane has tied copies to one
 };
 using Record = std::shared_ptr<const Access>;
 
@@ -150,12 +151,23 @@ struct State {
   bool in_check = false;
   bool own_block = false;  // the next atomic is one of a block
   std::vector<Fences> lanes;
+  // mbarriers, by address: what is before the arrivals of the phase that goes on, and before those of the last one that ended.
+  struct Known {
+    std::vector<uint64_t> clock;
+    Fences fences;
+  };
+  std::map<uintptr_t, std::array<Known, 2>> meetings;
+  std::vector<uint64_t> ties; // by thread: how often it has tied copies to an mbarrier
+  uint64_t tied = 0;          // the next access is of such a copy: its `turn`
 };
 thread_local State S;
 
 /* The trial store of a file compiled for the check, until it arrives, and whether one did not. */
 const volatile void* trial = nullptr;
 bool silent = false;
+
+/* Not the address of a word: a device has none that high. */
+uintptr_t tied_lane(uint32_t thread) { return uintptr_t(1) << 63 | uintptr_t(S.block) << 10 | thread; }
 
 uint64_t* clock(uint32_t thread) { return &S.clocks[size_t(thread) * S.threads]; }
 
@@ -227,7 +239,7 @@ bool ordered(const Access& a, uint32_t thread) {
     const auto known = blocks.find(a.block);
     if (known != blocks.end() && a.when <= (*known->second)[a.thread]) return true;
   }
-  return a.turn && S.all->words_used && a.turn <= seen(S.lanes[thread], a.base);
+  return a.turn && S.all->words_used && a.turn <= seen(S.lanes[thread], a.tied ? a.tied : a.base);
 }
 
 bool same_atomic_object(const Access& a, const Access& b) {
@@ -255,7 +267,7 @@ void keep(Byte& b, const Record& n) {
     b.more.push_back(n);
     return;
   }
-  if (n->turn) {
+  if (n->turn && !n->tied) {
     const auto before = [&](const Record& r) { return r && equivalent(*r, *n); };
     if (before(b.first)) b.first.reset();
     b.more.erase(std::remove_if(b.more.begin(), b.more.end(), before), b.more.end());
@@ -572,7 +584,7 @@ void check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
     const auto w = S.all->words.find(from);
     turn = 1 + (w == S.all->words.end() ? 0 : w->second.turns);
   }
-  const Record now = std::make_shared<Access>(Access{event, S.block, thread, B.idx, kind, row, code, from, n, own_block, turn});
+  const Record now = std::make_shared<Access>(Access{event, S.block, thread, B.idx, kind, row, code, from, n, own_block, S.tied ? S.tied : turn, S.tied ? tied_lane(thread) : 0});
   if (shared) {
     const size_t first = from < sm ? 0 : from - sm;
     const size_t end = std::min<size_t>(from + n - sm, B.sm_size);
@@ -764,6 +776,9 @@ void races_block_start() {
   std::fill(S.bytes.begin(), S.bytes.end(), Byte{}); // shared memory belongs to only this CTA
   S.landing.reset();
   S.lanes.assign(S.threads, Fences{});
+  S.meetings.clear();
+  S.ties.assign(S.threads, 0);
+  S.tied = 0;
   for (auto w = S.all->words.begin(); w != S.all->words.end();)
     if (intersects(w->first, w->second.size, reinterpret_cast<uintptr_t>(B.sm), B.sm_size)) w = S.all->words.erase(w);
     else ++w;
@@ -776,6 +791,72 @@ void races_block() {
   S.dense = false;
   ++S.phase;
   join_fences(0, S.threads, UINT32_MAX);
+}
+namespace {
+void hear(Fences& to, const Fences& from) {
+  to.past = both(to.past, from.past);
+  for (const auto& last : from.recent) {
+    if (seen(to, last.first) >= last.second) continue;
+    const auto mine = std::find_if(to.recent.begin(), to.recent.end(), [&](const auto& r) { return r.first == last.first; });
+    if (mine != to.recent.end()) *mine = last;
+    else to.recent.push_back(last);
+  }
+  if (to.recent.size() >= 32u) settle(to);
+  to.block = both(to.block, from.block);
+  to.grid = both(to.grid, from.grid);
+  to.got_block = both(to.got_block, from.got_block);
+  to.got_grid = both(to.got_grid, from.got_grid);
+}
+}  // namespace
+/* The running lane does something to an mbarrier. Others may do so too, but no plain access may meet it, and that is what setting it up and making it invalid are. */
+void races_barrier(const void* word, Touch how, const void* code) {
+  check(B.cur->tid.x, word, 8, how == Touch::all ? WRITE : how == Touch::arrival ? ATOMIC_WRITE : ATOMIC_READ, uintptr_t(code) - 1);
+  if (how == Touch::all) S.meetings.erase(uintptr_t(word));
+}
+/* It arrives: all it has done is before the end of the phase. */
+void races_arrive(const void* word) {
+  activate_dense();
+  const uint32_t t = B.cur->tid.x;
+  auto& open = S.meetings[uintptr_t(word)][0];
+  open.clock.resize(S.threads);
+  for (uint32_t i = 0; i < S.threads; ++i) open.clock[i] = std::max(open.clock[i], clock(t)[i]);
+  hear(open.fences, S.lanes[t]);
+}
+void races_phase(const void* word) {
+  auto& known = S.meetings[uintptr_t(word)];
+  known[1] = std::move(known[0]);
+  known[0] = {};
+}
+/* It has seen the end of a phase, and all before the arrivals of it. */
+void races_waited(const void* word) {
+  activate_dense();
+  const uint32_t t = B.cur->tid.x;
+  check_issued(t & ~31u, (t & ~31u) + 32u, 1u << (t % 32u)); // as at a barrier
+  const auto& ended = S.meetings[uintptr_t(word)][1];
+  for (uint32_t i = 0; i < ended.clock.size(); ++i) clock(t)[i] = std::max(clock(t)[i], ended.clock[i]);
+  hear(S.lanes[t], ended.fences);
+}
+/* An mbarrier tracks these copies of the running lane. From here on each counts as a read of its source and a write of its destination that only who has seen the
+ * phase end is behind. What else the lane did before is not: for that it has to arrive itself. */
+void races_tie(const void* word, const Copy* copies, size_t n, const void* code) {
+  const uint32_t t = B.cur->tid.x;
+  S.all->words_used = true;
+  S.tied = ++S.ties[t];
+  for (size_t i = 0; i < n; ++i) {
+    check(t, copies[i].src, copies[i].bytes, READ, uintptr_t(code) - 1);
+    check(t, copies[i].dst, copies[i].bytes, WRITE, uintptr_t(code) - 1);
+  }
+  Fences these;
+  these.recent.emplace_back(tied_lane(t), S.tied);
+  S.tied = 0;
+  hear(S.meetings[uintptr_t(word)][0].fences, these);
+}
+/* Such a copy comes. Its lane may have read the destination too early, and so may one behind it by another barrier. */
+void races_landed(const Copy& copy) {
+  const size_t first = uintptr_t(copy.dst) - uintptr_t(B.sm);
+  const Early e = read_in_flight(first, first + copy.bytes);
+  if (e.copy) early(e);
+  S.waited = true;
 }
 void races_warp_mask(uint32_t warp, uint32_t mask) {
   if (warp >= S.threads / 32u || !mask) stop("invalid race check warp mask");

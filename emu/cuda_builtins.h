@@ -147,6 +147,29 @@ CUDA_EMU_MATCH(float)
 CUDA_EMU_MATCH(double)
 #undef CUDA_EMU_MATCH
 #endif
+#ifdef CUDA_EMU_ENABLE_ADDRESS_SPACES
+/* The emulator has no constant memory, so no address is in it. */
+static inline unsigned __isShared(const void* p) { return emu::in_shared(p); }
+static inline unsigned __isLocal(const void* p) { return emu::in_local(p); }
+static inline unsigned __isConstant(const void*) { return 0; }
+static inline unsigned __isGlobal(const void* p) { return !emu::in_shared(p) && !emu::in_local(p); }
+static inline size_t __cvta_generic_to_global(const void* p) { return (size_t)p; }
+#endif
+#ifdef CUDA_EMU_ENABLE_CLOCK
+/* The time of no device: it goes up, and that is all. clock() is a macro because the C library has a function of that name. */
+#include <time.h>
+static inline long long clock64() { return (long long)emu::clock_cycles(); }
+#define clock() ((clock_t)(int)emu::clock_cycles())
+static inline void __nanosleep(unsigned nanoseconds) { emu::sleep_lane(nanoseconds); }
+#endif
+#ifdef CUDA_EMU_ENABLE_MEMCPY_ASYNC
+/* cp.async of sm_80_rt.h: src_size bytes from the source, and zeros behind them. */
+static inline void __nv_memcpy_async_shared_global_4(void* dst, const void* src, const unsigned src_size) { emu::copy_async_filled(dst, src, 4, src_size); }
+static inline void __nv_memcpy_async_shared_global_8(void* dst, const void* src, const unsigned src_size) { emu::copy_async_filled(dst, src, 8, src_size); }
+static inline void __nv_memcpy_async_shared_global_16(void* dst, const void* src, const unsigned src_size) { emu::copy_async_filled(dst, src, 16, src_size); }
+/* Advice for the L2 cache, which the emulator does not have. */
+static inline void* __nv_associate_access_property(const void* ptr, unsigned long long) { return const_cast<void*>(ptr); }
+#endif
 #ifdef CUDA_EMU_ENABLE_REDUCE_SYNC
 namespace emu {
 /* Over the lanes of the mask alone, unlike the exchanges above, so the groups of a warp can each have one. No order of memory. */
