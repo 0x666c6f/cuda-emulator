@@ -864,7 +864,9 @@ if(BUILD_TESTING)
   add_test(NAME cluster_races COMMAND cluster_races)
   add_test(NAME cluster_launches COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/launches.py" "$<TARGET_FILE:cluster_launches>")
   add_test(NAME cluster_preferred COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/preferred.py" "$<TARGET_FILE:cluster_preferred>")
+  add_test(NAME cluster_nvcc_replay COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_nvcc_replay/check.py" "${CMAKE_CURRENT_BINARY_DIR}")
   set_tests_properties(cluster_gb10 cluster_check cluster_races cluster_launches cluster_preferred PROPERTIES TIMEOUT 120)
+  set_tests_properties(cluster_nvcc_replay PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
 
   # Atomic XOR, the add of 64 bits and the memory fences.
   add_executable(atomics_fence tests/atomics_fence/check.cpp)
