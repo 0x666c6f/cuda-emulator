@@ -317,12 +317,12 @@ and a file that does not include the header keeps its own definitions.
 |---|---|
 | Bits | `__ffs`, `__ffsll`, `__popcll`, `__clzll`, `__brev`, `__brevll`, `__fns`, `__nv_bswap16`, `__nv_bswap32`, `__nv_bswap64` |
 | Products | `__mulhi`, `__umulhi`, `__mul64hi`, `__umul64hi`, `__mul24`, `__umul24` |
-| Sums | `__sad`, `__usad`, `__hadd`, `__rhadd`, `__uhadd`, `__urhadd`, and `__dp4a`, `__dp2a_lo`, `__dp2a_hi` with packed `int` or `unsigned` |
+| Sums | `__sad`, `__usad`, `__hadd`, `__rhadd`, `__uhadd`, `__urhadd`, and `__dp4a`, `__dp2a_lo`, `__dp2a_hi` with packed `int` or `unsigned`. The [vector overloads](../tests/vector_dot/README.md) are available with the opt-in CUDA vector types |
 | Shifts | `__funnelshift_l`, `__funnelshift_lc`, `__funnelshift_r`, `__funnelshift_rc` |
 | Two parts of 16 bits, four of 8 | `__vadd2` and `__vadd4`, and all others of that form: absolute values, sums, differences, averages, minimum, maximum, `__vcmp…`, `__vset…`, `__vsad…` |
 | Two or three operands | `__vimax3_…`, `__vimin3_…`, `__viaddmax_…`, `__viaddmin_…`, `__vibmax_…`, `__vibmin_…`, and the `_relu` forms |
 
-`__fns` stops for a base above 31, which CUDA does not define. The dot products with `char4`, `uchar4`, `short2` or `ushort2` are not there.
+`__fns` stops for a base above 31, which CUDA does not define.
 The answers are those of a GB10 for the inputs of the [tests](../tests/integer/README.md).
 
 ## Fast FP32 functions
