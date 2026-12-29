@@ -70,6 +70,8 @@ cuda_emu_ptx_asm volatile("bad;");
     if (MODE("nc")) asm volatile("ld.global.nc.L1::no_allocate.L2::256B.b32 %0,[%1];" : "=r"(out) : "l"(data));
     if (MODE("align")) asm volatile("ld.global.u32 %0,[%1];" : "=r"(out) : "l"(L(uintptr_t(data)) + 1));
     if (MODE("null")) asm volatile("ld.global.u32 %0,[%1];" : "=r"(out) : "l"(L(0)));
+    if (MODE("shared-load")) asm volatile("ld.global.u32 %0,[%1];" : "=r"(out) : "l"(shared_words));
+    if (MODE("shared-source")) asm volatile("cp.async.cg.shared.global [%0],[%1],16;" :: "r"(a), "l"(shared_words + 8));
     if (MODE("hint"))
       asm volatile("cp.async.cg.shared.global.L2::cache_hint [%0],[%1],16,%2;" :: "r"(a), "l"(data), "l"(L(0)));
     if (MODE("count")) asm volatile("cp.async.cg.shared.global [%0],[%1],16,%2;" :: "r"(a), "l"(data), "r"(17u));

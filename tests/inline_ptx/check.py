@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Rebuild from CUDA C++ with the opt-in pass. CTest needs neither CUDA nor a GPU."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -39,7 +40,7 @@ def rejects(work, cmd, diagnostic, status, data=None):
          f'{cmd} returned {r.returncode}, expected {status} with {diagnostic}\n{stderr}')
 
 
-def build(options, work, source, *, legacy=False, swap=False):
+def prepare(options, work, source, *, legacy=False, swap=False):
     name = source.stem + ('_legacy' if legacy else '_swapped' if swap else '')
     executable = work / name
     flags = [options.cxx, *FLAGS, options.optimization]
@@ -49,7 +50,12 @@ def build(options, work, source, *, legacy=False, swap=False):
                   '-D__CUDA_ARCH__=1210', '-D__CUDA_ARCH_SPECIFIC__=1210']
     original, translated = work / (name + '.raw.ii'), work / (name + '.ii')
     define = [] if legacy else ['-DCUDA_EMULATOR_TRANSLATE_PTX']
-    run(work, *flags, '-x', 'c++', '-E', '-P', *define, source, '-o', original)
+    if swap:
+        # Only the PTX operand order changes. Reuse this exact preprocessed
+        # unit from the real replay, never a new compiler invocation.
+        original.write_bytes((work / 'replay.raw.ii').read_bytes())
+    else:
+        run(work, *flags, '-x', 'c++', '-E', '-P', *define, source, '-o', original)
     if legacy:
         translated = original
     else:
@@ -70,8 +76,17 @@ def build(options, work, source, *, legacy=False, swap=False):
             need(not ops['refused'], ops)
             if source.name == 'replay.cu':
                 need(len(ops['lowered']) == 40, ops)
-    run(work, *flags, translated, options.library.resolve(), '-o', executable)
-    return executable
+    return [*flags, translated, options.library.resolve(), '-o', executable]
+
+
+def compile_all(work, *commands):
+    # Independent binaries and translations share no output files. Compile
+    # at most two at once. Run them serially because they write the same data.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(run, work, *cmd) for cmd in commands]
+        for task in futures:
+            task.result()
+    return [cmd[-1] for cmd in commands]
 
 
 def verify(work, names):
@@ -91,7 +106,10 @@ def replay(options, work):
     need(sha(source) == GOLD['source'][source.name], 'the capture source changed, revalidate on GB10')
     if fixture:
         run(work, sys.executable, '-IB', HERE / 'production.py', fixture.resolve(), work)
-    app = build(options, work, source)
+    builds = [prepare(options, work, source)]
+    if not fixture:
+        builds.append(prepare(options, work, source, swap=True))
+    app, *controls = compile_all(work, *builds)
     run(work, app)
     names = [name + ext for name in (['production'] if fixture else ['scalar', 'matrix', 'memory'])
              for ext in ('.in', '.out')]
@@ -101,8 +119,7 @@ def replay(options, work):
         for op in APPROX:
             run(work, app, op)
         need(not verify(work, APPROX), 'GB10 approximate instruction mismatch')
-        swapped = build(options, work, source, swap=True)
-        run(work, swapped)
+        run(work, controls[0])
         need(verify(work, names) == ['scalar.out'], 'expected only scalar.out to change after the operand swap')
         print('detected swapped FP16 operands')
 
@@ -110,15 +127,14 @@ def replay(options, work):
 def tiny(options, work):
     source = HERE / 'tiny.cu'
     need(sha(source) == GOLD['source'][source.name], 'the underflow capture source changed')
-    app = build(options, work, source)
+    app, = compile_all(work, prepare(options, work, source))
     run(work, app)
     need(not verify(work, ['tiny.in', 'tiny.out']), 'GB10 underflow mismatch')
 
 
 def controls(options, work):
     source = HERE / 'controls.cu'
-    plain = build(options, work, source, legacy=True)
-    app = build(options, work, source)
+    plain, app = compile_all(work, prepare(options, work, source, legacy=True), prepare(options, work, source))
     for mode in ('plain', 'volatile', 'gnu'):
         for program in (plain, app):
             rejects(work, [program, mode], 'unimplemented.' + mode, -signal.SIGABRT)
@@ -131,6 +147,7 @@ def controls(options, work):
         'policy': 'expected fraction 1.0', 'suffix': 'cvt.rn.f16x2.f32.extra', 'width': 'unsupported copy size',
         'wait': 'cp.async.wait_group', 'nc': 'an __ldg of what is no weight', 'align': 'misaligned address',
         'null': 'null or misaligned', 'hint': 'unsupported cache policy', 'count': 'source size exceeds',
+        'shared-load': 'ld.global: shared address', 'shared-source': 'cp.async: shared source',
         'dst': 'outside the launch', 'src': 'null source', 'misaligned': 'source is not aligned',
     }
     for mode, message in bad.items():

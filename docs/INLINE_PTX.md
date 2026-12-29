@@ -56,7 +56,8 @@ interface, unsupported constraint or missing marker is a translation error. The 
 expression types, register widths and immediate bounds. `--report` lists static occurrences,
 including inline helpers that might never execute. Only marked asm is in scope. This pass does
 not translate host launch syntax, implement CUDA scheduling, parse external PTX modules, or
-make arbitrary host pointers safe.
+make arbitrary host pointers safe. It rejects a global load or nonempty copy source
+inside the current registered shared allocation.
 
 ## Hardware evidence by instruction
 
@@ -132,7 +133,6 @@ observations for the specified forms, not an assertion about other tensor shapes
 ## Reproducing the evidence
 
 `inline_ptx_underflow` compares the additional input and output digests for this holdout.
-
 
 `inline_ptx_gb10` compares three input and six output SHA-256 digests in
 [gb10.json](../tests/inline_ptx/gb10.json). It then swaps the inputs of the FP16 pack in the

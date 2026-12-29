@@ -139,11 +139,18 @@ inline void grid_dependency() {
 template <class T, unsigned N>
 struct Vector { T v[N]; };
 
+// Check complete ranges without forming out-of-bounds pointers.
+inline bool touches(uint64_t addr, unsigned bytes, const void* p, size_t count) {
+  const uint64_t base = reinterpret_cast<uintptr_t>(p);
+  return base && count && (addr < base ? base - addr < bytes : addr - base < count);
+}
+
 template <class T, unsigned N, bool Weights>
 inline Vector<T, N> load(uint64_t addr) {
   running_lane();
   constexpr unsigned bytes = sizeof(T) * N;
   if (!addr || addr % bytes != 0) stop("ld.global: null or misaligned address");
+  if (touches(addr, bytes, B.sm, B.sm_cap)) stop("ld.global: shared address");
   const void* p = reinterpret_cast<const void*>(addr);
   if constexpr (Weights) check_weight(p, bytes);
   Vector<T, N> result;
@@ -181,6 +188,7 @@ inline void copy(uint32_t dst, uint64_t src, uint32_t count = N) {
   running_lane();
   if (count > N) stop("cp.async: source size exceeds copy size");
   if (count && !src) stop("cp.async: null source");
+  if (count && touches(src, count, B.sm, B.sm_cap)) stop("cp.async: shared source");
   alignas(16) static constexpr uint8_t zeros[16] = {};
   uint8_t* to = shared(dst, N);
   copy_async(to, count ? reinterpret_cast<const void*>(src) : zeros, N);
