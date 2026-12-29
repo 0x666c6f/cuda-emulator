@@ -48,7 +48,7 @@ The complete comparison covers 764,411,904 bytes including the input
 echoes. It is not that many independent trials.
 
 [CTest](../tests/ptx_mbarrier/check.py) pins each generated source
-and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 19
+and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 22
 translation failures in both modes, the six positive cases for visible
 states and other scopes, and 18 execution failures in child
 processes. Reversing the predicate arms changes 65,536 rows. Reading
@@ -71,7 +71,7 @@ not read a live barrier word as an ordinary integer.
 The private path allows a sink `_` or a fresh `.reg .b64` inside one
 asm template. Ordinary reads, output bindings and overwrites of this
 token are rejected. Only the matching object may consume it in a wait.
-Any further barrier mutation in the template conservatively retires
+Any explicit barrier update in the template conservatively retires
 the token, even if a different object was intended. A pending-count
 query requires `.noComplete`. Parity waits accept only 0 and 1.
 A time hint is advisory. No elapsed time, unsuccessful poll count or
@@ -87,9 +87,34 @@ extended addresses, cluster operations and transactions. Keep external
 states opaque too. The representation measured by the bulk fixture
 cannot predict arbitrary low register bits in other compiled kernels.
 Do not rely on them. A local state of the private subset cannot be
-exported, queried after a transaction changes the barrier, or reused
-through an external state operation. The tests exercise both paths in
-one translator, including instructions they spell identically.
+exported or reused through an external state operation. Explicit
+transaction count updates retire it conservatively. A data transfer
+with implicit byte completion preserves the saved state. A later
+wait still checks the original barrier address.
+
+[The transfer fixture](../tests/ptx_mbarrier/transfer.cu) tests a local
+arrival state in the same statement as a bulk copy, an asynchronous store
+or an asynchronous integer reduction. The issuing thread initially owes
+one more arrival, so its wait must fail independently of the order in
+which the bytes complete. The preceding pending count must still be
+readable. After the last arrival and a successful wait, check all four
+data words, including any untouched guards. Each of the three operations
+has 65,536 inputs. Both hardware builds give the same 5,767,168 bytes
+including the shared input. CTest requires these digests and detects a
+deliberately reversed wait observation.
+
+One build uses offset and wide shared barrier addresses. The second uses
+only 32-bit barrier addresses in registers. Generate the second source
+with the three address substitutions in `transfers` in
+[check.py](../tests/ptx_mbarrier/check.py). Compile each with CUDA 13.5.79
+and run them in separate directories on GB10. Both request an explicit
+single-block cluster. They make no cross-block claim.
+
+```sh
+nvcc -std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a -lineinfo transfer.cu -o transfer
+./transfer
+sha256sum transfer.cu transfer.in transfer.out
+```
 
 [The combined replay](../tests/ptx_mbarrier/interleave.cu) has 1,048,576
 rows with two phases each. It covers every positive transaction byte

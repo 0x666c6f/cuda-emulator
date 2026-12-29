@@ -1072,11 +1072,12 @@ class Program:
 
     def instruction(self, args):
         op = self.op
-        # Expire local states before a possible barrier mutation, including
-        # one by the transaction path. An expired register stays unreadable.
+        # An explicit barrier update retires local states. An async data
+        # operation with implicit byte completion does not overwrite the
+        # saved pre-arrival count or the phase named by a local state.
         if self.tokens and (op.startswith(('mbarrier.init.', 'mbarrier.inval.', 'mbarrier.arrive',
                                            'mbarrier.expect_tx.', 'mbarrier.complete_tx.'))
-                            or op in MB_COPY or COMPLETE in op):
+                            or op in MB_COPY):
             self.tokens.clear()
         if op in SCALAR:
             kinds, fn = SCALAR[op]

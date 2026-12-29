@@ -84,7 +84,11 @@ def syntax():
     partial = 'mbarrier.arrive_drop.noComplete.shared.b64 s, [%1], 1;'
     wait = 'mbarrier.test_wait.shared.b64 p, [%1], s;'
     query = 'mbarrier.pending_count.b64 %0, s;'
+    copy = 'cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [%1], [%2], 16, [%1];'
     rows = [
+        (partial + copy + 'mbarrier.inval.shared.b64 [%1];' + wait, 'mbarrier.test_wait.shared.b64', 'r'),
+        (partial + copy + 'mbarrier.arrive.shared.b64 _, [%1];' + query, 'mbarrier.pending_count.b64', 'r'),
+        (partial + copy + 'prefetch.global.L2 [s];', 'prefetch.global.L2', 'r'),
         ('mbarrier.arrive.noComplete.shared.b64 %0, [%1], 1;', 'mbarrier.arrive.noComplete.shared.b64', 'l'),
         ('mbarrier.arrive.shared.b64 %0, [%1];', 'mbarrier.arrive.shared.b64', 'r'),
         ('mbarrier.pending_count.b64 %0, %1;', 'mbarrier.pending_count.b64', 'r'),
@@ -198,6 +202,36 @@ def interleaved(work):
     print('both transaction phases matched the GB10 and the inverted observation was detected')
 
 
+def transfers(work):
+    # The two original kernels differ only in the spelling of addresses.
+    # In both, read the private state after starting each of three transfers.
+    source = (HERE / 'transfer.cu').read_text()
+    register = source.replace('const U base = at(smem + slot), bar =', 'const U bar =')
+    register = register.replace('+8]', ']').replace('"r"(base)', '"r"(bar)').replace('"l"(L(bar))', '"r"(bar)')
+    old = 'selp.b32 %1, 13, 5, p'
+    need(source.count(old) == 1, old)
+    wrong = source.replace(old, 'selp.b32 %1, 5, 13, p')
+    references = {
+        'transfer.cu': '08443db84ddcddc109ce42dd4ea365cea928a08759546f7ebd7ff34fb5b15bf7',
+        'register.cu': '68d086c4bec33b14006560b2de0151c718f3ea50790dd5616e54ee0efa63e60f',
+        'transfer.in': 'a9f90585c2beecbc6049f70a357b25b61d83273bd5309be2b5f505eccff01f15',
+        'transfer.out': 'c41686ad23bf29de629285b4e66b104c9b5ad794db8b68f997b1571da95feb73'
+    }
+    for file, text in [('transfer.cu', source), ('register.cu', register), ('wrong.cu', wrong)]:
+        path = work / file
+        path.write_text(text)
+        mutation = file == 'wrong.cu'
+        if not mutation:
+            need(digest(path) == references[file], file)
+        program, _ = build(path, work)
+        status = subprocess.run([program], cwd=work, timeout=180)
+        need(status.returncode == (9 if mutation else 0), status)
+        for name in ('transfer.in', 'transfer.out'):
+            changed = digest(work / name) != references[name]
+            need(changed == (mutation and name == 'transfer.out'), (file, name))
+    print('both address forms matched the GB10 after copy, store and reduction. Reversed predicate detected.')
+
+
 def mutations(work):
     # Both mutations stay well-defined. One reverses the observation,
     # one takes the transferred data from a different completed lane.
@@ -223,4 +257,5 @@ if __name__ == '__main__':
         runtime(Path(d))
         positive(Path(d))
         interleaved(Path(d))
+        transfers(Path(d))
         mutations(Path(d))
