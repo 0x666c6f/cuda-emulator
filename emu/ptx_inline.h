@@ -811,6 +811,85 @@ inline Register128 update128(const char* opcode, uint64_t addr, Register128 valu
 #endif
 }
 
+// Scalar and packed atom.add operations are linearized per component. The
+// scheduler may coalesce them, but no wider compare/exchange is promised.
+enum class AddKind { f16, bf16, f32 };
+
+template <AddKind Kind>
+struct ShortRegister {
+  using Bits = uint16_t;
+  using Value = uint16_t;
+  static constexpr int M = Kind == AddKind::f16 ? 10 : 7, E = 15 - M;
+  static constexpr Bits kNan = 0x7fff;
+};
+
+template <AddKind Kind>
+inline auto atomic_sum(uint32_t a, uint32_t b, bool flush) {
+  if constexpr (Kind == AddKind::f32) {
+    auto ftz = [flush](uint32_t x) {
+      return flush && !(x & 0x7f800000u) ? x & 0x80000000u : x;
+    };
+    float x = bits<float>(ftz(a)), y = bits<float>(ftz(b));
+    return ftz(bits<uint32_t>(rounding::add<rounding::F32, rounding::rn>(x, y)));
+  } else {
+    return rounding::add<ShortRegister<Kind>, rounding::rn>(uint16_t(a), uint16_t(b));
+  }
+}
+
+template <AtomicSpace Space, unsigned Scope, AddKind Kind, bool NoFtz, unsigned N, class Reg>
+static inline Vector<Reg, N> add_components(const char* opcode, uint64_t addr, Vector<Reg, N> input) {
+  using T = std::conditional_t<Kind == AddKind::f32, uint32_t, uint16_t>;
+  constexpr unsigned bytes = sizeof(Reg) * N;
+  static_assert(Kind == AddKind::f32 || NoFtz);
+  static_assert(Scope <= 2 && sizeof(Reg) >= sizeof(T) && bytes <= 16);
+  auto reject = [opcode](const char* reason) {
+    char text[144];
+    snprintf(text, sizeof(text), "%s: %s", opcode, reason);
+    stop(text);
+  };
+#if defined(CUDA_EMU_ATOMICS) && !defined(CUDA_EMU_SHARED_RACES)
+  if (!B.cur || B.cur->state != RUN) reject("outside a running lane");
+  if constexpr (Space == AtomicSpace::shared) {
+    addr = uintptr_t(shared(uint32_t(addr), bytes, opcode));
+  }
+  if (!addr || addr % bytes || bytes - 1 > UINT64_MAX - addr) reject("unaligned or invalid address");
+  if (!Region::can_access(addr, bytes, true)) reject("address binding");
+  if (touches(addr, bytes, B.weights, B.weight_bytes)) reject("read-only weights");
+  const bool in_block = touches(addr, bytes, B.sm, B.sm_cap);
+  if (in_local(reinterpret_cast<const void*>(addr))) reject("local memory");
+#ifdef CUDA_EMU_CLUSTER_H
+  if (!in_block && cluster_shared(reinterpret_cast<const void*>(addr), false))
+    reject("outside this block's registered shared window");
+#endif
+  if (in_block) {
+    if (Space == AtomicSpace::global || N > 1) reject("needs global memory");
+    if (B.sm_size < bytes || addr - uintptr_t(B.sm) > B.sm_size - bytes)
+      reject("outside the launch shared region");
+  }
+  // Resolve the complete range before the first update. In particular a
+  // vector cannot have a writable first element and a read-only last one.
+  constexpr auto scope = Scope == 0 ? atomics::BLOCK : Scope == 1 ? atomics::DEVICE : atomics::SYSTEM;
+  Vector<Reg, N> result;
+  for (unsigned i = 0; i < bytes; i += sizeof(T)) {
+    T arg;
+    memcpy(&arg, reinterpret_cast<const uint8_t*>(input.v) + i, sizeof(T));
+    auto next = [=](T old) { return atomic_sum<Kind>(old, arg, !in_block && !NoFtz); };
+    const T old = atomics::update<scope>(opcode, reinterpret_cast<T*>(addr + i), next);
+    memcpy(reinterpret_cast<uint8_t*>(result.v) + i, &old, sizeof(T));
+  }
+  return result;
+#else
+  (void)addr;
+  (void)input;
+#ifdef CUDA_EMU_SHARED_RACES
+  reject("floating atomics unavailable with race instrumentation");
+#else
+  reject("requires CUDA_EMU_ATOMICS");
+#endif
+  __builtin_unreachable();
+#endif
+}
+
 template <unsigned N>
 inline Vector<uint32_t, N> matrix_load(uint32_t addr) {
   static_assert(N == 2 || N == 4);
@@ -825,8 +904,28 @@ inline Vector<uint32_t, N> matrix_load(uint32_t addr) {
   return result;
 }
 
-template <unsigned N>
-inline void copy(uint32_t dst, uint64_t src, uint32_t count = N) {
+// A direct (uint32_t)__cvta_generic_to_shared(ptr) in C++ carries
+// its full host address. Decoding the low word alone would lose the
+// distinction from a device address, including after a 4 GiB wrap.
+struct SharedInput {
+  uint32_t word;
+  uint64_t host;
+};
+
+inline uint8_t* copy_dst(uint32_t addr, uint32_t n) { return shared(addr, n); }
+inline uint64_t direct_offset(SharedInput addr, uint64_t base, uint64_t size, uint32_t n) {
+  const uint64_t offset = addr.host - base;
+  if (!base || uint32_t(addr.host) != addr.word || n > size || offset > size - n)
+    stop("cp.async: direct destination outside the launch's shared memory");
+  return offset;
+}
+inline uint8_t* copy_dst(SharedInput addr, uint32_t n) {
+  const auto offset = direct_offset(addr, uintptr_t(B.sm), B.sm_size, n);
+  return B.sm + offset;
+}
+
+template <unsigned N, class Dst>
+inline void copy(Dst dst, uint64_t src, uint32_t count = N) {
   static_assert(N == 4 || N == 8 || N == 16);
   running_lane();
   if (count > N) stop("cp.async: source size exceeds copy size");
@@ -834,7 +933,7 @@ inline void copy(uint32_t dst, uint64_t src, uint32_t count = N) {
   if (!Region::can_access(src, count, false)) stop("cp.async: address binding");
   if (count && touches(src, count, B.sm, B.sm_cap)) stop("cp.async: shared source");
   // The ignore-source form carries no address to validate or dereference.
-  copy_async_filled(shared(dst, N), count ? reinterpret_cast<const void*>(src) : nullptr, N, count);
+  copy_async_filled(copy_dst(dst, N), count ? reinterpret_cast<const void*>(src) : nullptr, N, count);
 }
 
 // These helpers use the existing masked scheduler rendezvous. No operand

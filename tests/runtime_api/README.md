@@ -81,3 +81,40 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   comparing all 7 Runtime and 7 Driver Graphics APIs (pre-init `3`, `count <= 0` -> `1`, zeroed-pointer vs
   preserved-array output rules, stream capture non-invalidation, host callback `800`, `cuGetProcAddress_v2`)
   and `CUlogicalEndpoint*` struct layout bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_cxx_wrappers_check` / `runtime_cxx_wrappers_check_races` (`check_cxx_wrappers.cpp`):
+  Exercises all 16 newly added Lane 6 C++ typed/convenience overloads in `cuda_runtime.h` (including
+  `cudaMemcpyAsync(..., cudaMemcpyAttributes*, stream)` and typed `cudaUserObjectCreate<T>`) plus
+  CUDA 13.5 Driver `cuLaunchHostFunc_v2` (`CU_HOST_TASK_BLOCKING`/`SPINWAIT`, pre-init `3`, invalid
+  `syncMode` `1`, callback guard `800`, stream capture + graph replay, `cuGetProcAddress_v2` at `13050`),
+  with and without `cuda_emulator::races`.
+- `runtime_driver_gb10_parity_cxx_wrappers` (`gb10_parity_cxx_wrappers.cu`, `gb10_golden_cxx_wrappers.json`,
+  `check_parity_cxx_wrappers.py`): Unchanged CUDA host + kernel program comparing kernel output fed via
+  typed `cudaMallocHost`, `cudaHostGetDevicePointer<T>`, `cudaMallocAsync`, 6/8-arg `cudaMemcpyBatchAsync<T,U>`,
+  6/8-arg `cudaMemPrefetchBatchAsync<T>`/`cudaMemDiscardAndPrefetchBatchAsync<T>`, `cudaStreamAttachMemAsync<T>`,
+  2-arg `cudaEventCreate`, `cudaUserObjectCreate<T>` destructors, 5-arg `cudaGraphInstantiate`, 4-arg
+  `cudaGraphExecUpdate`, and `cuLaunchHostFunc`/`cudaLaunchHostFunc_v2` callback rules bit-for-bit against
+  NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_library_module_check` / `runtime_library_module_check_races` (`check_library_module.cpp`):
+  Exercises all 11 Runtime Library/Kernel APIs (+ 4 C++ templates) and all 30 Driver Module/Library/Kernel
+  APIs (real PTX text parser for `.entry` parameter ABI offsets/sizes and `.global` device backing,
+  `cuKernelGetParamCount`, `cuModuleGetLoadingMode`, unload invalidation, and `cuGetProcAddress_v2`
+  lookup of all 30 Driver symbols) with and without `cuda_emulator::races`.
+- `runtime_driver_gb10_parity_library_module` (`gb10_parity_library_module.cu`, `gb10_golden_library_module.json`,
+  `check_parity_library_module.py`): Unchanged CUDA host + kernel program comparing real PTX module/library
+  loading (memory and file), SHA-256 readback of device globals and constants, kernel enumeration and
+  names, parameter offsets and sizes, kernel attributes (`MAX_DYNAMIC_SHARED_SIZE_BYTES`), `cudaGetKernel`,
+  callbacks, and unload behavior against NVIDIA GB10 (`sm_121a`). The fixture covers natural and explicit
+  alignment of byte arrays, exact floating-point hex literals (signed zero, subnormal, infinity, NaN
+  sign and payload), and decimal binary64-to-binary32 rounding. Eight negative controls catch corrupted
+  values and offsets. Initializer expressions requiring symbol relocation fail closed in the CPU loader.
+- `runtime_func_link_occ_check` / `runtime_func_link_occ_check_races` (`check_func_link_occ.cpp`):
+  Exercises all 5 Driver `cuLink*` JIT Linker APIs, all 12 Driver `cuFunc*` metadata APIs, all 7 Driver
+  `cuOccupancy*` GB10 `sm_121a` occupancy APIs, all 7 Driver `cuGraph*KernelNode*` and 5 Runtime
+  `cudaGraph*KernelNode*` APIs, and `cuGetProcAddress_v2` lookup of all 31 Driver symbols (+ `_v2` aliases),
+  with and without `cuda_emulator::races`.
+- `runtime_driver_gb10_parity_func_link_occ` (`gb10_parity_func_link_occ.cu`, `gb10_golden_func_link_occ.json`,
+  `check_parity_func_link_occ.py`): Unchanged CUDA host + kernel program comparing multi-unit PTX JIT
+  linking + `.global` SHA-256 digest, `cuFunc*` metadata/ABI params/attributes, GB10 `sm_121a` occupancy
+  (`128->12`, `256->6`, `1024->1`, `2048->0`, `MaxPotentialBlockSize` `96/768` & `288/256`, `65536` dynamic
+  shared memory, portable cluster size `8`), and graph kernel node parameters and Driver attributes on
+  Driver and Runtime nodes bit-for-bit against NVIDIA GB10 (`sm_121a`) with six negative controls.

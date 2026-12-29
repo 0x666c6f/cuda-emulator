@@ -207,6 +207,9 @@ void block_barrier(const void* barrier); // of __syncthreads(): the same, but fo
  * The lanes of a warp must still be at the same one, and a block vote meets only itself. */
 void one_block_barrier(bool on);
 void warp_barrier(const void* site, uint32_t mask);
+/* The 16 barriers of a block, by number and not by place in the source: for all warps that have not ended, or for as many as `threads` are. Barrier 0 is that of __syncthreads(). Outside API 1. */
+void named_barrier(uint32_t id);
+void named_barrier_count(uint32_t id, uint32_t threads);
 
 /* The running lane waits for what another lane, block or copy does, and looks again when others had a turn. A launch stops when all that its lanes do is look. Outside API 1. */
 void look_again();
@@ -233,6 +236,14 @@ inline void check_shared(const void* p, size_t n, size_t align, const char* what
 /* In which memory an address is: that of the block, that of the running lane, whose variables are on its stack, or else global memory. */
 inline bool in_shared(const void* p) { return uintptr_t(p) - uintptr_t(B.sm) < B.sm_cap; }
 bool in_local(const void* p);
+/* Also a `__shared__` variable with a size of its own, which is not in the region of the launch. */
+bool in_block(const void* p);
+/* From the number that __cvta_generic_to_… gave back to the pointer. It can also be the low 32 bits of it. A number of another block, unless it is one of the cluster, or of another
+ * lane stops, as does one of another memory. */
+void* from_shared(uint64_t number);
+void* from_local(uint64_t number);
+void* from_global(uint64_t number);
+uint64_t to_local(const void* p);
 
 /* Opt-in checks for warp-private, word-written scratch. Instrument every access to the region.
  * A byte or halfword load consumes the word containing it. These calls never yield. */

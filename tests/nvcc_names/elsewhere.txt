@@ -1,3 +1,15 @@
+sm_20_intrinsics.h | bool | syncthreads_and | bool | macro
+sm_20_intrinsics.h | bool | syncthreads_or | bool | macro
+sm_20_intrinsics.h | int | syncthreads_count | bool | macro
+sm_20_intrinsics.h | size_t | __cvta_generic_to_global | const void * | function
+sm_20_intrinsics.h | size_t | __cvta_generic_to_local | const void * | function
+sm_20_intrinsics.h | unsigned int | __isConstant | const void * | function
+sm_20_intrinsics.h | unsigned int | __isGlobal | const void * | function
+sm_20_intrinsics.h | unsigned int | __isLocal | const void * | function
+sm_20_intrinsics.h | unsigned int | __isShared | const void * | function
+sm_20_intrinsics.h | void * | __cvta_global_to_generic | size_t | function
+sm_20_intrinsics.h | void * | __cvta_local_to_generic | size_t | function
+sm_20_intrinsics.h | void * | __cvta_shared_to_generic | size_t | function
 cuda_bf16.h | __nv_bfloat16 | __ldca | const __nv_bfloat16 *const | function
 cuda_bf16.h | __nv_bfloat16 | __ldcg | const __nv_bfloat16 *const | function
 cuda_bf16.h | __nv_bfloat16 | __ldcs | const __nv_bfloat16 *const | function
@@ -308,3 +320,5 @@ sm_32_intrinsics.h | void | __stwt | unsigned long long *, unsigned long long | 
 sm_32_intrinsics.h | void | __stwt | unsigned short *, unsigned short | function
 sm_32_intrinsics.h | void | __stwt | ushort2 *, ushort2 | function
 sm_32_intrinsics.h | void | __stwt | ushort4 *, ushort4 | function
+sm_30_intrinsics.h | void | __barrier_sync | unsigned | function
+sm_30_intrinsics.h | void | __barrier_sync_count | unsigned, unsigned | function

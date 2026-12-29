@@ -55,7 +55,8 @@ seeded = run(wrong)
 require(seeded != golden and seeded == golden.replace(original, wrong_text, 1),
         "wrong device string escaped byte comparison")
 require(run(wrong, "--host") == host, "negative control affected the host")
-resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+# One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
 outside = subprocess.run([legacy, "--unmeasured"], capture_output=True, timeout=15)
 require(outside.returncode == -signal.SIGABRT and
         b"device error text outside the captured GB10 inputs" in outside.stderr,

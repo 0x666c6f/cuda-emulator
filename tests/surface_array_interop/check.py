@@ -43,7 +43,8 @@ def load_capture(b64_path, sha_path, want_len, label):
 
 
 def main():
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     ap = argparse.ArgumentParser()
     ap.add_argument('build_dir', nargs='?', type=Path)
     ap.add_argument('--prefix', type=Path)

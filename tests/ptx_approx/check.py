@@ -105,7 +105,8 @@ def main():
     library = Path(lib).resolve()
     for name, digest in GOLD['source'].items():
         need(sha(HERE / name) == digest, 'refresh the hardware capture for ' + name)
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-approx-') as tmp:
         work = Path(tmp)
         with ThreadPoolExecutor(max_workers=2) as pool:

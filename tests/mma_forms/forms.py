@@ -26,6 +26,8 @@ def names():
         add(shape, t, a, b, t)
     for t, a, b in product(["f16", "f32"], F864, F864):
         add("m16n8k32", t, a, b, t, more=".kind::f8f6f4")
+    for t, a, b in product(["f16", "f32"], F864, F864):  # not in the syntax block, but ptxas has e4m3 and e5m2: the same instruction as without .kind
+        add("m16n8k16", t, a, b, t, more=".kind::f8f6f4", taken=a in F8 and b in F8)
     for shape, r in product(["m8n8k4", "m16n8k4", "m16n8k8", "m16n8k16"], ["", ".rn", ".rz", ".rm", ".rp"]):
         add(shape, "f64", "f64", "f64", "f64", end=r)
     for shapes, types in [(["m8n8k16", "m16n8k16", "m16n8k32"], ["u8", "s8"]), (["m8n8k32", "m16n8k32", "m16n8k64"], ["u4", "s4"])]:

@@ -7,6 +7,8 @@ SPACES = ["", ".shared", ".shared::cta"]
 
 
 def taken(op, shape, count, trans, t):
+    if count == 8:  # not in the ISA. ptxas 13.5 takes it with up to four registers, but writes the instruction of .x1
+        return False
     if op == "movmatrix":
         return (shape, trans, t) == ("m8n8", ".trans", "b16")
     if shape == "m8n8":
@@ -21,7 +23,7 @@ def taken(op, shape, count, trans, t):
 def names():
     out = []
     for op, types in [("ldmatrix", ["b16", "b8", "b8x16.b6x16_p32", "b8x16.b4x16_p64", "s8.s4", "u8.u4"]), ("stmatrix", ["b16", "b8"])]:
-        for shape, count, trans, space, t in product(["m8n8", "m16n16", "m8n16", "m16n8"], [1, 2, 4], ["", ".trans"], SPACES, types):
+        for shape, count, trans, space, t in product(["m8n8", "m16n16", "m8n16", "m16n8"], [1, 2, 4, 8], ["", ".trans"], SPACES, types):
             registers = count * (2 if shape == "m16n16" else 1)
             out.append((f"{op}.sync.aligned.{shape}.x{count}{trans}{space}.{t}", registers, taken(op, shape, count, trans, t)))
     for shape, trans, t in product(["m8n8", "m16n16", "m8n16", "m16n8"], ["", ".trans"], ["b16", "b8"]):

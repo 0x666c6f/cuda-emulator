@@ -107,6 +107,8 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `griddepcontrol.wait`, `griddepcontrol.launch_dependents` | Compiler barriers within a serial `run_grid` launch | Issued in M and production. No overlapping grids or detection of missing dependencies |
 | `ex2.approx.ftz.f32`, `rcp.approx.ftz.f32`, `rsqrt.approx.ftz.f32` | `approx_unit::ex2`, `rcp`, `rsqrt` on raw register bits | Three independent captures with 1,048,576 words each from the first S column. |
 
+All other matrix products, `ldmatrix`, `stmatrix` and `movmatrix` of an `sm_121a` are taken too: see [their replay and limits](../tests/ptx_tensor/README.md).
+
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,
 and checks the entire range of `.nc` loads against `emu::weights`. Shared rows and copies must lie
 inside the registered dynamic shared region. A partial copy cannot read past the declared source
@@ -144,6 +146,8 @@ observations for the specified forms, not an assertion about other tensor shapes
 
 See [masked warp instructions](PTX_WARP.md) for shuffles, votes, comparisons, reductions and lane registers.
 
+See [floating atomic additions](PTX_ATOMIC_ADD.md) for per-component updates and exhaustive short-format tests.
+
 See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address forms.
 
 ## Reproducing the evidence
@@ -175,6 +179,7 @@ on an Arm host exposed 126 signaling BF16 NaNs per scale for which the C++ `fmax
 path preserved a quieted NaN instead of returning the device's positive zero. That helper
 is outside the four-kernel parity result.
 The same option enables [five more kernel definitions and a device helper sweep](PTX_KERNELS.md).
+It also enables [the intact router translation unit and all four global kernels](PTX_UNITS.md).
 These tests combine `device_math.h` with the inline pass and reproduce the GB10 results for
 all 1,260 previously divergent `clamp_tanh` outputs. They compare 11,758,244 output words
 including inactive values and guards and detect two injected instruction errors.

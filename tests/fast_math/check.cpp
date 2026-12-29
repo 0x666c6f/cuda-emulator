@@ -3,6 +3,7 @@
 // fast_math every FUNCTION PART    the 2^28 answers of a function for the inputs from PART * 2^28 on
 // fast_math host                   as sample, with the C library's functions in their place: check.py has to refuse it
 // fast_math other                  as sample, for ACCURATE_13_5: the names of the header, which are 13.0's
+// fast_math at FUNCTION WORD...    the answer for each word, and for ACCURATE_13_5 behind it that of the header's name
 // With device.cu (see README.md) the answers are the GPU's.
 #include <math.h>
 #include <cmath>
@@ -75,11 +76,13 @@ static float host(int f, float x, float y) {
 }
 #include "device_math.h"
 #elif defined(ACCURATE_13_5)
-static float host(int, float x, float) { return expm1f(x); }
+static float host(int f, float x, float) { return f ? erff(x) : expm1f(x); }
 #include "device_math.h"
-static float other(int, float x) { return expm1f(x); }
+static float other(int f, float x) { return f ? erff(x) : expm1f(x); }
 #undef expm1f
+#undef erff
 #define expm1f emu::device_math::Functions::expm1<13050>
+#define erff emu::device_math::Functions::erf<13050>
 #elif defined(BESSEL)
 static float host(int f, float x, float) {
   if (f > 3 && !(x >= 0)) return __builtin_nanf("");  // the C++ library's are for these
@@ -154,7 +157,8 @@ static_assert(std::is_same<decltype(j0(1.0f)), float>::value && std::is_same<dec
 static_assert(std::is_same<decltype(j0(1.0)), double>::value && std::is_same<decltype(y1(1.0)), double>::value, "j0(double)");
 struct Box { float x0, y0, x1, y1; };
 #elif defined(ACCURATE_13_5)
-float (*const kType)(float) = expm1f;
+float (*const kTypes[])(float) = {expm1f, erff};
+static_assert(std::is_same<decltype(emu::device_math::Device<true>::erf<13050>(1.0f)), float>::value && std::is_same<decltype(erf(1.0f)), float>::value && std::is_same<decltype(erf(1.0)), double>::value, "the names behind the macro");
 static_assert(std::is_same<decltype(emu::device_math::Device<true>::expm1<13050>(1.0f)), float>::value && std::is_same<decltype(expm1(1.0f)), float>::value && std::is_same<decltype(expm1(1.0)), double>::value, "the names behind the macro");
 #elif defined(ACCURATE)
 #define X(name, e) name,
@@ -178,6 +182,21 @@ int main(int argc, char** argv) {
     for (uint32_t i = 0; i < 16; ++i) {
       answers(out.data(), uint32_t(part) << 28 | i << 24, 1u << 24, f, true);
       if (fwrite(out.data(), 4, out.size(), stdout) != out.size()) return 1;
+    }
+    return 0;
+  }
+  if (argc > 3 && !strcmp(argv[1], "at")) {
+    const int f = atoi(argv[2]);
+    if (f < 0 || f >= kFunctions) return 2;
+    for (int i = 3; i < argc; ++i) {
+      const uint32_t x = uint32_t(strtoul(argv[i], nullptr, 16));
+      uint32_t out[256];
+      answers(out, x, 256, f, true);
+#if defined(ACCURATE_13_5) && !defined(WITH_DEVICE)
+      printf("%08X %08X\n", out[0], emu::bits<uint32_t>(other(f, emu::bits<float>(x))));
+#else
+      printf("%08X\n", out[0]);
+#endif
     }
     return 0;
   }
