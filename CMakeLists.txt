@@ -2100,6 +2100,14 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_mem_ext_multicast_sym.txt")
   set_tests_properties(runtime_driver_gb10_parity_mem_ext_multicast_sym PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_gb10_parity_ptsz_jit tests/runtime_api/gb10_parity_ptsz_jit.cpp)
+  target_link_libraries(runtime_gb10_parity_ptsz_jit PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_ptsz_jit COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_ptsz_jit.py"
+    "$<TARGET_FILE:runtime_gb10_parity_ptsz_jit>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_ptsz_jit.txt")
+  set_tests_properties(runtime_driver_gb10_parity_ptsz_jit PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_test(NAME dmul_job845_installed COMMAND bash

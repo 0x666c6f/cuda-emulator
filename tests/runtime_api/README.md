@@ -152,3 +152,4 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   with offset/OOB/FNV-1a hash, Driver & Runtime external memory and external semaphore lifecycle/errors,
   `cuMulticastBindMem` GB10 `801` fail-closed behavior, `cuTensorMapEncodeIm2colWide` swizzle validation, and
   `cudaLogsDumpToMemory`) bit-for-bit against GB10 `sm_121a` with five planted negative controls.
+- `gb10_parity_ptsz_jit.cpp` + `gb10_golden_ptsz_jit.txt` + `check_parity_ptsz_jit.py`: GB10 parity fixture for Driver `_ptsz` entry points and `cuModuleLoadDataEx` JIT options (`gpuq` gate 679).
