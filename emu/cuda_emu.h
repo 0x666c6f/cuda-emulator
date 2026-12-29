@@ -104,7 +104,11 @@ static inline std::enable_if_t<emu::loadable<std::remove_cv_t<T>>::value, T> __l
     return *p;
   }
 }
-static inline uint64_t __cvta_generic_to_shared(const void* p) { return (uint64_t)(uintptr_t)p; }
+namespace emu {
+bool device_shared();
+uint64_t to_shared(const void* p);
+}  // namespace emu
+static inline uint64_t __cvta_generic_to_shared(const void* p) { if (emu::device_shared()) return emu::to_shared(p); return (uint64_t)(uintptr_t)p; }
 static inline uint32_t __byte_perm(uint32_t x, uint32_t y, uint32_t s) {
   const uint64_t v = ((uint64_t)y << 32) | x;
   uint32_t r = 0;
@@ -248,6 +252,17 @@ void* from_shared(uint64_t number);
 void* from_local(uint64_t number);
 void* from_global(uint64_t number);
 uint64_t to_local(const void* p);
+uint64_t to_global(const void* p);  // with device_shared_addresses() an address in another memory stops here already
+/* Opt-in, outside API 1, for the later launches of this host thread: the number of a place in shared memory is that of a GB10 and not the host's address. It is rank * 2^24 + 1024 + the
+ * place, the same in every block, and only such a number leads back. The launch memory begins `variables` bytes behind the 1024: what the kernel's `__shared__` variables take, with
+ * the padding, which only its compiler knows. A kernel without any needs nothing else. */
+void device_shared_addresses(bool on, uint32_t variables = 0);
+/* A `__shared__` variable of the running kernel, for device_shared_addresses(): each lane says it at the start, for one after the other as they stand in the source. The number of a variable that was
+ * not said stops, and so does that of the place right behind one. Without the switch this does nothing. */
+void shared_variable(const void* variable, size_t bytes, size_t align);
+/* Whether the switch is on, and where the launch memory begins in the window of a block: 1024 without it. */
+bool device_shared();
+uint32_t shared_start();
 
 /* Opt-in checks for warp-private, word-written scratch. Instrument every access to the region.
  * A byte or halfword load consumes the word containing it. These calls never yield. */

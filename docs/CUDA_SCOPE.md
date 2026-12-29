@@ -380,7 +380,11 @@ On a GB10 all nine and `__ldg` gave the bytes of a plain copy for each of CUDA's
 
 With `CUDA_EMU_ENABLE_ADDRESS_SPACES` or `nvcc.h`, the number that `__cvta_generic_to_shared`, `_local` or `_global` gives leads back to the pointer.
 
-- **Distances are those of a device,** and so is the way back, in 32 bits too for shared and local memory. The number itself is the address on the host: not small, and not the same in all blocks. Do not compare it between blocks.
+- **Distances are those of a device,** and so is the way back, in 32 bits too for shared and local memory. The number itself is the address on the host: not small, and not the same in all blocks. Do not compare it between blocks,
+  or ask for the numbers of a device.
+- **`emu::device_shared_addresses(true)`** before a launch gives the numbers of a GB10 for shared memory: rank * 2^24 + 1024 + the place, the same in every block. Inline PTX, bulk copies and multicasts take them. A number that is the host's address then stops.
+  If the kernel has `__shared__` variables of its own, say how many bytes they take up to the launch memory, `emu::device_shared_addresses(true, 80)`, as only the device's compiler knows it. To take the number of such a variable, the kernel
+  also has to name each in the order of the source, `emu::shared_variable(v, sizeof(v), __alignof__(v))`; one that it did not name stops. See the [test](../tests/shared_base/README.md).
 - **In a cluster** the number of a place in another block leads back to that block, as on a GB10.
 - **Stops:** a number of another block outside the cluster, of another lane's local memory, or of another memory. On a device such a number would mean another place without a word.
 - **`__isShared` is also 1 for a `__shared__` array with a size of its own.** To the emulator any `thread_local` of the program is one.

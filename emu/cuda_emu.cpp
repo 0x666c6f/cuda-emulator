@@ -825,6 +825,22 @@ void* address(Spot s, uint32_t rank) {
  * Where such a variable is there is up to nvcc. Here those of library i start at (i + 1) MiB. */
 constexpr uint32_t kDynamic = 0x400, kLibrary = 1u << 20, kBlock = 1u << 24;
 namespace {
+/* For device_shared_addresses(): the variables that the kernel has said, which are the same for each block. */
+struct Said {
+  uint32_t window;
+  size_t offset, bytes;
+  uint32_t at;  // in the window of the block
+};
+struct Numbers {
+  bool on = false;
+  uint32_t variables = 0;
+};
+thread_local Numbers numbers;
+thread_local std::vector<Said> said;
+}  // namespace
+bool device_shared() { return numbers.on; }
+uint32_t shared_start() { return kDynamic + numbers.variables; }
+namespace {
 Meeting& meeting_at(uint64_t* word, Home& home) {
   if (!B.cur || B.cur->state != RUN) stop("an mbarrier instruction outside a running lane");
   if (uintptr_t(word) % 8u) stop("an mbarrier outside shared memory or not aligned");
@@ -872,7 +888,8 @@ uint8_t* window(uint32_t at, size_t bytes, bool own, const char* what) {
   uint8_t* found = nullptr;
   for (uint32_t r = own ? place.rank : 0; r < (own ? place.rank + 1 : place.size); ++r) {
     uint8_t* const base = r == place.rank ? B.sm : static_cast<uint8_t*>(address({r, 0, 0}, r));
-    for (const uint32_t first : {uint32_t(uintptr_t(base)), r * kBlock + kDynamic}) {
+    const uint32_t device = r * kBlock + shared_start();
+    for (const uint32_t first : {numbers.on ? device : uint32_t(uintptr_t(base)), device}) {
       const uint32_t offset = at - first;
       if (offset > B.sm_size || bytes > B.sm_size - offset) continue;
       if (found && found != base + offset) stop("a shared address of 32 bits that can stand for two places");
@@ -977,8 +994,51 @@ static uint8_t* completed(const void* base, size_t size, uint32_t low) {
   const uint32_t at = low - uint32_t(uintptr_t(base));
   return base && at <= size ? static_cast<uint8_t*>(const_cast<void*>(base)) + at : nullptr;
 }
+void device_shared_addresses(bool on, uint32_t variables) {
+  if (in_grid) stop("emu::device_shared_addresses inside a kernel");
+  if (variables > 101376u) stop("more __shared__ variables than the shared memory of a block");
+  numbers = {on, on ? variables : 0};
+}
+void shared_variable(const void* variable, size_t bytes, size_t align) {
+  if (!numbers.on) return;
+  if (!B.cur || B.cur->state != RUN) stop("emu::shared_variable outside a running lane");
+  const Spot s = spot(variable);
+  if (s.rank != place.rank || !s.window || !bytes || !align || align & (align - 1)) stop("emu::shared_variable of something that is no __shared__ variable of this block");
+  for (const Said& v : said)
+    if (v.window == s.window && v.offset == s.offset) {
+      if (v.bytes != bytes || v.at % align) stop("emu::shared_variable twice for a variable, with another size");
+      return;
+    }
+  const size_t at = ((said.empty() ? kDynamic : said.back().at + said.back().bytes) + align - 1) & ~(align - 1);
+  if (at + bytes > shared_start()) stop("emu::shared_variable: more variables than emu::device_shared_addresses was told");
+  said.push_back({s.window, s.offset, bytes, uint32_t(at)});
+}
+uint64_t to_shared(const void* p) {
+  if (!B.cur || B.cur->state != RUN) stop("__cvta_generic_to_shared outside a running lane");
+  if (p == B.sm + B.sm_size) return uint64_t(place.rank) * kBlock + shared_start() + B.sm_size;  // right behind the last byte
+  const Spot s = shared_spot(p, "__cvta_generic_to_shared of an address outside the shared memory of this block or its cluster");
+  if (!s.window) return uint64_t(s.rank) * kBlock + shared_start() + s.offset;
+  for (const Said& v : said)
+    if (v.window == s.window && s.offset - v.offset < v.bytes) return uint64_t(s.rank) * kBlock + v.at + (s.offset - v.offset);
+  // Also right behind one that was said: on the host another variable can begin there.
+  stop("__cvta_generic_to_shared of a __shared__ variable that the kernel did not give to emu::shared_variable, or of the place behind one");
+}
+/* The way back from to_shared(). A place between two variables is none. */
+static void* from_device(uint64_t number) {
+  const uint32_t rank = uint32_t(number / kBlock), at = uint32_t(number % kBlock), start = shared_start();
+  if (number / kBlock < place.size) {
+    if (at >= start && at - start < B.sm_size) return address({rank, 0, at - start}, rank);
+    if (at - start == B.sm_size && rank == place.rank) return B.sm + B.sm_size;
+    for (const Said& v : said)
+      if (at - v.at < v.bytes) return address({rank, v.window, v.offset + (at - v.at)}, rank);
+    for (const Said& v : said)
+      if (at == v.at + v.bytes) return address({rank, v.window, v.offset + v.bytes}, rank);
+  }
+  stop("__cvta_shared_to_generic of a number that is no place in the shared memory of this block or its cluster");
+}
 void* from_shared(uint64_t number) {
   if (!B.cur || B.cur->state != RUN) stop("__cvta_shared_to_generic outside a running lane");
+  if (numbers.on) return from_device(number);
   const auto here = [](const void* p) { return p == B.sm + B.sm_size || spot(p).rank != kNobody; };
   void* const whole = reinterpret_cast<void*>(number);
   if (here(whole)) return whole;
@@ -1004,6 +1064,10 @@ uint64_t to_local(const void* p) {
   if (!in_local(p) && !in_local(static_cast<const char*>(p) - 1)) stop("__cvta_generic_to_local of an address outside the local memory of this lane");
   return uintptr_t(p);
 }
+uint64_t to_global(const void* p) {
+  if (numbers.on && B.cur && (in_local(p) || spot(p).rank != kNobody || in_block(p))) stop("__cvta_generic_to_global of an address in shared or local memory");
+  return uintptr_t(p);
+}
 void* from_local(uint64_t number) {
   void* const whole = reinterpret_cast<void*>(number);
   if (in_local(whole)) return whole;
@@ -1013,6 +1077,7 @@ void* from_local(uint64_t number) {
 }
 void* from_global(uint64_t number) {
   void* const p = reinterpret_cast<void*>(number);
+  if (numbers.on && number / kBlock < place.size) stop("__cvta_global_to_generic of a number of shared memory");
   if (in_local(p) || spot(p).rank != kNobody || in_block(p)) stop("__cvta_global_to_generic of an address in shared or local memory");
   return p;
 }
@@ -1028,7 +1093,7 @@ void* cluster_map(const void* p, uint32_t rank) {
 }
 uint2 cluster_multicast(const void* p, uint32_t mask) {
   const Spot s = shared_spot(p, "__cluster_map_shared_multicast of an address outside shared memory");
-  const size_t at = s.offset + (s.window ? 0u : kDynamic);
+  const size_t at = s.offset + (s.window ? 0u : shared_start());
   if (at >= kLibrary || s.window >= kBlock / kLibrary) stop("__cluster_map_shared_multicast of a __shared__ variable too far from the first one");
   return {s.rank * kBlock + s.window * kLibrary + uint32_t(at), mask};
 }
@@ -1036,9 +1101,9 @@ void* cluster_multicast_target(uint2 to, uint32_t rank) {
   if (!B.cur || B.cur->state != RUN) stop("a cluster function outside a running lane");
   if (rank >= place.size || uint64_t(to.y) >> place.size) stop("a multicast to a block that the cluster does not have");
   const uint32_t window = to.x % kBlock / kLibrary, at = to.x % kLibrary;
-  if (to.x / kBlock >= place.size || (!window && (at < kDynamic || at - kDynamic >= B.sm_size))) stop("not an address of __cluster_map_shared_multicast");
+  if (to.x / kBlock >= place.size || (!window && (at < shared_start() || at - shared_start() >= B.sm_size))) stop("not an address of __cluster_map_shared_multicast");
   if (!(to.y >> rank & 1u)) return nullptr;
-  return address({rank, window, window ? at : at - kDynamic}, rank);
+  return address({rank, window, window ? at : at - shared_start()}, rank);
 }
 
 void cluster_arrive(bool relaxed) {
@@ -1896,6 +1961,7 @@ void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<u
   const size_t smem = B.sm_size;
   B.idx = idx;
   cluster_block(idx, threads);
+  said.clear();
   scratch.clear();
   reset_barriers(warps);
   named = false;
@@ -1972,6 +2038,7 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim
   const Shape of = shape;
   const uint32_t size = of.size(), threads = B.dims.x;
   const Block launch = B;
+  const Numbers how = numbers;
   const uint64_t count = launches;
   void* const races = races_launch ? races_shared() : nullptr;  // one for the launch: a race can be between two of its blocks
   Turns shared(workers, (launch.rng ^ 0xD1B54A32D192ED03ull) | 1u, together.limit);
@@ -2030,6 +2097,7 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim
     B.rng = (launch.rng + 0x9E3779B97F4A7C15ull * (me + 1u)) | 1u;
     B.weights = launch.weights;
     B.weight_bytes = launch.weight_bytes;
+    numbers = how;
     if (*ready) (*ready)();
     if (launch_memory) B.sm = static_cast<uint8_t*>(launch_memory(&B.sm_cap));
     if (!B.sm) stop("ready() of emu::blocks_together gave this host thread no shared region");
