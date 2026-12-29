@@ -236,6 +236,14 @@ inline void check_shared(const void* p, size_t n, size_t align, const char* what
 /* In which memory an address is: that of the block, that of the running lane, whose variables are on its stack, or else global memory. */
 inline bool in_shared(const void* p) { return uintptr_t(p) - uintptr_t(B.sm) < B.sm_cap; }
 bool in_local(const void* p);
+/* Also a `__shared__` variable with a size of its own, which is not in the region of the launch. */
+bool in_block(const void* p);
+/* From the number that __cvta_generic_to_… gave back to the pointer. It can also be the low 32 bits of it. A number of another block, unless it is one of the cluster, or of another
+ * lane stops, as does one of another memory. */
+void* from_shared(uint64_t number);
+void* from_local(uint64_t number);
+void* from_global(uint64_t number);
+uint64_t to_local(const void* p);
 
 /* Opt-in checks for warp-private, word-written scratch. Instrument every access to the region.
  * A byte or halfword load consumes the word containing it. These calls never yield. */

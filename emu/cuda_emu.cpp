@@ -728,6 +728,57 @@ const ClusterPlace& cluster_place() {
   if (!B.cur || B.cur->state != RUN) stop("a cluster function outside a running lane");
   return place;
 }
+bool in_block(const void* p) {
+  if (in_shared(p)) return true;
+  size_t at;
+  for (const Window& w : shared_variables())
+    if (in(w, p, at)) return true;
+  return false;
+}
+/* The pointer into this window that has these low 32 bits. The place right behind the last byte is one too. */
+static uint8_t* completed(const void* base, size_t size, uint32_t low) {
+  const uint32_t at = low - uint32_t(uintptr_t(base));
+  return base && at <= size ? static_cast<uint8_t*>(const_cast<void*>(base)) + at : nullptr;
+}
+void* from_shared(uint64_t number) {
+  if (!B.cur || B.cur->state != RUN) stop("__cvta_shared_to_generic outside a running lane");
+  const auto here = [](const void* p) { return p == B.sm + B.sm_size || spot(p).rank != kNobody; };
+  void* const whole = reinterpret_cast<void*>(number);
+  if (here(whole)) return whole;
+  void* found = nullptr;
+  if (!(number >> 32)) {
+    const auto look = [&](const Window& w) {
+      void* const p = completed(w.base, w.size, uint32_t(number));
+      if (!p || !here(p) || p == found) return;
+      if (found) stop("__cvta_shared_to_generic: two places in shared memory have these low 32 bits");
+      found = p;
+    };
+    look({B.sm, B.sm_size});
+    for (const Window& w : shared_variables()) look(w);
+    for (const Member& m : cluster().members) {
+      look({m.region.base, m.used});
+      for (const Window& w : m.variables) look(w);
+    }
+  }
+  if (!found) stop("__cvta_shared_to_generic of a number that is no place in the shared memory of this block or its cluster");
+  return found;
+}
+uint64_t to_local(const void* p) {
+  if (!in_local(p) && !in_local(static_cast<const char*>(p) - 1)) stop("__cvta_generic_to_local of an address outside the local memory of this lane");
+  return uintptr_t(p);
+}
+void* from_local(uint64_t number) {
+  void* const whole = reinterpret_cast<void*>(number);
+  if (in_local(whole)) return whole;
+  void* const p = completed(B.cur->stack.get(), kStack, uint32_t(number));
+  if (!p || (number >> 32 && p != whole)) stop("__cvta_local_to_generic of a number that is no place in the local memory of this lane");
+  return p;
+}
+void* from_global(uint64_t number) {
+  void* const p = reinterpret_cast<void*>(number);
+  if (in_local(p) || spot(p).rank != kNobody || in_block(p)) stop("__cvta_global_to_generic of an address in shared or local memory");
+  return p;
+}
 bool cluster_shared(const void* p, bool own_block_only) {
   const uint32_t rank = spot(p).rank;
   return own_block_only ? rank == place.rank : rank != kNobody;

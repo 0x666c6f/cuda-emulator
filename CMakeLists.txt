@@ -738,6 +738,11 @@ if(BUILD_TESTING)
   endforeach()
   target_link_libraries(async_pipeline_plain PRIVATE cuda_emulator::cuda_emulator)
   target_link_libraries(async_pipeline_checked PRIVATE cuda_emulator::races)
+  # From an address in one memory back to a pointer, and syncthreads_count, _and and _or, against a GB10.
+  add_test(NAME address_back COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/address_back/check.py"
+    "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim> $<TARGET_FILE:cuda_emulator_races>)
+  set_tests_properties(address_back PROPERTIES TIMEOUT 240)
+
   # The block votes and the plain barrier as an order of memory. Without the race check nothing stops.
   foreach(kind O0 O3 off)
     add_executable(block_vote_races_${kind} tests/block_votes/races.cpp)
