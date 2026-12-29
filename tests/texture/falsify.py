@@ -1,5 +1,5 @@
 """falsify.py: faults put into a copy of emu/texture.cpp, one at a time. Each must change a case of golden.txt or,
-for the faults of maxAnisotropy, of copies and of long sides, of the file of their name.
+for the faults of maxAnisotropy, of copies, of long sides and of a view, of the file of their name.
 
 Not part of CTest: it builds the emulator once for each fault. Needs GNU C++."""
 import subprocess, sys, tempfile
@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from check import OTHER_KIND, differing
+from check import OTHER_KIND, VIEW_GRADIENTS, differing
 
 ROOT = Path(__file__).resolve().parents[2]
 FAULTS = [
@@ -62,6 +62,26 @@ ANISO_FAULTS = [
     ('a volume takes several samples', 'r.shape != Shape::D3 && r.shape != Shape::Layered1', 'r.shape != Shape::Layered1'),
     ('an array without levels gives one sample', 'if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 &&', 'if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 && t.levels.size() > 1 &&'),
     ('a step ends at 7/8', ', 0), 256);\n}', ', 0), 224);\n}'),
+]
+VIEW_FAULTS = [
+    ('a view keeps the format of the array', 't->format.channels = channels, t->format.bits = bits, ', '0, '),
+    ('the sign of a view is that of the array', '*sign = type < 6 && type % 2;', '0;'),
+    ('the layers of a view begin at the first', 'l.bytes += v.firstLayer * l.slice, ', ''),
+    ('the first layer of a cubemap is a cube', 'v.firstLayer * l.slice', 'v.firstLayer * faces * l.slice'),
+    ('the layers of a view end with the array', ', l.depth = (v.lastLayer - v.firstLayer + 1) * faces', ''),
+    ('the levels of a view begin at the first', 't->levels.begin() + first,', 't->levels.begin(),'),
+    ('the levels of a view end with the array', 't->levels.begin() + last + 1', 't->levels.end()'),
+    ('words of 32 bits are fractions', 'm.bits < 32 && (!elements || number || words)', '(!elements || number || words)'),
+    ('an array of words seen as bytes has whole numbers', '(!elements || number || words) ?', '(!elements) ?'),
+    ('a view of no format is the array', 'if (!code || code > cudaResViewFormatFloat4) return cudaErrorInvalidValue;', 'if (!code) return cudaSuccess;'),
+    ('a view may be smaller', 'if (v.width != a.extent.width ||', 'if ('),
+    ('a view may be of another size of texel', 'if (channels * bits != t->format.channels * t->format.bits) return cudaErrorInvalidValue;', ''),
+]
+VIEW_GRADIENT_FAULTS = [
+    ('one sample counts in texels of the first level of the view', 'const Level& l = t.whole;', 'const Level& l = t.levels[0];'),
+    ('several samples count in texels of the first level of the view', '&whole = t.whole;', '&whole = t.levels[0];'),
+    ('the level of one sample is that of the array', 'at -= t.skipped;', '{}'),
+    ('the level of several samples is that of the array', 'biased(t.desc, f.level) - t.skipped', 'biased(t.desc, f.level)'),
 ]
 COPY_FAULTS = [
     ('x of the memory counts bytes', 'o.y * s->pitch + o.x * unit;\n    // CUDA', 'o.y * s->pitch + o.x;\n    // CUDA'),
@@ -133,14 +153,14 @@ def build(out, texture, objects):
 
 
 def main():
-    names = ('golden', 'aniso', 'copies', 'aniso_mixed', 'aniso_mixed_cube', 'zero_weight', 'side_limits', 'long_filter')
-    golden = [[line.split(' ')[-1] for line in (Path(__file__).parent / f'{name}.txt').read_text().splitlines()] for name in names]
+    names = ('golden', 'aniso', 'copies', 'aniso_mixed', 'aniso_mixed_cube', 'zero_weight', 'side_limits', 'long_filter', 'views')
+    golden = [[line.split(' ')[-1] for line in (Path(__file__).parent / f'{name}.txt').read_text().splitlines()] for name in names] + [VIEW_GRADIENTS]
     source = (ROOT / 'emu/texture.cpp').read_text()
-    sets = (FAULTS, ANISO_FAULTS, COPY_FAULTS, MIXED_FAULTS, CUBE_FAULTS, ZERO_FAULTS, LIMIT_FAULTS, LONG_FAULTS)
+    sets = (FAULTS, ANISO_FAULTS, COPY_FAULTS, MIXED_FAULTS, CUBE_FAULTS, ZERO_FAULTS, LIMIT_FAULTS, LONG_FAULTS, VIEW_FAULTS, VIEW_GRADIENT_FAULTS)
     all_faults = [(which, *fault) for which, faults in enumerate(sets) for fault in faults]
-    programs = ('reads', 'aniso', 'copies', 'mixed', 'mixed_cube', 'zero', 'limits', 'long')
+    programs = ('reads', 'aniso', 'copies', 'mixed', 'mixed_cube', 'zero', 'limits', 'long', 'views', 'view_gradients')
     defines = {'aniso': ['-DTEXTURE_ANISO'], 'copies': ['-DTEXTURE_COPIES'], 'mixed': ['-DTEXTURE_MIXED'], 'mixed_cube': ['-DTEXTURE_MIXED_CUBE'], 'zero': ['-DTEXTURE_ZERO'],
-               'limits': ['-DTEXTURE_LIMITS'], 'long': ['-DTEXTURE_LONG_FILTER']}
+               'limits': ['-DTEXTURE_LIMITS'], 'long': ['-DTEXTURE_LONG_FILTER'], 'views': ['-DTEXTURE_VIEWS'], 'view_gradients': ['-DTEXTURE_VIEW_GRADIENTS']}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         parts = [(name, 'tests/texture/emulator.cpp') for name in programs] + [('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp'), ('runtime', 'emu/runtime_core.cpp')]
@@ -161,7 +181,7 @@ def main():
             rejected = {n for n, line in enumerate(lines) if line.endswith(' rejected')}
             if which == 2:
                 rejected = {n for n, line in enumerate(lines) if line.split(' ')[1] in OTHER_KIND}
-            wrong = len(differing(lines, golden[which], {0: 0, 1: 2}.get(which, 1)) - rejected)
+            wrong = len(differing(lines, golden[which], {0: 0, 1: 2, 8: 2}.get(which, 1)) - rejected)
             return f'{name}: {wrong} cases', (wrong == 0) == (k < 0)
 
         with ThreadPoolExecutor(6) as pool:

@@ -13,7 +13,8 @@ A bulk copy moves many bytes with one instruction of one lane, while the block d
 | `mbarrier` | `init`, `inval`, `arrive` and `arrive_drop` with a count and `.expect_tx`, `expect_tx`, `complete_tx`, `test_wait`, `try_wait`, with `.parity`, `.phase_type` and the report of the phase, `check_layout`, `pending_count`. Every order and scope that `ptxas` takes, and arrivals at another block of the cluster |
 | `cp.async.bulk.tensor` | One to five dimensions. Global memory to `shared::cta`, also `.tile::gather4`, and to `shared::cluster`, with or without `.multicast::cluster`. `shared::cta` to global memory by `.bulk_group`. `prefetch.tensor` |
 | `cp.reduce.async.bulk.tensor` | `add`, `min`, `max`, `inc`, `dec`, `and`, `or`, `xor`, for the types that a GB10 has them for |
-| `tensormap.replace.tile`, `tensormap.cp_fenceproxy`, `prefetch.tensormap` | All 11 fields, in shared and in global memory |
+| `tensormap.replace.tile`, `tensormap.cp_fenceproxy`, `prefetch.tensormap` | All 11 fields and the allocation class, in shared and in global memory |
+| `tensormap.query.alloc_class_large` | In shared, global and constant memory and in parameters |
 | `fence.proxy.alias`, `fence.proxy.async`, `fence.proxy.tensormap::generic`, `fence.mbarrier_init` | Accepted |
 
 ## The word of an mbarrier
@@ -72,6 +73,7 @@ Whole numbers wrap around. `inc` gives 0 if what is there is not less than the o
   have `add`. The numbers are those of the section above. The two FTZ types take subnormal numbers as 0, and give 0 for them.
 - **`tensormap.replace`** gives the map that the driver makes for the new value. The value for `rank` is one less than the number of dimensions, and those of `elemtype` are of PTX, which counts from `FLOAT64` on in another order than `CUtensorMapDataType`.
   A map of TF32 stays one of TF32: FP32 as its new type changes nothing, and another type stops.
+- **The allocation class** is small after a new `global_address`, unless the instruction has `.alloc_large` or `.alloc_same`. It changes nothing for a copy here: a tile stops at whatever is not bound, also where the class is large.
 - **`tensormap.cp_fenceproxy`** needs all lanes of the warp.
 
 These stop in the emulator, as on a GB10: a tile in shared memory that is not at a multiple of 128 bytes, a map that is not at a multiple of 64, a map in shared memory, a map of another rank, a place in dimension 0 that is no multiple of 16 bytes, a tile out of shared
