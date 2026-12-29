@@ -15,6 +15,7 @@ def inputs(data):
 
 
 def inspect(suite, raw):
+    suite = model.with_groups(suite)
     data, gold = suite
     model.require(len(raw) == 2056 * len(data), 'wrong capture size')
     records = {}
@@ -23,7 +24,7 @@ def inspect(suite, raw):
         model.require(chunk[:1540] == packet and chunk[1540:1544] == packet[:4], key)
         records[key] = packet[4:], entry, chunk[1544:]
     status, label = model.classify(suite, records)
-    for name in model.LABELS:
+    for name in next(iter(gold.values())):
         errors = 0
         first = None
         for key, (_, _, actual) in records.items():

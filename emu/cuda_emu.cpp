@@ -82,6 +82,7 @@ __attribute__((weak)) void* races_shared();
 __attribute__((weak)) void races_host(void* launch);
 __attribute__((weak)) void races_block();
 __attribute__((weak)) void races_fence(bool other_blocks);
+__attribute__((weak)) void races_block_atomic();
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
@@ -746,6 +747,10 @@ void fence(bool other_blocks) {
   may_pass();
 }
 
+void block_atomic() {
+  if (races_block_atomic) races_block_atomic();
+}
+
 namespace {
 constexpr size_t kGuard = 4096;
 
@@ -923,13 +928,8 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
 }  // namespace emu
 
 namespace p1 {
-[[gnu::noinline, gnu::noclone]] static void mxf4_sum(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B) {
-  const int rounding = (int)l[0]->in[12]; /* p1::emu_rounding of the callers */
-  for (uint32_t t = 1; t < 32; t++)
-    if (l[t]->in[12] != l[0]->in[12]) emu::stop("the lanes of an MXFP4 mma disagree on the rounding");
-  if (rounding != 0 && rounding != 1) emu::stop("MXFP4 requires p1::emu_rounding 0 or 1");
-  int8_t a[16][64], b[8][64];
-  uint32_t ea[16][2], eb[8][2];
+static void unpack_mxf4(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B,
+                        int8_t a[16][64], int8_t b[8][64], uint32_t ea[16][2], uint32_t eb[8][2]) {
   for (uint32_t t = 0; t < 32; t++) {
     const uint32_t t0 = t % 4, t1 = t / 4, *in = l[t]->in;
     for (uint32_t v = 0; v < 32; v++) {
@@ -945,6 +945,15 @@ namespace p1 {
       if (t0 == THREAD_B) eb[t1][h] = in[11] >> (8 * (BYTE_B + h)) & 255u;
     }
   }
+}
+[[gnu::noinline, gnu::noclone]] static void mxf4_sum(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B) {
+  const int rounding = (int)l[0]->in[12]; /* p1::emu_rounding of the callers */
+  for (uint32_t t = 1; t < 32; t++)
+    if (l[t]->in[12] != l[0]->in[12]) emu::stop("the lanes of an MXFP4 mma disagree on the rounding");
+  if (rounding != 0 && rounding != 1) emu::stop("MXFP4 requires p1::emu_rounding 0 or 1");
+  int8_t a[16][64], b[8][64];
+  uint32_t ea[16][2], eb[8][2];
+  unpack_mxf4(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B, a, b, ea, eb);
   float d[16][8];
   for (uint32_t t = 0; t < 32; t++)
     for (uint32_t r = 0; r < 4; r++) memcpy(&d[t / 4 + 8 * (r / 2)][2 * (t % 4) + r % 2], &l[t]->in[r], 4);
@@ -972,17 +981,77 @@ template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B
 void mxf4_exchange(emu::Lane* const l[32]) {
   mxf4_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
 }
-#define MXF4_THREAD_B(...) \
-  template void mxf4_exchange<__VA_ARGS__, 0>(emu::Lane* const l[32]); \
-  template void mxf4_exchange<__VA_ARGS__, 1>(emu::Lane* const l[32]); \
-  template void mxf4_exchange<__VA_ARGS__, 2>(emu::Lane* const l[32]); \
-  template void mxf4_exchange<__VA_ARGS__, 3>(emu::Lane* const l[32]);
+}  // namespace p1
+
+namespace emu {
+
+// Truncate magnitude before restoring sign. A group has at most 16 * 12 * 12
+// quarter units and shifts left by at most 33. C has 24 bits and shifts by at
+// most 12. All five aligned terms and their sum fit in a signed 64-bit word.
+static int64_t mxf4_align(int32_t value, int shift) {
+  const uint64_t mag = value < 0 ? -value : value;
+  const int64_t kept = shift >= 0 ? mag << shift : shift <= -64 ? 0 : mag >> -shift;
+  return value < 0 ? -kept : kept;
+}
+
+static uint32_t mxf4_grouped_word(uint32_t c, const int8_t a[64], const int8_t b[64],
+                                  const uint32_t sa[2], const uint32_t sb[2]) {
+  const auto acc = tensor::factor<8, 23>(c);
+  if (sa[0] == 255 || sa[1] == 255 || sb[0] == 255 || sb[1] == 255 || acc.kind == tensor::Factor::nan)
+    return kNan;
+  if (acc.kind == tensor::Factor::infinite) return c;
+
+  // A scale contributes only if its half contains a nonzero product.
+  // Nonzero products still count when they cancel within a group.
+  const int e[2] = {int(sa[0] + sb[0]) - 254, int(sa[1] + sb[1]) - 254};
+  int top = acc.mantissa ? acc.exponent : -254;
+  int32_t groups[4] = {};
+  for (int h = 0; h < 2; ++h) {
+    bool active = false;
+    for (int k = 32 * h; k < 32 * (h + 1); ++k) {
+      const int product = a[k] * b[k];
+      active |= product != 0;
+      groups[k / 16] += product;
+    }
+    if (active) top = std::max(top, e[h]);
+  }
+  const int unit = std::max(top - 35, -174);
+  int64_t sum = acc.mantissa ? mxf4_align(acc.mantissa, acc.exponent - 23 - unit) : 0;
+  // An inactive half can have an arbitrarily large shift relative to the unit.
+  for (int g = 0; g < 4; ++g)
+    if (groups[g]) sum += mxf4_align(groups[g], e[g / 2] - 2 - unit);
+  // tensor::cut expects a sum in units of 2^(top - kFraction).
+  const uint32_t word = bits<uint32_t>(tensor::cut(sum, unit + tensor::kFraction));
+  return word == 0x80000000u ? 0 : word;
+}
+
+[[gnu::noinline, gnu::noclone]] static void mxf4_grouped_sum(Lane* const l[32], uint32_t ba, uint32_t ta, uint32_t bb, uint32_t tb) {
+  int8_t a[16][64], b[8][64];
+  uint32_t ea[16][2], eb[8][2];
+  p1::unpack_mxf4(l, ba, ta, bb, tb, a, b, ea, eb);
+  for (uint32_t i = 0; i < 32; ++i)
+    for (uint32_t r = 0; r < 4; ++r) {
+      const uint32_t row = i / 4 + 8 * (r / 2), col = 2 * (i % 4) + r % 2;
+      l[i]->out[r] = mxf4_grouped_word(l[i]->in[r], a[row], b[col], ea[row], eb[col]);
+    }
+}
+
+template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
+void mxf4_grouped_warp(Lane* const l[32]) {
+  mxf4_grouped_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
+}
+}  // namespace emu
+
+#define MXF4_SELECTOR(...) \
+  template void p1::mxf4_exchange<__VA_ARGS__>(emu::Lane* const l[32]); \
+  template void emu::mxf4_grouped_warp<__VA_ARGS__>(emu::Lane* const l[32]);
+#define MXF4_THREAD_B(...) MXF4_SELECTOR(__VA_ARGS__, 0) MXF4_SELECTOR(__VA_ARGS__, 1) MXF4_SELECTOR(__VA_ARGS__, 2) MXF4_SELECTOR(__VA_ARGS__, 3)
 #define MXF4_BYTE_B(...) MXF4_THREAD_B(__VA_ARGS__, 0) MXF4_THREAD_B(__VA_ARGS__, 2)
 MXF4_BYTE_B(0, 0) MXF4_BYTE_B(0, 1)
 MXF4_BYTE_B(2, 0) MXF4_BYTE_B(2, 1)
 #undef MXF4_THREAD_B
 #undef MXF4_BYTE_B
-}  // namespace p1
+#undef MXF4_SELECTOR
 
 /* The scalar instructions by the names the kernels call them by, FP32 as its bits. */
 extern "C" {

@@ -37,6 +37,7 @@ struct Access {
   bool row;
   uintptr_t code, base;
   size_t size;
+  bool own_block = false; // an atomic whose name ends in _block: it holds between the lanes of a block alone
   uint64_t turn = 0; // of an ATOMIC_WRITE: how many atomics the word has had, with this one
 };
 using Record = std::shared_ptr<const Access>;
@@ -147,6 +148,7 @@ struct State {
   uint64_t block = 0;
   uint64_t phase = 0; // goes up at each block barrier
   bool in_check = false;
+  bool own_block = false;  // the next atomic is one of a block
   std::vector<Fences> lanes;
 };
 thread_local State S;
@@ -233,7 +235,7 @@ bool same_atomic_object(const Access& a, const Access& b) {
 }
 
 bool equivalent(const Access& a, const Access& b) {
-  return a.kind == b.kind && (!strong(a.kind) || same_atomic_object(a, b));
+  return a.kind == b.kind && a.own_block == b.own_block && (!strong(a.kind) || same_atomic_object(a, b));
 }
 
 // Within one kind/object, a later causally ordered record dominates its predecessors: every future lane that
@@ -244,7 +246,7 @@ bool equivalent(const Access& a, const Access& b) {
 // it has doubled, or each of many lanes that read a byte would look at all those before it.
 void keep(Byte& b, const Record& n) {
   b.updated |= writes(n->kind);
-  b.mixed |= !strong(n->kind) || (b.first && !same_atomic_object(*n, *b.first));
+  b.mixed |= !strong(n->kind) || n->own_block || (b.first && !same_atomic_object(*n, *b.first));
   const auto foreign = [&](const Record& r) {
     return r && r->block != S.block && !S.all->running.count(r->block) && !S.all->fenced.count(r->block) && equivalent(*r, *n);
   };
@@ -319,14 +321,14 @@ void conflict(const char* space, size_t at, const Access& n, const Record& r, si
   if (!r || (!writes(n.kind) && !writes(r->kind))) return;
   // CUDA's supported relaxed atomic accesses to the same aligned object do not race with one another. Overlapping
   // differently-sized objects are not covered by that guarantee. An atomic operation is not a barrier for plain memory.
-  if (strong(n.kind) && strong(r->kind) && same_atomic_object(n, *r)) return;
+  if (strong(n.kind) && strong(r->kind) && same_atomic_object(n, *r) && (n.block == r->block || !(n.own_block || r->own_block))) return;
   if (!ordered(*r, n.thread)) race(space, at, n, *r, region);
 }
 
 void byte_access(Byte& b, const char* space, size_t at, const Record& n, size_t region = SIZE_MAX) {
   if (region != SIZE_MAX || b.phase == uint32_t(S.phase)) {
     conflict(space, at, *n, b.write, region);
-    const bool strong_all = strong(n->kind) && !b.mixed && b.first && same_atomic_object(*n, *b.first);
+    const bool strong_all = strong(n->kind) && !n->own_block && !b.mixed && b.first && same_atomic_object(*n, *b.first);
     if (!strong_all && (b.updated || writes(n->kind))) {
       conflict(space, at, *n, b.first, region);
       for (const Record& r : b.more) conflict(space, at, *n, r, region);
@@ -539,7 +541,9 @@ void pass_word(uint32_t thread, uintptr_t at, size_t n, Kind kind) {
 }
 
 void check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, bool row = false, bool instrumented = false, int order = __ATOMIC_RELAXED) {
+  const bool own_block = S.own_block && atomic(kind);
   if (S.in_check || !n) return;
+  if (atomic(kind)) S.own_block = false;
   const uintptr_t sm = (uintptr_t)B.sm, from = (uintptr_t)p;
   const bool shared = intersects(sm, B.sm_size, from, n);
   GlobalRegion* global = nullptr;
@@ -568,7 +572,7 @@ void check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
     const auto w = S.all->words.find(from);
     turn = 1 + (w == S.all->words.end() ? 0 : w->second.turns);
   }
-  const Record now = std::make_shared<Access>(Access{event, S.block, thread, B.idx, kind, row, code, from, n, turn});
+  const Record now = std::make_shared<Access>(Access{event, S.block, thread, B.idx, kind, row, code, from, n, own_block, turn});
   if (shared) {
     const size_t first = from < sm ? 0 : from - sm;
     const size_t end = std::min<size_t>(from + n - sm, B.sm_size);
@@ -742,6 +746,7 @@ void races_fence(bool other_blocks) {
   mine.block = both(mine.block, now);
   if (other_blocks) mine.grid = both(mine.grid, now);
 }
+void races_block_atomic() { S.own_block = true; }
 void races_block_start() {
   if (S.all->blocks + 1u == kSeveral) stop("race check block counter overflow");
   S.all->running.erase(S.block);
@@ -825,6 +830,13 @@ void races_rows(Fiber* const lanes[32], uint32_t rows) {
   void __tsan_unaligned_volatile_read##n(void* p) { emu::compiled(p, n, emu::READ, CODE); }    \
   void __tsan_unaligned_volatile_write##n(void* p) { emu::compiled(p, n, emu::WRITE, CODE); }
 /* The atomics of cuda_builtins.h, and the load of a static variable's guard. A file with another atomic does not link. */
+#define EXCHANGE(bits)                                                                         \
+  int __tsan_atomic##bits##_compare_exchange_strong(volatile uint##bits##_t* p, uint##bits##_t* old, uint##bits##_t v, int success, int failure) { \
+    /* The host fibers run on one thread and cannot yield here. A failed CAS reads, but does not store. */ \
+    const bool will_write = __atomic_load_n(p, __ATOMIC_RELAXED) == *old;                       \
+    emu::compiled((const void*)p, bits / 8, will_write ? emu::ATOMIC_WRITE : emu::ATOMIC_READ, CODE, will_write ? success : failure); \
+    return __atomic_compare_exchange_n(p, old, v, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);   \
+  }
 #define LOAD(bits)                                                                             \
   uint##bits##_t __tsan_atomic##bits##_load(const volatile uint##bits##_t* p, int order) {           \
     emu::compiled((const void*)p, bits / 8, emu::ATOMIC_READ, CODE, order);                                \
@@ -856,14 +868,12 @@ UPDATE(32, xor)
 UPDATE(64, add)
 UPDATE(64, xor)
 LOAD(8)
+LOAD(16)
 LOAD(32)
 LOAD(64)
-int __tsan_atomic32_compare_exchange_strong(volatile uint32_t* p, uint32_t* old, uint32_t v, int success, int failure) {
-  // The host fibers run on one thread and cannot yield here. A failed CAS reads, but does not store.
-  const bool will_write = __atomic_load_n(p, __ATOMIC_RELAXED) == *old;
-  emu::compiled((const void*)p, 4, will_write ? emu::ATOMIC_WRITE : emu::ATOMIC_READ, CODE, will_write ? success : failure);
-  return __atomic_compare_exchange_n(p, old, v, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
-}
+EXCHANGE(16)
+EXCHANGE(32)
+EXCHANGE(64)
 
 /* The compiler makes no such call for these three, so the program gets them from here. The options of the library keep it from
  * writing a copy of a fixed size without a call. */

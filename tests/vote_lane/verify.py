@@ -23,6 +23,8 @@ HEAD = "inline Lane& warp_op(WarpFn fn, const uint32_t* in, uint32_t n) {\n"
 WARP_OP, BUILTINS, SCHEDULER = "cuda_emu.h", "cuda_builtins.h", "cuda_emu.cpp"
 # Name: the file, a text in it and its replacement. These have no defined end where no lane runs.
 UNSAFE = {
+    "MXFP4 grouped reads C first": ("mxf4_emu.h", "  running_lane();\n  uint32_t in[12];\n  memcpy(in, c, 16);\n",
+                                "  uint32_t in[12];\n  memcpy(in, c, 16);\n  running_lane();\n"),
     "no check": (WARP_OP, GUARD, ""),
     "the check does not look for a lane": (WARP_OP, GUARD, GUARD.replace("!B.cur || ", "")),
     "the check does not look at the lane's state": (WARP_OP, GUARD, GUARD.replace(" || B.cur->state != RUN", "")),
@@ -59,7 +61,7 @@ def copy(folder, fault):
 def texts(folder):
     for name, fault, wrong in [("as it is", None, 0)] + [(n, f, 1) for n, f in UNSAFE.items()]:
         r = subprocess.run([sys.executable, "-IB", HERE / "source.py", copy(folder, fault)], capture_output=True, text=True, timeout=60)
-        last = f"23 functions, {wrong} without the check at the start"
+        last = f"24 functions, {wrong} without the check at the start"
         if (r.returncode, r.stdout.splitlines()[-1:], r.stderr) != (wrong, [last], ""):
             raise SystemExit(f"{name}: {r}")
         print("ok, read only:", name + ":", last, flush=True)

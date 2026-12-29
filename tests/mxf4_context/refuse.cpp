@@ -18,7 +18,7 @@ static_assert(sizeof(Bank) == 536);
 Bank original{};
 Bank* bank;
 emu::Lane* seen[32];
-bool armed = false;
+bool armed = false, grid_context = false;
 constexpr uint32_t sentinel = 0x76540000;
 enum Site { running, before, after, callback };
 Site site = running;
@@ -38,9 +38,13 @@ void watch(unsigned l) {
   for (unsigned r = 0; r < 4; ++r) seen[l]->out[r] = sentinel + 4 * l + r;
 }
 
-void invoke(unsigned l, bool high, bool poison) {
+void invoke(unsigned l, bool high, bool poison, bool grouped) {
   const uint32_t scale = poison ? 0xffffffffu : 0x7f7f7f7fu;
-  if (high)
+  if (grouped && high)
+    emu::mma_mxf4_grouped<2, 1, 2, 3>(bank->c[l], bank->a, bank->b, scale, scale);
+  else if (grouped)
+    emu::mma_mxf4_grouped(bank->c[l], bank->a, bank->b, scale, scale);
+  else if (high)
     p1::mma_mxf4_fragments<2, 1, 2, 3>(bank->c[l], bank->a, bank->b, scale, scale);
   else
     p1::mma_mxf4_fragments<0, 0, 0, 0>(bank->c[l], bank->a, bank->b, scale, scale);
@@ -49,7 +53,7 @@ void invoke(unsigned l, bool high, bool poison) {
 void suspended(emu::Lane* const lanes[32]) {
   for (unsigned l = 0; l < 32; ++l)
     if (lanes[l] != seen[l]) std::_Exit(14);
-  invoke(31, true, p1::emu_rounding != 0);
+  invoke(31, true, p1::emu_rounding != 0, grid_context);
 }
 
 void context(bool invalid, bool unreadable) {
@@ -77,7 +81,7 @@ void context(bool invalid, bool unreadable) {
       emu::warp_op(suspended, words, 16);
     });
   } else {
-    invoke(0, site == after, invalid);
+    invoke(0, site == after, invalid, grid_context);
   }
   std::_Exit(16);
 }
@@ -118,14 +122,21 @@ int refusals(const char* name) {
     const char* kind = std::strchr(name, '-') + 1;
     if (!std::strcmp(kind, "valid")) context(false, false);
     if (!std::strcmp(kind, "mode")) context(true, false);
+    if (!std::strcmp(kind, "grid")) {
+      grid_context = true;
+      context(false, true);
+    }
     if (!std::strcmp(kind, "unread")) context(false, true);
     return 2;
   }
   const bool missing = !std::strcmp(name, "missing");
+  const bool grid = !std::strcmp(name, "grid-selectors");
+  const bool legacy = !std::strcmp(name, "grid-legacy");
   const bool mixed = !std::strcmp(name, "mixed");
   const bool disagree = !std::strcmp(name, "disagree");
   const bool poison = !std::strcmp(name, "poison");
-  if (missing || mixed || disagree || poison || !std::strcmp(name, "256")) p1::emu_rounding = 256;
+  if (grid || legacy) p1::emu_rounding = 0;
+  else if (missing || mixed || disagree || poison || !std::strcmp(name, "256")) p1::emu_rounding = 256;
   else if (!std::strcmp(name, "257")) p1::emu_rounding = 257;
   else if (!std::strcmp(name, "65536")) p1::emu_rounding = 65536;
   else if (!std::strcmp(name, "65537")) p1::emu_rounding = 65537;
@@ -137,7 +148,7 @@ int refusals(const char* name) {
     watch(l);
     if (missing && l == 7) return;
     if (disagree) p1::emu_rounding = l == 7 ? 1 : 256;
-    invoke(l, mixed ? l == 7 : p1::emu_rounding >= 65536, poison);
+    invoke(l, (mixed || grid) ? l == 7 : p1::emu_rounding >= 65536, poison, grid || (legacy && l == 7));
   });
   return 13;
 }
