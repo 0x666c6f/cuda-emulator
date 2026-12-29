@@ -22,7 +22,7 @@
   X(truncf, truncf(x)) X(rintf, rintf(x)) X(nearbyintf, nearbyintf(x)) X(roundf, roundf(x))
 constexpr int kPair = -1;
 #elif defined(ACCURATE_13_5)
-#define FUNCTIONS(X) X(expm1f, expm1f(x))
+#define FUNCTIONS(X) X(expm1f, expm1f(x)) X(erff, erff(x))
 constexpr int kPair = -1;
 #elif defined(BESSEL)
 #define FUNCTIONS(X) \
