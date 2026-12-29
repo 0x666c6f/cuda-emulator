@@ -50,6 +50,12 @@ template <class F> inline typename F::Value special(bool negative, bool infinite
   return bits<typename F::Value>(B(B(negative) << (F::M + F::E) | (infinite ? B((1 << F::E) - 1) << F::M : 0)));
 }
 template <class F> inline typename F::Value nan() { return bits<typename F::Value>(F::kNan); }
+// The answer when an operand is a NaN: FP32 has one NaN. FP64 gives the first operand here that is one, made quiet, with its sign and its other bits.
+template <class F> inline typename F::Value passed(typename F::Value a, typename F::Value b, typename F::Value c) {
+  if (sizeof(typename F::Bits) == 4) return nan<F>();
+  const typename F::Value v = number<F>(a).kind == Number::nan ? a : number<F>(b).kind == Number::nan ? b : c;
+  return bits<typename F::Value>(typename F::Bits(bits<typename F::Bits>(v) | typename F::Bits(1) << (F::M - 1)));
+}
 
 // Whether the part that is cut off adds one to the last place.
 inline bool up(bool negative, bool odd, Wide rest, Wide half, Mode mode) {
@@ -101,22 +107,31 @@ inline Number product(const Number& a, const Number& b) {
   return {Number::finite, negative, a.m * b.m, a.e + b.e};
 }
 template <class F, Mode mode> inline typename F::Value mul(typename F::Value x, typename F::Value y) {
-  const Number p = product(number<F>(x), number<F>(y));
+  const Number a = number<F>(x), b = number<F>(y), p = product(a, b);
+  if (a.kind == Number::nan || b.kind == Number::nan) return passed<F>(y, x, x);
   return p.kind == Number::nan ? nan<F>() : p.kind == Number::infinite ? special<F>(p.negative, true) : rounded<F, mode>(p.negative, p.m, p.e);
 }
-template <class F, Mode mode> inline typename F::Value add(typename F::Value x, typename F::Value y) { return sum<F, mode>(number<F>(x), number<F>(y)); }
+template <class F, Mode mode> inline typename F::Value add(typename F::Value x, typename F::Value y) {
+  const Number a = number<F>(x), b = number<F>(y);
+  return a.kind == Number::nan || b.kind == Number::nan ? passed<F>(y, x, x) : sum<F, mode>(a, b);
+}
 template <class F, Mode mode> inline typename F::Value sub(typename F::Value x, typename F::Value y) {
+  const Number a = number<F>(x);
   Number b = number<F>(y);
+  if (a.kind == Number::nan || b.kind == Number::nan) return passed<F>(y, x, x);
   b.negative = !b.negative;
-  return sum<F, mode>(number<F>(x), b);
+  return sum<F, mode>(a, b);
 }
 template <class F, Mode mode> inline typename F::Value fma(typename F::Value x, typename F::Value y, typename F::Value z) {
-  return sum<F, mode>(product(number<F>(x), number<F>(y)), number<F>(z));
+  const Number a = number<F>(x), b = number<F>(y), c = number<F>(z);
+  if (a.kind == Number::nan || b.kind == Number::nan || c.kind == Number::nan) return passed<F>(y, z, x);
+  return sum<F, mode>(product(a, b), c);
 }
 template <class F, Mode mode> inline typename F::Value div(typename F::Value x, typename F::Value y) {
   const Number a = number<F>(x), b = number<F>(y);
   const bool negative = a.negative != b.negative;
-  if (a.kind == Number::nan || b.kind == Number::nan || (a.kind == b.kind && (a.kind == Number::infinite || (!a.m && !b.m)))) return nan<F>();
+  if (a.kind == Number::nan || b.kind == Number::nan) return passed<F>(x, y, y);
+  if (a.kind == b.kind && (a.kind == Number::infinite || (!a.m && !b.m))) return nan<F>();
   if (a.kind == Number::infinite || (b.kind == Number::finite && !b.m)) return special<F>(negative, true);
   if (b.kind == Number::infinite || !a.m) return special<F>(negative, false);
   const int by = 127 - width(a.m);
@@ -133,7 +148,8 @@ inline uint64_t root(Wide v) {  // the largest r with r * r <= v, for v below 2^
 }
 template <class F, Mode mode> inline typename F::Value sqrt(typename F::Value x) {
   const Number a = number<F>(x);
-  if (a.kind == Number::nan || (a.negative && (a.m || a.kind == Number::infinite))) return nan<F>();
+  if (a.kind == Number::nan) return passed<F>(x, x, x);
+  if (a.negative && (a.m || a.kind == Number::infinite)) return nan<F>();
   if (a.kind == Number::infinite || !a.m) return x;
   int by = 125 - width(a.m);
   by -= (a.e - by) & 1;
@@ -154,12 +170,12 @@ inline float reciprocal_root(float x) {
   return rounded<F32, rn>(false, Wide(r) << 1 | Wide(Wide(r) * r * m != one), -(a.e - by) / 2 - 62 - 1);
 }
 
-// A number past the integer's ends gives that end. A NaN gives 0, or 2^63 where the integer has 64 bits.
+// A number past the integer's ends gives that end. A NaN gives 2^63 where the integer has 64 bits; where it has 32, 2^31 from FP64 and 0 from FP32.
 template <class F, class I, Mode mode> inline I integer(typename F::Value v) {
   constexpr bool has_sign = I(-1) < I(0);
   constexpr int size = 8 * sizeof(I);
   const Number a = number<F>(v);
-  if (a.kind == Number::nan) return size == 64 ? I(uint64_t(1) << 63) : I(0);
+  if (a.kind == Number::nan) return size == 64 ? I(uint64_t(1) << 63) : I(F::M == 52 ? 1u << 31 : 0u);
   const Wide most = has_sign ? (Wide(1) << (size - 1)) - 1 + a.negative : a.negative ? 0 : (Wide(1) << (size - 1) << 1) - 1;
   Wide m = most;
   if (a.kind == Number::finite && a.e + width(a.m) <= 65) {
@@ -180,7 +196,11 @@ template <class F, class I, Mode mode> inline typename F::Value from(I v) {
 }
 template <Mode mode> inline float narrow(double v) {
   const Number a = number<F64>(v);
-  return a.kind == Number::nan ? nan<F32>() : a.kind == Number::infinite ? special<F32>(a.negative, true) : rounded<F32, mode>(a.negative, a.m, a.e);
+  if (a.kind == Number::nan) {  // the sign and the first bits of a NaN stay, and it becomes quiet
+    const uint64_t w = bits<uint64_t>(v);
+    return bits<float>(uint32_t(w >> 63) << 31 | 0x7FC00000u | (uint32_t(w >> 29) & 0x3FFFFFu));
+  }
+  return a.kind == Number::infinite ? special<F32>(a.negative, true) : rounded<F32, mode>(a.negative, a.m, a.e);
 }
 
 }  // namespace rounding

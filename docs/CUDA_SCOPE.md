@@ -356,7 +356,8 @@ Include [rounding.h](../emu/rounding.h). It works in integers, so an answer does
 | `__int2float`, `__uint2float`, `__ll2float`, `__ull2float`, `__ll2double`, `__ull2double` | all four, and `__int2double_rn`, `__uint2double_rn` |
 | `__frsqrt` | `_rn` |
 
-A number past the ends of an integer gives that end. A NaN gives 0, or 2⁶³ where the integer has 64 bits. The rules are those of IEEE 754 and of PTX; no answer is compared with a GPU yet. See the [tests](../tests/rounding/README.md).
+A number past the ends of an integer gives that end. A NaN gives 2⁶³ where the integer has 64 bits; where it has 32, 2³¹ from FP64 and 0 from FP32.
+An FP32 NaN is 0x7fffffff. An FP64 operation gives the NaN of an operand, made quiet, with its sign and other bits; of two, the second one of a sum, a difference or a product, and the first one of a quotient. `__fma` looks at y, z and x, in this order. The answers are those of a GB10 for the inputs of the [tests](../tests/rounding/README.md).
 
 ## Square root and narrowing to BF16
 

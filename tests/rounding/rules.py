@@ -1,7 +1,9 @@
-"""The functions of emu/rounding.h again, with exact fractions and none of the header. An answer is a word, or NAN where the only thing said is that it is a NaN."""
+"""The functions of emu/rounding.h again, with exact fractions and none of the header. An answer is a word, or NAN where the only thing said is that it is a NaN.
+What an FP64 NaN becomes is what a GB10 gave: its own bits, made quiet, of the operand that ORDER has first."""
 import fractions, math
 F = fractions.Fraction
 NAN = "nan"
+ORDER = {"add": (1, 0), "sub": (1, 0), "mul": (1, 0), "div": (0, 1), "fma": (1, 2, 0), "sqrt": (0,), "rcp": (0,)}
 FORMATS = {32: (8, 23), 64: (11, 52)}
 
 
@@ -69,8 +71,8 @@ def root(q, bits, mode, inverse=False):
     return word(F(2 * r + (not exact), 1 << k + 1), bits, mode)
 
 
-def integer(q, size, s, mode):
-    if q == NAN: return 1 << 63 if size == 64 else 0
+def integer(q, size, s, mode, bits):
+    if q == NAN: return 1 << 63 if size == 64 else 1 << 31 if bits == 64 else 0
     low, high = (-(1 << size - 1), (1 << size - 1) - 1) if s else (0, (1 << size) - 1)
     return (low if q == -math.inf else high if q == math.inf else min(max(whole(q, mode), low), high)) & (1 << size) - 1
 
@@ -84,8 +86,12 @@ def answer(name, given):
             size, has = sizes[a]; n = p & (1 << size) - 1; n -= has and n >> size - 1 << size
             return word(F(n), 32 if b == "float" else 64, mode)
         x, sx = (value(s[0], 32), sign(s[0], 32)) if a == "float" else (value(d[0], 64), sign(d[0], 64))
-        return end(x, sx, 32, mode) if b == "float" else integer(x, *sizes[b], mode)
+        if b == "float" and x == NAN: return sx << 31 | 0x7FC00000 | d[0] % 2 ** 52 // 2 ** 29
+        return end(x, sx, 32, mode) if b == "float" else integer(x, *sizes[b], mode, 32 if a == "float" else 64)
     op = {"fmaf": "fma", "fmaf_ieee": "fma", "fma": "fma"}.get(base, base[1:])
+    if bits == 64:
+        for i in ORDER[op]:
+            if v[i] == NAN: return W[i] | 1 << 51
     if op == "add": return plus(v[0], v[1], g[0], g[1], bits, mode)
     if op == "sub": return plus(v[0], NAN if v[1] == NAN else -v[1], g[0], 1 - g[1], bits, mode)
     if op == "mul": return end(times(v[0], v[1]), g[0] ^ g[1], bits, mode)

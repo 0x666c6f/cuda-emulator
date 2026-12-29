@@ -51,6 +51,10 @@ inline Input input(uint64_t i) {
     __builtin_memcpy(&in.d[0], &u, 8), __builtin_memcpy(&in.d[1], &v, 8), __builtin_memcpy(&in.d[2], &w, 8);
     in.s[2] += uint32_t(r[2] >> 62), in.d[2] += r[3] >> 62;
   }
+  if (i >= 16384 && i % 64 == 5) {  // behind the inputs of golden.txt: NaNs of any kind, often two or three beside each other
+    for (int k = 0; k < 3; ++k)
+      if (r[3] >> (32 + 2 * k) & 3) in.s[k] |= 0x7F800001, in.d[k] |= 0x7FF0000000000001;
+  }
   return in;
 }
 
