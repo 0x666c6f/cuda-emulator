@@ -228,6 +228,21 @@ every line of both, and those of two more captures of the second (`-DLONG_SEED=7
 Not compared: cubemaps with a side from 20,012 on, derivatives on a cubemap with a side over 16,384, which stop with their name, and volumes over 2.4 GB. There a
 GB10 gave zeros for all levels after the first, and other texels far down in the first one; the emulator reads them like smaller ones.
 
+## Filtered reads at the longest sides
+
+`limit_filter.cu` makes lines, planes, pitched memory, layers, mipmaps and volumes with one long side: three texels and one texel below the longest that a GB10 takes, that
+side, and one more. `limit_filter.txt` has 72 answers of the calls, apart from 168 lines of 1,024 reads with a linear filter; two runs on the GB10 were the same.
+One texel over, each of the ten shapes is refused with `cudaErrorInvalidValue`: by the array, or for pitched memory by the object.
+
+`limit_filter.cpp` works out every line without any code of the emulator, and also those of a second capture (`-DLIMIT_SEED=777001u`). No two texels are alike, and
+their blends are exact, so a result shows both texels and the weight. The reads go to both ends, to the powers of two, and to the edges between two weights.
+
+- A coordinate from 0 to 1 keeps 22 digits after the point on these sides, and 23 over 16,384 texels; plain lines, planes and pitched memory have the 23 only over 65,536.
+- Then the place is rounded to 1/256 of a texel, a tie up.
+
+`limit_filter.py` runs seven faults. The old rule, 22 digits on all sides over 8,192, must change all 84 lines that have 23, and no other; a limit that is one too high
+the ten refusals, and no read. The short sides are read in the middle of a texel, and only the first level of a mipmap: no other blends are in here.
+
 ## Copies
 
 `copies.cu` copies between arrays of 7 layouts, with texels of 1, 2, 4, 8 and 16 bytes, and pitched memory of the host and of the device, in
@@ -258,6 +273,7 @@ nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/zer
 nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/copies.cu -o copies && ./copies      # the same
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/aniso_mixed.cu -o aniso_mixed && ./aniso_mixed
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/long_sides.cu -o long_sides && ./long_sides                # and long_filter.cu and side_limits.cu
+nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/limit_filter.cu -o limit_filter && ./limit_filter
 python3 -B tests/texture/falsify.py                                                    # 99 faults in the rules, each must be noticed
 ```
 
