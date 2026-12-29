@@ -120,6 +120,15 @@ if(BUILD_TESTING)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
 
+  foreach(type half bf16)
+    add_executable(${type}_functions tests/half/check.cpp)
+    target_link_libraries(${type}_functions PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME ${type}_functions COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/half/check.py" "$<TARGET_FILE:${type}_functions>" ${type})
+    set_tests_properties(${type}_functions PROPERTIES TIMEOUT 90)
+  endforeach()
+  target_compile_definitions(bf16_functions PRIVATE TEST_BF16)
+
   add_executable(rounding_functions tests/rounding/check.cpp)
   target_link_libraries(rounding_functions PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME rounding_functions COMMAND python3 -IB

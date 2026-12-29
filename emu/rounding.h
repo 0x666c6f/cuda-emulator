@@ -50,9 +50,9 @@ template <class F> inline typename F::Value special(bool negative, bool infinite
   return bits<typename F::Value>(B(B(negative) << (F::M + F::E) | (infinite ? B((1 << F::E) - 1) << F::M : 0)));
 }
 template <class F> inline typename F::Value nan() { return bits<typename F::Value>(F::kNan); }
-// The answer when an operand is a NaN: FP32 has one NaN. FP64 gives the first operand here that is one, made quiet, with its sign and its other bits.
+// The answer when an operand is a NaN: FP32 has one NaN, and so has FP16 in half.h. FP64 gives the first operand here that is one, made quiet, with its sign and its other bits.
 template <class F> inline typename F::Value passed(typename F::Value a, typename F::Value b, typename F::Value c) {
-  if (sizeof(typename F::Bits) == 4) return nan<F>();
+  if (sizeof(typename F::Bits) != 8) return nan<F>();
   const typename F::Value v = number<F>(a).kind == Number::nan ? a : number<F>(b).kind == Number::nan ? b : c;
   return bits<typename F::Value>(typename F::Bits(bits<typename F::Bits>(v) | typename F::Bits(1) << (F::M - 1)));
 }
