@@ -15,6 +15,8 @@ and more of `tgammaf` around 1.5 and of `erfcf` where its results become subnorm
 The answers are 13.0's. Those of 13.5 are the same but for one input of `expm1f` and two of `erff`.
 For `fmaxf` and `fminf` the program checks pairs with signaling NaNs and with both zeros by name.
 The Bessel functions have a file of digests for each toolkit, `bessel-13.0.txt` and `bessel-13.5.txt`, made by its own `nvcc`.
+`bessel-edges.txt` has 71 inputs by name, on both sides of the constants at which they go over to another method, with a GB10's answers for 13.0 in both modes and then for 13.5.
+The first that the sample does not cover is that of `y0f` at 3EE4C176 (0.4468): its nearest inputs are 873 words below and 3,224 above.
 `accurate-13.5.txt` has `expm1f` and `erff` of CUDA 13.5. Its test also requires that these two names give the digests of 13.0, and that those miss.
 It has 24 inputs of `erff` by name, at the ends of the two ranges in which the toolkits take another polynomial or saturate.
 
