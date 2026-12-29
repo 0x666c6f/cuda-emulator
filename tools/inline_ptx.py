@@ -230,6 +230,21 @@ for hint in ('', '.L2::cache_hint'):
     for suffix, shape in (('b32', ('r', 1)), ('b64', ('l', 1)), ('v4.u32', ('r', 4))):
         LOADS[f'ld.global.nc.L1::no_allocate{hint}.L2::256B.{suffix}'] = shape
     LOADS[f'ld.global.L1::no_allocate{hint}.L2::256B.v4.u32'] = ('r', 4)
+# 64-bit generic addresses. Narrow state addresses occur on mapa and
+# getctarank, but never silently truncate a generic host pointer.
+ADDRESS = {}
+for suffix, space in [('global', 'global'), ('local', 'local'), ('const', 'constant'),
+                      ('param', 'parameter'), ('param::entry', 'parameter'),
+                      ('shared', 'cta'), ('shared::cta', 'cta'), ('shared::cluster', 'cluster')]:
+    ADDRESS['isspacep.' + suffix] = ('test', space, 'pl', False)
+    ADDRESS['cvta.' + suffix + '.u64'] = ('to_generic', space, 'll', False)
+    ADDRESS['cvta.to.' + suffix + '.u64'] = ('to_specific', space, 'll', False)
+for suffix, kind, generic in [('.u64', 'l', True), ('.shared::cluster.u32', 'r', False),
+                              ('.shared::cluster.u64', 'l', False)]:
+    ADDRESS['mapa' + suffix] = ('map', 'cluster', kind + kind + 'r', generic)
+    ADDRESS['getctarank' + suffix] = ('rank', 'cluster', 'r' + kind, generic)
+
+
 POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
             'createpolicy.fractional.L2::evict_last.b64': 'evict_last'}
 COPIES = {'cp.async.ca.shared.global': ('4', '8', '16'),
@@ -523,6 +538,14 @@ class Program:
             n = MATRIX[op]
             ptr = self.address(args[1], 'r')
             self.result(args[0], 'r', n, f'::emu::ptx::matrix_load<{n}>({ptr})')
+        elif op in ADDRESS:
+            operation, space, kinds, generic = ADDRESS[op]
+            require(len(args) == len(kinds), 'wrong state-space operand count')
+            src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            ns = '::emu::ptx::'
+            fn = f'{ns}address<{ns}Query::{operation}, {ns}Space::{space}, {str(generic).lower()}>'
+            msg = f'{op}: invalid, unbound or unavailable address space or rank'
+            self.write(args[0], kinds[0], f'{fn}("{msg}", {src})')
         elif op in POLICIES:
             require(len(args) == 2 and args[1] == '1.0', 'expected fraction 1.0')
             self.write(args[0], 'l', '::emu::ptx::' + POLICIES[op])

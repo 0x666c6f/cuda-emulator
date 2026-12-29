@@ -315,8 +315,142 @@ inline T arithmetic(const char* conflict, T x, T y = 0, T z = 0) {
 #pragma pop_macro("sqrt")
 #pragma pop_macro("fma")
 
+// Bind explicit CUDA object layout from the launch harness. A virtual host
+// pointer by itself does not say whether it denotes an entry parameter, a
+// constant or a local allocation. Unknown objects must never default to global.
+enum class Space { global, local, constant, parameter, cta, cluster };
+
+class Region {
+  static inline thread_local Region* list = nullptr;
+  Region* next;
+  const Fiber* lane = B.cur;
+  const Space space;
+  const uint64_t start, size, base;
+
+  static bool overlap(uint64_t a, uint64_t n, uint64_t b, uint64_t m) {
+    return a <= b ? b - a < n : a - b < m;
+  }
+
+ public:
+  // Lifetime must enclose the PTX access. Regions from other suspended lanes
+  // are intentionally invisible, even when those lanes use the same address.
+  Region(Space s, const void* p, uint64_t n, uint64_t offset = 0)
+      : next(list), space(s), start(uintptr_t(p)), size(n), base(s == Space::global ? start : offset) {
+    if (!lane || lane->state != RUN || !p || !n || n - 1 > UINT64_MAX - start ||
+        n - 1 > UINT64_MAX - base || (s == Space::global && offset) ||
+        (s != Space::global && s != Space::constant && s != Space::local && s != Space::parameter))
+      stop("inline PTX: invalid address binding");
+    if (B.sm && B.sm_cap && overlap(start, size, uintptr_t(B.sm), B.sm_cap))
+      stop("inline PTX: binding overlaps shared memory");
+    for (auto* r = list; r; r = r->next) {
+      if (r->lane != lane) continue;
+      if (overlap(r->start, r->size, start, size) ||
+          (r->space == space && overlap(r->base, r->size, base, size)))
+        stop("inline PTX: ambiguous address bindings");
+    }
+    list = this;
+  }
+  Region(const Region&) = delete;
+  Region& operator=(const Region&) = delete;
+  ~Region() {
+    Region** at = &list;
+    while (*at && *at != this) at = &(*at)->next;
+    if (!*at || lane != B.cur) stop("inline PTX: binding left its lane");
+    *at = next;
+  }
+
+  // Ordinary globals can still be passed without bindings. Once bound,
+  // both space and extent are known. An entry parameter is readable as a
+  // global but is never a writable allocation.
+  static bool can_access(uint64_t a, unsigned bytes, bool write) {
+    if (!bytes) return true;
+    if (!a || bytes - 1 > UINT64_MAX - a) return false;
+    for (auto* r = list; r; r = r->next) {
+      if (r->lane != B.cur || !overlap(r->start, r->size, a, bytes)) continue;
+      return (r->space == Space::global || (r->space == Space::parameter && !write)) &&
+             r->size >= bytes && a - r->start <= r->size - bytes;
+    }
+    return true;
+  }
+  static const Region* find(uint64_t addr) {
+    for (auto* r = list; r; r = r->next)
+      if (r->lane == B.cur && addr - r->start < r->size) return r;
+    return nullptr;
+  }
+  bool has(Space s) const { return s == space || (s == Space::global && space == Space::parameter); }
+
+  uint64_t relative(Space s, uint64_t addr, const char* invalid) const {
+    if (!has(s)) stop(invalid);
+    return s == Space::global ? addr : base + (addr - start);
+  }
+  static uint64_t generic(Space s, uint64_t addr, const char* invalid) {
+    for (auto* r = list; r; r = r->next) {
+      if (r->lane != B.cur || !r->has(s)) continue;
+      const uint64_t delta = addr - (s == Space::global ? r->start : r->base);
+      if (delta < r->size) return r->start + delta;
+    }
+    stop(invalid);
+  }
+};
+
+enum class Query { test, to_specific, to_generic, map, rank };
+
+// The launch region describes a contiguous device layout, including any
+// static prefix. A GB10 reserves the first KiB of each block.
+template <Query Q, Space S, bool Generic = false>
+static inline uint64_t address(const char* invalid, uint64_t value, uint32_t target = 0) {
+  if (!B.cur || B.cur->state != RUN) stop(invalid);
+  constexpr bool shared_space = S == Space::cluster || S == Space::cta;
+  if constexpr (!shared_space && Q == Query::to_generic)
+    return Region::generic(S, value, invalid);
+  if constexpr (Q == Query::test || Q == Query::to_specific) {
+    if (const auto* region = Region::find(value)) {
+      if constexpr (Q == Query::test) return region->has(S);
+      return region->relative(S, value, invalid);
+    }
+  }
+#ifdef CUDA_EMU_CLUSTER_H
+  constexpr uint64_t stride = uint64_t(1) << 24;
+  constexpr uint64_t base = 1024;
+  const auto& here = cluster_place();
+  const auto pointer = [&](uint32_t rank, uint64_t offset) {
+    if (!B.sm || rank >= here.size || offset >= B.sm_size) stop(invalid);
+    return uintptr_t(cluster_map(B.sm + offset, rank));
+  };
+  uint64_t offset;
+  uint32_t rank;
+  if constexpr (Q == Query::test || Q == Query::to_specific || Generic) {
+    const void* p = reinterpret_cast<const void*>(value);
+    if (!cluster_shared(p, false)) stop(invalid);
+    rank = cluster_rank_of(p);
+    offset = uintptr_t(cluster_map(p, here.rank)) - uintptr_t(B.sm);
+    if (!B.sm || offset >= B.sm_size || offset >= stride - base) stop(invalid);
+    const bool match = S == Space::cluster || (S == Space::cta && rank == here.rank);
+    if constexpr (Q == Query::test) return match;
+    if (!match) stop(invalid);
+  } else {
+    if (value > UINT32_MAX) stop(invalid);
+    rank = uint32_t(value / stride);
+    offset = value % stride - base;
+    if (rank >= here.size || (S == Space::cta && rank != here.rank) || offset >= B.sm_size)
+      stop(invalid);
+  }
+  if constexpr (Q == Query::rank) return rank;
+  if constexpr (Q == Query::map) {
+    if (target >= here.size) stop(invalid);
+    rank = target;
+  }
+  if constexpr (Q == Query::to_generic || Generic) return pointer(rank, offset);
+  return rank * stride + base + offset;
+#else
+  (void)target;
+  stop(invalid);
+#endif
+}
+
 inline void prefetch(uint64_t addr) {
   running_lane();
+  if (!Region::can_access(addr, 1, false)) stop("prefetch.global: address binding");
   __builtin_prefetch(reinterpret_cast<const void*>(addr));
 }
 
@@ -343,6 +477,8 @@ inline void global_address(uint64_t addr, unsigned bytes) {
   running_lane();
   if (!addr || addr % bytes != 0 || bytes - 1 > UINT64_MAX - addr)
     stop(Write ? "st.global: null or misaligned address" : "ld.global: null or misaligned address");
+  if (!Region::can_access(addr, bytes, Write))
+    stop(Write ? "st.global: address binding" : "ld.global: address binding");
   if (touches(addr, bytes, B.sm, B.sm_cap))
     stop(Write ? "st.global: shared address" : "ld.global: shared address");
   if constexpr (Write) {
@@ -397,13 +533,23 @@ inline void cache_store(uint64_t addr, const Reg (&v)[N]) {
   }
 }
 
-// __cvta_generic_to_shared returns the host address. Production kernels
-// keep its low word. Subtraction modulo 2^32 also works across a wrap.
-// Check the offset before forming a pointer, even for an invalid address.
-inline uint8_t* shared(uint32_t addr, uint32_t size) {
-  const uint32_t offset = addr - uint32_t(uintptr_t(B.sm));
-  if (!B.sm || offset > B.sm_size || size > B.sm_size - offset)
-    stop("cp.async/ldmatrix: address outside the launch's shared memory");
+// Production callers may still pass the low word of the C++ shared
+// conversion. Inline cvta uses the GB10 dynamic window. Reject an
+// address that resolves differently under the two representations.
+static inline uint8_t* shared(uint32_t addr, uint32_t size,
+                              const char* invalid = "cp.async/ldmatrix: address outside the launch's shared memory") {
+  if (!B.sm || size > B.sm_size) stop(invalid);
+  const uint32_t first = uint32_t(__cvta_generic_to_shared(B.sm));
+  const uint32_t offset = addr - first;
+  const size_t last = B.sm_size - size;
+#ifdef CUDA_EMU_CLUSTER_H
+  const uint32_t device = addr - (cluster_place().rank * (1u << 24) + 1024u);
+  if (device <= last) {
+    if (offset <= last && offset != device) stop(invalid);
+    return B.sm + device;
+  }
+#endif
+  if (offset > last) stop(invalid);
   return B.sm + offset;
 }
 
@@ -426,11 +572,9 @@ inline Register128 update128(const char* opcode, uint64_t addr, Register128 valu
 #if defined(CUDA_EMU_ATOMICS) && !defined(CUDA_EMU_SHARED_RACES)
   if (!B.cur || B.cur->state != RUN) reject("outside a running lane");
   if constexpr (Space == AtomicSpace::shared) {
-    const uint32_t offset = uint32_t(addr) - uint32_t(__cvta_generic_to_shared(B.sm));
-    if (!B.sm || offset > B.sm_size || sizeof(Register128) > B.sm_size - offset)
-      reject("outside the launch shared region");
-    addr = uintptr_t(B.sm + offset);
+    addr = uintptr_t(shared(uint32_t(addr), sizeof(Register128), opcode));
   }
+  if (!Region::can_access(addr, sizeof(Register128), true)) reject("address binding");
   if constexpr (Space == AtomicSpace::global) {
     if (touches(addr, sizeof(Register128), B.sm, B.sm_cap)) reject("shared address");
   }
@@ -471,6 +615,7 @@ inline void copy(uint32_t dst, uint64_t src, uint32_t count = N) {
   running_lane();
   if (count > N) stop("cp.async: source size exceeds copy size");
   if (count && !src) stop("cp.async: null source");
+  if (!Region::can_access(src, count, false)) stop("cp.async: address binding");
   if (count && touches(src, count, B.sm, B.sm_cap)) stop("cp.async: shared source");
   alignas(16) static constexpr uint8_t zeros[16] = {};
   uint8_t* to = shared(dst, N);
