@@ -722,6 +722,20 @@ if(BUILD_TESTING)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
 
+  # libcu++ is of the toolkit and not here. Its tests want the directory that has cuda/std, such as include/cccl of a toolkit.
+  set(CUDA_EMULATOR_LIBCUDACXX "" CACHE PATH "The include directory of libcu++, for its tests")
+  set(libcudacxx_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx/check.py")
+  add_test(NAME libcudacxx_header COMMAND ${libcudacxx_check} --header "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(libcudacxx_header PROPERTIES TIMEOUT 60)
+  if(CUDA_EMULATOR_LIBCUDACXX)
+    add_executable(libcudacxx tests/libcudacxx/check.cpp)
+    target_link_libraries(libcudacxx PRIVATE cuda_emulator::cuda_emulator)
+    target_include_directories(libcudacxx SYSTEM PRIVATE "${CUDA_EMULATOR_LIBCUDACXX}") # behind the emulator's
+    add_test(NAME libcudacxx COMMAND ${libcudacxx_check} "$<TARGET_FILE:libcudacxx>")
+    add_test(NAME libcudacxx_compile COMMAND ${libcudacxx_check} --compile "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    set_tests_properties(libcudacxx libcudacxx_compile PROPERTIES TIMEOUT 300)
+  endif()
+
   add_executable(vector_types tests/vector_types/check.cpp)
   target_link_libraries(vector_types PRIVATE cuda_emulator::cuda_emulator)
   target_compile_definitions(vector_types PRIVATE CUDA_EMU_ENABLE_VECTORS)
