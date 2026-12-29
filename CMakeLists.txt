@@ -1525,6 +1525,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/gb10.json"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_peer_mapping/extra_gb10.txt")
 
+    add_executable(cluster_dsmem_bounds tests/cluster_dsmem_bounds/check.cpp)
+    target_link_libraries(cluster_dsmem_bounds PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_bounds COMMAND cluster_dsmem_bounds)
+    set_tests_properties(cluster_dsmem_bounds PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_executable(cluster_fence tests/cluster_fence/check.cpp)
     target_link_libraries(cluster_fence PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_fence COMMAND cluster_fence
