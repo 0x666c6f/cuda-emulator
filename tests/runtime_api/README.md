@@ -147,3 +147,9 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   with legacy NULL stream rejection and FNV-1a payload hash, and Driver & Runtime Batch prefetch/discard with legacy
   NULL stream and non-managed device pointer rejection) bit-for-bit against GB10 `sm_121a` (`gpuq` gate 787) with five
   planted negative controls.
+- `gb10_parity_graphs_update.cpp` + `gb10_golden_graphs_update.txt` + `check_parity_graphs_update.py`:
+  GB10 parity fixture covering 46 `graphs` entries (Driver & Runtime graph topology, cycle instantiation rejection,
+  child-graph cloning & recursive `cuGraphExecUpdate_v2`, node enable/disable skip-on-replay, MemAlloc/MemFree nodes &
+  graph mem attributes, `cuGraphUpload`, `cuGraphDebugDotPrint`, `cuGraphConditionalHandleCreate`, `cuUserObject*`
+  refcount & flag validation, and external semaphore graph nodes) bit-for-bit against GB10 `sm_121a` with five planted
+  negative controls.
