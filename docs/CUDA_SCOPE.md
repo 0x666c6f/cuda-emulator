@@ -98,6 +98,14 @@ See the [CUDA vector alignment table and low-level loads, §5.4.8.3](https://doc
 and [device memory size and alignment](https://docs.nvidia.com/cuda/archive/12.9.1/cuda-c-programming-guide/index.html#device-memory-accesses).
 These diagnostics do not model cache behavior or predict the result of a misaligned device access.
 
+## Kernel files without the runtime API
+
+Define `CUDA_EMU_CORE_TYPES_ONLY`, and `cuda_emu.h`, `half.h`, `small_float.h` and `fp32_pairs.h` take only
+qualifiers, vector types and `dim3`, from `cuda_core_types.h`. A file that calls the host's runtime API includes
+`cuda_runtime.h` itself, before or after them. The types and the compiled code are the same, so files with and
+without the switch can be linked. The tests here use it: a new API function then compiles about a quarter of them
+again, not nearly all. Without the switch nothing changes. Outside API 1.
+
 ## Opt-in vector types
 
 Define `CUDA_EMU_ENABLE_VECTORS` for the whole build, and `cuda_runtime.h` has all 58 vector

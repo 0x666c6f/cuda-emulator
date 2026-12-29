@@ -1900,4 +1900,16 @@ if(BUILD_TESTING)
   add_test(NAME shared_races_absent COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}"
     "-DPLAIN=${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/plain_programs.txt" "-DCHECKED=$<TARGET_FILE:cp_async_checked>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_races/absent.cmake")
+
+  # A program that does not include cuda_runtime.h itself does not read the host's runtime API, so that a new function there does not compile
+  # it again. tests/api.cpp takes the API from the emulator's own headers, as a user can.
+  add_test(NAME core_types COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_types/check.py" "${CMAKE_CXX_COMPILER}")
+  get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  list(REMOVE_ITEM targets api other_layout other_abi_number fused_sums)
+  foreach(target IN LISTS targets)
+    get_target_property(type ${target} TYPE)
+    if(type MATCHES "^(EXECUTABLE|STATIC_LIBRARY)$")
+      target_compile_definitions(${target} PRIVATE CUDA_EMU_CORE_TYPES_ONLY)
+    endif()
+  endforeach()
 endif()

@@ -1137,17 +1137,7 @@ enum cudaLibraryOption {
 };
 
 /* ---- Graph Kernel Node types -------------------------------------------------------------- */
-#if defined(__cplusplus) && (defined(CUDA_EMU_ENABLE_VECTORS) || defined(CUDA_EMU_ENABLE_TEXTURES))
-#include "vector_types.h"
-#endif
-#ifndef CUDA_EMU_VECTOR_TYPES_H
-struct dim3 {
-  unsigned int x, y, z;
-#ifdef __cplusplus
-  constexpr dim3(unsigned int x_ = 1, unsigned int y_ = 1, unsigned int z_ = 1) : x(x_), y(y_), z(z_) {}
-#endif
-};
-#endif
+#include "dim3.h"
 
 struct cudaKernelNodeParams {
   void* func;

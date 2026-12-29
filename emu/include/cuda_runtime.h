@@ -7,36 +7,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define __host__
-#define __device__
-#define __forceinline__ inline __attribute__((always_inline))
-#define __launch_bounds__(...)
-#define CUDA_EMU_CDIM_STR1(x) #x
-#define CUDA_EMU_CDIM_STR(x) CUDA_EMU_CDIM_STR1(x)
-#define CUDA_EMU_CDIM_3(x, y, z, ...) ".cuda_emu_cdim." CUDA_EMU_CDIM_STR(x) "." CUDA_EMU_CDIM_STR(y) "." CUDA_EMU_CDIM_STR(z)
-#define __cluster_dims__(...) __attribute__((section(CUDA_EMU_CDIM_3(__VA_ARGS__, 1, 1))))
-#define __align__(n) __attribute__((aligned(n)))
-#define __global__ static
-#define __shared__ thread_local /* one block at a time per host thread, all its fibers on that thread */
-#ifndef __constant__
-#define __constant__
-#endif
+#include "cuda_core_types.h"
 
-#if defined(CUDA_EMU_ENABLE_TEXTURES) && !defined(CUDA_EMU_ENABLE_VECTORS) /* a texture read gives any of them */
-#define CUDA_EMU_ENABLE_VECTORS
-#endif
-#ifdef CUDA_EMU_ENABLE_VECTORS /* all vector types and make_ functions of CUDA, aligned as CUDA has them */
-#include "vector_types.h"
-#include "vector_functions.h"
-#else
-struct uint2 { uint32_t x, y; };
-struct uint3 { uint32_t x, y, z; };
-struct alignas(16) uint4 { uint32_t x, y, z, w; };
-struct float2 { float x, y; };
-struct alignas(16) float4 { float x, y, z, w; };
-static inline struct uint2 make_uint2(uint32_t x, uint32_t y) { struct uint2 v = {x, y}; return v; }
-static inline struct float2 make_float2(float x, float y) { struct float2 v = {x, y}; return v; }
-#endif
+/* cuda_builtins.h makes macros of these two names, and the structures here have members with them. */
+#pragma push_macro("gridDim")
+#pragma push_macro("blockDim")
+#undef gridDim
+#undef blockDim
 
 #include "cuda_runtime_api.h"
 
@@ -353,6 +330,9 @@ static inline cudaError_t cudaLibraryGetUnifiedFunction(T** fptr, cudaLibrary_t 
   return ::cudaLibraryGetUnifiedFunction((void**)(void*)fptr, library, symbol);
 }
 #endif
+
+#pragma pop_macro("blockDim")
+#pragma pop_macro("gridDim")
 
 // Arrays, texture objects and the functions that read them (texture_types.h, texture_indirect_functions.h).
 #ifdef CUDA_EMU_ENABLE_TEXTURES

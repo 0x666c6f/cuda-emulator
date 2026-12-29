@@ -30,7 +30,11 @@
 #include <utility>
 #include <vector>
 
+#ifdef CUDA_EMU_CORE_TYPES_ONLY
+#include <cuda_core_types.h> /* dim3, uint2 and the like, and the qualifiers, without the host's runtime API */
+#else
 #include <cuda_runtime.h> /* include/cuda_runtime.h, not the toolkit's: dim3, uint2 and the like, and the qualifiers */
+#endif
 
 #include "arith.h"
 #include "fdiv_rn.h"
