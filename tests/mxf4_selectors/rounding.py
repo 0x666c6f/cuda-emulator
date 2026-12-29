@@ -125,7 +125,6 @@ def predict(image, selector, order, grouped=False):
         scales = []
         for h in range(2):
             s = scale(sa, 6, ba+h) + scale(sb, 7, bb+h)
-            scales.append(s)
             require(Q+s >= 2, 'scale')
             for n in range(32):
                 a = (lanes[4*(i%8)+n//8][i//8+2*h] >> (4*(n%8))) & 15
@@ -133,10 +132,12 @@ def predict(image, selector, order, grouped=False):
                 e = s + max(0, (a & 7)//2-1) + max(0, (b & 7)//2-1)
                 m = MAG[a & 7]*MAG[b & 7]
                 items.append(((-m if (a ^ b) & 8 else m) << (Q+s-2), e))
+            if any(v for v, _ in items[-32:]):
+                scales.append(s)
         if grouped:
             # This suite has only normal results or exact zeros. All products
             # and the group grid fit in integer units of 2^-96.
-            width = Q + max(scales + ([top(c)] if c else [])) - 35
+            width = Q + max(scales + ([top(c)] if c else []), default=0) - 35
             require(width >= 0, 'group grid')
             groups = [sum(v for v, _ in items[k:k+16]) for k in range(0, 64, 16)]
             total = sum(trim(v, width) for v in groups + [c])

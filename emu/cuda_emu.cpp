@@ -833,17 +833,25 @@ static uint32_t mxf4_grouped_word(uint32_t c, const int8_t a[64], const int8_t b
     return kNan;
   if (acc.kind == tensor::Factor::infinite) return c;
 
-  // Both scale sums participate, including a half with all zero products.
+  // A scale contributes only if its half contains a nonzero product.
+  // Nonzero products still count when they cancel within a group.
   const int e[2] = {int(sa[0] + sb[0]) - 254, int(sa[1] + sb[1]) - 254};
-  int top = std::max(e[0], e[1]);
-  if (acc.mantissa) top = std::max(top, acc.exponent);
+  int top = acc.mantissa ? acc.exponent : -254;
+  int32_t groups[4] = {};
+  for (int h = 0; h < 2; ++h) {
+    bool active = false;
+    for (int k = 32 * h; k < 32 * (h + 1); ++k) {
+      const int product = a[k] * b[k];
+      active |= product != 0;
+      groups[k / 16] += product;
+    }
+    if (active) top = std::max(top, e[h]);
+  }
   const int unit = std::max(top - 35, -174);
   int64_t sum = acc.mantissa ? mxf4_align(acc.mantissa, acc.exponent - 23 - unit) : 0;
-  for (int base = 0; base < 64; base += 16) {
-    int32_t group = 0;
-    for (int k = base; k < base + 16; ++k) group += a[k] * b[k];
-    sum += mxf4_align(group, e[base / 32] - 2 - unit);
-  }
+  // An inactive half can have an arbitrarily large shift relative to the unit.
+  for (int g = 0; g < 4; ++g)
+    if (groups[g]) sum += mxf4_align(groups[g], e[g / 2] - 2 - unit);
   // tensor::cut expects a sum in units of 2^(top - kFraction).
   const uint32_t word = bits<uint32_t>(tensor::cut(sum, unit + tensor::kFraction));
   return word == 0x80000000u ? 0 : word;

@@ -18,10 +18,11 @@ These tests use synthetic register words and a full warp. Build the
 * `grouped.py` checks all 65,536 pairs of raw scale bytes in each half
   of K over 512 tiles. Each half uses a different permutation of the
   scale table. At each selector extreme it checks 32 boundary cases
-  and 12 probes of group boundaries, zero halves, truncation and the
+  and 20 probes of group boundaries, zero halves, truncation and the
   lower limit of the alignment grid. The reference forms products in
   units of 2^-256, sums groups on this lattice and discards low bits
-  of each magnitude before the final addition. All 76,800 results are
+  of each magnitude before the final addition. Three additional warps
+  replay raw GB10 words from `grouped_gb10.txt`. All 79,232 results are
   compared as words, including NaNs and zeros.
 * `rounding.py` checks all three sums on twelve more inputs. The oracle uses
   multiples of 2^-96 for this smaller exponent range. Only zero and
@@ -71,11 +72,13 @@ product normalization. Each operand contributes its unbiased exponent,
 using zero for the E2M1 subnormal exponent, plus its scale exponent.
 The normT alternative uses the exponent after multiplying.
 
-For grouped, use the larger scale sum SA + SB − 254 across both halves
-and the exponent of nonzero C, taking −126 for subnormal C. Use the
+For grouped, include SA + SB − 254 for each half with a nonzero product.
+Two nonzero operands at different K positions can leave every product
+zero. Conversely, products that cancel within or across groups still
+count. Include the exponent of nonzero C, taking −126 for subnormal C. Use the
 maximum of these exponents minus 35, with a lower limit of −174, as the
 exponent of the alignment unit. Truncate each group and C toward zero
-to multiples of that unit. An all-zero half still supplies an exponent.
+to multiples of that unit.
 
 The original thirteen rules per order remain a separate control.
 The split and edge frames together distinguish all 325 pairs of these labels
@@ -99,10 +102,17 @@ digest and the digest of D in capture order, excluding input echoes.
 The SHA-256 of the full capture is
 `713195259901a88175f979591733fa316bfe9fd9fdc669144a27030e3d374aa3`.
 
-The grouped rule was derived on a separate set of 262,144 GB10 words.
-All matched bit for bit, including 11,236 NaN words of 0x7fffffff.
-This set alone cannot distinguish whether a completely empty half
-contributes its exponent.
+Three further captures each contain 262,144 GB10 words. The first
+includes 11,236 NaN words of 0x7fffffff. On the second, counting a
+half with no nonzero products changed 4,467 words. On the third,
+which tested predictions frozen after that correction, the old rule
+missed 38,496 words. The corrected rule matched all three bit for bit.
+
+`grouped_gb10.txt` stores three selector-zero warps in capture order.
+Frame 192 of the second capture contrasts zero products with cancellation.
+Frames 64 and 160 of the third cover disjoint masks and cancellation
+within and across groups. Frame numbers start at zero. Each line holds
+one lane in hex, ordered A0–3, B0–1, SA, SB, C0–3, D0–3.
 
 ## Manual capture on GB10
 

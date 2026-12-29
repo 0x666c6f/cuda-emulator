@@ -19,7 +19,7 @@ def dot(a, b, sa, sb, c):
     products = [(ref.halves(x) * ref.halves(y)) << shifts[k // 32]
                 for k, (x, y) in enumerate(zip(a, b))]
     terms = [sum(products[i:i + 16]) for i in range(0, 64, 16)]
-    top = max(shifts) - 254
+    top = max((shifts[k // 32] for k, product in enumerate(products) if product), default=0) - 254
     if c & ~ref.SIGN:
         top = max(top, max(1, (c & ~ref.SIGN) >> 23) - 127)
         terms.append(ref.integer(c))
@@ -33,16 +33,27 @@ def dot(a, b, sa, sb, c):
 
 
 def probes():
-    # An empty second half sets top=0. Two contributions of 2^-36
+    # A cancelling second half sets top=0. Two contributions of 2^-36
     # survive only if they enter the same group of 16 before alignment.
+    cancel = ref.block(0, ref.UNIT, (10, 2))
     for index, result in ((8, 0x2e000000), (15, 0x2e000000), (16, 0), (31, 0)):
         values = [ref.UNIT] + [(0, 0)] * (index - 1) + [ref.UNIT]
-        yield f"pair{index}", 0, ref.block(-36, *values), ref.EMPTY, result
+        yield f"pair{index}", 0, ref.block(-36, *values), cancel, result
     # Borrow from the least subnormal. At -175 the negative term vanishes.
     for e, result in ((-174, 0), (-175, 1)):
         yield f"floor{e}", 0, ref.TINY, ref.block(e, (10, 2)), result
     yield "zero C", ref.SIGN, ref.TINY, ref.block(-158), 1
-    yield "cancelled half", 0, ref.block(-36, ref.UNIT), ref.block(0, ref.UNIT, (10, 2)), 0
+    small = ref.block(-36, ref.UNIT)
+    yield "cancelled half", 0, small, cancel, 0
+    yield "empty half", 0, small, ref.EMPTY, 0x2d800000
+    yield "empty first", 0, ref.EMPTY, small, 0x2d800000
+    yield "cancel second group", 0, ref.block(0, *([(0, 0)] * 30 + [ref.UNIT, (10, 2)])), small, 0
+    yield "cancel across groups", 0, small, ref.block(0, ref.UNIT, *([(0, 0)] * 30), (10, 2)), 0
+    disjoint = ref.block(254, *((8, 7), (15, 0)) * 16)
+    yield "disjoint masks", 0, disjoint, ref.TINY, 1
+    yield "signed zeros", 0, ref.TINY, ref.block(254, *((7, 8),) * 32), 1
+    yield "C only", 1, disjoint, disjoint, 1
+    yield "all zero", ref.SIGN, disjoint, disjoint, 0
     yield "C sets top", ref.ONE, ref.block(-36, (10, 2)), ref.block(-36), ref.ONE
     yield "C cut", 0xad800000, ref.POW, ref.EMPTY, ref.ONE
     yield "negative underflow", 0, ref.block(-150, (10, 2)), ref.block(-151), 0
@@ -78,7 +89,19 @@ def tile(p, q):
     return check.packet(s, lanes), want
 
 
+def captured():
+    # Selector zero, one line per lane: A[4], B[2], SA, SB, C[4], D[4].
+    lines = Path(__file__).with_name("grouped_gb10.txt").read_text().splitlines()
+    ref.check(len(lines) == 3 * 32, "GB10 lane count")
+    for start in range(0, len(lines), 32):
+        rows = [tuple(int(w, 16) for w in line.split()) for line in lines[start:start + 32]]
+        ref.check(all(len(row) == 16 for row in rows), "GB10 register count")
+        packet = check.packet(check.SELECT[0], [row[:12] for row in rows])
+        yield ("GB10", start // 32), packet, struct.pack("<128I", *(w for row in rows for w in row[12:]))
+
+
 def frames():
+    yield from captured()
     for p in range(16):
         for q in range(32):
             yield (p, q), *tile(p, q)
@@ -99,7 +122,7 @@ def frames():
 
 def main(exe):
     cases = list(frames())
-    ref.check(len(cases) == 600, "frame count")
+    ref.check(len(cases) == 619, "frame count")
     result = check.run(exe, "grouped", b"".join(x for _, x, _ in cases))
     ref.check(not result.returncode and not result.stderr and len(result.stdout) == 512 * len(cases),
               (result.returncode, result.stderr, len(result.stdout)))
@@ -109,7 +132,7 @@ def main(exe):
             for n, (got, want) in enumerate(zip(struct.unpack("<128I", actual), struct.unpack("<128I", expected))):
                 if got != want:
                     raise ValueError(f"{key} lane {n // 4} D{n % 4}: expected {want:08x}, got {got:08x}")
-    print("grouped: 65536 scale pairs in each half, 600 warps, 76800 words matched")
+    print("grouped: 65536 scale pairs in each half, 619 warps, 79232 words matched")
 
 
 if __name__ == "__main__":

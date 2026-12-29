@@ -401,16 +401,17 @@ The fragments match `p1::mma_mxf4_fragments`. Each selected pair of scale bytes 
 to the low and high halves of K, in that order. The result replaces C.
 
 The emulator adds each set of 16 consecutive products exactly. Each of the four sums
-uses the exponent SA + SB − 254 of its half of K. Both scale exponents participate in
-the maximum even if the corresponding products are all zero. For nonzero C include
-its unbiased field exponent, taking −126 for subnormals. Call the maximum T.
+uses the exponent SA + SB − 254 of its half of K. Include that exponent in the
+maximum T only if at least one of the 32 products is nonzero. Products that cancel
+still count. For nonzero C include its unbiased field exponent, taking −126 for
+subnormals. With finite scales, zero products throughout and zero C give +0.
 
 Truncate each group and C toward zero to multiples of 2^max(T−35,−174). Add the
 five signed integers exactly, then truncate the result to FP32. Zero results have
 positive sign, including underflow. Overflow gives signed infinity. Scale byte 255
 or a NaN in C gives 0x7fffffff. Otherwise an infinite C retains its sign.
 
-This rule fits a GB10 sample and matches a separate [selector capture](../tests/mxf4_selectors/README.md).
+This rule matches the [GB10 captures](../tests/mxf4_selectors/README.md#gb10-results) on the tested inputs.
 It does not specify other devices. The call is outside API 1 and needs no definition
 of `p1::emu_rounding`.
 
