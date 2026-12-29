@@ -42,7 +42,7 @@ in a separate preprocessed copy. All twelve shapes still agree with one another.
 numerical output words differ from GB10, with unchanged input and guards. Checking only
 agreement across shapes would miss this error. A second mutation replaces the approximate
 reciprocal square root with a reciprocal. It changes 655,356 of 655,360 square root results.
-The runner also requires unchanged inputs and every other output to match.
+Each executable must write fresh files. The runner also requires unchanged inputs,\nintact guards and every other output to match.
 
 ## CPU replay
 

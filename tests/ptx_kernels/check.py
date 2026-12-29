@@ -64,8 +64,14 @@ def replay(work, options):
                 need(len(ops['lowered']) == 39, ops)
             exe = work / tag
             run(*flags, dest, options.library.resolve(), '-o', exe)
-            run(exe)
+            # A fault variant must write both files itself. It must not be
+            # possible to pass with the reference executable's input file.
             src, result = (work / (name + ext) for ext in ('.in', '.out'))
+            for artifact in (src, result):
+                if artifact.exists():
+                    artifact.unlink()
+            run(exe)
+            need(src.is_file() and result.is_file(), tag + ' missing replay files')
             need(digest(src) == GOLD[src.name], tag + ' inputs differ')
             if not flipped:
                 need(digest(result) == GOLD[result.name], tag + ' differs from GB10')
@@ -75,7 +81,8 @@ def replay(work, options):
             data = memoryview(result.read_bytes()).cast('I')
             need(len(data) == len(reference) and data[-32:] == reference[-32:], 'overwrote a guard')
             if name == 'batch':
-                diff = sum(a != b for a, b in zip(data, reference))
+                need(len(data) == 237120 + 32, 'wrong batch size')
+                diff = sum(a != b for a, b in zip(data[:-32], reference[:-32]))
                 need(diff == 237120, 'unexpected reversed MMA error count')
             else:
                 start = 134 * 65536
