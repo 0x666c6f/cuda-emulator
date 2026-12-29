@@ -392,6 +392,16 @@ if(BUILD_TESTING)
     endforeach()
   endforeach()
 
+  # powf and __powf on both sides of the constants at which they go over to another method, and the same with each expected word made wrong.
+  foreach(mode keep ftz)
+    add_executable(pow_edges_${mode} tests/pow_edges/check.cpp)
+    target_link_libraries(pow_edges_${mode} PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_options(pow_edges_${mode} PRIVATE -Werror)
+    target_compile_definitions(pow_edges_${mode} PRIVATE $<$<STREQUAL:${mode},ftz>:CUDA_EMU_FTZ>)
+    add_test(NAME pow_edges_${mode} COMMAND pow_edges_${mode} "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_edges/pairs.txt")
+    add_test(NAME pow_edges_${mode}_wrong_words COMMAND pow_edges_${mode} "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_edges/pairs.txt" wrong)
+  endforeach()
+
   add_executable(rounding_functions tests/rounding/check.cpp)
   target_link_libraries(rounding_functions PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME rounding_functions COMMAND python3 -IB
