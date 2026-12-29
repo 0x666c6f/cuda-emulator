@@ -65,6 +65,15 @@
 #ifdef CUDA_EMU_ENABLE_SYNCTHREADS_AND
 #define __syncthreads_and(predicate) CUDA_EMU_BLOCK_VOTE("__syncthreads_and", (predicate), pending == int(blockDim.x))
 #endif
+#ifdef CUDA_EMU_ENABLE_SYNCTHREADS_NAMES
+// The old names in sm_20_intrinsics.h, which take a bool. Macros too, so that each place in the source stays one of its own.
+#if !defined(CUDA_EMU_ENABLE_SYNCTHREADS_COUNT) || !defined(CUDA_EMU_ENABLE_SYNCTHREADS_AND) || !defined(CUDA_EMU_ENABLE_SYNCTHREADS_OR)
+#error "CUDA_EMU_ENABLE_SYNCTHREADS_NAMES needs CUDA_EMU_ENABLE_SYNCTHREADS_COUNT, _AND and _OR"
+#endif
+#define syncthreads_count(pred) __syncthreads_count((bool)(pred))
+#define syncthreads_and(pred) ((bool)__syncthreads_and((bool)(pred)))
+#define syncthreads_or(pred) ((bool)__syncthreads_or((bool)(pred)))
+#endif
 /* A named rendezvous is a source site plus its exact mask. Nonparticipants
  * must not execute it; distinct disjoint masks may rendezvous independently. */
 #define __syncwarp(...)                                    \
@@ -157,11 +166,15 @@ CUDA_EMU_MATCH(double)
 #endif
 #ifdef CUDA_EMU_ENABLE_ADDRESS_SPACES
 /* The emulator has no constant memory, so no address is in it. */
-static inline unsigned __isShared(const void* p) { return emu::in_shared(p); }
+static inline unsigned __isShared(const void* p) { return emu::in_block(p); }
 static inline unsigned __isLocal(const void* p) { return emu::in_local(p); }
 static inline unsigned __isConstant(const void*) { return 0; }
-static inline unsigned __isGlobal(const void* p) { return !emu::in_shared(p) && !emu::in_local(p); }
+static inline unsigned __isGlobal(const void* p) { return !emu::in_local(p) && !emu::in_block(p); }
 static inline size_t __cvta_generic_to_global(const void* p) { return (size_t)p; }
+static inline size_t __cvta_generic_to_local(const void* p) { return emu::to_local(p); }
+static inline void* __cvta_global_to_generic(size_t rawbits) { return emu::from_global(rawbits); }
+static inline void* __cvta_shared_to_generic(size_t rawbits) { return emu::from_shared(rawbits); }
+static inline void* __cvta_local_to_generic(size_t rawbits) { return emu::from_local(rawbits); }
 #endif
 #ifdef CUDA_EMU_ENABLE_CLOCK
 /* The time of no device: it goes up, and that is all. clock() is a macro because the C library has a function of that name. */
