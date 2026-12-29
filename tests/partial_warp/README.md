@@ -13,4 +13,4 @@
 
 By the PTX documentation lanes 0 to 7 give the rows of the first matrix and 8 to 15 those of the second. Which lane gets which word is taken from `.x4`, whose first two matrices these are.
 
-`python3 -IB tests/partial_warp/falsify.py` builds copies of the emulator with one fault each. Each must have the named cases wrong. CTest does not run it.
+`python3 -IB tests/partial_warp/falsify.py` builds copies of the emulator with one fault each. Each must have the named cases wrong. It also compiles host code, which has no `__CUDA_ARCH__`, and kernel code with one of its own. CTest does not run it.

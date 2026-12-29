@@ -3,6 +3,11 @@
 
 #include "cuda_emu.h"
 
+/* nvcc has this in every device compilation, and code under `#ifdef __CUDA_ARCH__` would be left out without a word. A GB10's, unless the build gives another one. */
+#ifndef __CUDA_ARCH__
+#define __CUDA_ARCH__ 1210
+#endif
+
 /* ---- the names device code uses ------------------------------------------------------------------------------ */
 
 #define threadIdx (emu::B.cur->tid)

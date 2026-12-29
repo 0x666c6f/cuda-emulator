@@ -12,6 +12,11 @@
 
 #include "../atomics_fence/cases.h"
 
+// As in a device compilation of nvcc. falsify.py has a build that gives another one, and host code, which has none.
+#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ != 1210
+#error "kernel code under #ifdef __CUDA_ARCH__ would be left out"
+#endif
+
 namespace {
 #define T threadIdx.x
 #define LANE (T % 32)

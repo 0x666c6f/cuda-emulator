@@ -345,6 +345,11 @@ Define `CUDA_EMU_ENABLE_MATCH_SYNC` before the first include of `cuda_builtins.h
 Values are compared by their bits, as in CUDA's header: `0.0f` and `-0.0f` differ, and a NaN is the same as one with its bits. The mask, what stops, and what is not supported are as for the [reductions](#opt-in-warp-reductions), except that two types of the
 same size are one instruction and meet. A match orders no memory. See the [tests](../tests/warp_match/README.md).
 
+## The architecture of kernel code
+
+`cuda_builtins.h` defines `__CUDA_ARCH__` as 1210, that of a GB10, if the build does not give another one. nvcc has it in every device compilation, and kernel code under `#ifdef __CUDA_ARCH__` was left out here without a word before. nvcc does not have it in its host
+compilation. Here a file is compiled once, so host code behind `#ifndef __CUDA_ARCH__` in a file that includes `cuda_builtins.h` is left out. `cuda_runtime.h`, `api.h` and `launch_ex.h` alone do not define it. `__CUDA_ARCH_SPECIFIC__` is up to the build.
+
 ## Opt-in active lanes
 
 Define `CUDA_EMU_ENABLE_ACTIVEMASK` before the first include of `cuda_builtins.h` for `__activemask()`, outside API 1. It gives each lane the lanes of its warp that are at the same `__activemask()` of the source, when no other lane of the warp can go on. So a lane that

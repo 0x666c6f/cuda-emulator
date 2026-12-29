@@ -51,7 +51,17 @@ def judged(work, i, name, file, old, new, wrong):
     print(f"ok {name}: {len(found)} cases wrong", flush=True)
 
 
+def arch():
+    """The macro of a device compilation: with the kernel's names, not without them, and not in place of one that the build gives."""
+    for text, options in (("#include \"cuda_builtins.h\"\n#if __CUDA_ARCH__ != 1210\n#error\n#endif\n", []),
+                          ("#include \"cuda_builtins.h\"\n#if __CUDA_ARCH__ != 900\n#error\n#endif\n", ["-D__CUDA_ARCH__=900"]),
+                          ("#include \"cuda_runtime.h\"\n#include \"api.h\"\n#include \"launch_ex.h\"\n#ifdef __CUDA_ARCH__\n#error\n#endif\n", [])):
+        subprocess.run(["g++", *FLAGS, *options, "-I", EMU, "-I", EMU / "include", "-fsyntax-only", "-x", "c++", "-"], input=text, text=True, check=True, timeout=60)
+    print("ok __CUDA_ARCH__ is 1210 for kernel code, or what the build gives, and absent for host code", flush=True)
+
+
 def main():
+    arch()
     with tempfile.TemporaryDirectory(prefix="partial-warp-") as temp, ThreadPoolExecutor(5) as pool:
         work = Path(temp)
         jobs = [("the emulator", None, None, None, set()), *((name, *entry) for name, entry in FAULTS.items())]
