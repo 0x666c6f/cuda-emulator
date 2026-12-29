@@ -224,8 +224,9 @@ void test_symbols_entry_points_and_peer() {
   p3.extent = make_cudaExtent(32, 4, 1);
   CHECK(cudaMemcpy3DPeer(&p3) == cudaSuccess);
   CHECK(cudaMemcpy3DPeerAsync(&p3, nullptr) == cudaSuccess);
+  /* A side that is both an array and memory is refused. tests/texture has the copies with arrays. */
   p3.srcArray = reinterpret_cast<cudaArray_t>(0x1234);
-  CHECK(cudaMemcpy3DPeer(&p3) == cudaErrorNotSupported);
+  CHECK(cudaMemcpy3DPeer(&p3) == cudaErrorInvalidValue);
 
   CHECK(cudaFree(d1) == cudaSuccess);
   CHECK(cudaFree(d2) == cudaSuccess);
