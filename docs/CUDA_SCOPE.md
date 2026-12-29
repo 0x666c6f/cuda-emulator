@@ -26,8 +26,10 @@ gone. All other names in the headers are internal: they can change without a new
 
 An explicit include of `approx_ftz.h` adds three internal FP32 helpers outside API 1.
 `emu::ex2_approx_ftz`, `emu::rcp_approx_ftz` and `emu::rsqrt_approx_ftz` model the
-flush-to-zero forms. Their portable results may differ from a GPU. For a measured GB10 result, include
-`gb10_approx_ftz.h` and load the supplied table into `emu::Gb10ApproxFtz`.
+flush-to-zero forms using GB10 integer coefficients. They need no capture
+at runtime. The previous algorithms are available under `emu::portable_approx`.
+For a separate measured reference, include `gb10_approx_ftz.h` and load the
+supplied table into `emu::Gb10ApproxFtz`.
 All three operations matched every binary32 input word in one complete capture,
 including NaN results. This is specific to the measured device and instructions.
 See [replay interfaces and limits](../tests/approx_ftz/README.md).
