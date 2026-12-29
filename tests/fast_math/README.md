@@ -10,6 +10,7 @@ answers of a GB10, by CUDA's own functions. `golden.txt` has two digests for eac
 
 CTest also compares 0, -0, 1, -1 and the infinities with values that follow from the definitions, and requires that the C library's `sinf`, `expf` and the others,
 put in their place, miss every digest. Left out of that are those with one right answer, such as `sqrtf` and `floorf`.
+For `fmaxf` and `fminf` the program checks pairs with signaling NaNs and with both zeros by name.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --target fast_math_keep fast_math_ftz accurate_math_keep accurate_math_ftz several_math_keep several_math_ftz

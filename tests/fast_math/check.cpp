@@ -97,6 +97,19 @@ static void answers(uint32_t* out, uint32_t from, uint32_t count, int f, bool al
 // The addresses and types are those of CUDA's declarations.
 #if defined(SEVERAL)
 float (*const kTwo[])(float, float) = {powf, atan2f, fmodf, remainderf, hypotf, rhypotf, fdimf, fmaxf, fminf, copysignf, nextafterf};
+// One NaN gives the other number, a signaling one too, and -0 lies below 0. The digests of the sample have such pairs of a GB10 as well.
+static bool extremes() {
+  const uint32_t zero = 0, minus = 0x80000000, one = 0x3F800000, inf = 0x7F800000, nan = 0x7FFFFFFF;
+  const struct { uint32_t x, y, max, min; } kPairs[] = {
+      {zero, minus, zero, minus}, {minus, zero, zero, minus}, {minus, minus, minus, minus}, {0x7F800001, zero, zero, zero}, {0xFF800001, zero, zero, zero}, {0x7F810000, minus, minus, minus},
+      {0xFFBFFFFF, one, one, one}, {one, 0x7F800001, one, one}, {minus, 0xFF800001, minus, minus}, {0x7FC00000, inf, inf, inf}, {0x7F800001, 0xFFC00000, nan, nan}, {0xFF800001, 0x7F800001, nan, nan}};
+  bool good = true;
+  for (const auto& p : kPairs) {
+    const uint32_t a = emu::bits<uint32_t>(fmaxf(emu::bits<float>(p.x), emu::bits<float>(p.y))), b = emu::bits<uint32_t>(fminf(emu::bits<float>(p.x), emu::bits<float>(p.y)));
+    if (a != p.max || b != p.min) good = false, fprintf(stderr, "%08X and %08X: fmaxf %08X, not %08X, fminf %08X, not %08X\n", p.x, p.y, a, p.max, b, p.min);
+  }
+  return good;
+}
 float (*const kThree[])(float, float, float) = {norm3df, rnorm3df, fmaf};
 float (*const kFour[])(float, float, float, float) = {norm4df, rnorm4df};
 float (*const kPower[])(float, int) = {ldexpf, scalbnf};
@@ -130,6 +143,9 @@ int main(int argc, char** argv) {
   }
   const bool library = argc == 2 && !strcmp(argv[1], "host");
   if (!library && (argc != 2 || strcmp(argv[1], "sample"))) return 2;
+#if defined(SEVERAL) && !defined(WITH_DEVICE)
+  if (!extremes()) return 1;
+#endif
   std::vector<uint32_t> out(kSample);
   for (int f = 0; f < kFunctions; ++f) {
 #ifndef WITH_DEVICE
