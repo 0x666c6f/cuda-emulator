@@ -460,6 +460,12 @@ static inline double __dsub_rn(double x, double y) {
 [[noreturn]] static inline void __trap() { emu::stop("the kernel called __trap"); }
 #endif
 
+// The qualifier of CUDA. A macro of this name breaks a C++ library header that is read after it and has __attribute__((__noinline__)):
+// include those first. The ones that cuda_emu.h needs are above.
+#ifdef CUDA_EMU_NOINLINE
+#define __noinline__ __attribute__((noinline))
+#endif
+
 #endif
 
 /* Outside the include guard: without this, a switch that comes too late would leave the bool without a word. */

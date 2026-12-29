@@ -624,6 +624,14 @@ if(BUILD_TESTING)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
 
+  add_executable(kernel_names tests/kernel_names/check.cpp)
+  target_link_libraries(kernel_names PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_definitions(kernel_names PRIVATE CUDA_EMU_MAKE_FLOAT4 CUDA_EMU_NOINLINE)
+  add_test(NAME kernel_names COMMAND kernel_names)
+  add_test(NAME kernel_names_switches COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/kernel_names/verify.py" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(kernel_names_switches PROPERTIES TIMEOUT 90)
+
   add_executable(cast_and_trap tests/cast_and_trap/check.cpp)
   target_link_libraries(cast_and_trap PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME int_as_float COMMAND cast_and_trap int_as_float)
