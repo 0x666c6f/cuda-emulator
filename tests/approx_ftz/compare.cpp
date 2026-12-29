@@ -36,14 +36,14 @@ int main(int argc, char** argv) {
       const U cpu = bits<U>(c == 0 ? emu::ex2_approx_ftz(x)
                                : c == 1 ? emu::rcp_approx_ftz(x) : emu::rsqrt_approx_ftz(x));
       if (cpu == device) continue;
-      if (!count++) std::printf("%u %s first %08x portable %08x captured %08x\n",
+      if (!count++) std::printf("%u %s first %08x emulated %08x captured %08x\n",
                                 part, names[c], w, cpu, device);
       payload += nan_word(cpu) && nan_word(device);
       classes += nan_word(cpu) != nan_word(device);
     }
     std::printf("%u %s 536870912 words, %u unequal, %u both NaNs, %u NaN class changes\n",
                 part, names[c], count, payload, classes);
-    failed |= classes != 0;
+    failed |= count != 0;
   }
   if (munmap(p, st.st_size)) return 7;
   return failed;

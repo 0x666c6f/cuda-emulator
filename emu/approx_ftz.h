@@ -1,13 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
-// Portable choices within the PTX .approx.ftz.f32 error bounds.
-// These are not a prediction of a particular device's last bits.
+// GB10 .approx.ftz.f32 operations and a separate portable reference.
 #ifndef CUDA_EMU_APPROX_FTZ_H
 #define CUDA_EMU_APPROX_FTZ_H
 
+#include "approx_unit.h"
 #include "arith.h"
 #include "fdiv_rn.h"
 
 namespace emu {
+// These forms flush subnormal inputs and outputs, irrespective of host FTZ.
+inline float ex2_approx_ftz(float x) {
+  return bits<float>(approx_unit::ex2(bits<uint32_t>(x)));
+}
+
+inline float rcp_approx_ftz(float x) {
+  return bits<float>(approx_unit::rcp(bits<uint32_t>(x)));
+}
+
+inline float rsqrt_approx_ftz(float x) {
+  return bits<float>(approx_unit::rsqrt(bits<uint32_t>(x)));
+}
+
+// Keep the original error-bounded arithmetic as a separate reference.
+namespace portable_approx {
 namespace approx_detail {
 using Wide = unsigned __int128;
 constexpr uint32_t sign = 0x80000000u;
@@ -86,5 +101,6 @@ inline float rcp_approx_ftz(float x) {
 inline float rsqrt_approx_ftz(float x) {
   return bits<float>(approx_detail::rsqrt_word(bits<uint32_t>(x)));
 }
+}  // namespace portable_approx
 }  // namespace emu
 #endif

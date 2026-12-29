@@ -26,8 +26,10 @@ gone. All other names in the headers are internal: they can change without a new
 
 An explicit include of `approx_ftz.h` adds three internal FP32 helpers outside API 1.
 `emu::ex2_approx_ftz`, `emu::rcp_approx_ftz` and `emu::rsqrt_approx_ftz` model the
-flush-to-zero forms. Their portable results may differ from a GPU. For a measured GB10 result, include
-`gb10_approx_ftz.h` and load the supplied table into `emu::Gb10ApproxFtz`.
+flush-to-zero forms using GB10 integer coefficients. They need no capture
+at runtime. The previous algorithms are available under `emu::portable_approx`.
+For a separate measured reference, include `gb10_approx_ftz.h` and load the
+supplied table into `emu::Gb10ApproxFtz`.
 All three operations matched every binary32 input word in one complete capture,
 including NaN results. This is specific to the measured device and instructions.
 See [replay interfaces and limits](../tests/approx_ftz/README.md).
@@ -834,3 +836,22 @@ The `sqrt_bf16_rn_values` test uses exact integer distances on a grid with step 
 
 The emulator does not model time, caches, occupancy or the memory order of a device. Equal bytes here show what the
 kernel computed on the CPU. They do not show what a GPU computes.
+
+## Surface object access
+
+`cuda_builtins.h` includes the seven surface read and write pairs, outside API 1. Both pointer and value reads use
+byte offsets in x. A [GB10 replay](../tests/surface/README.md) checks 1D, 2D, 3D, layered 1D and 2D, cubemaps and
+layered cubemaps. The last coordinate of a layered cubemap is the combined face index, six faces per cube.
+Zero mode discards out-of-range stores and returns zero bits on loads. Clamp selects the closest valid coordinate
+on each axis. The GB10 treats layer and face indices as unsigned 16-bit values before this check. Ordinary 3D depth
+is signed. Trap (the default) stops the emulator with a diagnostic.
+
+The CPU launcher binds caller-owned packed storage with `emu::Surface` from `surface.h` and passes its `object()`
+to the kernel. Keep both alive through the launch. The constructor takes a cudaSurfaceType constant, storage pointer,
+capacity in bytes, bytes per element, width, height and depth. Omitted dimensions are one. Array allocation and
+CUDA runtime creation and destruction of objects are separate from this binding.
+
+Payloads are char, signed and unsigned char, signed and unsigned short, int and long long (both signs), float,
+uint2, uint4, float2, float4 and short2 with CUDA_EMU_SHORT2. Other vector types are unavailable in this build.
+Access must be aligned to the element size and transfer one full element. Use separate launches for writing and
+reading. Cache visibility within a launch, conflicting writes, sparse arrays and format conversion are outside this test.
