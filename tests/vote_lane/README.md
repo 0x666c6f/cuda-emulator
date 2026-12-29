@@ -2,7 +2,7 @@
 
 `emu::warp_op` is behind every ballot, `__any_sync`, `__all_sync`, shuffle, `ldmatrix` and `mma`. It asks for a running lane before it copies an input, sets the function of the lane or yields. Before that check, a ballot with the
 full mask on the host wrote through a null pointer, and one in a callback of the scheduler wrote over a suspended lane. Such a call has no defined end, so no program here makes one without the check:
-`source.py` reads the text of the eighteen functions behind the votes, shuffles and matrix products, and CTest starts the others only when it passes.
+`source.py` reads the text of the nineteen functions behind the votes, shuffles and matrix products, and CTest starts the others only when it passes.
 
 `check.cpp` has the ballot with an `int`, `default.cpp` the one of API 1. They are one program of 107 cases, each in a process of its own:
 
@@ -27,13 +27,13 @@ ctest --test-dir build -R '^vote_lane_' --output-on-failure --no-tests=error
 python3 -IB tests/vote_lane/verify.py
 ```
 
-`verify.py` puts seven unsafe faults in a copy of the emulator, which `source.py` must find in the text, and nothing of them is built. Four faults that are safe to run are built with the race check and without it.
+`verify.py` puts eight unsafe faults in a copy of the emulator, which `source.py` must find in the text, and nothing of them is built. Four faults that are safe to run are built with the race check and without it.
 
 ## Limits
 
 - What meets is told by the address of the exchange function. Two votes at different places, or in different rounds of a loop, meet without a message. CUDA has no defined answer there.
 - The two ballots share that address, and each vote and shuffle has one in a program and its [shared libraries](../ballot_library/README.md).
 - The check is in an inline function, so objects of older headers keep the old one. Build all of the program again.
-- An `mma` of `mma_exact.h`, `mma_s8.h` or `mxf4_emu.h` reads its operands before it comes to the check. A wrong pointer there can still end the process in another way.
+- The matrix entry checks run before operand reads. A running lane must still pass valid fragment arrays.
 
 These are CPU checks and say nothing about a device's order or time.

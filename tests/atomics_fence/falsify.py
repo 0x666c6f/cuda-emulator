@@ -16,7 +16,7 @@ FLAGS = "-std=c++17 -O1 -w -fno-strict-aliasing -U_FORTIFY_SOURCE -fno-extern-tl
 CHECKED = "-fsanitize=thread --param=tsan-distinguish-volatile=1 -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset -DCUDA_EMU_SHARED_RACES".split()
 HEADER, CORE, RACES = "cuda_builtins.h", "cuda_emu.cpp", "shared_races.cpp"
 CASES = {"check": 86, "races": 69}
-XOR32, XOR64, ADD64 = "CUDA_EMU_ATOMIC_XOR_U32\n", "CUDA_EMU_ATOMIC_XOR_U64\n", "CUDA_EMU_ATOMIC_ADD_U64\n"
+XOR32, XOR64, ADD64 = "defined(CUDA_EMU_ATOMIC_XOR_U32) && ", "defined(CUDA_EMU_ATOMIC_XOR_U64) && ", "defined(CUDA_EMU_ATOMIC_ADD_U64) && "
 XOR, ADD = "__atomic_fetch_xor(word, mask, __ATOMIC_RELAXED)", "__atomic_fetch_add(word, increment, __ATOMIC_RELAXED)"
 # The fault, the program that must find it, the file, the last line before the place, the text with its replacement, and how many cases are wrong then.
 FAULTS = [

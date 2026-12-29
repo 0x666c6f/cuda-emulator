@@ -63,7 +63,11 @@ def context():
         refuse("before-" + variant, reason, 0)
         refuse("after-" + variant, reason, 0, "1.1.1")
         refuse("callback-" + variant, reason)
-    print("MXFP4: 9 context refusals, 3 complete precursor warps")
+    for site, lane, block in (("before", 0, "0.0.0"), ("after", 0, "1.1.1"), ("callback", 31, "0.0.0")):
+        refuse(site + "-grid", "a warp instruction outside a running lane", lane, block)
+    for name in ("grid-selectors", "grid-legacy"):
+        refuse(name, "the lanes of a warp are at different instructions", 7)
+    print("MXFP4: 12 context refusals, 4 complete precursor warps, 2 grid conflicts")
 
 
 if __name__ == "__main__":

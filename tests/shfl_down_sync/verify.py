@@ -38,8 +38,8 @@ FAULTS = {
     "one lane short": (RULE, "l[i + o < 31u ? i + o : i]->in[0]", ("int", 1, 30)),
     "up instead of down": (RULE, "l[i >= o ? i - o : i]->in[0]", ("int", 1, 0)),
     "one lane too far": (RULE, "l[i + o < 31u ? i + o + 1u : i]->in[0]", ("int", 0, 0)),
-    "converts the value": ("memcpy(in, &v, 4);\n  in[1] = o;\n  T r;\n  memcpy(&r, warp_op(shuffle_down_warp",
-                           "in[0] = (uint32_t)(int64_t)v;\n  in[1] = o;\n  T r;\n  memcpy(&r, warp_op(shuffle_down_warp", ("float", 0, 0)),
+    "converts the value": ("in[0] = words[k];", "in[0] = k ? words[k] : (uint32_t)(int64_t)v;", ("float", 0, 0)),
+    "64 bits have one word": ("4u * k < sizeof(T); ++k) {\n    in[0] = words[k];", "k < 1u; ++k) {\n    in[0] = words[k];", {"wide"}),
     "no mask check": ('if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp");', "(void)mask;", {"half", "part"}),
     "no width check": ('if (width != 32) stop("a down shuffle of another width than the warp");', "(void)width;", {"width"}),
     "no offset check": ('if (o > 31u) stop("a down shuffle by more than 31 lanes");', "", {"far", "far33", "negative"}),
@@ -127,8 +127,8 @@ def verify(folder):
     for switches in ([], ["-DCUDA_EMU_SHFL_SYNC"]):
         report(refuses("'__shfl_down_sync' was not declared", check, *switches), f"no __shfl_down_sync with {switches or 'no switch'}")
         subprocess.run([*compiler(CORE), *switches, "-fsyntax-only", own], check=True)
-    for name in ("double", "long long", "short", "uint2"):
-        report(refuses("__shfl_down_sync takes int, unsigned or float here", check, ON, f"-DREFUSED_TYPE={name}"), f"{name} does not compile")
+    for name in ("short", "char", "bool", "uint2", "const char*"):
+        report(refuses("__shfl_down_sync does not take this type", check, ON, f"-DREFUSED_TYPE={name}"), f"{name} does not compile")
 
     library = []
     for file in ("api.cpp", "cuda_emu.cpp"):
@@ -140,6 +140,7 @@ def verify(folder):
         report(ran.returncode == 0 and ran.stdout == want, f"seed {seed}: {len(want) // 4} words, first wrong: {first_wrong(want, ran.stdout)}")
     for mode, text in STOPS.items():
         report(stops("check", mode), f"{mode} stops: {text}")
+    report(run("check", "wide").returncode == 0, "the types of 64 bits move as their two words")
 
     texts = {file: (CORE / file).read_text() for file in ("cuda_emu.h", "cuda_emu.cpp")}
     for i, (name, (old, new, place)) in enumerate(FAULTS.items()):
@@ -156,8 +157,9 @@ def verify(folder):
         program(f"fault{i}", core)
         ran = run(f"fault{i}", "values", SEEDS[0])
         found = first_wrong(want, ran.stdout) if ran.returncode == 0 else f"exit {ran.returncode}"
-        lost = [mode for mode in STOPS if not stops(f"fault{i}", mode)]
-        right = (found == place and not lost) if isinstance(place, tuple) else (found is None and set(lost) == place)
+        lost = [mode for mode in STOPS if not stops(f"fault{i}", mode)] + ["wide"] * (run(f"fault{i}", "wide").returncode != 0)
+        # A fault that moves wrong words moves those of 64 bits wrong too.
+        right = (found == place and lost == ["wide"]) if isinstance(place, tuple) else (found is None and set(lost) == place)
         report(right, f"fault '{name}': first wrong word {found}, refusals lost {lost}")
     print("DOWN SHUFFLE CHANGED" if wrong else f"DOWN SHUFFLE MATCHES; {len(STOPS)} refusals, {len(FAULTS)} faults noticed")
     return 1 if wrong else 0
