@@ -28,7 +28,7 @@ gone. All other names in the headers are internal: they can change without a new
 
 | Part | Supported | Limits |
 |---|---|---|
-| Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, with y and z 1. At most 101,376 bytes of shared memory. |
+| Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, at most 1,024 threads, with y and z 1. At most 101,376 bytes of shared memory. See [the size of a launch](#the-size-of-a-launch). |
 | Blocks | One after the other, in configurable order | Blocks never overlap in time, so a kernel whose blocks wait for each other is not supported. |
 | Threads | Fibers on one host thread. The default warp order is drawn anew at block barriers; opt-in fixed, seeded and interleaved orders are available. | A wrong order can be found, but one run does not show that there is no race. See [adversarial scheduling](#adversarial-scheduling-and-byte-comparison) and the [shared/registered-global race check](#opt-in-race-check-for-shared-memory). |
 | Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
@@ -199,6 +199,22 @@ Define `CUDA_EMU_SHFL_DOWN_SYNC` before the first include of any emulator header
 Lane i receives the 32 bits of lane i + delta, or keeps its own where that is past lane 31. All 32 lanes must take part
 with the full mask, width 32 and the same delta from 0 to 31; anything else stops. Only `int`, `unsigned` and `float`
 compile. See the [tests](../tests/shfl_down_sync/README.md).
+
+## The size of a launch
+
+A grid has at least one block, and at most 2,147,483,647 x 65,535 x 65,535. A block has at most 1,024 threads. `emu::run_grid` stops on anything else before it
+counts the launch or starts the race check, and no thread runs: `a launch of an empty grid`, `a larger grid than a device takes` or `a larger block than a device takes`.
+A caller of `emu::run_grid` that can have nothing to do must leave out the launch.
+
+`cudaLaunchKernelEx` has the same limits and words. Only when a launch has a second fault can the two differ in which one they tell: `cudaLaunchKernelEx` tells these sizes before
+the other limits of `emu::run_grid`, and `emu::run_grid` by itself tells them last. In a program with the race check, these sizes are told before anything that the race check says at the start of a launch.
+See the [tests](../tests/launch_limits/README.md).
+
+## A launch inside a launch
+
+`emu::run_grid` and `cudaLaunchKernelEx` stop with `a launch from inside a kernel` when a grid of the same host thread is running, before they change anything and before they look at their own arguments.
+That holds in a lane, in a callback of the scheduler, and in a destructor that runs when the emulator lets go of the body of the launch before. There the scheduler has no current lane, and the message names
+thread 0. Another host thread has a scheduler of its own, so launches on two of them can run at once, also when a lane starts the other one. See the [tests](../tests/launch_inside/README.md).
 
 ## The number of launches
 

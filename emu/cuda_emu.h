@@ -171,6 +171,8 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
 /* Grids this thread has started: every launch, by whatever name the source calls it, ends in run_grid. Who keeps a log by
  * wrapping the names of launches compares its length with this one, and sees a name that was not wrapped. */
 uint64_t launch_count();
+/* Whether a grid of this thread is running, also where the scheduler has no current lane. Another launch then stops. Outside API 1. */
+bool launching();
 void yield(State s);
 /* The scheduler owns generation/participant state outside the public ABI layout. */
 void block_sync(const void* barrier);
