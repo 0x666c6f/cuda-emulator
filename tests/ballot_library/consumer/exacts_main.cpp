@@ -31,7 +31,7 @@ alignas(128) uint8_t region[kBytes + 4096];
 volatile uint32_t* const s = (volatile uint32_t*)region;
 const char* const kName[kExacts] = {"s8 with s8", "u8 with s8", "u4 with s4", "exact FP16", "exact BF16", "exact BF16 with C"};
 const char* const kNoLane[kExacts] = {"mma_s8 outside a running fiber", "mma_u8s8 outside a running fiber", "mma_u4s4 outside a running fiber",
-                                      "a warp instruction outside a running lane", "a warp instruction outside a running lane", "a warp instruction outside a running lane"};
+                                      "exact mma outside a running lane", "exact mma outside a running lane", "exact mma outside a running lane"};
 const uint32_t kOfLibrary[kSides] = {0, 0xFFFFFFFF, 0xAAAAAAAA, 0x00000020, 0xFFFF0000};  // the lanes that call the library's
 bool of_library(uint32_t side) { return (kOfLibrary[side] >> (T % 32)) & 1; }
 

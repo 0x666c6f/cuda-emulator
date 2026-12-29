@@ -23,7 +23,8 @@ FAULTS = {  # the text of mma_int.h, and what a dense product then has: B withou
 }
 LOW, HIGH = -(1 << 31), (1 << 31) - 1
 EVERY = {"s8s8": "mma_s8 outside a running fiber", "u8s8": "mma_u8s8 outside a running fiber", "u4s4": "mma_u4s4 outside a running fiber",
-         **{name: "a warp instruction outside a running lane" for name in ("exact-fp16", "exact-bf16", "exact-bf16-acc", "fp16", "bf16", "e4m3", "mxfp4")}}
+         **{name: "a warp instruction outside a running lane" for name in ("fp16", "bf16", "e4m3")},
+         **{name: "exact mma outside a running lane" for name in ("exact-fp16", "exact-bf16", "exact-bf16-acc")}, "mxfp4": "MXFP4 outside a running lane"}
 
 
 def need(ok, what):
