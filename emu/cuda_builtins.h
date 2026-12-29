@@ -110,6 +110,9 @@ static inline int __any_sync(uint32_t mask, int predicate) { return emu::warp_vo
 static inline int __all_sync(uint32_t mask, int predicate) { return emu::warp_vote<true>(mask, predicate); }
 #endif
 
+#ifdef CUDA_EMU_ENABLE_CLUSTER
+#include "cluster.h"
+#endif
 #ifdef CUDA_EMU_ENABLE_ACTIVEMASK
 #define __activemask()              \
   ([] {                              \
