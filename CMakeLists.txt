@@ -1143,7 +1143,13 @@ if(BUILD_TESTING)
     target_link_libraries(cluster_dsmem_range PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_range COMMAND cluster_dsmem_range)
 
-    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range
+    add_executable(cluster_peer_mapping tests/cluster_peer_mapping/check.cpp)
+    target_link_libraries(cluster_peer_mapping PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_peer_mapping COMMAND cluster_peer_mapping
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/gb10.json"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_peer_mapping/extra_gb10.txt")
+
+    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range cluster_peer_mapping
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
   endif()
 
