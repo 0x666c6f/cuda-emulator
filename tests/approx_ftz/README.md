@@ -1,7 +1,17 @@
 # Three FP32 approximations with flush to zero
 
 Include `approx_ftz.h` explicitly. The three functions take and return a float.
-The [PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html)
+The three names in `emu` use the GB10 integer operations from
+`approx_unit.h`. They require no runtime capture or setup. Each operation
+selects a segment by the high bits of a reduced argument. Its coefficients
+weight the constant, linear and quadratic terms. The quadratic term omits
+low product columns before summation. The final conversion cuts toward
+zero. Reciprocal square root selects separate segments for odd and even
+exponents. EX2 complements negative nonzero fractions.
+
+The same three names under `emu::portable_approx` retain the original
+portable results for comparison. The error analysis below applies to
+that reference. The [PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html)
 sections 9.7.3.13, 9.7.3.16 and 9.7.3.21 specify accuracy and exceptional values.
 A unit in the last place (ULP) measures the spacing between adjacent results.
 
@@ -15,8 +25,7 @@ Inputs and outputs below the normal range flush to zero with the sign retained.
 Both reciprocal operations map ±0 to ±infinity. Reciprocal maps ±infinity to ±0.
 Reciprocal square root maps positive infinity to +0 and negative nonzero inputs
 after flushing to NaN. Exponential maps either zero to 1, negative infinity to
-+0 and positive infinity to positive infinity. Each NaN result uses the local
-word `7fffffff`. Payloads on a device can differ.
++0 and positive infinity to positive infinity. The captured GB10 NaN word is `7fffffff`.
 
 These are explicit C++ operations outside API 1. They do not execute inline
 assembly, simulate flags, support other suffixes or select a device implicitly.
@@ -55,7 +64,7 @@ g++ -std=c++17 -O3 -ffp-contract=off -Iemu tests/approx_ftz/sweep.cpp -o build/s
 for i in 0 1 2 3 4 5 6 7; do build/sweep "$i" || exit 1; done
 ```
 
-The test decodes 26,604 inputs exactly and independently rounds 90-digit
+The portable test decodes 26,604 inputs exactly and independently rounds 90-digit
 Decimal results to the binary32 grid. It checks all three operations in four
 host rounding modes. Under nearest rounding it also checks the two correction
 sequences for 21,988 reciprocals and 10,994 square roots on sampled magnitudes
@@ -107,8 +116,14 @@ the fractional part of the magnitude truncated to 23 fractional bits. For
 negative nonintegers on this grid it complements the index. The endpoint
 and exceptional cases are handled separately.
 
-CTest visits every encoding and compares 1,536 digests from the original
-capture. Each digest starts at 14695981039346656037 and successively XORs a
+CTest compares 39,829,504 arithmetic results directly with the recorded
+reference. This includes every fraction in [1,2) for all operations and
+[2,4) for reciprocal square root. For every other sign and exponent,
+it checks both ends of each 4,096-word interval. The full arithmetic
+comparison below covers all 2^32 inputs of each operation.
+
+CTest separately visits every encoding in the compact reference and
+compares 1,536 digests from the original capture. Each digest starts at 14695981039346656037 and successively XORs a
 whole result word and multiplies by 1099511628211 modulo 2^64. Each line
 of `gb10.txt` gives the three operations for one sign and exponent bin in
 ascending order. To compare every word directly and independently regenerate
@@ -159,5 +174,6 @@ The synthetic format test uses eight fractions per bin for 12,288 lookups and
 rejects seven damaged streams. Structural validation cannot detect arbitrary
 payload changes. Preserve the digest and provenance separately. The optional
 comparison reports unequal words, NaN pairs and NaN class changes separately.
-Exit status signals malformed input, execution failure or NaN class changes.
-A successful exit alone gives no evidence of bit equality.
+The eight shards compare all three arithmetic helpers with the original
+stream. A malformed capture, execution failure or any difference, including
+a changed NaN payload, gives a nonzero exit status.

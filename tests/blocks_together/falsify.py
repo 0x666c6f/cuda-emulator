@@ -22,8 +22,8 @@ FAULTS = [
     ("a kernel has no weights", "    B.weights = launch.weights;\n", "", 1),
     ("a kernel has another launch count", "    launches = count;\n", "", 1),
     ("every launch has the same turns", "  draw(1);  // the next launch gets other turns\n", "", 1),
-    ("only a block barrier passes the turn on", "if (turns && !turns->draw(16))", "if (false)", 1),
-    ("the first blocks are not in the block order", "at = blocks.index(launch.grid, pos);", "at = pos;", 1 + 3 * 3 * 2),  # and blocks run twice, with 2 and 5 of 13 at once
+    ("only a block barrier passes the turn on", "if (turns && (turns->choose || !turns->draw(16)))", "if (false)", 1),
+    ("the first blocks are not in the block order", "c.index = blocks.index(clusters, pos);", "c.index = c.instance ? blocks.index(clusters, pos) : pos;", 1 + 3 * 3 * 2),  # and blocks run twice, with 2 and 5 of 13 at once
 ]
 
 

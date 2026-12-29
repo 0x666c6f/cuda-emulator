@@ -67,7 +67,7 @@ No CMake registration, model weights, CUDA toolkit or GPU are needed.
     `clamp * clamp` (`0x3F80` at `clamp = 1.0`), which is why
     exponent-all-ones inputs are zeroed before the sweep.
 - **Unsupported parts and scope limits**:
-  - The fast path now calls the [portable FP32 helpers](../approx_ftz/README.md)
+  - The fast path now calls the [GB10 FP32 helpers](../approx_ftz/README.md)
     for `ex2.approx.ftz.f32` and `rcp.approx.ftz.f32`. It rounds the BF16
     store with scalar integer operations. The inline PTX itself still traps.
     Agreement at the BF16 store does not establish equal intermediate
