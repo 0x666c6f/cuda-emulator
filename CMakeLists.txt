@@ -599,8 +599,18 @@ if(BUILD_TESTING)
   endforeach()
 
   # A warp at the votes and shuffles of a program and of its shared library, with the installed package. It calls some where no lane runs.
-  add_test(NAME ballot_library COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ballot_library/check.py")
-  set_tests_properties(ballot_library PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED vote_lane)
+  # One package, and then its programs without the race check and with it at the same time. The first test fails if the shards do not have each program once.
+  set(ballot_library_shards cuda_emulator races)
+  set(ballot_library_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ballot_library/check.py" --package "${CMAKE_CURRENT_BINARY_DIR}/ballot_library_package")
+  if(CMAKE_CXX_COMPILER_LAUNCHER)
+    list(APPEND ballot_library_check "--launcher=${CMAKE_CXX_COMPILER_LAUNCHER}")
+  endif()
+  add_test(NAME ballot_library_package COMMAND ${ballot_library_check} ${ballot_library_shards})
+  set_tests_properties(ballot_library_package PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED vote_lane FIXTURES_SETUP ballot_library)
+  foreach(shard ${ballot_library_shards})
+    add_test(NAME ballot_library_${shard} COMMAND ${ballot_library_check} --shard ${shard})
+    set_tests_properties(ballot_library_${shard} PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED "vote_lane;ballot_library")
+  endforeach()
 
   # The integer products against a dense one, and every matrix product where no lane runs.
   add_test(NAME int_mma COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/int_mma/check.py")
