@@ -46,7 +46,7 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Checks copy alignment, shared bounds and the full registered range for `__ldg`. Ordinary global loads have no general bounds check. |
 | Tensor | `ldmatrix` x4 and x2 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
-| Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
+| Inline PTX | [Opt-in translator, exact forms and GB10 captures](INLINE_PTX.md) for conversions, packed addition, warp MMA, matrix loads, global loads, copy groups and cache hints. | [ptx_traps.h](../emu/ptx_traps.h) still stops by default. Unknown forms stop by name. No cache timing or grid overlap. |
 
 Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
