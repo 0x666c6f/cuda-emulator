@@ -18,6 +18,7 @@ CORE = set("""
     emu/device_math.h
     emu/include/vector_functions.h emu/include/vector_types.h
     emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h
+    emu/include/cuda/__ptx/instructions/get_sreg.h emu/include/cuda/__warp/lane_mask.h
     emu/cluster.h
     emu/nvcc.h
     emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_core_types.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/dim3.h emu/include/driver_types.h
@@ -45,6 +46,7 @@ CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
 CORE |= {'emu/bulk.h', 'emu/ptx_bulk.h', 'emu/ptx_tile.h'}  # bulk copies, tiles of tensors and the transactions of an mbarrier
 CORE.add('emu/include/cuda/ptx')  # the functions of <cuda/ptx>, from CUDA's own header
 SYSTEM.add('time.h')  # clock_t, for clock()
+SYSTEM.add('unwind.h')  # _Unwind_Backtrace, for lane_mask::all_active() call-site grouping
 
 
 def includes(root):
