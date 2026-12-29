@@ -88,8 +88,8 @@ struct Case {
   const char* error;
   void (*kernel)();
 };
-const char kGone[] = "a lane in the mask of a reduction does not take part in it", kOther[] = "the lanes in the mask of a reduction are at different instructions";
-const char kMask[] = "the lanes of a reduction disagree on the mask", kSelf[] = "the mask of a reduction does not have the calling lane";
+const char kGone[] = "a lane in the mask of a reduction or match does not take part in it", kOther[] = "the lanes in the mask of a reduction or match are at different instructions";
+const char kMask[] = "the lanes of a reduction or match disagree on the mask", kSelf[] = "the mask of a reduction does not have the calling lane";
 const Case kStops[] = {
     {"a mask of no lane", kSelf, [] { __reduce_add_sync(0u, 1u); }},
     {"a mask without the caller", kSelf, [] { __reduce_or_sync(LANE == 9 ? ~(1u << 9) : kAll, 1u); }},

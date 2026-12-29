@@ -6,7 +6,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Header | Names |
 |---|---|
 | `cuda_emu.h`, launch | `emu::run_grid`, `emu::shared_region`, `emu::weights`, `emu::stop` |
-| `cuda_emu.h`, for PTX wrappers | `emu::copy_async`, `emu::copies_commit`, `emu::copies_wait`, `emu::ldmatrix_x4`, `emu::mma_fp16` |
+| `cuda_emu.h`, for PTX wrappers | `emu::copy_async`, `emu::copies_commit`, `emu::copies_wait`, `emu::ldmatrix_x4`, `emu::mma_fp16`. Outside API 1: `emu::ldmatrix_x2` |
 | `cuda_emu.h`, device | `__fmul_rn`, `__fadd_rn`, `__fmaf_rn`, `__float2int_rn`, `__uint_as_float`, `__float_as_uint`, `__byte_perm`, `__popc`, `__ldg`, `__cvta_generic_to_shared`, `min`, `max` |
 | `fdiv_rn.h`, included by `cuda_emu.h` | `emu::div_rn`, `__fdiv_rn` |
 | `fsub_rn.h`, which `cuda_emu.h` does not include | `emu::sub_rn`, `__fsub_rn` |
@@ -36,7 +36,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Checks copy alignment, shared bounds and the full registered range for `__ldg`. Ordinary global loads have no general bounds check. |
-| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). |
+| Tensor | `ldmatrix` x4 and x2 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
@@ -313,7 +313,7 @@ The predicate is an `int`, as in CUDA, so 0.5f and `1LL << 32` are converted to 
 Or define `CUDA_EMU_ENABLE_BALLOT_INT` before the first include of `cuda_builtins.h`, best for the whole program: then the ballot takes an
 `int` as in CUDA, outside API 1. Without it nothing changes. See its [limits and tests](../tests/ballot_int/README.md).
 
-A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3`, `p1::mma_mxf4_fragments` or product of `mma_int.h`, `mma_s8.h` and `mma_exact.h` of a
+A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::ldmatrix_x2`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3`, `p1::mma_mxf4_fragments` or product of `mma_int.h`, `mma_s8.h` and `mma_exact.h` of a
 program and of its shared library, also one with hidden names. An `emu::mma_k16` with an E and M of your own still stops there.
 See [how to build one](../tests/ballot_library/README.md).
 
@@ -329,9 +329,31 @@ Define `CUDA_EMU_ENABLE_REDUCE_SYNC` before the first include of `cuda_builtins.
 - **Any mask that has the caller** is taken, unlike in the votes and shuffles above. The groups of a warp can each have their own operation and number of calls, and the other lanes can be anywhere. A sum is modulo 2³², also for `int`.
 - **Memory:** a reduction orders none, as with the other exchanges.
 - **Stops:** a mask without the caller, a call outside a running lane, and lanes of a mask that are at another instruction, have another mask, or are at another type of the same operation. CUDA leaves the last three undefined.
-- **Not supported:** a lane of the mask that has ended. CUDA leaves it out; here the launch stops with `a lane in the mask of a reduction does not take part in it`, as `__syncwarp` does. Two calls of one operation at different places in the source are not told apart.
+- **Not supported:** a lane of the mask that has ended. CUDA leaves it out; here the launch stops with `a lane in the mask of a reduction or match does not take part in it`, as `__syncwarp` does. Two calls of one operation at different places in the source are not told apart.
 
 See the [tests](../tests/warp_reductions/README.md).
+
+## Opt-in warp matches
+
+Define `CUDA_EMU_ENABLE_MATCH_SYNC` before the first include of `cuda_builtins.h` for the 16 declarations of `sm_70_rt.h`, outside API 1, on `unsigned`, `int`, `unsigned long`, `long`, `unsigned long long`, `long long`, `float` and `double`.
+
+| Function | Result |
+|---|---|
+| `__match_any_sync(mask, value)` | the lanes of the mask that have this lane's value |
+| `__match_all_sync(mask, value, pred)` | the mask, and 1 in `*pred`, if all lanes of the mask have the same value. If not, 0 in both |
+
+Values are compared by their bits, as in CUDA's header: `0.0f` and `-0.0f` differ, and a NaN is the same as one with its bits. The mask, what stops, and what is not supported are as for the [reductions](#opt-in-warp-reductions), except that two types of the
+same size are one instruction and meet. A match orders no memory. See the [tests](../tests/warp_match/README.md).
+
+## Opt-in active lanes
+
+Define `CUDA_EMU_ENABLE_ACTIVEMASK` before the first include of `cuda_builtins.h` for `__activemask()`, outside API 1. It gives each lane the lanes of its warp that are at the same `__activemask()` of the source, when no other lane of the warp can go on. So a lane that
+has left a loop is not in the mask, and one that comes later is.
+
+CUDA does not say which lanes run together, and a device can give a smaller mask. Here it is always the largest one, so **a kernel that relies on that runs here and can fail on a device**. A kernel that gives the mask to `__match_any_sync` and
+adds up the groups is right with any split.
+
+See the [tests](../tests/partial_warp/README.md).
 
 ## Warp instructions where no lane runs
 
@@ -465,7 +487,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 |---|---|
 | Loads, stores and copies in dynamic shared memory and explicitly registered global ranges | Unregistered global memory, and `__shared__` arrays with a size of their own |
 | `memcpy`, `memmove` and `memset`, also of a fixed size | Other library functions, such as `memcmp`. `__builtin_memcpy` and its like by that name, inline assembly, and functions marked `no_sanitize` |
-| The rows of `emu::ldmatrix_x4`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
+| The rows of `emu::ldmatrix_x4`, and the 16 of `emu::ldmatrix_x2`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |

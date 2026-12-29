@@ -800,9 +800,9 @@ void races_store(const void* p, size_t n) {
   S.listed[B.cur->tid.x] = 1; // the copy itself follows in emu::copy_async
   S.copying.push_back(B.cur);
 }
-/* Each lane reads the row it gives the address of. */
-void races_rows(Fiber* const lanes[32]) {
-  for (uint32_t i = 0; i < 32; i++) {
+/* Each of the first lanes reads the row it gives the address of. */
+void races_rows(Fiber* const lanes[32], uint32_t rows) {
+  for (uint32_t i = 0; i < rows; i++) {
     uint64_t p;
     memcpy(&p, lanes[i]->lane.in, 8);
     B.cur = lanes[i];
