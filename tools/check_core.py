@@ -8,7 +8,7 @@ from pathlib import Path
 
 SYSTEM = set('algorithm array bitset float.h functional link.h math.h memory setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h type_traits ucontext.h unordered_map utility vector'.split())
 CORE = set("""
-    emu/add_bf16x2.h emu/e2m1x2.h
+    emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/e2m1x2.h
     emu/api.cpp emu/api.h emu/arith.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
     emu/include/cuda_fp16.h emu/include/cuda_runtime.h emu/integer.h emu/launch_ex.h emu/mma_exact.h emu/mma_gb10.h emu/mma_int.h emu/mma_s8.h
     emu/mxf4_emu.h emu/ptx_traps.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tensor_inputs.h emu/tensor_sum.h

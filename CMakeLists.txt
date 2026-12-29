@@ -56,6 +56,15 @@ install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(approx_ftz tests/approx_ftz/check.cpp)
+  target_link_libraries(approx_ftz PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME approx_ftz_values COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/approx_ftz/check.py" "$<TARGET_FILE:approx_ftz>")
+  add_executable(approx_replay tests/approx_ftz/replay.cpp)
+  target_link_libraries(approx_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME approx_ftz_replay COMMAND approx_replay)
+  set_tests_properties(approx_ftz_values approx_ftz_replay PROPERTIES TIMEOUT 90)
+
   add_executable(e2m1x2_values tests/e2m1x2/check.cpp)
   target_link_libraries(e2m1x2_values PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME e2m1x2_values COMMAND e2m1x2_values)

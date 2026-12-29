@@ -24,6 +24,11 @@ gone. All other names in the headers are internal: they can change without a new
 
 ## What they do
 
+An explicit include of `approx_ftz.h` adds three internal FP32 helpers outside API 1.
+`emu::ex2_approx_ftz`, `emu::rcp_approx_ftz` and `emu::rsqrt_approx_ftz` model the
+flush-to-zero forms. Their portable results may differ from a GPU. For exact word
+lookup from a supplied complete capture, see the [separate replay interface and limits](../tests/approx_ftz/README.md).
+
 [FP32 division](INTEGRATION_FDIV_RN.md) rounds once to nearest even and preserves subnormals.
 
 | Part | Supported | Limits |
