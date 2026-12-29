@@ -124,3 +124,9 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   `cuPointerGetAttributes` unregistered-host behavior & `SYNC_MEMOPS`, pinned/registered host memory
   flags & double-register/unregister errors, `cuMemGetInfo`, and Driver MemPool lifecycle/attributes/access/trim)
   bit-for-bit against GB10 `sm_121a` (`gpuq` gate 723) with five negative controls.
+- `runtime_driver_gb10_parity_mem_vmm_pool_2d3d` (`gb10_parity_mem_vmm_pool_2d3d.cpp`,
+  `gb10_golden_mem_vmm_pool_2d3d.txt`, `check_parity_mem_vmm_pool_2d3d.py`): Reusable differential
+  GB10 parity fixture covering VMM reservation/map/unmap/remap/access edge cases, Driver and Runtime
+  MemPool location and POSIX-FD export/import pointer aliasing, and 2D/3D pitched memcpy and 1D/2D/3D
+  memset alignment/pitch validation and full-volume byte hashes bit-for-bit against GB10 `sm_121a`
+  (`gpuq` gate 753) with five planted negative controls.
