@@ -262,6 +262,7 @@ int main() {
   CHECK(cudaMemsetAsync(d2, 0x7E, 64, s2) == cudaSuccess);
   cudaGraph_t ext_out = nullptr;
   CHECK(cudaStreamEndCapture(s2, &ext_out) == cudaSuccess && ext_out == ext_g);
+  CHECK(cudaStreamIsCapturing(s2, &st_cap) == cudaSuccess && st_cap == cudaStreamCaptureStatusNone);
   size_t ext_n = 0;
   CHECK(cudaGraphGetNodes(ext_g, nullptr, &ext_n) == cudaSuccess && ext_n == 2);
 
