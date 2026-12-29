@@ -57,6 +57,12 @@ install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(cooperative_groups_test tests/cooperative_groups/groups.cpp)
+  target_link_libraries(cooperative_groups_test PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME cooperative_groups_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cooperative_groups/check.py" "$<TARGET_FILE:cooperative_groups_test>")
+  set_tests_properties(cooperative_groups_gb10 PROPERTIES TIMEOUT 90)
+
   foreach(part IN ITEMS finite pairs expand narrow)
     add_executable(small_${part} tests/small_float/${part}.cpp)
     target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)
