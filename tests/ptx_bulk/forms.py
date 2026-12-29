@@ -1,4 +1,4 @@
-"""Names of bulk copies, bulk reductions, st.async, red.async and mbarrier, and those beside them, each with operands.
+"""Names of bulk copies and reductions, also of tensors, st.async, red.async, mbarrier and tensormap, and those beside them, each with operands.
 
 forms.py PTXAS writes names.txt: those that ptxas takes for an sm_121a."""
 import re
@@ -73,6 +73,44 @@ def statements():
             for op, parity in product(['test_wait', 'try_wait'], ['', '.parity']):
                 add(f'mbarrier.{op}{parity}{sem}{scope}{space}.b64', '%p1', word, '%r2' if parity else '%l5')
     add('mbarrier.pending_count.b64', '%r1', '%l5')
+
+    # ---- tiles of tensors ----
+    hints = ['.L2::cache_hint', '.L2::evict_last']
+    for n in range(6):
+        at = '{' + ', '.join(f'%r{i + 1}' for i in range(n)) + '}'
+        map_, kinds = f'[%l1, {at}]', ['.tile', '.im2col', '']
+        if n == 2:
+            kinds += ['.tile::gather4', '.tile::scatter4', '.tile::scatter128']
+        def tile(head, needed, more, args):
+            for kind, k in product(kinds, range(len(more) + 1)):
+                where = '[%l1, {%r1, %r2, %r3, %r4, %r5}]' if '4' in kind else map_
+                for some in permutations([needed, *more], k + 1):
+                    if needed in some:
+                        for place_ in range(len(some) + 1):
+                            if place_ == 0 or kind and k < 2:
+                                add(head + ''.join([*some[:place_], kind, *some[place_:]]), *args(some, where))
+        d = f'.{n}d' if n else ''
+        for space in ['', '.shared', '.shared::cta', '.shared::cluster', '.global']:
+            tile(f'cp.async.bulk.tensor{d}{space}.global', TX, [*hints[:1], '.multicast::cluster'], lambda some, where: [
+                place(space, 6), where, '[%r7]' if 'shared' in space else '[%l7]', *(['%h1'] if '.multicast::cluster' in some else []), *(['%l5'] if hints[0] in some else [])])
+            tile(f'cp.async.bulk.tensor{d}.global{space}', '.bulk_group', hints[:1], lambda some, where: [where, place(space, 6), *(['%l5'] if hints[0] in some else [])])
+        for op in ['add', 'min', 'max', 'inc', 'dec', 'and', 'or', 'xor', 'cas', 'exch', 'add.noftz', 'add.f32']:
+            tile(f'cp.reduce.async.bulk.tensor{d}.global.shared::cta.{op}', '.bulk_group', hints[:1], lambda some, where: [where, '[%r6]', *(['%l5'] if hints[0] in some else [])])
+            add(f'cp.reduce.async.bulk.tensor{d}.global.shared::cta.tile.bulk_group.{op}', map_, '[%r6]')
+        for space, kind, h in product(['', '.global'], [*kinds, '.tile::gather4'], ['', *hints]):
+            add(f'cp.async.bulk.prefetch.tensor{d}.L2{space}{kind}{h}', '[%l1, {%r1, %r2, %r3, %r4, %r5}]' if '4' in kind else map_, *(['%l5'] if h == hints[0] else []))
+            add(f'cp.async.bulk.prefetch.tensor{d}.L2{space}{h}{kind}', '[%l1, {%r1, %r2, %r3, %r4, %r5}]' if '4' in kind else map_, *(['%l5'] if h == hints[0] else []))
+    fields = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr', 'elemtype': 'n', 'interleave_layout': 'n', 'swizzle_mode': 'n', 'fill_mode': 'n',
+              'swizzle_atomicity': 'n', 'im2col_wrap': 'r', 'element_type': 'n', 'size': 'r'}
+    for (field, kinds), mode, space, t in product(fields.items(), ['', '.tile', '.im2col'], SPACES, ['b32', 'b64', 'u32']):
+        add(f'tensormap.replace{mode}.{field}{space}.b1024.{t}', place(space, 1), *({'l': '%l2', 'r': '%r2', 'n': '1'}[k] for k in kinds))
+    for to, source, sem, scope in product(['.global', '', '.shared::cta'], ['.shared::cta', '.shared', '', '.global'], ['release', 'acquire'], ['cta', 'cluster', 'gpu', 'sys']):
+        for tail in ['.sync.aligned', '']:
+            add(f'tensormap.cp_fenceproxy{to}{source}.tensormap::generic.{sem}.{scope}{tail}', place(to, 1), place(source, 2), '128')
+    for scope, sem in product(['cta', 'cluster', 'gpu', 'sys'], ['release', 'acquire']):
+        add(f'fence.proxy.tensormap::generic.{sem}.{scope}', *(['[%l1]', '128'] if sem == 'acquire' else []))
+    for x in ['tensormap', 'tensormap.L1', 'tensormap.L2', 'tensormap.global', 'L1.tensormap', 'global.tensormap', 'global.L2.tensormap']:
+        add('prefetch.' + x, '[%l1]')
     return out
 
 
