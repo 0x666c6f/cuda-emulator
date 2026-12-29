@@ -47,4 +47,5 @@ build/float_bits < inputs.bin > cpu.bin
 cmp cpu.bin device.bin
 ```
 
-A successful CPU test alone gives no evidence about device execution.
+A successful CPU test alone gives no evidence about device execution. The
+answers of a GB10 for these functions are in the [rounding test](../rounding/README.md).
