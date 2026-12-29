@@ -6,7 +6,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL 
 endif()
 
 # cuda_emulator::sim is the library. cuda_emulator::cuda_emulator is the one to link, here and from the installed package.
-add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp emu/mma_sync.cpp emu/surface.cpp emu/runtime_core.cpp)
+add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp emu/surface.cpp emu/runtime_core.cpp emu/texture.cpp)
 add_library(cuda_emulator::sim ALIAS cuda_emulator_sim)
 add_library(cuda_emulator INTERFACE)
 target_link_libraries(cuda_emulator INTERFACE cuda_emulator_sim)
@@ -19,6 +19,7 @@ target_compile_options(cuda_emulator_sim PUBLIC
   -fno-extern-tls-init
   -ffp-contract=off
 )
+target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)
@@ -99,6 +100,26 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp4_scalar PROPERTIES TIMEOUT 90)
 
+  add_executable(fp8_e4m3_scalar tests/fp8_e4m3_scalar/scalar.cpp)
+  target_link_libraries(fp8_e4m3_scalar PRIVATE cuda_emulator::cuda_emulator)
+  add_executable(fp8_e4m3_scalar_specials tests/fp8_e4m3_scalar/specials.cpp)
+  target_link_libraries(fp8_e4m3_scalar_specials PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(fp8_e4m3_scalar_specials PRIVATE $<$<CONFIG:Debug>:-O2>)
+  add_test(NAME fp8_e4m3_scalar COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8_e4m3_scalar/check.py" "$<TARGET_FILE:fp8_e4m3_scalar>" "$<TARGET_FILE:fp8_e4m3_scalar_specials>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp8_e4m3_scalar PROPERTIES TIMEOUT 90)
+
+  add_executable(fp6_e3m2_scalar tests/fp6_e3m2_scalar/scalar.cpp)
+  target_link_libraries(fp6_e3m2_scalar PRIVATE cuda_emulator::cuda_emulator)
+  add_executable(fp6_e3m2_scalar_specials tests/fp6_e3m2_scalar/specials.cpp)
+  target_link_libraries(fp6_e3m2_scalar_specials PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(fp6_e3m2_scalar_specials PRIVATE $<$<CONFIG:Debug>:-O2>)
+  add_test(NAME fp6_e3m2_scalar COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp6_e3m2_scalar/check.py" "$<TARGET_FILE:fp6_e3m2_scalar>" "$<TARGET_FILE:fp6_e3m2_scalar_specials>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp6_e3m2_scalar PROPERTIES TIMEOUT 90)
+
   add_executable(e2m1x2_f32 tests/e2m1x2/f32.cpp)
   target_link_libraries(e2m1x2_f32 PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME e2m1x2_f32 COMMAND e2m1x2_f32)
@@ -163,6 +184,12 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface/check.py" "$<TARGET_FILE:surface_vector_replay>" --vectors)
   set_tests_properties(surface_gb10 surface_vectors_gb10 PROPERTIES TIMEOUT 60)
 
+  add_executable(cooperative_groups_test tests/cooperative_groups/groups.cpp)
+  target_link_libraries(cooperative_groups_test PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME cooperative_groups_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cooperative_groups/check.py" "$<TARGET_FILE:cooperative_groups_test>")
+  set_tests_properties(cooperative_groups_gb10 PROPERTIES TIMEOUT 90)
+
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
@@ -197,16 +224,22 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/half_classes/check.py" --switches "${CMAKE_CXX_COMPILER}")
   set_tests_properties(half_classes_switches PROPERTIES TIMEOUT 150)
 
-  # The fast FP32 functions as nvcc compiles them by default, and as with -ftz=true.
-  foreach(mode keep ftz)
-    add_executable(fast_math_${mode} tests/fast_math/check.cpp)
-    target_link_libraries(fast_math_${mode} PRIVATE cuda_emulator::cuda_emulator)
-    target_compile_options(fast_math_${mode} PRIVATE -Werror)
-    add_test(NAME fast_math_${mode} COMMAND python3 -IB
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_math/check.py" "$<TARGET_FILE:fast_math_${mode}>" ${mode})
-    set_tests_properties(fast_math_${mode} PROPERTIES TIMEOUT 90)
+  # The FP32 functions as nvcc compiles them by default, and as with -ftz=true: the fast ones, and those of <math.h>
+  # with one operand and with several.
+  foreach(kind fast accurate several)
+    foreach(mode keep ftz)
+      set(test ${kind}_math_${mode})
+      add_executable(${test} tests/fast_math/check.cpp)
+      target_link_libraries(${test} PRIVATE cuda_emulator::cuda_emulator)
+      target_compile_options(${test} PRIVATE -Werror)
+      target_compile_definitions(${test} PRIVATE
+        $<$<STREQUAL:${kind},accurate>:ACCURATE> $<$<STREQUAL:${kind},several>:SEVERAL>
+        $<$<STREQUAL:${mode},ftz>:CUDA_EMU_FTZ>)
+      add_test(NAME ${test} COMMAND python3 -IB
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_math/check.py" "$<TARGET_FILE:${test}>" ${kind} ${mode})
+      set_tests_properties(${test} PROPERTIES TIMEOUT 180)
+    endforeach()
   endforeach()
-  target_compile_definitions(fast_math_ftz PRIVATE CUDA_EMU_FTZ)
 
   add_executable(rounding_functions tests/rounding/check.cpp)
   target_link_libraries(rounding_functions PRIVATE cuda_emulator::cuda_emulator)
@@ -661,6 +694,17 @@ if(BUILD_TESTING)
   add_abort_test(shared_overrun "a write past the block's shared memory")
   add_abort_test(plain_ptx "an instruction the emulator does not have")
   add_abort_test(volatile_ptx "an instruction the emulator does not have")
+  set(inline_ptx_test python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/inline_ptx/check.py"
+    "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  add_test(NAME inline_ptx_gb10 COMMAND ${inline_ptx_test})
+  add_test(NAME inline_ptx_fail_closed COMMAND ${inline_ptx_test} --controls)
+  add_test(NAME inline_ptx_underflow COMMAND ${inline_ptx_test} --tiny)
+  set_tests_properties(inline_ptx_gb10 inline_ptx_fail_closed inline_ptx_underflow PROPERTIES TIMEOUT 180)
+  set(CUDA_EMULATOR_PTX_FIXTURE "" CACHE PATH "Optional pinned crate for the inline PTX production replay")
+  if(CUDA_EMULATOR_PTX_FIXTURE)
+    add_test(NAME inline_ptx_production COMMAND ${inline_ptx_test} --fixture "${CUDA_EMULATOR_PTX_FIXTURE}")
+    set_tests_properties(inline_ptx_production PROPERTIES TIMEOUT 180)
+  endif()
 
   add_abort_test(null_config "a launch without a configuration" launch_ex)
   add_abort_test(null_kernel "a launch without a kernel" launch_ex)
@@ -809,15 +853,18 @@ if(BUILD_TESTING)
   add_executable(cluster_check tests/cluster/check.cpp)
   add_executable(cluster_races tests/cluster/races.cpp)
   add_executable(cluster_launches tests/cluster/launches.cpp)
+  add_executable(cluster_preferred tests/cluster/preferred.cpp)
   target_link_libraries(cluster_replay PRIVATE cuda_emulator::cuda_emulator)
   target_link_libraries(cluster_check PRIVATE cuda_emulator::cuda_emulator)
   target_link_libraries(cluster_races PRIVATE cuda_emulator::races)
   target_link_libraries(cluster_launches PRIVATE cuda_emulator::cuda_emulator)
+  target_link_libraries(cluster_preferred PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME cluster_gb10 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/check.py" "$<TARGET_FILE:cluster_replay>")
   add_test(NAME cluster_check COMMAND cluster_check)
   add_test(NAME cluster_races COMMAND cluster_races)
   add_test(NAME cluster_launches COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/launches.py" "$<TARGET_FILE:cluster_launches>")
-  set_tests_properties(cluster_gb10 cluster_check cluster_races cluster_launches PROPERTIES TIMEOUT 120)
+  add_test(NAME cluster_preferred COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/preferred.py" "$<TARGET_FILE:cluster_preferred>")
+  set_tests_properties(cluster_gb10 cluster_check cluster_races cluster_launches cluster_preferred PROPERTIES TIMEOUT 120)
 
   # Atomic XOR, the add of 64 bits and the memory fences.
   add_executable(atomics_fence tests/atomics_fence/check.cpp)
@@ -911,6 +958,28 @@ if(BUILD_TESTING)
   add_abort_test(atomics_guard "atomicAdd_system outside launch shared memory" atomic_functions)
   add_abort_test(atomics_weights "atomicExch to read-only weights" atomic_functions)
 
+  # Texture objects: every read against the digests of a GB10, and what is not there.
+  add_executable(texture_reads tests/texture/emulator.cpp)
+  add_executable(texture_aniso tests/texture/emulator.cpp)
+  target_compile_definitions(texture_aniso PRIVATE TEXTURE_ANISO)
+  add_executable(texture_refuse tests/texture/refuse.cpp)
+  foreach(program texture_reads texture_aniso texture_refuse)
+    target_link_libraries(${program} PRIVATE cuda_emulator::cuda_emulator)
+  endforeach()
+  add_test(NAME texture_reads COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_reads>")
+  add_test(NAME texture_aniso COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_aniso>" aniso)
+  set_tests_properties(texture_reads texture_aniso PROPERTIES TIMEOUT 300)
+  add_test(NAME texture_calls COMMAND texture_refuse calls)
+  add_abort_test(dead "a read of a texture object that does not live" texture_refuse)
+  add_abort_test(shape "a texture read with another number of dimensions than its array" texture_refuse)
+  add_abort_test(layers "a texture read with another number of dimensions than its array" texture_refuse)
+  add_abort_test(cube "a texture read with another number of dimensions than its array" texture_refuse)
+  add_abort_test(wide "a texture with a side over 16,384 is not there" texture_refuse)
+  add_abort_test(view "cudaCreateTextureObject: resource views are not there" texture_refuse)
+  add_abort_test(aniso "a gradient read with maxAnisotropy over 1 is not there" texture_refuse)
+  add_abort_test(aniso_line "a gradient read with maxAnisotropy over 1 is not there" texture_refuse)
+  add_abort_test(aniso_cube "a gradient read with maxAnisotropy over 1 is not there" texture_refuse)
+
   # Host CUDA Runtime API core (74 names) and Driver API (98 canonical names), plus GB10 bit-exact parity.
   add_executable(runtime_api_check tests/runtime_api/check_runtime.cpp)
   target_link_libraries(runtime_api_check PRIVATE cuda_emulator::cuda_emulator -pthread)
@@ -938,6 +1007,33 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
   set_tests_properties(runtime_driver_gb10_parity PROPERTIES TIMEOUT 60)
+
+  # Runtime & Driver API extensions (MemPools, Driver VMM, Symbols, Stream MemOps/Attrs, ProcAddr, Peer).
+  add_executable(runtime_api_ext_check tests/runtime_api/check_runtime_ext.cpp)
+  target_link_libraries(runtime_api_ext_check PRIVATE cuda_emulator::cuda_emulator -pthread)
+  add_test(NAME runtime_api_ext_check COMMAND runtime_api_ext_check)
+  set_tests_properties(runtime_api_ext_check PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_api_ext_check_races tests/runtime_api/check_runtime_ext.cpp)
+  target_link_libraries(runtime_api_ext_check_races PRIVATE cuda_emulator::races -pthread)
+  add_test(NAME runtime_api_ext_check_races COMMAND runtime_api_ext_check_races)
+  set_tests_properties(runtime_api_ext_check_races PROPERTIES TIMEOUT 60)
+
+  add_executable(driver_api_ext_check tests/runtime_api/check_driver_ext.cpp)
+  target_link_libraries(driver_api_ext_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME driver_api_ext_check COMMAND driver_api_ext_check)
+  set_tests_properties(driver_api_ext_check PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_ext.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++;-include;launch_ex.h;-include;cuda_builtins.h")
+  add_executable(runtime_gb10_parity_ext tests/runtime_api/gb10_parity_ext.cu tests/runtime_api/cpu_shared_init.cpp)
+  target_link_libraries(runtime_gb10_parity_ext PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_ext COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_ext.py"
+    "$<TARGET_FILE:runtime_gb10_parity_ext>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_ext.json")
+  set_tests_properties(runtime_driver_gb10_parity_ext PROPERTIES TIMEOUT 60)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
