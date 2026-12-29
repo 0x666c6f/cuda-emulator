@@ -1,0 +1,81 @@
+{
+  "target": "NVIDIA GB10 (sm_121a, CUDA 13.5)",
+  "source": "tests/runtime_api/gb10_parity_tensormap.cu",
+  "tensormap": {
+    "tiled_rules": [
+      0,
+      0,
+      1,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0
+    ],
+    "datatypes": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "swizzles": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "replace_and_im2col": [
+      0,
+      1,
+      1,
+      1,
+      1,
+      0,
+      1
+    ]
+  },
+  "diag_and_caps": {
+    "multicast": [
+      801,
+      801
+    ],
+    "checkpoint": [
+      0,
+      0,
+      304,
+      304,
+      0,
+      1,
+      401
+    ],
+    "misc": [
+      801,
+      1,
+      1,
+      801,
+      801
+    ]
+  }
+}

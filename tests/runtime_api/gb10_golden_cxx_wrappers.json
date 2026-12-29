@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "device": "NVIDIA GB10",
+    "arch": "sm_121a",
+    "compiler": "nvcc 13.5",
+    "source": "tests/runtime_api/gb10_parity_cxx_wrappers.cu"
+  },
+  "digests": {
+    "kernel_batch_out": "8f6ea0b8c0143d7a0ff8db67e5d5a3dca0f7667121f223f819d77f3bf7299221"
+  },
+  "cxx_wrappers": {
+    "event_2arg": [0, 0, 0],
+    "host_alloc_and_pool": [0, 0, 1, 0, 0, 0, 0],
+    "batch_ops": [0, 0, 0, 0, 0, 0],
+    "user_object_dtor": [0, 0, 0, 42],
+    "graph_compat": [0, 1, 1, 0, 0, 910, 2],
+    "hostfunc_cb_and_enums": [1, 800, 800, 0, 1]
+  }
+}

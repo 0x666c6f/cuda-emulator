@@ -725,6 +725,25 @@ struct VmmMappingRecord {
 static constexpr size_t kVmmGranularity = 2u * 1024u * 1024u; /* GB10 measured: 2 MiB */
 static constexpr uintptr_t kDefaultMemPoolHandle = 0x40000u;
 
+struct LogicalEndpointBinding {
+  uint64_t offset = 0;
+  uint64_t size = 0;
+  uintptr_t addr = 0;
+  CUmemGenericAllocationHandle mem_handle = 0;
+  uint64_t mem_offset = 0;
+  bool is_mem_handle = false;
+};
+
+struct LogicalEndpointRecord {
+  CUlogicalEndpointId id = 0;
+  CUlogicalEndpointType type = CU_LOGICAL_ENDPOINT_TYPE_INVALID;
+  CUdevice device = 0;
+  uint64_t size = 0;
+  unsigned int ipc_handle_types = 0;
+  unsigned int flags = 0;
+  std::map<uint64_t, LogicalEndpointBinding> bindings;
+};
+
 struct ThreadState {
   cudaError_t last_error = cudaSuccess;
   int current_device = 0;
@@ -768,6 +787,7 @@ struct RuntimeState {
   uint64_t next_async_cb_handle = 0xF0000u;
   uint64_t next_cd_cb_handle = 0x100000u;
   uint64_t next_cond_handle = 1u;
+  CUlogicalEndpointId next_le_id = 1u;
   uint32_t next_log_seq = 1u;
   uint64_t next_ctx_id = 1u;
   uint64_t next_stream_id = 10u;
@@ -812,6 +832,8 @@ struct RuntimeState {
   std::map<CUlogsCallbackHandle, LogCallbackRecord> log_callbacks;
   std::map<CUasyncCallbackHandle, AsyncNotifRecord> async_callbacks;
   std::map<CUcoredumpCallbackHandle, CoredumpCallbackRecord> coredump_callbacks;
+  std::map<CUlogicalEndpointId, bool> reserved_le_ids;
+  std::map<CUlogicalEndpointId, LogicalEndpointRecord> logical_endpoints;
 
   static constexpr uintptr_t kPrimaryExecCtxHandle = 0xB0000u;
   CUgreenCtx primary_green_handle() const { return reinterpret_cast<CUgreenCtx>(kPrimaryExecCtxHandle); }
@@ -1020,6 +1042,8 @@ struct RuntimeState {
     ext_sems.clear();
     ext_sem_states.clear();
     cond_handles.clear();
+    logical_endpoints.clear();
+    reserved_le_ids.clear();
     graph_mem_used_cur = 0;
     graph_mem_used_high = 0;
     graph_mem_reserved_cur = 0;
@@ -1059,6 +1083,8 @@ struct RuntimeState {
     ext_sems.clear();
     ext_sem_states.clear();
     cond_handles.clear();
+    logical_endpoints.clear();
+    reserved_le_ids.clear();
     log_entries.clear();
     log_callbacks.clear();
     async_callbacks.clear();
@@ -3758,6 +3784,7 @@ CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback
 
 CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData) {
   if (!fn) return CUDA_ERROR_INVALID_VALUE;
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -3768,6 +3795,27 @@ CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData)
     cudaError_t cerr = cudaSuccess;
     if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) {
       return rt_to_cu(capture_record_host_locked(s, *cap, fn, userData, 0u));
+    }
+    if (cerr != cudaSuccess) return rt_to_cu(cerr);
+  }
+  CallbackGuard guard;
+  fn(userData);
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  if (!fn || (syncMode != CU_HOST_TASK_BLOCKING && syncMode != CU_HOST_TASK_SPINWAIT)) return CUDA_ERROR_INVALID_VALUE;
+  {
+    RuntimeState& s = state();
+    std::lock_guard<std::mutex> lock(s.mu);
+    ContextRecord* ctx = nullptr;
+    CUresult err = CUDA_SUCCESS;
+    if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+    if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+    cudaError_t cerr = cudaSuccess;
+    if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) {
+      return rt_to_cu(capture_record_host_locked(s, *cap, fn, userData, syncMode));
     }
     if (cerr != cudaSuccess) return rt_to_cu(cerr);
   }
@@ -11480,6 +11528,877 @@ CUresult CUDAAPI cuDeviceGetFabricClusterUuid(CUuuid* uuid, CUdevice dev) {
   return CUDA_ERROR_NOT_SUPPORTED;
 }
 
+}  // extern "C"
+
+namespace {
+
+static constexpr uint32_t kTmapMagic = 0x544D4150u;
+
+static bool tmap_is_float(CUtensorMapDataType dt) {
+  return dt == CU_TENSOR_MAP_DATA_TYPE_FLOAT16 || dt == CU_TENSOR_MAP_DATA_TYPE_FLOAT32 ||
+         dt == CU_TENSOR_MAP_DATA_TYPE_FLOAT64 || dt == CU_TENSOR_MAP_DATA_TYPE_BFLOAT16 ||
+         dt == CU_TENSOR_MAP_DATA_TYPE_FLOAT32_FTZ || dt == CU_TENSOR_MAP_DATA_TYPE_TFLOAT32 ||
+         dt == CU_TENSOR_MAP_DATA_TYPE_TFLOAT32_FTZ;
+}
+
+static size_t tmap_elem_bytes(CUtensorMapDataType dt) {
+  switch (dt) {
+    case CU_TENSOR_MAP_DATA_TYPE_UINT8: return 1u;
+    case CU_TENSOR_MAP_DATA_TYPE_UINT16:
+    case CU_TENSOR_MAP_DATA_TYPE_FLOAT16:
+    case CU_TENSOR_MAP_DATA_TYPE_BFLOAT16: return 2u;
+    case CU_TENSOR_MAP_DATA_TYPE_UINT32:
+    case CU_TENSOR_MAP_DATA_TYPE_INT32:
+    case CU_TENSOR_MAP_DATA_TYPE_FLOAT32:
+    case CU_TENSOR_MAP_DATA_TYPE_FLOAT32_FTZ:
+    case CU_TENSOR_MAP_DATA_TYPE_TFLOAT32:
+    case CU_TENSOR_MAP_DATA_TYPE_TFLOAT32_FTZ: return 4u;
+    case CU_TENSOR_MAP_DATA_TYPE_UINT64:
+    case CU_TENSOR_MAP_DATA_TYPE_INT64:
+    case CU_TENSOR_MAP_DATA_TYPE_FLOAT64: return 8u;
+    default: return 0u;  /* Sub-byte packed 16U4/16U6 types */
+  }
+}
+
+static size_t tmap_swizzle_max_bytes(CUtensorMapSwizzle sw) {
+  switch (sw) {
+    case CU_TENSOR_MAP_SWIZZLE_NONE: return 0u;
+    case CU_TENSOR_MAP_SWIZZLE_32B: return 32u;
+    case CU_TENSOR_MAP_SWIZZLE_64B: return 64u;
+    case CU_TENSOR_MAP_SWIZZLE_128B:
+    case CU_TENSOR_MAP_SWIZZLE_128B_ATOM_32B:
+    case CU_TENSOR_MAP_SWIZZLE_128B_ATOM_32B_FLIP_8B:
+    case CU_TENSOR_MAP_SWIZZLE_128B_ATOM_64B: return 128u;
+    default: return 0u;
+  }
+}
+
+static bool tmap_validate_common(CUtensorMap* tensorMap, CUtensorMapDataType dt, cuuint32_t rank,
+                                 cuuint32_t min_rank, void* globalAddress, const cuuint64_t* globalDim,
+                                 const cuuint64_t* globalStrides, const cuuint32_t* elementStrides,
+                                 CUtensorMapInterleave interleave, CUtensorMapSwizzle swizzle,
+                                 CUtensorMapL2promotion l2Promotion, CUtensorMapFloatOOBfill oobFill) {
+  if (!tensorMap || !globalAddress || !globalDim || !globalStrides || !elementStrides) return false;
+  if ((reinterpret_cast<uintptr_t>(globalAddress) & 15u) != 0u) return false;
+  if (rank < min_rank || rank > 5u) return false;
+  if (static_cast<unsigned int>(dt) > static_cast<unsigned int>(CU_TENSOR_MAP_DATA_TYPE_16U6_ALIGN16B)) return false;
+  if (static_cast<unsigned int>(interleave) > static_cast<unsigned int>(CU_TENSOR_MAP_INTERLEAVE_32B)) return false;
+  if (static_cast<unsigned int>(swizzle) > static_cast<unsigned int>(CU_TENSOR_MAP_SWIZZLE_128B_ATOM_64B)) return false;
+  if (static_cast<unsigned int>(l2Promotion) > static_cast<unsigned int>(CU_TENSOR_MAP_L2_PROMOTION_L2_256B)) return false;
+  if (static_cast<unsigned int>(oobFill) > static_cast<unsigned int>(CU_TENSOR_MAP_FLOAT_OOB_FILL_NAN_REQUEST_ZERO_FMA)) {
+    return false;
+  }
+  if (oobFill == CU_TENSOR_MAP_FLOAT_OOB_FILL_NAN_REQUEST_ZERO_FMA && !tmap_is_float(dt)) return false;
+  if (interleave != CU_TENSOR_MAP_INTERLEAVE_NONE && rank < 3u) return false;
+  if (interleave == CU_TENSOR_MAP_INTERLEAVE_32B && swizzle != CU_TENSOR_MAP_SWIZZLE_32B) return false;
+  for (cuuint32_t i = 0; i < rank; ++i) {
+    if (globalDim[i] == 0ull || globalDim[i] > (1ull << 32)) return false;
+    if (elementStrides[i] == 0u || elementStrides[i] > 8u) return false;
+  }
+  for (cuuint32_t i = 0; i + 1u < rank; ++i) {
+    if (globalStrides[i] == 0ull || (globalStrides[i] & 15ull) != 0ull || globalStrides[i] >= (1ull << 40)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool pid_exists(int pid) {
+  if (pid <= 0) return false;
+  char path[64];
+  snprintf(path, sizeof(path), "/proc/%d", pid);
+  struct stat st;
+  return stat(path, &st) == 0;
+}
+
+}  // namespace
+
+extern "C" {
+
+/* ---- Runtime ExportTable & NvSciSync ------------------------------------------------------ */
+
+cudaError_t CUDARTAPI cudaGetExportTable(const void** ppExportTable, const cudaUUID_t* pExportTableId) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  if (!ppExportTable || !pExportTableId) return rt_ret(cudaErrorInvalidValue);
+  *ppExportTable = nullptr;
+  return rt_ret(cudaErrorInvalidValue);  /* GB10 measured: 1 for unknown export table UUID */
+}
+
+cudaError_t CUDARTAPI cudaDeviceGetNvSciSyncAttributes(void* nvSciSyncAttrList, int device, int flags) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  (void)nvSciSyncAttrList; (void)flags;
+  if (device < 0 || device >= kDeviceCount) return rt_ret(cudaErrorInvalidDevice);
+  return rt_ret(cudaErrorNotSupported);  /* GB10 measured: 801 on standard Linux */
+}
+
+/* ---- Driver TMA CUtensorMap Encoding ------------------------------------------------------ */
+
+CUresult CUDAAPI cuTensorMapEncodeTiled(CUtensorMap* tensorMap, CUtensorMapDataType tensorDataType,
+                                        cuuint32_t tensorRank, void* globalAddress, const cuuint64_t* globalDim,
+                                        const cuuint64_t* globalStrides, const cuuint32_t* boxDim,
+                                        const cuuint32_t* elementStrides, CUtensorMapInterleave interleave,
+                                        CUtensorMapSwizzle swizzle, CUtensorMapL2promotion l2Promotion,
+                                        CUtensorMapFloatOOBfill oobFill) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!boxDim || !tmap_validate_common(tensorMap, tensorDataType, tensorRank, 1u, globalAddress, globalDim,
+                                       globalStrides, elementStrides, interleave, swizzle, l2Promotion, oobFill)) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  for (cuuint32_t i = 0; i < tensorRank; ++i) {
+    if (boxDim[i] == 0u || boxDim[i] > 256u) return CUDA_ERROR_INVALID_VALUE;
+  }
+  const size_t eb = tmap_elem_bytes(tensorDataType);
+  const size_t sw_max = tmap_swizzle_max_bytes(swizzle);
+  if (interleave == CU_TENSOR_MAP_INTERLEAVE_NONE && sw_max > 0u && eb > 0u) {
+    if (static_cast<size_t>(boxDim[0]) * eb > sw_max) return CUDA_ERROR_INVALID_VALUE;
+  }
+  memset(tensorMap, 0, sizeof(*tensorMap));
+  tensorMap->opaque[0] = static_cast<cuuint64_t>(reinterpret_cast<uintptr_t>(globalAddress));
+  tensorMap->opaque[1] =
+      (static_cast<cuuint64_t>(kTmapMagic) << 32) |
+      (static_cast<cuuint64_t>(tensorDataType) & 0xFFull) |
+      ((static_cast<cuuint64_t>(tensorRank) & 0xFull) << 8) |
+      ((static_cast<cuuint64_t>(interleave) & 0xFull) << 12) |
+      ((static_cast<cuuint64_t>(swizzle) & 0xFull) << 16) |
+      ((static_cast<cuuint64_t>(l2Promotion) & 0xFull) << 20) |
+      ((static_cast<cuuint64_t>(oobFill) & 0xFull) << 24) |
+      ((static_cast<cuuint64_t>(CU_TENSOR_MAP_ALLOC_CLASS_SMALL) & 0x3ull) << 28);
+  for (cuuint32_t i = 0; i < tensorRank; ++i) tensorMap->opaque[2u + i] = globalDim[i];
+  for (cuuint32_t i = 0; i + 1u < tensorRank; ++i) tensorMap->opaque[7u + i] = globalStrides[i];
+  cuuint64_t bpack0 = 0, bpack1 = 0, epack = 0;
+  for (cuuint32_t i = 0; i < tensorRank; ++i) {
+    if (i < 4u) bpack0 |= (static_cast<cuuint64_t>(boxDim[i]) & 0xFFFFull) << (i * 16u);
+    else bpack1 = boxDim[i];
+    epack |= (static_cast<cuuint64_t>(elementStrides[i]) & 0xFFull) << (i * 8u);
+  }
+  tensorMap->opaque[11] = bpack0;
+  tensorMap->opaque[12] = bpack1;
+  tensorMap->opaque[13] = epack;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuTensorMapEncodeIm2col(CUtensorMap* tensorMap, CUtensorMapDataType tensorDataType,
+                                         cuuint32_t tensorRank, void* globalAddress, const cuuint64_t* globalDim,
+                                         const cuuint64_t* globalStrides, const int* pixelBoxLowerCorner,
+                                         const int* pixelBoxUpperCorner, cuuint32_t channelsPerPixel,
+                                         cuuint32_t pixelsPerColumn, const cuuint32_t* elementStrides,
+                                         CUtensorMapInterleave interleave, CUtensorMapSwizzle swizzle,
+                                         CUtensorMapL2promotion l2Promotion, CUtensorMapFloatOOBfill oobFill) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!pixelBoxLowerCorner || !pixelBoxUpperCorner ||
+      !tmap_validate_common(tensorMap, tensorDataType, tensorRank, 3u, globalAddress, globalDim, globalStrides,
+                            elementStrides, interleave, swizzle, l2Promotion, oobFill)) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  if (channelsPerPixel == 0u || channelsPerPixel > 256u || pixelsPerColumn == 0u || pixelsPerColumn > 1024u) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  for (cuuint32_t i = 0; i + 2u < tensorRank; ++i) {
+    if (pixelBoxLowerCorner[i] > pixelBoxUpperCorner[i]) return CUDA_ERROR_INVALID_VALUE;
+  }
+  const size_t eb = tmap_elem_bytes(tensorDataType);
+  const size_t sw_max = tmap_swizzle_max_bytes(swizzle);
+  if (interleave == CU_TENSOR_MAP_INTERLEAVE_NONE && sw_max > 0u && eb > 0u) {
+    if (static_cast<size_t>(channelsPerPixel) * eb > sw_max) return CUDA_ERROR_INVALID_VALUE;
+  }
+  memset(tensorMap, 0, sizeof(*tensorMap));
+  tensorMap->opaque[0] = static_cast<cuuint64_t>(reinterpret_cast<uintptr_t>(globalAddress));
+  tensorMap->opaque[1] =
+      (static_cast<cuuint64_t>(kTmapMagic) << 32) |
+      (static_cast<cuuint64_t>(tensorDataType) & 0xFFull) |
+      ((static_cast<cuuint64_t>(tensorRank) & 0xFull) << 8) |
+      ((static_cast<cuuint64_t>(interleave) & 0xFull) << 12) |
+      ((static_cast<cuuint64_t>(swizzle) & 0xFull) << 16) |
+      ((static_cast<cuuint64_t>(l2Promotion) & 0xFull) << 20) |
+      ((static_cast<cuuint64_t>(oobFill) & 0xFull) << 24) |
+      ((static_cast<cuuint64_t>(CU_TENSOR_MAP_ALLOC_CLASS_SMALL) & 0x3ull) << 28) |
+      (1ull << 30);
+  for (cuuint32_t i = 0; i < tensorRank; ++i) tensorMap->opaque[2u + i] = globalDim[i];
+  for (cuuint32_t i = 0; i + 1u < tensorRank; ++i) tensorMap->opaque[7u + i] = globalStrides[i];
+  tensorMap->opaque[14] = (static_cast<cuuint64_t>(pixelsPerColumn) << 32) | channelsPerPixel;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuTensorMapEncodeIm2colWide(CUtensorMap* tensorMap, CUtensorMapDataType tensorDataType,
+                                             cuuint32_t tensorRank, void* globalAddress, const cuuint64_t* globalDim,
+                                             const cuuint64_t* globalStrides, int pixelBoxLowerCornerWidth,
+                                             int pixelBoxUpperCornerWidth, cuuint32_t channelsPerPixel,
+                                             cuuint32_t pixelsPerColumn, const cuuint32_t* elementStrides,
+                                             CUtensorMapInterleave interleave, CUtensorMapIm2ColWideMode mode,
+                                             CUtensorMapSwizzle swizzle, CUtensorMapL2promotion l2Promotion,
+                                             CUtensorMapFloatOOBfill oobFill) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!tmap_validate_common(tensorMap, tensorDataType, tensorRank, 3u, globalAddress, globalDim, globalStrides,
+                            elementStrides, interleave, swizzle, l2Promotion, oobFill)) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  if (mode != CU_TENSOR_MAP_IM2COL_WIDE_MODE_W && mode != CU_TENSOR_MAP_IM2COL_WIDE_MODE_W128) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  if (pixelBoxLowerCornerWidth > pixelBoxUpperCornerWidth || channelsPerPixel == 0u || channelsPerPixel > 256u ||
+      pixelsPerColumn == 0u || pixelsPerColumn > 1024u) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  memset(tensorMap, 0, sizeof(*tensorMap));
+  tensorMap->opaque[0] = static_cast<cuuint64_t>(reinterpret_cast<uintptr_t>(globalAddress));
+  tensorMap->opaque[1] =
+      (static_cast<cuuint64_t>(kTmapMagic) << 32) |
+      (static_cast<cuuint64_t>(tensorDataType) & 0xFFull) |
+      ((static_cast<cuuint64_t>(tensorRank) & 0xFull) << 8) |
+      ((static_cast<cuuint64_t>(interleave) & 0xFull) << 12) |
+      ((static_cast<cuuint64_t>(swizzle) & 0xFull) << 16) |
+      ((static_cast<cuuint64_t>(l2Promotion) & 0xFull) << 20) |
+      ((static_cast<cuuint64_t>(oobFill) & 0xFull) << 24) |
+      ((static_cast<cuuint64_t>(CU_TENSOR_MAP_ALLOC_CLASS_SMALL) & 0x3ull) << 28) |
+      (2ull << 30);
+  for (cuuint32_t i = 0; i < tensorRank; ++i) tensorMap->opaque[2u + i] = globalDim[i];
+  for (cuuint32_t i = 0; i + 1u < tensorRank; ++i) tensorMap->opaque[7u + i] = globalStrides[i];
+  tensorMap->opaque[14] = (static_cast<cuuint64_t>(pixelsPerColumn) << 32) | channelsPerPixel;
+  tensorMap->opaque[15] = static_cast<cuuint64_t>(mode);
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuTensorMapReplaceAddress(CUtensorMap* tensorMap, void* globalAddress) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!tensorMap || !globalAddress || (reinterpret_cast<uintptr_t>(globalAddress) & 15u) != 0u) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  if ((tensorMap->opaque[1] >> 32) != kTmapMagic) return CUDA_ERROR_INVALID_VALUE;
+  tensorMap->opaque[0] = static_cast<cuuint64_t>(reinterpret_cast<uintptr_t>(globalAddress));
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuTensorMapSetAllocationClass(CUtensorMap* tensorMap, CUtensorMapAllocClass allocClass,
+                                               CUtensorMapAllocClass* outAllocClass) {
+  if (outAllocClass) *outAllocClass = CU_TENSOR_MAP_ALLOC_CLASS_SMALL;
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!tensorMap) return CUDA_ERROR_INVALID_VALUE;
+  if (allocClass != CU_TENSOR_MAP_ALLOC_CLASS_AUTO && allocClass != CU_TENSOR_MAP_ALLOC_CLASS_SMALL &&
+      allocClass != CU_TENSOR_MAP_ALLOC_CLASS_LARGE) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  if ((tensorMap->opaque[1] >> 32) != kTmapMagic) return CUDA_ERROR_INVALID_VALUE;
+  CUtensorMapAllocClass effective = CU_TENSOR_MAP_ALLOC_CLASS_SMALL;
+  if (allocClass == CU_TENSOR_MAP_ALLOC_CLASS_LARGE) {
+    effective = CU_TENSOR_MAP_ALLOC_CLASS_LARGE;
+  } else if (allocClass == CU_TENSOR_MAP_ALLOC_CLASS_AUTO) {
+    const cuuint32_t rank = static_cast<cuuint32_t>((tensorMap->opaque[1] >> 8) & 0xFull);
+    const cuuint64_t top_stride = (rank >= 2u) ? tensorMap->opaque[7u + rank - 2u] : 0ull;
+    const cuuint64_t top_dim = (rank >= 1u) ? tensorMap->opaque[2u + rank - 1u] : 0ull;
+    if (top_stride > 0ull && top_dim > 0ull && top_stride * top_dim >= 131072ull) {
+      effective = CU_TENSOR_MAP_ALLOC_CLASS_LARGE;
+    }
+  }
+  tensorMap->opaque[1] = (tensorMap->opaque[1] & ~(0x3ull << 28)) |
+                         ((static_cast<cuuint64_t>(effective) & 0x3ull) << 28);
+  if (outAllocClass) *outAllocClass = effective;
+  return CUDA_SUCCESS;
+}
+
+/* ---- Driver Multicast (Single-GPU GB10 fail-closed: 801) ---------------------------------- */
+
+CUresult CUDAAPI cuMulticastGetGranularity(size_t* granularity, const CUmulticastObjectProp* prop,
+                                           CUmulticastGranularity_flags option) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!granularity || !prop || prop->numDevices == 0u) return CUDA_ERROR_INVALID_VALUE;
+  if (option != CU_MULTICAST_GRANULARITY_MINIMUM && option != CU_MULTICAST_GRANULARITY_RECOMMENDED) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  return CUDA_ERROR_NOT_SUPPORTED;  /* GB10 measured: 801 */
+}
+
+CUresult CUDAAPI cuMulticastCreate(CUmemGenericAllocationHandle* mcHandle, const CUmulticastObjectProp* prop) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!mcHandle || !prop || prop->numDevices == 0u || prop->size == 0u) return CUDA_ERROR_INVALID_VALUE;
+  return CUDA_ERROR_NOT_SUPPORTED;  /* GB10 measured: 801 */
+}
+
+CUresult CUDAAPI cuMulticastAddDevice(CUmemGenericAllocationHandle mcHandle, CUdevice dev) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (mcHandle == 0u) return CUDA_ERROR_INVALID_VALUE;
+  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
+  return CUDA_ERROR_NOT_SUPPORTED;
+}
+
+CUresult CUDAAPI cuMulticastBindMem(CUmemGenericAllocationHandle mcHandle, size_t mcOffset,
+                                    CUmemGenericAllocationHandle memHandle, size_t memOffset, size_t size,
+                                    unsigned long long flags) {
+  return cuMulticastBindMem_v2(mcHandle, 0, mcOffset, memHandle, memOffset, size, flags);
+}
+
+CUresult CUDAAPI cuMulticastBindMem_v2(CUmemGenericAllocationHandle mcHandle, CUdevice dev, size_t mcOffset,
+                                       CUmemGenericAllocationHandle memHandle, size_t memOffset, size_t size,
+                                       unsigned long long flags) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)mcOffset; (void)memOffset;
+  if (mcHandle == 0u || memHandle == 0u || size == 0u || flags != 0ull) return CUDA_ERROR_INVALID_VALUE;
+  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
+  return CUDA_ERROR_NOT_SUPPORTED;
+}
+
+CUresult CUDAAPI cuMulticastBindAddr(CUmemGenericAllocationHandle mcHandle, size_t mcOffset,
+                                     CUdeviceptr memptr, size_t size, unsigned long long flags) {
+  return cuMulticastBindAddr_v2(mcHandle, 0, mcOffset, memptr, size, flags);
+}
+
+CUresult CUDAAPI cuMulticastBindAddr_v2(CUmemGenericAllocationHandle mcHandle, CUdevice dev, size_t mcOffset,
+                                        CUdeviceptr memptr, size_t size, unsigned long long flags) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)mcOffset;
+  if (mcHandle == 0u || memptr == 0u || size == 0u || flags != 0ull) return CUDA_ERROR_INVALID_VALUE;
+  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
+  return CUDA_ERROR_NOT_SUPPORTED;
+}
+
+CUresult CUDAAPI cuMulticastUnbind(CUmemGenericAllocationHandle mcHandle, CUdevice dev, size_t mcOffset, size_t size) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)mcOffset;
+  if (mcHandle == 0u || size == 0u) return CUDA_ERROR_INVALID_VALUE;
+  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
+  return CUDA_ERROR_NOT_SUPPORTED;
+}
+
+/* ---- Driver Process Checkpoint ------------------------------------------------------------ */
+
+CUresult CUDAAPI cuCheckpointProcessGetState(int pid, CUprocessState* state_out) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!state_out) return CUDA_ERROR_INVALID_VALUE;
+  if (!pid_exists(pid)) return CUDA_ERROR_OPERATING_SYSTEM;  /* GB10 measured: 304 on bad/missing PID */
+  *state_out = CU_PROCESS_STATE_RUNNING;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuCheckpointProcessGetRestoreThreadId(int pid, int* tid) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!tid) return CUDA_ERROR_INVALID_VALUE;
+  if (!pid_exists(pid)) return CUDA_ERROR_OPERATING_SYSTEM;
+  *tid = pid;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuCheckpointProcessLock(int pid, CUcheckpointLockArgs* args) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)args;
+  if (!pid_exists(pid)) return CUDA_ERROR_OPERATING_SYSTEM;
+  return CUDA_ERROR_NOT_SUPPORTED;
+}
+
+CUresult CUDAAPI cuCheckpointProcessCheckpoint(int pid, CUcheckpointCheckpointArgs* args) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)args;
+  if (!pid_exists(pid)) return CUDA_ERROR_OPERATING_SYSTEM;
+  return CUDA_ERROR_ILLEGAL_STATE;
+}
+
+CUresult CUDAAPI cuCheckpointProcessRestore(int pid, CUcheckpointRestoreArgs* args) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)args;
+  if (!pid_exists(pid)) return CUDA_ERROR_OPERATING_SYSTEM;
+  return CUDA_ERROR_ILLEGAL_STATE;
+}
+
+CUresult CUDAAPI cuCheckpointProcessUnlock(int pid, CUcheckpointUnlockArgs* args) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)args;
+  if (!pid_exists(pid)) return CUDA_ERROR_OPERATING_SYSTEM;
+  return CUDA_ERROR_ILLEGAL_STATE;  /* GB10 measured: 401 when process is RUNNING */
+}
+
+CUresult CUDAAPI cuCheckpointOperationComplete(CUcheckpointOperationHandle handle) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!handle) return CUDA_ERROR_INVALID_VALUE;
+  return CUDA_ERROR_NOT_SUPPORTED;
+}
+
+/* ---- Driver CIG Capture, Batch Decompress, Fabric Batch, ExportTable & NvSciSync ---------- */
+
+CUresult CUDAAPI cuStreamBeginCaptureToCig(CUstream hStream, CUstreamCigCaptureParams* streamCigCaptureParams) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+  if (!streamCigCaptureParams || !streamCigCaptureParams->streamCigParams) return CUDA_ERROR_INVALID_VALUE;
+  return CUDA_ERROR_NOT_SUPPORTED;
+}
+
+CUresult CUDAAPI cuStreamEndCaptureToCig(CUstream hStream) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+  return CUDA_ERROR_ILLEGAL_STATE;
+}
+
+CUresult CUDAAPI cuMemBatchDecompressAsync(CUmemDecompressParams* paramsArray, size_t count, unsigned int flags,
+                                           size_t* errorIndex, CUstream stream) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!s.valid_stream_locked(stream)) return CUDA_ERROR_INVALID_HANDLE;
+  (void)paramsArray; (void)count; (void)flags; (void)errorIndex;
+  return CUDA_ERROR_NOT_SUPPORTED;  /* GB10 measured: 801 (no hardware decompression engine on GB10) */
+}
+
+CUresult CUDAAPI cuFabricCpyBatchAsync(size_t numOps, CUDA_FABRIC_COPY_BATCH_OP* opList, unsigned long long flags,
+                                       CUstream hStream) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+  if (flags != 0ull || (numOps > 0u && !opList)) return CUDA_ERROR_INVALID_VALUE;
+  return CUDA_ERROR_NOT_SUPPORTED;
+}
+
+CUresult CUDAAPI cuGetExportTable(const void** ppExportTable, const CUuuid* pExportTableId) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  if (!ppExportTable || !pExportTableId) return CUDA_ERROR_INVALID_VALUE;
+  *ppExportTable = nullptr;
+  return CUDA_ERROR_INVALID_VALUE;  /* GB10 measured: 1 for unknown export table UUID */
+}
+
+CUresult CUDAAPI cuDeviceGetNvSciSyncAttributes(void* nvSciSyncAttrList, CUdevice dev, int flags) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)nvSciSyncAttrList; (void)flags;
+  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
+  return CUDA_ERROR_NOT_SUPPORTED;  /* GB10 measured: 801 on standard Linux */
+}
+
+/* ---- Runtime & Driver Graphics Interop (GB10 measured semantics) -------------------------- */
+/* Headless CPU emulation has no OpenGL/Vulkan/D3D interop contexts registered, so no valid
+   cudaGraphicsResource_t / CUgraphicsResource handle can exist. Every entry point enforces
+   GB10's exact initialization, callback, parameter, output-zeroing, and capture semantics. */
+
+cudaError_t CUDARTAPI cudaGraphicsUnregisterResource(cudaGraphicsResource_t resource) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  (void)resource;
+  return rt_ret(cudaErrorInvalidResourceHandle);
+}
+
+cudaError_t CUDARTAPI cudaGraphicsResourceSetMapFlags(cudaGraphicsResource_t resource, unsigned int flags) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  (void)resource; (void)flags;
+  return rt_ret(cudaErrorInvalidResourceHandle);
+}
+
+cudaError_t CUDARTAPI cudaGraphicsMapResources(int count, cudaGraphicsResource_t* resources, cudaStream_t stream) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  if (count <= 0 || !resources) return rt_ret(cudaErrorInvalidValue);
+  if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
+  return rt_ret(cudaErrorInvalidResourceHandle);
+}
+
+cudaError_t CUDARTAPI cudaGraphicsUnmapResources(int count, cudaGraphicsResource_t* resources, cudaStream_t stream) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  if (count <= 0 || !resources) return rt_ret(cudaErrorInvalidValue);
+  if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
+  return rt_ret(cudaErrorInvalidResourceHandle);
+}
+
+cudaError_t CUDARTAPI cudaGraphicsResourceGetMappedPointer(void** devPtr, size_t* size, cudaGraphicsResource_t resource) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  if (devPtr) *devPtr = nullptr;  /* GB10 measured: zeroes non-null outputs even on 400 */
+  if (size) *size = 0;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  (void)resource;
+  return rt_ret(cudaErrorInvalidResourceHandle);
+}
+
+cudaError_t CUDARTAPI cudaGraphicsSubResourceGetMappedArray(cudaArray_t* array, cudaGraphicsResource_t resource,
+                                                            unsigned int arrayIndex, unsigned int mipLevel) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  (void)array; (void)resource; (void)arrayIndex; (void)mipLevel;
+  return rt_ret(cudaErrorInvalidResourceHandle);
+}
+
+cudaError_t CUDARTAPI cudaGraphicsResourceGetMappedMipmappedArray(cudaMipmappedArray_t* mipmappedArray,
+                                                                  cudaGraphicsResource_t resource) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  (void)mipmappedArray; (void)resource;
+  return rt_ret(cudaErrorInvalidResourceHandle);
+}
+
+CUresult CUDAAPI cuGraphicsUnregisterResource(CUgraphicsResource resource) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)resource;
+  return CUDA_ERROR_INVALID_HANDLE;
+}
+
+CUresult CUDAAPI cuGraphicsResourceSetMapFlags_v2(CUgraphicsResource resource, unsigned int flags) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)resource; (void)flags;
+  return CUDA_ERROR_INVALID_HANDLE;
+}
+
+CUresult CUDAAPI cuGraphicsMapResources(unsigned int count, CUgraphicsResource* resources, CUstream hStream) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  if (count == 0u || !resources) return CUDA_ERROR_INVALID_VALUE;
+  if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+  return CUDA_ERROR_INVALID_HANDLE;
+}
+
+CUresult CUDAAPI cuGraphicsUnmapResources(unsigned int count, CUgraphicsResource* resources, CUstream hStream) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  if (count == 0u || !resources) return CUDA_ERROR_INVALID_VALUE;
+  if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+  return CUDA_ERROR_INVALID_HANDLE;
+}
+
+CUresult CUDAAPI cuGraphicsResourceGetMappedPointer_v2(CUdeviceptr* pDevPtr, size_t* pSize, CUgraphicsResource resource) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (pDevPtr) *pDevPtr = 0;  /* GB10 measured: zeroes non-null outputs even on 400 */
+  if (pSize) *pSize = 0;
+  (void)resource;
+  return CUDA_ERROR_INVALID_HANDLE;
+}
+
+CUresult CUDAAPI cuGraphicsSubResourceGetMappedArray(CUarray* pArray, CUgraphicsResource resource,
+                                                     unsigned int arrayIndex, unsigned int mipLevel) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)pArray; (void)resource; (void)arrayIndex; (void)mipLevel;
+  return CUDA_ERROR_INVALID_HANDLE;
+}
+
+CUresult CUDAAPI cuGraphicsResourceGetMappedMipmappedArray(CUmipmappedArray* pMipmappedArray,
+                                                           CUgraphicsResource resource) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  (void)pMipmappedArray; (void)resource;
+  return CUDA_ERROR_INVALID_HANDLE;
+}
+
+/* ---- Driver Logical Endpoints (CUDA 13.5) ------------------------------------------------- */
+
+static CUresult validate_le_prop(const CUlogicalEndpointProp* prop) {
+  if (!prop) return CUDA_ERROR_INVALID_VALUE;
+  if ((prop->flags & ~static_cast<unsigned int>(CU_LOGICAL_ENDPOINT_FLAG_COUNTED_OPS)) != 0u) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  const unsigned int valid_ipc = static_cast<unsigned int>(CU_LOGICAL_ENDPOINT_IPC_HANDLE_TYPE_FABRIC);
+  if ((prop->ipcHandleTypes & ~valid_ipc) != 0u) return CUDA_ERROR_INVALID_VALUE;
+  if (prop->type == CU_LOGICAL_ENDPOINT_TYPE_MULTICAST) {
+    if (prop->multicast.numDevices == 0u) return CUDA_ERROR_INVALID_VALUE;
+    return CUDA_ERROR_NOT_SUPPORTED;  /* Single-GPU GB10 has CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED == 0 */
+  }
+  if (prop->type != CU_LOGICAL_ENDPOINT_TYPE_UNICAST) return CUDA_ERROR_INVALID_VALUE;
+  if (prop->unicast.device < 0 || prop->unicast.device >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
+  if ((prop->ipcHandleTypes & static_cast<unsigned int>(CU_LOGICAL_ENDPOINT_IPC_HANDLE_TYPE_FABRIC)) != 0u) {
+    return CUDA_ERROR_NOT_SUPPORTED;  /* Single-GPU GB10 has no NVSwitch fabric IPC */
+  }
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLogicalEndpointIdReserve(CUlogicalEndpointId* baseLeId, cuuint32_t count) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!baseLeId || count == 0u) return CUDA_ERROR_INVALID_VALUE;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  if (count > 0x100000u || s.next_le_id > 0xFFFFFFFEu - count) return CUDA_ERROR_OUT_OF_MEMORY;
+  const CUlogicalEndpointId base = s.next_le_id;
+  s.next_le_id += count;
+  for (cuuint32_t i = 0; i < count; ++i) {
+    s.reserved_le_ids[base + i] = true;
+  }
+  *baseLeId = base;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLogicalEndpointIdRelease(CUlogicalEndpointId baseLeId, cuuint32_t count) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (count == 0u || baseLeId == 0u || baseLeId > 0xFFFFFFFFu - count) return CUDA_ERROR_INVALID_VALUE;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  for (cuuint32_t i = 0; i < count; ++i) {
+    const CUlogicalEndpointId id = baseLeId + i;
+    if (s.reserved_le_ids.find(id) == s.reserved_le_ids.end()) return CUDA_ERROR_INVALID_VALUE;
+    if (s.logical_endpoints.find(id) != s.logical_endpoints.end()) return CUDA_ERROR_INVALID_VALUE;
+  }
+  for (cuuint32_t i = 0; i < count; ++i) {
+    s.reserved_le_ids.erase(baseLeId + i);
+  }
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLogicalEndpointGetLimits(cuuint64_t* bindAlignment, cuuint64_t* maxSize,
+                                            const CUlogicalEndpointProp* prop) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!bindAlignment || !maxSize || !prop) return CUDA_ERROR_INVALID_VALUE;
+  const CUresult vr = validate_le_prop(prop);
+  if (vr != CUDA_SUCCESS) return vr;
+  *bindAlignment = static_cast<cuuint64_t>(kVmmGranularity);
+  *maxSize = static_cast<cuuint64_t>(kDeviceTotalMem);
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLogicalEndpointCreate(CUlogicalEndpointId leId, const CUlogicalEndpointProp* prop) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (leId == 0u || !prop) return CUDA_ERROR_INVALID_VALUE;
+  const CUresult vr = validate_le_prop(prop);
+  if (vr != CUDA_SUCCESS) return vr;
+  if (prop->size == 0ull || (prop->size % kVmmGranularity) != 0ull || prop->size > kDeviceTotalMem) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  if (s.reserved_le_ids.find(leId) == s.reserved_le_ids.end()) return CUDA_ERROR_INVALID_VALUE;
+  if (s.logical_endpoints.find(leId) != s.logical_endpoints.end()) return CUDA_ERROR_INVALID_VALUE;
+  LogicalEndpointRecord rec;
+  rec.id = leId;
+  rec.type = prop->type;
+  rec.device = prop->unicast.device;
+  rec.size = prop->size;
+  rec.ipc_handle_types = prop->ipcHandleTypes;
+  rec.flags = prop->flags;
+  s.logical_endpoints.emplace(leId, std::move(rec));
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLogicalEndpointAddDevice(CUlogicalEndpointId leId, CUdevice dev) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  auto it = s.logical_endpoints.find(leId);
+  if (it == s.logical_endpoints.end()) return CUDA_ERROR_INVALID_VALUE;
+  /* Per CUDA 13.5 spec: cuLogicalEndpointAddDevice is only valid on MULTICAST endpoints. */
+  if (it->second.type != CU_LOGICAL_ENDPOINT_TYPE_MULTICAST) return CUDA_ERROR_INVALID_VALUE;
+  return CUDA_ERROR_NOT_SUPPORTED;
+}
+
+CUresult CUDAAPI cuLogicalEndpointDestroy(CUlogicalEndpointId leId) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  auto it = s.logical_endpoints.find(leId);
+  if (it == s.logical_endpoints.end()) return CUDA_ERROR_INVALID_VALUE;
+  s.logical_endpoints.erase(it);
+  return CUDA_SUCCESS;
+}
+
+static bool le_binding_overlaps(const std::map<uint64_t, LogicalEndpointBinding>& bindings,
+                                uint64_t offset, uint64_t size) {
+  if (bindings.empty() || size == 0ull) return false;
+  const uint64_t end = offset + size;
+  auto it = bindings.lower_bound(offset);
+  if (it != bindings.end() && it->first < end) return true;
+  if (it != bindings.begin()) {
+    --it;
+    if (it->first + it->second.size > offset) return true;
+  }
+  return false;
+}
+
+CUresult CUDAAPI cuLogicalEndpointBindAddr(CUlogicalEndpointId leId, CUdevice dev, cuuint64_t offset,
+                                           void* ptr, cuuint64_t size, unsigned long long flags) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
+  if (!ptr || size == 0ull || flags != 0ull) return CUDA_ERROR_INVALID_VALUE;
+  const uintptr_t addr = reinterpret_cast<uintptr_t>(ptr);
+  if ((offset % kVmmGranularity) != 0ull || (size % kVmmGranularity) != 0ull ||
+      (addr % kVmmGranularity) != 0u) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  auto it = s.logical_endpoints.find(leId);
+  if (it == s.logical_endpoints.end()) return CUDA_ERROR_INVALID_VALUE;
+  LogicalEndpointRecord& ep = it->second;
+  if (ep.device != dev || offset > ep.size || size > ep.size - offset) return CUDA_ERROR_INVALID_VALUE;
+  if (le_binding_overlaps(ep.bindings, offset, size)) return CUDA_ERROR_INVALID_VALUE;
+
+  /* Must refer to a live tracked VMM mapping or device/pool allocation covering [addr, addr + size). */
+  bool valid_mem = false;
+  if (const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr)) {
+    if (addr >= vm->base && addr - vm->base <= vm->size && size <= vm->size - (addr - vm->base)) {
+      valid_mem = true;
+    }
+  } else if (const AllocRecord* ar = s.find_alloc_locked(addr)) {
+    const uintptr_t abase = reinterpret_cast<uintptr_t>(ar->ptr);
+    if (ar->kind != AllocKind::HostPinned && addr >= abase &&
+        addr - abase <= ar->size && size <= ar->size - (addr - abase)) {
+      valid_mem = true;
+    }
+  }
+  if (!valid_mem) return CUDA_ERROR_INVALID_VALUE;
+
+  LogicalEndpointBinding b;
+  b.offset = offset;
+  b.size = size;
+  b.addr = addr;
+  b.is_mem_handle = false;
+  ep.bindings.emplace(offset, b);
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLogicalEndpointBindMem(CUlogicalEndpointId leId, CUdevice dev, cuuint64_t offset,
+                                          CUmemGenericAllocationHandle memHandle, cuuint64_t memOffset,
+                                          cuuint64_t size, unsigned long long flags) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
+  if (memHandle == 0ull || size == 0ull || flags != 0ull) return CUDA_ERROR_INVALID_VALUE;
+  if ((offset % kVmmGranularity) != 0ull || (memOffset % kVmmGranularity) != 0ull ||
+      (size % kVmmGranularity) != 0ull) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  auto it = s.logical_endpoints.find(leId);
+  if (it == s.logical_endpoints.end()) return CUDA_ERROR_INVALID_VALUE;
+  LogicalEndpointRecord& ep = it->second;
+  if (ep.device != dev || offset > ep.size || size > ep.size - offset) return CUDA_ERROR_INVALID_VALUE;
+  if (le_binding_overlaps(ep.bindings, offset, size)) return CUDA_ERROR_INVALID_VALUE;
+
+  auto hit = s.vmm_handles.find(memHandle);
+  if (hit == s.vmm_handles.end()) return CUDA_ERROR_INVALID_VALUE;
+  if (memOffset > hit->second.size || size > hit->second.size - memOffset) return CUDA_ERROR_INVALID_VALUE;
+
+  LogicalEndpointBinding b;
+  b.offset = offset;
+  b.size = size;
+  b.mem_handle = memHandle;
+  b.mem_offset = memOffset;
+  b.is_mem_handle = true;
+  ep.bindings.emplace(offset, b);
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLogicalEndpointUnbind(CUlogicalEndpointId leId, CUdevice dev,
+                                         cuuint64_t offset, cuuint64_t size) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
+  if (size == 0ull || (offset % kVmmGranularity) != 0ull || (size % kVmmGranularity) != 0ull) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  auto it = s.logical_endpoints.find(leId);
+  if (it == s.logical_endpoints.end()) return CUDA_ERROR_INVALID_VALUE;
+  LogicalEndpointRecord& ep = it->second;
+  if (ep.device != dev || offset > ep.size || size > ep.size - offset) return CUDA_ERROR_INVALID_VALUE;
+
+  /* Per CUDA 13.5 spec: offset must match an existing binding start, and [offset, offset + size)
+     must fully enclose all covered bindings without partially cutting any binding. */
+  const uint64_t end = offset + size;
+  auto bit = ep.bindings.find(offset);
+  if (bit == ep.bindings.end()) return CUDA_ERROR_INVALID_VALUE;
+  std::vector<uint64_t> to_erase;
+  for (auto cur = bit; cur != ep.bindings.end() && cur->first < end; ++cur) {
+    if (cur->first + cur->second.size > end) return CUDA_ERROR_INVALID_VALUE;
+    to_erase.push_back(cur->first);
+  }
+  if (to_erase.empty()) return CUDA_ERROR_INVALID_VALUE;
+  for (uint64_t k : to_erase) ep.bindings.erase(k);
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLogicalEndpointExport(void* handle, CUlogicalEndpointId leId,
+                                         CUlogicalEndpointIpcHandleType handleType) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!handle) return CUDA_ERROR_INVALID_VALUE;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  if (s.logical_endpoints.find(leId) == s.logical_endpoints.end()) return CUDA_ERROR_INVALID_VALUE;
+  if (handleType == CU_LOGICAL_ENDPOINT_IPC_HANDLE_TYPE_FABRIC) return CUDA_ERROR_NOT_SUPPORTED;
+  return CUDA_ERROR_INVALID_VALUE;
+}
+
+CUresult CUDAAPI cuLogicalEndpointImport(CUlogicalEndpointId leId, const void* handle,
+                                         CUlogicalEndpointIpcHandleType handleType) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!handle || leId == 0u) return CUDA_ERROR_INVALID_VALUE;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  if (s.reserved_le_ids.find(leId) == s.reserved_le_ids.end()) return CUDA_ERROR_INVALID_VALUE;
+  if (s.logical_endpoints.find(leId) != s.logical_endpoints.end()) return CUDA_ERROR_INVALID_VALUE;
+  if (handleType == CU_LOGICAL_ENDPOINT_IPC_HANDLE_TYPE_FABRIC) return CUDA_ERROR_NOT_SUPPORTED;
+  return CUDA_ERROR_INVALID_VALUE;
+}
+
+CUresult CUDAAPI cuLogicalEndpointQuery(CUlogicalEndpointId leId, cuuint32_t count, int* queryStatus) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  if (!queryStatus || count == 0u || leId == 0u || leId > 0xFFFFFFFFu - count) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  bool all_ready = true;
+  for (cuuint32_t i = 0; i < count; ++i) {
+    const CUlogicalEndpointId id = leId + i;
+    if (s.reserved_le_ids.find(id) == s.reserved_le_ids.end()) return CUDA_ERROR_INVALID_VALUE;
+    if (s.logical_endpoints.find(id) == s.logical_endpoints.end()) all_ready = false;
+  }
+  *queryStatus = all_ready ? 1 : 0;
+  return CUDA_SUCCESS;
+}
+
 /* ---- Driver Entry-Point Lookup (cuGetProcAddress_v2, cudaGetDriverEntryPoint*) ------------ */
 
 CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVersion, cuuint64_t flags,
@@ -11667,6 +12586,7 @@ CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVer
     {"cuStreamGetId", 12000, reinterpret_cast<void*>(&cuStreamGetId)},
     {"cuStreamAddCallback", 5000, reinterpret_cast<void*>(&cuStreamAddCallback)},
     {"cuLaunchHostFunc", 10000, reinterpret_cast<void*>(&cuLaunchHostFunc)},
+    {"cuLaunchHostFunc_v2", 13050, reinterpret_cast<void*>(&cuLaunchHostFunc_v2)},
     {"cuStreamIsCapturing", 10000, reinterpret_cast<void*>(&cuStreamIsCapturing)},
     {"cuStreamGetAttribute", 11000, reinterpret_cast<void*>(&cuStreamGetAttribute)},
     {"cuStreamSetAttribute", 11000, reinterpret_cast<void*>(&cuStreamSetAttribute)},
@@ -11860,6 +12780,53 @@ CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVer
     {"cuDeviceGetCliqueCount", 13050, reinterpret_cast<void*>(&cuDeviceGetCliqueCount)},
     {"cuDeviceGetCliqueInfo", 13050, reinterpret_cast<void*>(&cuDeviceGetCliqueInfo)},
     {"cuDeviceGetFabricClusterUuid", 13050, reinterpret_cast<void*>(&cuDeviceGetFabricClusterUuid)},
+    {"cuTensorMapEncodeTiled", 12000, reinterpret_cast<void*>(&cuTensorMapEncodeTiled)},
+    {"cuTensorMapEncodeIm2col", 12000, reinterpret_cast<void*>(&cuTensorMapEncodeIm2col)},
+    {"cuTensorMapEncodeIm2colWide", 12080, reinterpret_cast<void*>(&cuTensorMapEncodeIm2colWide)},
+    {"cuTensorMapReplaceAddress", 12000, reinterpret_cast<void*>(&cuTensorMapReplaceAddress)},
+    {"cuTensorMapSetAllocationClass", 13050, reinterpret_cast<void*>(&cuTensorMapSetAllocationClass)},
+    {"cuMulticastCreate", 12010, reinterpret_cast<void*>(&cuMulticastCreate)},
+    {"cuMulticastAddDevice", 12010, reinterpret_cast<void*>(&cuMulticastAddDevice)},
+    {"cuMulticastBindMem", 12010, reinterpret_cast<void*>(&cuMulticastBindMem)},
+    {"cuMulticastBindMem_v2", 13050, reinterpret_cast<void*>(&cuMulticastBindMem_v2)},
+    {"cuMulticastBindAddr", 12010, reinterpret_cast<void*>(&cuMulticastBindAddr)},
+    {"cuMulticastBindAddr_v2", 13050, reinterpret_cast<void*>(&cuMulticastBindAddr_v2)},
+    {"cuMulticastUnbind", 12010, reinterpret_cast<void*>(&cuMulticastUnbind)},
+    {"cuMulticastGetGranularity", 12010, reinterpret_cast<void*>(&cuMulticastGetGranularity)},
+    {"cuCheckpointProcessGetState", 12080, reinterpret_cast<void*>(&cuCheckpointProcessGetState)},
+    {"cuCheckpointProcessLock", 12080, reinterpret_cast<void*>(&cuCheckpointProcessLock)},
+    {"cuCheckpointProcessCheckpoint", 12080, reinterpret_cast<void*>(&cuCheckpointProcessCheckpoint)},
+    {"cuCheckpointProcessRestore", 12080, reinterpret_cast<void*>(&cuCheckpointProcessRestore)},
+    {"cuCheckpointProcessUnlock", 12080, reinterpret_cast<void*>(&cuCheckpointProcessUnlock)},
+    {"cuCheckpointOperationComplete", 13050, reinterpret_cast<void*>(&cuCheckpointOperationComplete)},
+    {"cuCheckpointProcessGetRestoreThreadId", 12080, reinterpret_cast<void*>(&cuCheckpointProcessGetRestoreThreadId)},
+    {"cuStreamBeginCaptureToCig", 13050, reinterpret_cast<void*>(&cuStreamBeginCaptureToCig)},
+    {"cuStreamEndCaptureToCig", 13050, reinterpret_cast<void*>(&cuStreamEndCaptureToCig)},
+    {"cuMemBatchDecompressAsync", 12080, reinterpret_cast<void*>(&cuMemBatchDecompressAsync)},
+    {"cuFabricCpyBatchAsync", 13050, reinterpret_cast<void*>(&cuFabricCpyBatchAsync)},
+    {"cuGetExportTable", 3000, reinterpret_cast<void*>(&cuGetExportTable)},
+    {"cuDeviceGetNvSciSyncAttributes", 10020, reinterpret_cast<void*>(&cuDeviceGetNvSciSyncAttributes)},
+    {"cuGraphicsUnregisterResource", 3000, reinterpret_cast<void*>(&cuGraphicsUnregisterResource)},
+    {"cuGraphicsSubResourceGetMappedArray", 3000, reinterpret_cast<void*>(&cuGraphicsSubResourceGetMappedArray)},
+    {"cuGraphicsResourceGetMappedMipmappedArray", 5000, reinterpret_cast<void*>(&cuGraphicsResourceGetMappedMipmappedArray)},
+    {"cuGraphicsResourceGetMappedPointer", 3000, reinterpret_cast<void*>(&cuGraphicsResourceGetMappedPointer_v2)},
+    {"cuGraphicsResourceGetMappedPointer_v2", 3020, reinterpret_cast<void*>(&cuGraphicsResourceGetMappedPointer_v2)},
+    {"cuGraphicsResourceSetMapFlags", 3000, reinterpret_cast<void*>(&cuGraphicsResourceSetMapFlags_v2)},
+    {"cuGraphicsResourceSetMapFlags_v2", 6050, reinterpret_cast<void*>(&cuGraphicsResourceSetMapFlags_v2)},
+    {"cuGraphicsMapResources", 3000, reinterpret_cast<void*>(&cuGraphicsMapResources)},
+    {"cuGraphicsUnmapResources", 3000, reinterpret_cast<void*>(&cuGraphicsUnmapResources)},
+    {"cuLogicalEndpointIdReserve", 13050, reinterpret_cast<void*>(&cuLogicalEndpointIdReserve)},
+    {"cuLogicalEndpointIdRelease", 13050, reinterpret_cast<void*>(&cuLogicalEndpointIdRelease)},
+    {"cuLogicalEndpointCreate", 13050, reinterpret_cast<void*>(&cuLogicalEndpointCreate)},
+    {"cuLogicalEndpointAddDevice", 13050, reinterpret_cast<void*>(&cuLogicalEndpointAddDevice)},
+    {"cuLogicalEndpointDestroy", 13050, reinterpret_cast<void*>(&cuLogicalEndpointDestroy)},
+    {"cuLogicalEndpointBindAddr", 13050, reinterpret_cast<void*>(&cuLogicalEndpointBindAddr)},
+    {"cuLogicalEndpointBindMem", 13050, reinterpret_cast<void*>(&cuLogicalEndpointBindMem)},
+    {"cuLogicalEndpointUnbind", 13050, reinterpret_cast<void*>(&cuLogicalEndpointUnbind)},
+    {"cuLogicalEndpointExport", 13050, reinterpret_cast<void*>(&cuLogicalEndpointExport)},
+    {"cuLogicalEndpointImport", 13050, reinterpret_cast<void*>(&cuLogicalEndpointImport)},
+    {"cuLogicalEndpointGetLimits", 13050, reinterpret_cast<void*>(&cuLogicalEndpointGetLimits)},
+    {"cuLogicalEndpointQuery", 13050, reinterpret_cast<void*>(&cuLogicalEndpointQuery)},
   };
 
   for (size_t i = 0; i < sizeof(kTable) / sizeof(kTable[0]); ++i) {

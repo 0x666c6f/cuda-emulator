@@ -107,6 +107,8 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `griddepcontrol.wait`, `griddepcontrol.launch_dependents` | Compiler barriers within a serial `run_grid` launch | Issued in M and production. No overlapping grids or detection of missing dependencies |
 | `ex2.approx.ftz.f32`, `rcp.approx.ftz.f32`, `rsqrt.approx.ftz.f32` | `approx_unit::ex2`, `rcp`, `rsqrt` on raw register bits | Three independent captures with 1,048,576 words each from the first S column. |
 
+All other matrix products, `ldmatrix`, `stmatrix` and `movmatrix` of an `sm_121a` are taken too: see [their replay and limits](../tests/ptx_tensor/README.md).
+
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,
 and checks the entire range of `.nc` loads against `emu::weights`. Shared rows and copies must lie
 inside the registered dynamic shared region. A partial copy cannot read past the declared source
@@ -115,6 +117,8 @@ and race-check restrictions still apply. The test makes no assertion about parti
 copies before the wait.
 
 See [precision conversions](PTX_CONVERT.md) for the additional 236 spellings and the FP64 to FP32 boundary.
+
+See [the GB10 approximation tests](PTX_APPROX.md) for the complete root sweeps and the measured integer polynomial.
 
 ## Very small products
 
@@ -141,6 +145,10 @@ The rule above and the translated replay both matched every word. These are
 observations for the specified forms, not an assertion about other tensor shapes.
 
 See [masked warp instructions](PTX_WARP.md) for shuffles, votes, comparisons, reductions and lane registers.
+
+See [floating atomic additions](PTX_ATOMIC_ADD.md) for per-component updates and exhaustive short-format tests.
+
+See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address forms.
 
 ## Reproducing the evidence
 
