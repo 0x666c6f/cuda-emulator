@@ -135,6 +135,23 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 
 All other matrix products, `ldmatrix`, `stmatrix` and `movmatrix` of an `sm_121a` are taken too: see [their replay and limits](../tests/ptx_tensor/README.md).
 
+### Warp matrices
+
+`wmma.load`, `wmma.store` and `wmma.mma` work with each shape, type and layout that `ptxas` 13.5 takes for an `sm_121a`: the 138 products, FP64 with all four roundings, and 122 loads and stores in global, shared or generic memory. The words after `.aligned` stand in any order.
+The fragments have the registers of a GB10, the same as those of [`<mma.h>`](CUDA_SCOPE.md#warp-matrix-functions). [Their replay](../tests/ptx_wmma/README.md).
+
+- **The address** must be a multiple of the bytes that a lane gets, and the stride of 16 bytes, or of the lane's bytes where they are fewer. Without a stride the lines follow each other. Anything else stops, and so do lanes of a warp with different addresses.
+- **`wmma` with factors of two types**, as `s8` and `u8`, is refused, as by `ptxas`.
+
+### Small instructions of memory
+
+| Instruction | What it does here |
+|---|---|
+| `st.bulk`, `.weak`, `.shared::cta` or generic | Zeros in shared memory. The address and the size are multiples of 8, or it stops |
+| `discard.L2` | The 128 bytes have no value until the next write: 0xA5 is there |
+| `applypriority.L2::evict_normal` | Checks the address. There is no cache |
+| `tensormap.replace.tile` with `.alloc_small`, `.alloc_large` or `.alloc_same`, `tensormap.query.alloc_class_large` | [The allocation class of a tensor map](PTX_BULK.md) |
+
 And with `CUDA_EMU_ENABLE_TEXTURES` for the whole build, reads of texture objects:
 
 ### Texture reads
