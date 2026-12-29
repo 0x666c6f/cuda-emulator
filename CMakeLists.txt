@@ -407,6 +407,11 @@ if(BUILD_TESTING)
   add_test(NAME cooperative_groups_gb10 COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/cooperative_groups/check.py" "$<TARGET_FILE:cooperative_groups_test>")
   set_tests_properties(cooperative_groups_gb10 PROPERTIES TIMEOUT 90)
+
+  add_test(NAME surface_3d_trap_z_high_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_3d_trap_z_high/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_3d_trap_z_high_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   include(tests/cooperative_groups/collectives/replay.cmake)
   include(tests/cooperative_groups/grid_query/replay.cmake)
 
@@ -1225,6 +1230,15 @@ if(BUILD_TESTING)
     add_test(NAME inline_ptx_bulk_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_bulk/check.py" ${part}
       "${test_compiler}" 1 ${libraries})
     set_tests_properties(inline_ptx_bulk_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
+  foreach(part wmma memory faults names stops races) # wmma.load, wmma.store and wmma.mma, and small instructions of memory
+    set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
+    if(part STREQUAL "races")
+      set(libraries "$<TARGET_FILE:cuda_emulator_races>" "$<TARGET_FILE:cuda_emulator_sim>")
+    endif()
+    add_test(NAME inline_ptx_wmma_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_wmma/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" 1 ${libraries})
+    set_tests_properties(inline_ptx_wmma_${part} PROPERTIES TIMEOUT 420)
   endforeach()
   foreach(part replay faults stops statements) # suld.b and sust.b, over the cases of the C++ surface test
     add_test(NAME inline_ptx_surface_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_surface/check.py" ${part}
@@ -2085,6 +2099,14 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:runtime_gb10_parity_mem_ext_multicast_sym>"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_mem_ext_multicast_sym.txt")
   set_tests_properties(runtime_driver_gb10_parity_mem_ext_multicast_sym PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_ptsz_jit tests/runtime_api/gb10_parity_ptsz_jit.cpp)
+  target_link_libraries(runtime_gb10_parity_ptsz_jit PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_ptsz_jit COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_ptsz_jit.py"
+    "$<TARGET_FILE:runtime_gb10_parity_ptsz_jit>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_ptsz_jit.txt")
+  set_tests_properties(runtime_driver_gb10_parity_ptsz_jit PROPERTIES TIMEOUT 60)
 
   add_executable(runtime_gb10_parity_mem_vmm_pool_2d3d tests/runtime_api/gb10_parity_mem_vmm_pool_2d3d.cpp)
   target_link_libraries(runtime_gb10_parity_mem_vmm_pool_2d3d PRIVATE cuda_emulator::cuda_emulator)

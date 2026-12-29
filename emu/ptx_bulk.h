@@ -37,6 +37,25 @@ inline uint8_t* aligned(uint8_t* p) {
   return p;
 }
 
+/* st.bulk: zeros. Shared memory by 32 bits, or by a generic address. */
+template <class A, class N>
+inline void zero(A address, N bytes) {
+  running_lane();
+  if (bytes % 8u || bytes > 16777216u) stop("st.bulk of a size that is no multiple of 8 or above 16777216: a GB10 leaves out the rest");
+  if (!bytes) return;
+  uint8_t* const p = place<Space::cta>(address, size_t(bytes));
+  check_shared(p, size_t(bytes), 8, "st.bulk at an address that is not a multiple of 8, or outside the launch's shared memory");
+  for (size_t i = 0; i < size_t(bytes); i += 8) *reinterpret_cast<volatile uint64_t*>(p + i) = 0;
+}
+/* The 128 bytes of discard.L2 and applypriority.L2::evict_normal. After a discard they have no value that anyone may use: 0xA5 is here. */
+inline void line_of_l2(uint64_t address, bool discard) {
+  running_lane();
+  if (!address || address % 128u) stop("discard or applypriority: an address that is null or not a multiple of 128");
+  if (touches(address, 128, B.sm, B.sm_cap) || !Region::can_access(address, 128, discard)) stop("discard or applypriority: address binding");
+  if (discard)
+    for (uint32_t i = 0; i < 128; i += 8) *reinterpret_cast<volatile uint64_t*>(uintptr_t(address + i)) = 0xA5A5A5A5A5A5A5A5u;
+}
+
 /* ---- mbarrier ---- */
 
 template <Space S, class A>
