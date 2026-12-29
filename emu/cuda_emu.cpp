@@ -275,8 +275,11 @@ void weights(const void* base, size_t bytes) {
 
 /* A wait for the kernel before does not order an `.nc` load: of what a kernel wrote it can bring what was there before. */
 void check_weight(const void* p, size_t bytes) {
-  const uint8_t* q = (const uint8_t*)p;
-  if (q < B.weights || q + bytes > B.weights + B.weight_bytes) stop("an __ldg of what is no weight: a kernel may have written it, and takes a plain load");
+  // A refused range need not belong to the same array. Do not form either end pointer.
+  const uintptr_t base = reinterpret_cast<uintptr_t>(B.weights), q = reinterpret_cast<uintptr_t>(p);
+  if (!base || B.weight_bytes > UINTPTR_MAX - base || q < base ||
+      bytes > B.weight_bytes || q - base > B.weight_bytes - bytes)
+    stop("an __ldg of what is no weight: a kernel may have written it, and takes a plain load");
 }
 
 namespace {

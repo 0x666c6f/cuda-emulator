@@ -71,6 +71,18 @@ if(BUILD_TESTING)
   target_link_libraries(api PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME api_and_abi COMMAND api)
 
+  add_executable(ldg_vectors tests/ldg_vectors/check.cpp)
+  target_link_libraries(ldg_vectors PRIVATE cuda_emulator::cuda_emulator -pthread)
+  add_executable(ldg_caller tests/ldg_vectors/caller.cpp)  # with the race check, which counts the reads
+  target_link_libraries(ldg_caller PRIVATE cuda_emulator::races)
+  set(ldg_check "${CMAKE_CURRENT_SOURCE_DIR}/tests/ldg_vectors/check.py")
+  add_test(NAME ldg_vectors COMMAND python3 -IB "${ldg_check}" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/emu" "$<TARGET_FILE:ldg_vectors>" "$<TARGET_FILE:ldg_caller>")
+  add_test(NAME ldg_vectors_installed COMMAND python3 -IB "${ldg_check}" "${CMAKE_CXX_COMPILER}"
+    --installed "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(ldg_vectors PROPERTIES TIMEOUT 90)
+  set_tests_properties(ldg_vectors_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
+
   add_executable(async_pending tests/async_pending/check.cpp)
   target_link_libraries(async_pending PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME async_pending COMMAND async_pending)

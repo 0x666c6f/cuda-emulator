@@ -63,11 +63,33 @@ namespace emu {
 /* The call's weights, which no kernel writes: all that may be loaded with `.nc` (check_weight). */
 void weights(const void* base, size_t bytes);
 void check_weight(const void* p, size_t bytes);
-}  // namespace emu
+[[noreturn]] void stop(const char* what);
+
 template <class T>
-static inline T __ldg(const T* p) {
-  emu::check_weight(p, sizeof(T));
-  return *p;
+inline constexpr bool vector_weight = std::is_same_v<T, uint2> || std::is_same_v<T, float2> ||
+                                      std::is_same_v<T, uint4> || std::is_same_v<T, float4>;
+/* All that __ldg asks of an address, and the first thing it does. It reads nothing there, so a test can ask it about any address. */
+template <class T>
+__forceinline__ void check_load(const T* p) {
+  check_weight(p, sizeof(T));
+  // CUDA requires the absolute address of a vector to be a multiple of its size.
+  // In particular, host uint2 and float2 may have only four-byte alignment.
+  if constexpr (vector_weight<std::remove_cv_t<T>>)
+    if (reinterpret_cast<uintptr_t>(p) % sizeof(T)) stop("__ldg: misaligned vector weight");
+}
+}  // namespace emu
+
+// Three-component vectors serve as indices, but have no read-only load.
+template <class T>
+static inline std::enable_if_t<!std::is_same_v<std::remove_cv_t<T>, uint3>, T> __ldg(const T* p) {
+  emu::check_load<T>(p);
+  if constexpr (emu::vector_weight<std::remove_cv_t<T>>) {
+    std::remove_cv_t<T> value;
+    memcpy(&value, p, sizeof value);
+    return value;
+  } else {
+    return *p;
+  }
 }
 static inline uint64_t __cvta_generic_to_shared(const void* p) { return (uint64_t)(uintptr_t)p; }
 static inline uint32_t __byte_perm(uint32_t x, uint32_t y, uint32_t s) {
@@ -88,7 +110,6 @@ static inline uint32_t min(uint32_t a, uint64_t b) { return b < a ? (uint32_t)b 
 static inline int __popc(uint32_t v) { return __builtin_popcount(v); }
 
 namespace emu {
-[[noreturn]] void stop(const char* what);
 [[noreturn]] inline void no_instruction() { stop("an instruction the emulator does not have"); }
 }  // namespace emu
 
