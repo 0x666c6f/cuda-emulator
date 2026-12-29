@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* Minimal self-contained SHA-256 (FIPS 180-4) for bit-exact digest comparison. */
 namespace {
@@ -315,7 +316,10 @@ int main() {
     exp_gm_trim = static_cast<int>(cudaDeviceGraphMemTrim(0));
 
     // DebugDotPrint
-    exp_dot_ok = static_cast<int>(cudaGraphDebugDotPrint(g, "/tmp/cuda_emu_parity_graph.dot", 0));
+    char dot_path[128];
+    snprintf(dot_path, sizeof(dot_path), "/tmp/cuda_emu_parity_graph_%d.dot", static_cast<int>(getpid()));
+    exp_dot_ok = static_cast<int>(cudaGraphDebugDotPrint(g, dot_path, 0));
+    remove(dot_path);
     exp_dot_bad = static_cast<int>(cudaGraphDebugDotPrint(g, "/nonexistent_dir_parity_xyz/g.dot", 0));
 
     // UserObject

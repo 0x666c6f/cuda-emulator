@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define CHECK(cond)                                                                           \
   do {                                                                                        \
@@ -251,7 +252,10 @@ int main() {
   CHECK(cuMemsetD32Async(d2, 0xABCDEF01u, 16, s1) == CUDA_SUCCESS);
   CUgraph cap_g = nullptr;
   CHECK(cuStreamEndCapture(s1, &cap_g) == CUDA_SUCCESS && cap_g != nullptr);
-  CHECK(cuGraphDebugDotPrint(cap_g, "/tmp/cuda_emu_drv_graph.dot", 0) == CUDA_SUCCESS);
+  char dot_path[128];
+  snprintf(dot_path, sizeof(dot_path), "/tmp/cuda_emu_drv_graph_%d.dot", static_cast<int>(getpid()));
+  CHECK(cuGraphDebugDotPrint(cap_g, dot_path, 0) == CUDA_SUCCESS);
+  remove(dot_path);
 
   int uov = 19;
   CUuserObject uo = nullptr;
