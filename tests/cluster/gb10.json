@@ -1,0 +1,234 @@
+{
+"place 5x1x1 by 0x0x0": [
+320,
+"f99c5137d940d0368d278f85f4e3866de285fcbc74ca3f3deb9c312e2ce789e1"
+],
+"place 3x2x2 by 0x0x0": [
+768,
+"6097006a093fbec07f624ade629a001c0f2c79f2cffff828166e7f8f044f0fb5"
+],
+"place 4x1x1 by 1x1x1": [
+256,
+"d7687115c4d34b73d21b6cd4e8a5474ce412d6fb479a74aa8b69356d1947b737"
+],
+"place 6x1x1 by 2x1x1": [
+384,
+"877e8ff5d1822a8e29b112076574caf98b89b9d525084d69489c3616345b8c81"
+],
+"place 4x6x2 by 2x3x1": [
+3072,
+"3ed7b23643338af80aa9df4cadd28699ca1503721a182957e5440b8567b97f3e"
+],
+"place 4x4x2 by 2x2x2": [
+2048,
+"6454e173de513226ca2f57e748aa0c0a7ab965d4ae42cfa4f9bfeb5db2616337"
+],
+"place 3x2x2 by 1x2x2": [
+768,
+"1e14681a5ad0b595e9903a0a0faa8fb9cf2ccbd57d31a9a29ff9d861e086021b"
+],
+"place 3x1x8 by 1x1x4": [
+1536,
+"bcf9aef35b387b6f0fbef264c97c990e6639318aeca7e2be2de55e012fe5882d"
+],
+"place 16x1x1 by 8x1x1": [
+1024,
+"89d96332129a59938024f8955001135544fd0b41f02aeb07f8cf8401cc4b595a"
+],
+"place 9x1x1 by 9x1x1": [
+576,
+"63e19344fc369394b3b5e32c4af9d6716bf16d7819ce51b1847ac4f2d994ebb3"
+],
+"place 6x4x1 by 3x4x1": [
+1536,
+"ad490ad7f204d4067437946c8439c799654a0d8b8e74a5f32873be4365227ed5"
+],
+"place 10x3x2 by 5x1x2": [
+3840,
+"8aceac3388f25e0d74b025ceec89d60f66fe583cf1afadf35914d26a3c62130e"
+],
+"exchange 2x1x1 by 1x1x1, 64 threads": [
+1280,
+"796df343f41fc86dd4292b8bafd34f40837328dd263a00ce06ab60e6e4fcce11"
+],
+"exchange 4x1x1 by 2x1x1, 64 threads": [
+2560,
+"083f18a960135ccd52115b87d843ec81a3eb79c0ae39d6a23333e13e61931f02"
+],
+"exchange 6x1x1 by 3x1x1, 64 threads": [
+3840,
+"688186714b7421636edcc2387de08a3f103be941ba8a3e6acec17a62f953dd8d"
+],
+"exchange 8x1x1 by 4x1x1, 64 threads": [
+5120,
+"71ba6f28606848e47e6ee2e49bb435a6a9d8da63d8b6cf69c18c9f4a2963f747"
+],
+"exchange 10x1x1 by 5x1x1, 64 threads": [
+6400,
+"c76741f0e9cea12703aba79a5890634182f39bd482f8214b1a69438d880a46e3"
+],
+"exchange 12x1x1 by 6x1x1, 64 threads": [
+7680,
+"82da753b9e7cb20e159dda7f4873022f94de6ff4522451941e9d0587dfb2ef03"
+],
+"exchange 14x1x1 by 7x1x1, 64 threads": [
+8960,
+"bf5256de7753f8765771e8fd108a6ee3d1867c7eba6915b3411f3de6de095ca9"
+],
+"exchange 16x1x1 by 8x1x1, 64 threads": [
+10240,
+"cbd88eada206d5ffd2fd37a9d78efe5b08498e282f9948aed3a37a1bd0e22778"
+],
+"exchange 4x6x1 by 2x3x1, 32 threads": [
+7680,
+"49a522c0ab1810c6f9a4b493d8a3775f24816539aa6765bcd7724acb5bfe9dcd"
+],
+"exchange 4x2x4 by 2x2x2, 96 threads": [
+30720,
+"9af88f48fee6bb6aa370744e8fbcef8e9dfbfc82c3514114cb963ebb2bf03154"
+],
+"exchange 12x1x1 by 12x1x1, 64 threads": [
+9216,
+"19d20bfe432b25951c69f577d29b526db282688eda7a081846af505fcf0ab3dc"
+],
+"exchange 2x1x1 by 2x1x1, 1024 threads": [
+10240,
+"df3ed77fbda59a0a5fbe20ec5f86487159d700bf46e28779e61805bb923a56b6"
+],
+"exchange 6x1x1 by 3x1x1, 64 threads, the wrong block": [
+3840,
+"24ad40bf27fd83598b588f7d5fae156225505af3d5d19e099608a08d12fde033"
+],
+"floats, 2 blocks, all kinds": [
+1024,
+"5edeefc74d0922980a8e63539c999795d3efe290b4785be8fe5097b5b96db9b4"
+],
+"floats, 2 blocks, finite": [
+1024,
+"944e25c9c67bf1b2b8f8c71f75ce0db8b71f821e6d06c245997da362f00571c3"
+],
+"floats, 5 blocks, all kinds": [
+2560,
+"77540b3ecc74f8250f5cfaf872b692f997107ebbd6d9b24d4d4a88e33d93fd89"
+],
+"floats, 5 blocks, finite": [
+2560,
+"da83b2da6ed87e30f446739b563700ad168956db01da5cd51464b44bf8e75474"
+],
+"floats, 8 blocks, all kinds": [
+4096,
+"8991d3f7b9a311fbca33db81e6a08042d13a2365e7fa40d9e168837580a0c6b3"
+],
+"floats, 8 blocks, finite": [
+4096,
+"3f97147609ef3d01fd76d7cc56cde0d387bb62575e825b72700463eed87ba892"
+],
+"leave 0, 2 blocks": [
+384,
+"b07aa909c455699cd2095a9a569a9be5809b16ab952827a44c0906c706ef25f1"
+],
+"leave 0, 4 blocks": [
+768,
+"148573fce2e19f436051171bc9e79ead91e3740613757d42450d8d4ae32c2af5"
+],
+"leave 1, 2 blocks": [
+384,
+"3986588b2cbf3a3bbcf2c7f42f45866e8253bd0fc266a36f90f9942a016166f5"
+],
+"leave 1, 4 blocks": [
+768,
+"7cad26c0ef8c2bd54050f50834be3f830fbf25bc42142c76c6e2aedb4f3b3421"
+],
+"leave 2, 2 blocks": [
+384,
+"c10212f0fd20877232e24bce685b01425f9ff731a7ae7231b6a7f730c6e9ef71"
+],
+"leave 2, 4 blocks": [
+768,
+"24943762ea4c84898ccabe1a0292d6746fd9c6efdaf85f76ca75d42d8b924cc9"
+],
+"leave 3, 2 blocks": [
+384,
+"fb7a337520a10f1601796dcd0ae74cca7f4d49113f19a12c67b1d70c68f4f9c2"
+],
+"leave 3, 4 blocks": [
+768,
+"91c5b55b6dc3397068a4fb7b074b7407195d4d48220a971ecbcd01d2bb01c042"
+],
+"leave 4, 2 blocks": [
+384,
+"88b33daa6b315793a85da0ddf7bc8c79f1823cdcb0b39586b25aa6a33764eb7e"
+],
+"leave 4, 4 blocks": [
+768,
+"0b19b8d370d14ec00de4c1fc8dbab95e024e25614389b3f2bfebca0eca168cd6"
+],
+"leave 5, 2 blocks": [
+384,
+"3ae4df0d7446d94bef94f4534e314eb1989b296214f2a2ded61d7eb5c42d377e"
+],
+"leave 5, 4 blocks": [
+768,
+"8410923aa766d59d9f4fdd4b91c769ba43eff9774dd12f4297b59d2b8c12f2f9"
+],
+"leave 6, 2 blocks": [
+384,
+"4d15db39b2e42480e9836fbcfa9393767a968b2cc5e8293310bcdd6536ba1ead"
+],
+"leave 6, 4 blocks": [
+768,
+"b7507bc8eb6af6f0e0fbed22477cc9da7031cd18fa505c49c63be207117f053c"
+],
+"variables, 1 blocks": [
+128,
+"7690ef946c1ca19f5d38643e1cd6404fe5c065c0c84240369e67c21c2f17868a"
+],
+"variables, 3 blocks": [
+384,
+"5e7e5bf8ab35878385b084c599970d6facfe7739be2bb0644df46db02930ffa1"
+],
+"variables, 8 blocks": [
+1024,
+"2ffc1ac235fa911a027e997437e2a7d4c8e0cd4ffffea5ed73db62f410424de1"
+],
+"chain, 2 blocks": [
+60,
+"15b3d5e8b2d4f432f6fd544c79ea3e3339f1539c8ab05af1e3cce8f280525e44"
+],
+"chain, 3 blocks": [
+90,
+"e8fddd1cbac55836fa34d7c4fae4da060117711804fb9201d0a9cf73d74b0447"
+],
+"chain, 8 blocks": [
+240,
+"7a73526dc31a85d77aec0d0d2f67df3103e008d9407dcc365b79f2a40f867e6a"
+],
+"split, 1 blocks": [
+512,
+"a376a6f74408ab910db7aaa006b5adb7471eec7d0c3a7499b6343fa9318ccaff"
+],
+"split, 3 blocks": [
+1536,
+"75d08e935bf50cc328e5e12c5e993b34810df47c6d989df08427a93f6d029a55"
+],
+"split, 8 blocks": [
+4096,
+"5bc187778f40388d9509187a7be945a8b285346d481e148ffa2261fa1263dadc"
+],
+"multicast, 2 blocks": [
+64,
+"0b7d6de427b11867112149a378269e9cd9030aa19a9605c9ebb9fec8892e4642"
+],
+"multicast, 3 blocks": [
+144,
+"81154eee7c8661fa408508efdcf738b7b7a5aadfdd88ea59cc2bf0ce45610e8a"
+],
+"multicast, 5 blocks": [
+400,
+"19cfeb94f0aee5edfbd894549c1eae4322818404a4ba24e4dc43c2cca99e00c1"
+],
+"multicast, 8 blocks": [
+1024,
+"fda03d915439bab156eb63005fbed3a5125a4ec700a3929c090b1fc0ea5d65c9"
+]
+}

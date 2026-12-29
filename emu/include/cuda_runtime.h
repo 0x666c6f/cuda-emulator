@@ -30,10 +30,29 @@ struct dim3 {
 
 typedef struct CUstream_st* cudaStream_t;
 typedef struct CUevent_st* cudaEvent_t;
-enum { cudaLaunchAttributeProgrammaticStreamSerialization, cudaLaunchAttributePriority };
+/* The numbers are CUDA's. */
+enum {
+  cudaLaunchAttributeClusterDimension = 4,
+  cudaLaunchAttributeClusterSchedulingPolicyPreference = 5,
+  cudaLaunchAttributeProgrammaticStreamSerialization = 6,
+  cudaLaunchAttributePriority = 8,
+  cudaLaunchAttributePortableClusterSizeMode = 17
+};
+enum cudaClusterSchedulingPolicy { cudaClusterSchedulingPolicyDefault, cudaClusterSchedulingPolicySpread, cudaClusterSchedulingPolicyLoadBalancing };
+typedef enum cudaLaunchAttributePortableClusterMode {
+  cudaLaunchPortableClusterModeDefault,
+  cudaLaunchPortableClusterModeRequirePortable,
+  cudaLaunchPortableClusterModeAllowNonPortable
+} cudaLaunchAttributePortableClusterMode;
 struct cudaLaunchAttribute {
   int id;
-  struct { int programmaticStreamSerializationAllowed, priority; } val;
+  union {
+    char pad[64];
+    int programmaticStreamSerializationAllowed, priority;
+    struct { unsigned int x, y, z; } clusterDim;
+    enum cudaClusterSchedulingPolicy clusterSchedulingPolicyPreference;
+    cudaLaunchAttributePortableClusterMode portableClusterSizeMode;
+  } val;
 };
 struct cudaLaunchConfig_t {
   dim3 gridDim, blockDim;

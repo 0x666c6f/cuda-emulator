@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 FIRST = (
-    ('emu/cuda_emu.cpp', 'void run_grid(', 'const InGrid whole_launch;'),
+    ('emu/cuda_emu.cpp', 'void launch_grid(', 'const InGrid whole_launch;'),
     ('emu/cuda_emu.cpp', '  InGrid()', 'if (in_grid) stop("a launch from inside a kernel");'),
     ('emu/launch_ex.h', 'inline void launch_config(', 'if (B.cur || launching()) stop("a launch from inside a kernel");'),
 )
