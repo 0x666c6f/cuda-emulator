@@ -51,6 +51,27 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
+## FP32 contraction in W25 expert sums
+
+In a host translation of Sparkplug's `k_expert<X_W25, STAGE, 1>`, the four updates
+`total += scale * c` round the FP32 product and then the sum. The supported build
+uses `-ffp-contract=off`. A CUDA build can instead issue one FFMA per update,
+rounding the exact product plus the previous total once. The emulator cannot
+infer that choice from C++ source. Keep contraction off and select the operation
+at the affected site. Use `__fmaf_rn(scale, c, total)` for one rounding or
+`__fadd_rn(total, __fmul_rn(scale, c))` for two.
+
+For a complete 64-column group, [w25.h](../emu/w25.h) provides both choices
+explicitly, outside API 1. Its four FP16 matrix instructions keep their own
+[accumulation rule](#the-sum-inside-an-mma). The choice affects only the FP32
+scale and add after the fourth instruction. It leaves the order of the four W2
+partial sums to the caller. The helper does not cover the activation, rotation,
+route weighting or normalization. In particular, host `tanhf` may differ from
+CUDA's. A [separate two-stage test](../tests/w25/README.md) follows the
+measured activation instructions for two synthetic inputs. Both rounding modes
+match the corresponding GB10 outputs and the default build matches fused.
+These checks cover the routed rows before normalization, with clamp 2.5 only.
+
 ## Optional conversion and arithmetic headers
 
 The [small floating-point tests](../tests/small_float/README.md) cover the raw
