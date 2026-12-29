@@ -61,6 +61,8 @@ inside the current registered shared allocation.
 
 See also the [269 global cache load and store opcodes](PTX_CACHE.md) emitted for the CUDA memory intrinsics.
 
+See [explicit arithmetic](PTX_ARITHMETIC.md) for the underflow experiment and the 20 partial FP64 forms.
+
 ## Hardware evidence by instruction
 
 The column numbers below are zero-based raw 32-bit words in the output of
