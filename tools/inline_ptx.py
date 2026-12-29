@@ -484,6 +484,53 @@ MB_WAIT = {f'mbarrier.{name}{parity}{order}{space}.b64': (name == 'try_wait', bo
 MB_OPS = set(MB_ARRIVE) | set(MB_WAIT) | MB_INIT | MB_INVAL | MB_COPY | {'mbarrier.pending_count.b64'}
 
 
+def bit_operations():
+    """Exact operand widths. No implicit promotions across a PTX register."""
+    table = {}
+    ns = '::emu::ptx::bitops::'
+
+    def add(op, kinds, function):
+        table[op] = kinds, ns + function
+
+    for suffix, k in [('32', 'r'), ('64', 'l')]:
+        add('brev.b' + suffix, k * 2, 'reverse')
+        add('clz.b' + suffix, 'r' + k, 'leading')
+        add('popc.b' + suffix, 'r' + k, 'count_ones')
+        add('bfi.b' + suffix, k * 3 + 'rr', 'insert')
+        for s, signed in [('s', 'true'), ('u', 'false')]:
+            add('bfe.' + s + suffix, k * 2 + 'rr', f'extract<{signed}>')
+            for tag, shift in [('', 'false'), ('.shiftamt', 'true')]:
+                add(f'bfind{tag}.{s}{suffix}', 'r' + k, f'find<{signed}, {shift}>')
+    add('fns.b32', 'rrrr', 'nth')
+    for mode, clamp in [('wrap', 'false'), ('clamp', 'true')]:
+        add(f'bmsk.{mode}.b32', 'rrr', f'mask<{clamp}>')
+        for s, flag in [('s', 'true'), ('u', 'false')]:
+            add(f'szext.{mode}.{s}32', 'rrr', f'size_extend<{flag}, {clamp}>')
+        for side, left in [('l', 'true'), ('r', 'false')]:
+            add(f'shf.{side}.{mode}.b32', 'rrrr', f'funnel<{left}, {clamp}>')
+    for suffix, k in [('16', 'h'), ('32', 'r'), ('64', 'l')]:
+        add('shl.b' + suffix, k * 2 + 'r', 'left')
+        for kind in 'bus':
+            add('shr.' + kind + suffix, k * 2 + 'r', f'right<{str(kind == "s").lower()}>')
+        for name, symbol in [('and', '&'), ('or', '|'), ('xor', '^'), ('not', '~'), ('cnot', '!')]:
+            table[f'{name}.b{suffix}'] = (k * (2 if symbol in '~!' else 3), symbol)
+    for name, symbol in [('and', '&&'), ('or', '||'), ('xor', '!='), ('not', '!')]:
+        table[f'{name}.pred'] = ('pp' if symbol == '!' else 'ppp', symbol)
+    for mode in ('generic', 'f4e', 'b4e', 'rc8', 'rc16', 'ecl', 'ecr'):
+        op = 'prmt.b32' + ('' if mode == 'generic' else '.' + mode)
+        add(op, 'rrrr', f'permute<{ns}Perm::{mode}>')
+    for variant in ('dp4a', 'dp2a.lo', 'dp2a.hi'):
+        for a in 'su':
+            for b in 'su':
+                flags = variant != 'dp4a', variant.endswith('.hi'), a == 's', b == 's'
+                add(f'{variant}.{a}32.{b}32', 'rrrr', 'dot<' + ', '.join(str(v).lower() for v in flags) + '>')
+    return table
+
+
+BIT_OPS = bit_operations()
+LOP3 = {'lop3.b32': None, 'lop3.or.b32': '||', 'lop3.and.b32': '&&'}
+
+
 class Program:
     def __init__(self, asm):
         self.asm = asm
@@ -895,6 +942,56 @@ class Program:
             values = ', '.join(self.raw(x, 'rf') for x in items)
             self.code.append(f'const ::uint32_t r[] = {{{values}}}; ::emu::mma::stmatrix(form, {pointer}, r);')
 
+    def bit_operation(self, args):
+        op = self.op
+        kinds, fn = BIT_OPS[op]
+        require(len(args) == len(kinds), 'wrong bit operation operand count')
+        src = []
+        for i, (token, k) in enumerate(zip(args[1:], kinds[1:]), start=1):
+            if k != 'r':
+                src.append(self.read(token, k))
+            elif op == 'fns.b32' and i == 3 and re.fullmatch(r'-[1-9][0-9]{0,9}', token):
+                require(int(token) >= -2147483648, 'offset outside s32')
+                src.append(str(int(token) & 0xffffffff) + 'u')
+            else:
+                value = self.word(token)
+                if token not in self.regs:
+                    if op.startswith(('bfe.', 'bfi.')) and i >= len(kinds) - 2:
+                        require(int(token, 0) <= 255, 'position and length must be in 0..255')
+                    if op == 'fns.b32' and i == 2:
+                        require(int(token, 0) < 32, 'base outside 0..31')
+                src.append(value)
+        if op.startswith(('bfe.', 'bfi.')):
+            src.append(f'"{op}: position and length must be in 0..255"')
+        if fn in ('~', '!'):
+            value = f'{fn}{src[0]}'
+        elif fn in ('&', '|', '^', '&&', '||', '!='):
+            value = f'{src[0]} {fn} {src[1]}'
+        else:
+            value = f'{fn}({", ".join(src)})'
+        self.write(args[0], kinds[0], value)
+
+    def truth(self, args):
+        combine = LOP3[self.op]
+        require(len(args) == (6 if combine else 5), 'wrong logic operand count')
+        dest = [item.strip() for item in args[0].split('|')]
+        require(len(dest) == (2 if combine else 1), 'expected a word and a predicate with .or or .and')
+        q = self.read(args[5], 'p') if combine else None
+        values = ', '.join(self.word(t) for t in args[1:4])
+        token = args[4]
+        if token in self.regs:
+            table = self.read(token, 'n')
+        else:
+            require(re.fullmatch(r'0|[1-9][0-9]{0,2}|0[xX][0-9a-fA-F]{1,8}', token) and int(token, 0) <= 255,
+                    'expected an 8-bit truth table immediate')
+            table = self.word(token)
+        name = self.prefix + 'logic' + str(len(self.opcodes))
+        self.code.append(f'const ::uint32_t {name} = ::emu::ptx::bitops::logic<{table}>({values});')
+        if not combine or dest[0] != '_':
+            self.write(dest[0], 'r', name)
+        if combine:
+            self.write(dest[1], 'p', f'({name} != 0) {combine} {q}')
+
     def instruction(self, args):
         op = self.op
         if op in SCALAR:
@@ -904,6 +1001,10 @@ class Program:
             if op in ARITHMETIC:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
             self.write(args[0], kinds[0], f'{fn}({src})')
+        elif op in BIT_OPS:
+            self.bit_operation(args)
+        elif op in LOP3:
+            self.truth(args)
         elif op in FLOAT_ADDS:
             self.add_components(args)
         elif op in ATOM128:

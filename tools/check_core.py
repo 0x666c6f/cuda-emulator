@@ -40,6 +40,7 @@ SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
+CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
 SYSTEM.add('time.h')  # clock_t, for clock()
 
 

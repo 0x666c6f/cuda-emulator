@@ -1,0 +1,50 @@
+{
+  "files": {
+    "fields.in": {
+      "bytes": 7864320,
+      "sha256": "95c49d2b12e50d4aec99958de5ce0778be2e6b0fecae11da1e14fe364018f1dd"
+    },
+    "fields.out": {
+      "bytes": 171442176,
+      "sha256": "547ff2a6f3109b85724a00983665debd30db8484a562c6be0b535cd689d52d2e"
+    },
+    "offset.in": {
+      "bytes": 25952256,
+      "sha256": "4d4e452805e1e7ea9245e6f18d273c66e21add60faea215f189fe9ab3da00558"
+    },
+    "offset.out": {
+      "bytes": 25952256,
+      "sha256": "f762bd887cf1642735c790016676cb7ded305e933458d791ee4d68a4698cca51"
+    },
+    "out_of_domain": {
+      "bytes": 152567808,
+      "sha256": "a6c90b20e3286e51b96a2c3ed4832102f549480b02749c0a0a91634af734edc7"
+    },
+    "shorts.out": {
+      "bytes": 23592960,
+      "sha256": "890bbf18e5862f12b5ebdf3bcbaa8f833333ae69c19e689ff63fd95321a607df"
+    },
+    "truths.in": {
+      "bytes": 20480,
+      "sha256": "7c9815802ca534c7ed0b50505fb0ded10ce90e88fdd53a74bdc9ec1bc6edfba0"
+    },
+    "truths.out": {
+      "bytes": 2097152,
+      "sha256": "90dd518c813accfd8b6e58198951bf159686c2210b88d6185fcf91df8e1784f2"
+    }
+  },
+  "sources": {
+    "fields.cu": "96175dc03599d37c1b44961885e20ef9e6a72113bf55475776b74a1664cadf15",
+    "generate.py": "7147eec61f9c3b02d3f9a82966b0a500dc0e940281d54eb085afba45a00cf554",
+    "offset.cu": "c10db382661e1320a6971de2c24172eddf13841336d06f1f9bf33cb3f0e03179",
+    "shorts.cu": "8494e8cad1c1efeb1ab80917271b5df8899878e65062d4beb37c1ef4429a8c18",
+    "sweep.cu": "d7b849450af92352494f47f5406bb0253dfffd87504fc0ad6bd27a21890c7515"
+  },
+  "sweep": {
+    "addresses": 4294967296,
+    "bases": 32,
+    "bytes": 100663296,
+    "sha256": "b19b56bbaf80d90db1e05f88b1754dae092fd947487a2aad5fe9a74af02874b4"
+  },
+  "target": "GB10 sm_121a, CUDA 13.5, little-endian"
+}
