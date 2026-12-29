@@ -110,4 +110,37 @@ struct __nv_fp6_e3m2 {
 #endif
 };
 
+// Two E3M2 values packed into two bytes: low byte holds lane x (bits 0..5),
+// high byte holds lane y (bits 8..13). A default-initialized object leaves its
+// storage untouched, while value initialization zeroes both bytes.
+struct alignas(2) __nv_fp6x2_e3m2 {
+  __nv_fp6x2_storage_t __x;
+  __nv_fp6x2_e3m2() = default;
+
+#ifndef __CUDA_NO_FP6_CONVERSIONS__
+  explicit __nv_fp6x2_e3m2(__half2 x)
+      : __x(__nv_cvt_halfraw2_to_fp6x2({__half_as_ushort(x.x), __half_as_ushort(x.y)}, __NV_E3M2, cudaRoundNearest)) {}
+  explicit __nv_fp6x2_e3m2(__nv_bfloat162 x)
+      : __x(__nv_cvt_bfloat16raw2_to_fp6x2({__bfloat16_as_ushort(x.x), __bfloat16_as_ushort(x.y)}, __NV_E3M2,
+                                           cudaRoundNearest)) {}
+  explicit __nv_fp6x2_e3m2(float2 x) : __x(__nv_cvt_float2_to_fp6x2(x, __NV_E3M2, cudaRoundNearest)) {}
+  explicit __nv_fp6x2_e3m2(double2 x) : __x(__nv_cvt_double2_to_fp6x2(x, __NV_E3M2, cudaRoundNearest)) {}
+
+#ifndef __CUDA_NO_FP6_CONVERSION_OPERATORS__
+  explicit operator __half2() const {
+    const __half2_raw r = __nv_cvt_fp6x2_to_halfraw2(__x, __NV_E3M2);
+    return __half2{__ushort_as_half(r.x), __ushort_as_half(r.y)};
+  }
+  explicit operator __nv_bfloat162() const {
+    const __nv_bfloat162_raw r = __nv_cvt_fp6x2_to_bf162raw(__x, __NV_E3M2);
+    return __nv_bfloat162{__ushort_as_bfloat16(r.x), __ushort_as_bfloat16(r.y)};
+  }
+  explicit operator float2() const {
+    const __half2 h = static_cast<__half2>(*this);
+    return float2{__half2float(h.x), __half2float(h.y)};
+  }
+#endif
+#endif
+};
+
 #endif
