@@ -279,6 +279,18 @@ and a file that does not include the header keeps its own definitions.
 `__fns` stops for a base above 31, which CUDA does not define. The dot products with `char4`, `uchar4`, `short2` or `ushort2` are not there.
 The answers are those of a GB10 for the inputs of the [tests](../tests/integer/README.md).
 
+## Fast FP32 functions
+
+Include [fast_math.h](../emu/fast_math.h) for `__sinf`, `__cosf`, `__tanf`, `__sincosf`, `__expf`, `__exp10f`, `__logf`, `__log2f`, `__log10f`, `__powf` and
+`__tanhf` with CUDA's declarations. They are outside API 1. The answers have the bits of a GB10: for every FP32 input of the functions of one number, and
+for the 2^32 pairs of `__powf` in the [tests](../tests/fast_math/README.md). They do not depend on the C library.
+
+By default subnormals stay, as nvcc compiles them. Define `CUDA_EMU_FTZ` before the include for the answers under `nvcc -ftz=true`. It changes these
+functions alone, not `+` or `__fmul_rn`. A NaN comes out as 0x7fffffff, whatever its payload was.
+
+[approx_unit.h](../emu/approx_unit.h) has the unit behind them on words. It is internal, and of one GB10: another GPU may give other bits.
+The names without underscores, such as `sinf` and `expf`, are still those of the host's C library, which gives other last bits than a GB10.
+
 ## Opt-in vector constructors
 
 Define `CUDA_EMU_MAKE_UINT4` or `CUDA_EMU_MAKE_FLOAT4` before the first emulator
