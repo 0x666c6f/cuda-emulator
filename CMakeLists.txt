@@ -173,6 +173,12 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface/check.py" "$<TARGET_FILE:surface_vector_replay>" --vectors)
   set_tests_properties(surface_gb10 surface_vectors_gb10 PROPERTIES TIMEOUT 60)
 
+  add_executable(cooperative_groups_test tests/cooperative_groups/groups.cpp)
+  target_link_libraries(cooperative_groups_test PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME cooperative_groups_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cooperative_groups/check.py" "$<TARGET_FILE:cooperative_groups_test>")
+  set_tests_properties(cooperative_groups_gb10 PROPERTIES TIMEOUT 90)
+
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
