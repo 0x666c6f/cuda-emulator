@@ -68,6 +68,10 @@ int main() {
   /* 4. Driver Module APIs + initializers + double-unload invalidation */
   CUmodule mod = nullptr;
   CHECK(cuModuleLoadData(&mod, "GARBAGE") == CUDA_ERROR_INVALID_IMAGE);
+  const char* unsupported_initializer =
+      ".version 8.5\n.target sm_90\n.address_size 64\n"
+      ".global .u32 value = 42;\n.global .u64 pointer = generic(value);\n";
+  CHECK(cuModuleLoadData(&mod, unsupported_initializer) == CUDA_ERROR_INVALID_IMAGE);
   CHECK(cuModuleLoad(&mod, "/nonexistent_xyz.ptx") == CUDA_ERROR_FILE_NOT_FOUND);
   CHECK(cuModuleLoadFatBinary(&mod, nullptr) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuModuleLoad(&mod, ptx_path) == CUDA_SUCCESS && mod != nullptr);

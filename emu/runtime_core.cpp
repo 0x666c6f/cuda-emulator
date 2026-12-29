@@ -8,6 +8,9 @@
 #define CUDA_EMU_NO_KERNEL
 
 #include <algorithm>
+#include <cerrno>
+#include <cfenv>
+#include <charconv>
 #include <chrono>
 #include <map>
 #include <mutex>
@@ -12536,6 +12539,55 @@ struct ParsedPtxModule {
   std::vector<ParsedPtxGlobal> globals;
 };
 
+static bool parse_ptx_initializer(const std::string& token, const std::string& type,
+                                  size_t elem_size, uint64_t& bits) {
+  if (type == ".f32" || type == ".f64") {
+    const char* begin = token.data();
+    const char* end = begin + token.size();
+    if (token.size() >= 2 && token[0] == '0') {
+      const char prefix = token[1];
+      if (prefix == 'f' || prefix == 'F' || prefix == 'd' || prefix == 'D') {
+        const bool single = prefix == 'f' || prefix == 'F';
+        if (single != (type == ".f32") || token.size() != 2 + 2 * elem_size) return false;
+        const auto result = std::from_chars(begin + 2, end, bits, 16);
+        return result.ec == std::errc{} && result.ptr == end;
+      }
+    }
+    if (*begin == '+') {
+      ++begin;
+      if (begin == end || *begin == '-') return false;
+    }
+    const char* digits = begin + (begin != end && *begin == '-');
+    if (digits == end || (!isdigit(static_cast<unsigned char>(*digits)) && *digits != '.')) return false;
+    double value = 0;
+    const auto result = std::from_chars(begin, end, value);
+    if (result.ec != std::errc{} || result.ptr != end) return false;
+    if (type == ".f64") {
+      memcpy(&bits, &value, sizeof(value));
+      return true;
+    }
+
+    // PTX decimal literals are parsed as binary64 before narrowing. Use the
+    // default floating-point environment and restore the caller's settings.
+    std::fenv_t saved;
+    if (std::fegetenv(&saved) != 0 || std::fesetenv(FE_DFL_ENV) != 0) return false;
+    volatile double source = value;
+    volatile float rounded = static_cast<float>(source);
+    const float narrow = rounded;
+    uint32_t narrow_bits = 0;
+    memcpy(&narrow_bits, &narrow, sizeof(narrow_bits));
+    if (std::fesetenv(&saved) != 0) return false;
+    bits = narrow_bits;
+    return true;
+  }
+
+  if (type == ".f16" || elem_size > sizeof(bits)) return false;
+  char* end = nullptr;
+  errno = 0;
+  bits = strtoull(token.c_str(), &end, 0);
+  return errno != ERANGE && end != token.c_str() && *end == '\0';
+}
+
 static bool parse_ptx_module(const char* text, ParsedPtxModule& out) {
   if (!text) return false;
   const size_t max_scan = 4u * 1024u * 1024u;
@@ -12628,9 +12680,13 @@ static bool parse_ptx_module(const char* text, ParsedPtxModule& out) {
               }
             }
             if (elem_sz > 0) {
-              const size_t sz = elem_sz * vec_mul * arr_cnt;
-              const size_t al = explicit_align > 0 ? explicit_align : (sz < 16u ? sz : 16u);
+              const size_t unit_size = elem_sz * vec_mul;
+              const size_t al = explicit_align > 0 ? explicit_align : unit_size;
+              if ((al & (al - 1u)) != 0 || cur_off > SIZE_MAX - (al - 1u) ||
+                  arr_cnt > SIZE_MAX / unit_size) return false;
+              const size_t sz = unit_size * arr_cnt;
               if (al > 1u) cur_off = (cur_off + al - 1u) & ~(al - 1u);
+              if (sz > SIZE_MAX - cur_off) return false;
               k.params.push_back(KernelParamInfo{cur_off, sz});
               cur_off += sz;
             }
@@ -12660,13 +12716,17 @@ static bool parse_ptx_module(const char* text, ParsedPtxModule& out) {
       const std::string lhs = (eq == std::string::npos) ? decl : decl.substr(0, eq);
       const auto toks = split_ws(lhs);
       ParsedPtxGlobal g;
+      std::string type;
       for (size_t ti = 1; ti < toks.size(); ++ti) {
         const std::string& tk = toks[ti];
         if (tk == ".align" && ti + 1 < toks.size()) {
           ++ti;
         } else if (tk[0] == '.') {
           const size_t es = ptx_type_size(tk);
-          if (es > 0) g.elem_size = es;
+          if (es > 0) {
+            g.elem_size = es;
+            type = tk;
+          }
         } else {
           const size_t lb = tk.find('[');
           const size_t rb = tk.find(']');
@@ -12681,14 +12741,18 @@ static bool parse_ptx_module(const char* text, ParsedPtxModule& out) {
         }
       }
       if (!g.name.empty() && g.elem_size > 0) {
+        if (g.count > SIZE_MAX / g.elem_size) return false;
         if (eq != std::string::npos) {
           std::string rhs = decl.substr(eq + 1);
           for (char& ch : rhs) {
             if (ch == '{' || ch == '}' || ch == ',') ch = ' ';
           }
           for (const auto& vt : split_ws(rhs)) {
-            g.init_vals.push_back(static_cast<uint64_t>(strtoull(vt.c_str(), nullptr, 0)));
+            uint64_t bits = 0;
+            if (g.init_vals.size() == g.count || !parse_ptx_initializer(vt, type, g.elem_size, bits)) return false;
+            g.init_vals.push_back(bits);
           }
+          if (g.init_vals.empty()) return false;
         }
         out.globals.push_back(std::move(g));
       }

@@ -34,6 +34,9 @@ def check_negative_controls(golden):
         ("corrupt_param_offset", lambda d: d["library_module"]["param_info_a"].__setitem__(10, 13)),
         ("corrupt_kernel_smem", lambda d: d["library_module"]["kernel_attrs"].__setitem__(3, 65536)),
         ("corrupt_getkernel_null", lambda d: d["library_module"]["runtime_library"].__setitem__(12, 1)),
+        ("corrupt_float_initializer_digest", lambda d: d["digests"].__setitem__("floating_initializers", "7d355e0444a05c914c7c61d16ee387dbc8cf1c223622022020743aeb1e859c31")),
+        ("round_decimal_directly_to_f32", lambda d: d["digests"].__setitem__("floating_initializers", "759601ce2db1023a7a2df45dda56a668936280ed976fda3244c0a00abc1b7d92")),
+        ("align_array_to_extent", lambda d: d["library_module"]["array_layout"].__setitem__(2, 8)),
     ]
     for name, mutate in controls:
         mutated = copy.deepcopy(golden)
@@ -64,7 +67,7 @@ def main(argv):
         return 1
 
     check_negative_controls(golden)
-    print("check_parity_library_module: exact match with NVIDIA GB10 golden (1 SHA-256 global init+roundtrip digest + 11 Runtime + 29 GB10-supported Driver Module/Library/Kernel APIs + 5 negative controls)")
+    print("check_parity_library_module: exact match with NVIDIA GB10 golden (2 SHA-256 digests, API and parameter layout traces, 8 negative controls)")
     return 0
 
 

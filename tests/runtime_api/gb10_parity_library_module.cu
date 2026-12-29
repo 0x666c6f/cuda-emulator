@@ -103,6 +103,49 @@ static const char* kTestPtx =
     "{\n"
     "    ret;\n"
     "}\n";
+
+static const char kPtxInitializersAndLayout[] = R"ptx(
+.version 8.5
+.target sm_90
+.address_size 64
+.visible .global .f32 f32_values[6] = {0f80000000, 0f00000001, 0f7F800000, 0fFFC12345, 1.0000000596046448, -0.5};
+.visible .const .f64 f64_values[6] = {0d8000000000000000, 0d0000000000000001, 0dFFF0000000000000, 0d7FF8123456789ABC, 1.25, -0.5};
+.visible .entry layout(.param .u32 a, .param .b8 b[8], .param .u32 c,
+                       .param .b8 d[3], .param .u16 e, .param .align 16 .b8 f[3], .param .u32 g) { ret; }
+)ptx";
+
+static bool capture_initializers_and_layout(char (&digest)[65], size_t (&offsets)[7], size_t (&sizes)[7]) {
+  CUlibrary library = nullptr;
+  CUkernel kernel = nullptr;
+  CUdeviceptr f32 = 0, f64 = 0;
+  size_t f32_size = 0, f64_size = 0;
+  uint32_t f32_bytes[6] = {};
+  uint64_t f64_bytes[6] = {};
+  const CUresult load = cuLibraryLoadData(&library, kPtxInitializersAndLayout, nullptr, nullptr, 0, nullptr, nullptr, 0);
+  if (load != CUDA_SUCCESS) {
+    fprintf(stderr, "PTX initializer and layout module load failed: %d\n", int(load));
+    return false;
+  }
+  bool ok = cuLibraryGetKernel(&kernel, library, "layout") == CUDA_SUCCESS &&
+            cuLibraryGetGlobal(&f32, &f32_size, library, "f32_values") == CUDA_SUCCESS &&
+            cuLibraryGetGlobal(&f64, &f64_size, library, "f64_values") == CUDA_SUCCESS &&
+            f32_size == sizeof(f32_bytes) && f64_size == sizeof(f64_bytes) &&
+            cuMemcpyDtoH(f32_bytes, f32, sizeof(f32_bytes)) == CUDA_SUCCESS &&
+            cuMemcpyDtoH(f64_bytes, f64, sizeof(f64_bytes)) == CUDA_SUCCESS;
+  for (size_t i = 0; ok && i < 7; ++i) {
+    ok = cuKernelGetParamInfo(kernel, i, &offsets[i], &sizes[i]) == CUDA_SUCCESS;
+  }
+  if (cuLibraryUnload(library) != CUDA_SUCCESS || !ok) {
+    fprintf(stderr, "PTX initializer or parameter layout query failed\n");
+    return false;
+  }
+  Sha256 sha;
+  sha.init();
+  sha.update(f32_bytes, sizeof(f32_bytes));
+  sha.update(f64_bytes, sizeof(f64_bytes));
+  sha.hex(digest);
+  return true;
+}
 }  // namespace
 
 __global__ void host_reg_kernel_p8(int* out) {
@@ -290,6 +333,10 @@ int main() {
   sha.update(&h_sc_init, sizeof(h_sc_init));
   sha.hex(dig);
 
+  char initializer_digest[65] = {};
+  size_t layout_offsets[7] = {}, layout_sizes[7] = {};
+  if (!capture_initializers_and_layout(initializer_digest, layout_offsets, layout_sizes)) return 4;
+
   /* Unload all handles */
   int unloads[7] = {
       static_cast<int>(cudaLibraryUnload(rlib)),
@@ -304,7 +351,8 @@ int main() {
 
   printf("{\n");
   printf("  \"digests\": {\n");
-  printf("    \"global_init_and_roundtrip\": \"%s\"\n", dig);
+  printf("    \"global_init_and_roundtrip\": \"%s\",\n", dig);
+  printf("    \"floating_initializers\": \"%s\"\n", initializer_digest);
   printf("  },\n");
   printf("  \"library_module\": {\n");
   printf("    \"preinit\": [%d,%d,%d],\n", preinit[0], preinit[1], preinit[2]);
@@ -337,6 +385,11 @@ int main() {
          r_rlib_data, r_rlib_file, r_rkcnt, rkcnt, r_rkenum, r_rka, r_rkmiss,
          r_rglob, rg_sz, r_rman, r_runi, r_gk_ok, r_gk_null, r_ks_ok, r_ks_baddev);
   printf("    \"callbacks\": [%d,%d,%d],\n", cb_out[0], cb_out[1], cb_out[2]);
+  printf("    \"array_layout\": [");
+  for (size_t i = 0; i < 7; ++i) {
+    printf("%s%zu,%zu", i ? "," : "", layout_offsets[i], layout_sizes[i]);
+  }
+  printf("],\n");
   printf("    \"unloads\": [%d,%d,%d,%d,%d,%d,%d]\n",
          unloads[0], unloads[1], unloads[2], unloads[3], unloads[4], unloads[5], unloads[6]);
   printf("  }\n");

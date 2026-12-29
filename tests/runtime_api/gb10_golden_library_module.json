@@ -6,7 +6,8 @@
     "source": "tests/runtime_api/gb10_parity_library_module.cu"
   },
   "digests": {
-    "global_init_and_roundtrip": "f0fcb8d231710ee5d367df9a9784231ec999ab37dcc1ecaebc1976c886111449"
+    "global_init_and_roundtrip": "f0fcb8d231710ee5d367df9a9784231ec999ab37dcc1ecaebc1976c886111449",
+    "floating_initializers": "bc2022e52ac27d3e85017445e23f10c66496bdfdf5f45ee334829e12c8961f10"
   },
   "library_module": {
     "preinit": [3, 3, 3],
@@ -20,6 +21,7 @@
     "kernel_attrs": [0, 1024, 0, 49152, 0, -1, 0, 0, 0, 1, 0, 101, 65536],
     "runtime_library": [0, 0, 0, 2, 0, 0, 500, 0, 16, 500, 1, 0, 98, 0, 101],
     "callbacks": [800, 400, 0],
+    "array_layout": [0, 4, 4, 8, 12, 4, 16, 3, 20, 2, 32, 3, 36, 4],
     "unloads": [0, 0, 0, 0, 0, 0, 0]
   }
 }
