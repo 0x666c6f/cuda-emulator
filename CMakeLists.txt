@@ -491,6 +491,15 @@ if(BUILD_TESTING)
     add_test(NAME async_pipeline_races_O${level} COMMAND async_pipeline_races_O${level})
     set_tests_properties(async_pipeline_races_O${level} PROPERTIES TIMEOUT 120)
   endforeach()
+  # cuda_pipeline.h and cuda_awbarrier.h, with the race check and without it.
+  set(without_checked states)
+  foreach(kind plain checked)
+    add_executable(async_pipeline_${kind} tests/async_pipeline/check.cpp)
+    add_test(NAME async_pipeline_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/async_pipeline/check.py" "$<TARGET_FILE:async_pipeline_${kind}>" ${without_${kind}})
+    set_tests_properties(async_pipeline_${kind} PROPERTIES TIMEOUT 120)
+  endforeach()
+  target_link_libraries(async_pipeline_plain PRIVATE cuda_emulator::cuda_emulator)
+  target_link_libraries(async_pipeline_checked PRIVATE cuda_emulator::races)
   # The block votes and the plain barrier as an order of memory. Without the race check nothing stops.
   foreach(kind O0 O3 off)
     add_executable(block_vote_races_${kind} tests/block_votes/races.cpp)
@@ -900,16 +909,6 @@ if(BUILD_TESTING)
   add_abort_test(atomics_unaligned "atomicCAS_block needs an aligned word" atomic_functions)
   add_abort_test(atomics_guard "atomicAdd_system outside launch shared memory" atomic_functions)
   add_abort_test(atomics_weights "atomicExch to read-only weights" atomic_functions)
-
-  # cuda_pipeline.h and cuda_awbarrier.h, with the race check and without it.
-  set(without_checked states)
-  foreach(kind plain checked)
-    add_executable(async_pipeline_${kind} tests/async_pipeline/check.cpp)
-    add_test(NAME async_pipeline_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/async_pipeline/check.py" "$<TARGET_FILE:async_pipeline_${kind}>" ${without_${kind}})
-    set_tests_properties(async_pipeline_${kind} PROPERTIES TIMEOUT 120)
-  endforeach()
-  target_link_libraries(async_pipeline_plain PRIVATE cuda_emulator::cuda_emulator)
-  target_link_libraries(async_pipeline_checked PRIVATE cuda_emulator::races)
 
   # Host CUDA Runtime API core (74 names) and Driver API (98 canonical names), plus GB10 bit-exact parity.
   add_executable(runtime_api_check tests/runtime_api/check_runtime.cpp)
