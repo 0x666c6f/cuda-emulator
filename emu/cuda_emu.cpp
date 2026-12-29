@@ -14,6 +14,7 @@
 #include <mutex>
 #include <system_error>
 #include <thread>
+#include <unordered_set>
 
 namespace emu {
 
@@ -765,6 +766,29 @@ void cluster_wait() {
   if (!arrivals[B.cur->tid.x / 32u].open) stop("__cluster_barrier_wait without __cluster_barrier_arrive before it");
   const uint32_t in = 0;
   warp_op(wait_warp, &in, 1);
+}
+namespace {
+struct Allowed {
+  std::mutex lock;
+  std::unordered_set<const void*> kernels;
+};
+Allowed& allowed_kernels() {
+  static Allowed all;  // made at the first use, which can be in a constructor of the program
+  return all;
+}
+}  // namespace
+void non_portable_clusters(const void* kernel, bool allowed) {
+  if (in_grid) stop("emu::non_portable_clusters inside a kernel");
+  if (!kernel) stop("emu::non_portable_clusters without a kernel");
+  Allowed& all = allowed_kernels();
+  std::lock_guard<std::mutex> held(all.lock);
+  if (allowed) all.kernels.insert(kernel);
+  else all.kernels.erase(kernel);
+}
+bool non_portable_clusters(const void* kernel) {
+  Allowed& all = allowed_kernels();
+  std::lock_guard<std::mutex> held(all.lock);
+  return all.kernels.count(kernel) != 0;
 }
 void choose_turns(std::function<uint32_t(uint32_t)> choose) {
   if (in_grid) stop("emu::choose_turns inside a kernel");

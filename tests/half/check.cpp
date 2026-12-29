@@ -25,7 +25,7 @@ template <class T> static uint64_t word(T v) {
   memcpy(&r, &v, sizeof v);
   return r;
 }
-static Two pair(const uint16_t* h) { return {{h[0]}, {h[1]}}; }
+static Two pair(const uint16_t* h) { return {emu::of_word<One>(h[0]), emu::of_word<One>(h[1])}; }
 static uint64_t answer(int f, const Input& in) {
   const Two A = pair(in.h), B = pair(in.h + 2), C = pair(in.h + 4);
   const One a = A.x, b = B.x, c = C.x;
@@ -51,7 +51,7 @@ static int operators(const std::vector<Input>& in) {
   int wrong = 0;
   for (const Input& i : in) {
     const Two A = pair(i.h), B = pair(i.h + 2);
-    const One a = A.x, b = B.x, one = {uint16_t(ONE)};
+    const One a = A.x, b = B.x, one = emu::of_word<One>(ONE);
     const Two ones = {one, one};
 #define SAME(x, y) wrong += word(x) != word(y);
 #define DIV __hdiv

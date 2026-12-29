@@ -8,6 +8,8 @@
 #include "launch_ex.h"
 
 #include <set>
+#include <string>
+#include <thread>
 #include <vector>
 
 #include "../atomics_fence/cases.h"
@@ -214,11 +216,28 @@ int main() {
   };
   const auto mode = [](int m) { return [m](cudaLaunchAttribute* a) { a[1].id = cudaLaunchAttributePortableClusterSizeMode, a[1].val.portableClusterSizeMode = cudaLaunchAttributePortableClusterMode(m); }; };
   const auto policy = [](int p) { return [p](cudaLaunchAttribute* a) { a[1].id = cudaLaunchAttributeClusterSchedulingPolicyPreference, a[1].val.clusterSchedulingPolicyPreference = cudaClusterSchedulingPolicy(p); }; };
-  attribute("the default mode, 8 blocks", nullptr, mode(0), 8);
-  attribute("the default mode, 9 blocks", "a larger cluster than the 8 blocks of a portable one", mode(0), 9);
-  attribute("the portable mode, 9 blocks", "a larger cluster than the 8 blocks of a portable one", mode(1), 9);
-  attribute("the other mode, 9 blocks", nullptr, mode(2), 9);
-  attribute("no such mode", "a portable cluster mode that CUDA does not have", mode(3), 2);
+  // Driver 580 of a GB10 refuses the mode for every value, also where the launch would run without it, and before it looks at the size. launches.py has more.
+  const char kMode[] = "cudaLaunchAttributePortableClusterSizeMode, which driver 580 of a GB10 refuses with cudaErrorInvalidValue";
+  for (int m = 0; m < 4; m++)
+    for (uint32_t blocks : {2u, 9u}) attribute(("mode " + std::to_string(m) + ", " + std::to_string(blocks) + " blocks").c_str(), kMode, mode(m), blocks);
+  // The size is allowed for one kernel, and until it is taken back.
+  static void (*const large)() = [] { if (SIZE != 9) emu::stop("another cluster"); META; };
+  static void (*const other)() = [] { META; };
+  const auto nine = [](void (*kernel)()) {
+    cudaLaunchAttribute at[1] = {};
+    at[0].id = cudaLaunchAttributeClusterDimension;
+    at[0].val.clusterDim.x = 9, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
+    emu::blocks_together(9, region);
+    const cudaLaunchConfig_t c = {9, 32, 0, nullptr, at, 1};
+    cudaLaunchKernelEx(&c, kernel);
+  };
+  const char kPortable[] = "a larger cluster than the 8 blocks of a portable one";
+  one("nine blocks, allowed for the kernel", nullptr, [=] { emu::non_portable_clusters(large, true); nine(large); nine(large); });
+  one("nine blocks, allowed on another host thread", nullptr, [=] { std::thread([] { emu::non_portable_clusters(large, true); }).join(); nine(large); });
+  one("nine blocks, allowed for another kernel", kPortable, [=] { emu::non_portable_clusters(other, true); nine(large); });
+  one("nine blocks, no longer allowed", kPortable, [=] { emu::non_portable_clusters(large, true); emu::non_portable_clusters(large, false); nine(large); });
+  one("the size allowed for no kernel", "emu::non_portable_clusters without a kernel", [] { emu::non_portable_clusters(nullptr, true); });
+  one("the size allowed inside a kernel", "emu::non_portable_clusters inside a kernel", [] { pair([] { emu::non_portable_clusters(other, true); }); });
   for (int p = 0; p < 3; p++) attribute("a policy", nullptr, policy(p), 4);
   attribute("no such policy", "a cluster scheduling policy the emulator does not have", policy(3), 4);
   attribute("a preferred cluster", "a launch attribute the emulator does not have", [](cudaLaunchAttribute* a) { a[1].id = 11; }, 4);
