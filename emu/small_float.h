@@ -4,9 +4,9 @@
 #define CUDA_EMU_SMALL_FLOAT_H
 
 #include "arith.h"
+#include "round_mode.h"
 #include "cuda_runtime.h"
 
-enum cudaRoundMode { cudaRoundNearest, cudaRoundZero, cudaRoundPosInf, cudaRoundMinInf };
 struct alignas(16) double2 { double x, y; };
 struct __half_raw { uint16_t x; };
 struct alignas(4) __half2_raw { uint16_t x, y; };
