@@ -67,6 +67,7 @@ def main():
             print(f"{order}: {len(got)} words, not {len(want)}")
             wrong += 1
             continue
+        if list(got) == want: continue  # the search below is slow, and only names what is unlike
         for k, name in enumerate(names):
             at = [i for i in range(len(want)) if i // 64 % len(names) == k and got[i] != want[i]]
             if at:
