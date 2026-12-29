@@ -698,30 +698,41 @@ cudaError_t make_array(std::unique_ptr<cudaArray>* out, const cudaChannelFormatD
 }
 } // namespace
 
-/* One side of a copy: an array, whose units are texels, or memory with a pitch. */
+/* One side of a copy: an array, or memory with a pitch. With an array on one side, the places of both are in texels, also that in x of the
+ * memory: so a GB10 has it, where the text of cuda_runtime_api.h has bytes. */
 cudaError_t emu::copy_with_arrays(const cudaMemcpy3DParms* p) {
   if (!p->srcArray == !p->srcPtr.ptr || !p->dstArray == !p->dstPtr.ptr) return cudaErrorInvalidValue;
   if (p->srcArray && p->dstArray && p->srcArray->texel() != p->dstArray->texel()) return cudaErrorInvalidValue;
-  const size_t unit = p->srcArray ? p->srcArray->texel() : p->dstArray ? p->dstArray->texel() : 1, row = p->extent.width * unit;
+  const cudaArray& array = p->srcArray ? *p->srcArray : *p->dstArray;
+  const size_t unit = array.texel(), row = p->extent.width * unit;
   struct Side {
     unsigned char* at;
     size_t pitch, slice;
   };
-  const auto side = [&](cudaArray_t a, const cudaPitchedPtr& m, const cudaPos& o, Side* s) {
+  const auto side = [&](cudaArray_t a, cudaPitchedPtr m, const cudaPos& o, Side* s) {
     if (a) {
       if (o.x > a->width() || p->extent.width > a->width() - o.x || o.y > a->height() || p->extent.height > a->height() - o.y ||
           o.z > a->depth() || p->extent.depth > a->depth() - o.z)
-        return false;
+        return cudaErrorInvalidValue;
       s->pitch = a->width() * a->texel(), s->slice = s->pitch * a->height();
-      s->at = a->bytes.data() + o.z * s->slice + o.y * s->pitch + o.x * a->texel();
-      return true;
+      s->at = a->bytes.data() + o.z * s->slice + o.y * s->pitch + o.x * unit;
+      return cudaSuccess;
     }
+    // One row needs no pitch, and one slice no number of rows: a 0 is then what the place and the extent take. Less than the extent has an error of its own.
+    const bool rows = p->extent.height > 1 || p->extent.depth > 1, slices = p->extent.depth > 1;
+    if ((rows && m.pitch < p->extent.width) || (slices && m.ysize < p->extent.height)) return cudaErrorInvalidPitchValue;
+    if ((m.pitch && m.pitch < o.x * unit + row) || (m.ysize && m.ysize < o.y + p->extent.height)) return cudaErrorInvalidValue;
+    if (!m.pitch) m.pitch = o.x * unit + row;
+    if (!m.ysize) m.ysize = o.y + p->extent.height;
     s->pitch = m.pitch, s->slice = m.pitch * m.ysize;
-    s->at = static_cast<unsigned char*>(m.ptr) + o.z * s->slice + o.y * s->pitch + o.x; // bytes, also for a copy with an array
-    return o.x + row <= m.pitch || (p->extent.height <= 1 && p->extent.depth <= 1);
+    s->at = static_cast<unsigned char*>(m.ptr) + o.z * s->slice + o.y * s->pitch + o.x * unit;
+    // CUDA takes the layers of a 1D array from memory of the device row by row, whatever ysize says. The first one is where ysize has it.
+    if (!array.extent.height && array.flags & cudaArrayLayered && p->kind == cudaMemcpyDeviceToDevice) s->slice = m.pitch;
+    return cudaSuccess;
   };
   Side from, to;
-  if (!side(p->srcArray, p->srcPtr, p->srcPos, &from) || !side(p->dstArray, p->dstPtr, p->dstPos, &to)) return cudaErrorInvalidValue;
+  if (const cudaError_t e = side(p->srcArray, p->srcPtr, p->srcPos, &from)) return e;
+  if (const cudaError_t e = side(p->dstArray, p->dstPtr, p->dstPos, &to)) return e;
   for (size_t z = 0; z < p->extent.depth; z++)
     for (size_t y = 0; y < p->extent.height; y++) memmove(to.at + z * to.slice + y * to.pitch, from.at + z * from.slice + y * from.pitch, row);
   return cudaSuccess;
