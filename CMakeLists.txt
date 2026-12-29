@@ -233,7 +233,11 @@ if(BUILD_TESTING)
   target_link_libraries(surface_vector_replay PRIVATE -pthread)
   add_test(NAME surface_vectors_gb10 COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface/check.py" "$<TARGET_FILE:surface_vector_replay>" --vectors)
+  add_test(NAME surface_object_lifecycle_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_object_lifecycle/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(surface_gb10 surface_vectors_gb10 PROPERTIES TIMEOUT 60)
+  set_tests_properties(surface_object_lifecycle_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
   add_executable(cooperative_groups_test tests/cooperative_groups/groups.cpp)
   target_link_libraries(cooperative_groups_test PRIVATE cuda_emulator::cuda_emulator)
