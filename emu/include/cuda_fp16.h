@@ -4,12 +4,33 @@
 
 #include "../arith.h"
 
+#ifdef CUDA_EMU_ENABLE_HALF_CLASSES
+#include "../fp16_class.h"
+CUDA_EMU_FP16_CLASSES(__half, __half2, __nv_bfloat16, const __half2&&)
+typedef __half half, nv_half, __nv_half;
+typedef __half2 half2, nv_half2, __nv_half2;
+typedef __half_raw __nv_half_raw;
+typedef __half2_raw __nv_half2_raw;
+#else
 struct half {
   uint16_t code;
 };
-static inline half __ushort_as_half(uint16_t code) { return {code}; }
+#endif
+namespace emu {
+// The number with this word. T{word} is that only where T is a plain struct: the class makes a number of that value.
+template <class T> inline T of_word(uint16_t word) {
+  T v;
+  v.code = word;
+  return v;
+}
+}  // namespace emu
+static inline half __ushort_as_half(uint16_t code) { return emu::of_word<half>(code); }
 static inline uint16_t __half_as_ushort(half h) { return h.code; }
-static inline half __float2half_rn(float v) { return {emu::half_rn(v)}; }
+static inline half __float2half_rn(float v) { return emu::of_word<half>(emu::half_rn(v)); }
 static inline float __half2float(half h) { return emu::float_of_half(h.code); }
+
+#ifdef CUDA_EMU_ENABLE_HALF_CLASSES
+#include "../half.h" /* the members of the classes, and all of the toolkit's cuda_fp16.h with them */
+#endif
 
 #endif

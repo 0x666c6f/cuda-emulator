@@ -2,6 +2,7 @@
 // Check every encoding against per-column digests. With a full measurement
 // also compare every word and independently reconstruct the two-bit stream.
 #include "approx_capture.h"
+#include "approx_ftz.h"
 #include "gb10_approx_ftz.h"
 #include <cstdio>
 #include <fcntl.h>
@@ -27,6 +28,32 @@ static bool check_steps(const emu::ApproxFtzCapture& raw, const unsigned char* s
       const U delta = !i ? 0 : j ? prev - v : v - prev;
       if (delta != ((steps[(j*n+i)/4] >> (2*(i%4))) & 3u)) return false;
       prev = v;
+    }
+  }
+  return true;
+}
+
+// Exercise every interpolation segment and both reciprocal square root
+// exponent parities. Also probe interval boundaries for every sign/exponent.
+// The separate compare.cpp sweep covers the remaining combinations.
+template<unsigned op>
+static bool arithmetic(const emu::Gb10ApproxFtz& table) {
+  for (U bin = 0; bin < 512; ++bin) {
+    const bool whole = bin == 127 || (op == 2 && bin == 128);
+    const U count = whole ? n : 4096;
+    for (U i = 0; i < count; ++i) {
+      // Both sides of the spacing grid, including zero and the last fraction.
+      const U f = whole ? i : (i / 2) * 4096 + (i % 2 ? 4095 : 0);
+      const U w = bin * n + f;
+      U expected;
+      if (!table.lookup(w, op, expected)) return false;
+      const float x = emu::bits<float>(w);
+      const U actual = emu::bits<U>(op == 0 ? emu::ex2_approx_ftz(x)
+                                  : op == 1 ? emu::rcp_approx_ftz(x) : emu::rsqrt_approx_ftz(x));
+      if (actual != expected) {
+        std::fprintf(stderr, "op %u input %08x emulated %08x expected %08x\n", op, w, actual, expected);
+        return false;
+      }
     }
   }
   return true;
@@ -70,6 +97,7 @@ int main(int argc, char** argv) {
     data[i] ^= 128;
   }
   if (!t.load(data.data(), t.bytes) || t.lookup(0, 3, out) || out != 42) return 6;
+  if (!arithmetic<0>(t) || !arithmetic<1>(t) || !arithmetic<2>(t)) return 14;
   emu::ApproxFtzCapture full;
   const emu::ApproxFtzCapture* raw = nullptr;
   struct stat st{};

@@ -94,7 +94,7 @@ struct ClampP {
   }
 };
 
-// The fast path uses the portable .approx.ftz.f32 functions.
+// The fast path uses the GB10 integer .approx.ftz.f32 functions.
 __device__ __forceinline__ float clamp_tanh_cpu(float x, const ClampP& c) {
   x = fmaxf(x, 0.0f);
   if (x >= c.from) {

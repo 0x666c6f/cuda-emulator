@@ -18,6 +18,13 @@ constexpr uint32_t kPortableCluster = 8, kLargestCluster = 12;
 /* A grid of clusters. {0, 0, 0} is a launch without a cluster dimension, as for a device. */
 void run_grid(dim3 grid, dim3 dims, dim3 cluster, size_t smem, std::function<void()> body, bool non_portable = false);
 
+/* Whether later launches of this kernel by cudaLaunchKernelEx may have more than kPortableCluster blocks in a cluster: what cudaFuncSetAttribute sets with
+ * cudaFuncAttributeNonPortableClusterSizeAllowed. For all host threads, as a kernel has one such attribute. */
+void non_portable_clusters(const void* kernel, bool allowed);
+bool non_portable_clusters(const void* kernel);
+template <class... P>
+void non_portable_clusters(void (*kernel)(P...), bool allowed) { non_portable_clusters(reinterpret_cast<const void*>(kernel), allowed); }
+
 /* Where the running block is. Without a cluster dimension each block is a cluster of its own. */
 struct ClusterPlace {
   bool given;

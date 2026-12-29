@@ -20,9 +20,31 @@ The FP32 names come from `crt/sm_100_rt.h`. The conversion inputs are raw
 FP16 and BF16 structs, float and double, and their two-lane counterparts.
 E8M0 omits the half forms. X occupies the low nibble for FP4 or the low
 byte for FP6 and FP8. Use valid enum members. GB10 ignores unused high
-bits when expanding FP4 and FP6. There are no CUDA numeric wrapper classes, operators, vector
-memory operations or additional PTX parsing here. The existing emulator
+bits when expanding FP4 and FP6. See the [scalar FP4
+class tests](../fp4_scalar/README.md) for E2M1 constructors and conversions.
+These headers add no vector memory operations or PTX parsing. The existing emulator
 layout of `float2` stays in effect.
+
+## Installed include orders
+
+Run `ctest --test-dir build -R '^small_includes_installed$' -V` after
+building the package libraries. This CPU test installs to a temporary
+directory and compiles one translation unit per ordered nonempty subset
+of the three headers. It uses GNU C++17 and Python, with no CUDA toolkit.
+
+The reference comes from separate name lookups and exact function type
+checks with CUDA 13.5.79. Each row of `includes.csv` records a conversion
+and its C++ function type. Each order column records the expected result,
+`X` for an exact match and `-` for an absent name. For example, `84`
+includes FP8 then FP4 and exposes all three groups. Including FP8 alone
+exposes only the 32 FP8 functions.
+
+Across 15 orders, 780 checks require exact types and 60 require absence.
+For an absent name the test declares a variable that conflicts with any
+function of that name. Every unmodified probe must compile. Controls in
+the temporary installation break the FP4 to FP6 include, change a float
+parameter to a const reference and expose an unexpected FP4 name through
+FP8. Each must fail on the intended declaration.
 
 ## Rounding and special values
 
