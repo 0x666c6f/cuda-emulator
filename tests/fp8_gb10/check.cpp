@@ -2,6 +2,7 @@
 #include "packet.h"
 #include "e4m3x2.h"
 #include "e5m2x2.h"
+#include "tensor_inputs.h"
 
 int main() {
   U singles;
@@ -14,8 +15,11 @@ int main() {
       out[i] = {emu::cvt_rn_satfinite_e4m3x2_f32(a, b), emu::cvt_rn_satfinite_e5m2x2_f32(a, b)};
     else if (i < singles + halves)
       out[i] = {emu::cvt_rn_satfinite_e4m3x2_f16x2(a), emu::cvt_rn_satfinite_e5m2x2_f16x2(a)};
-    else
-      out[i] = {emu::cvt_rn_f16x2_e4m3x2(uint16_t(a)), emu::cvt_rn_f16x2_e5m2x2(uint16_t(a))};
+    else {
+      const U half = emu::tensor_inputs::e4m3x2_to_f16x2(a | 0xff7f0000u);
+      if (half != emu::cvt_rn_f16x2_e4m3x2(uint16_t(a))) return 3;
+      out[i] = {half, emu::cvt_rn_f16x2_e5m2x2(uint16_t(a))};
+    }
   }
   return write_outputs(out);
 }
