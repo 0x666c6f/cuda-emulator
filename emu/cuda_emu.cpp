@@ -563,6 +563,7 @@ namespace p1 {
   const int rounding = (int)l[0]->in[12]; /* p1::emu_rounding of the callers */
   for (uint32_t t = 1; t < 32; t++)
     if (l[t]->in[12] != l[0]->in[12]) emu::stop("the lanes of an MXFP4 mma disagree on the rounding");
+  if (rounding != 0 && rounding != 1) emu::stop("MXFP4 requires p1::emu_rounding 0 or 1");
   int8_t a[16][64], b[8][64];
   uint32_t ea[16][2], eb[8][2];
   for (uint32_t t = 0; t < 32; t++) {

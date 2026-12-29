@@ -9,8 +9,9 @@
 
 namespace p1 {
 
-/* How D = C + Σ is rounded, which the ISA leaves open beyond "at least single precision": 0, one rounding
- * of the exact sum; 1, an FP32 addition for each of the 64 products, the worst it allows. */
+/* Mode 0 adds the two exact 32-product sums in FP64, adds C in FP64, then converts to FP32.
+ * Either FP64 addition can round. Mode 1 starts at C and adds each product in K order in FP32.
+ */
 extern thread_local int emu_rounding; /* a test sets it for itself; each call reads it */
 
 /* An E2M1 code in halves. */
@@ -35,6 +36,7 @@ void mxf4_exchange(emu::Lane* const l[32]);
 template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
 void mma_mxf4_fragments(float c[4], const uint32_t a[4], const uint32_t b[2], uint32_t sa, uint32_t sb) {
   static_assert((BYTE_A == 0 || BYTE_A == 2) && THREAD_A < 2 && (BYTE_B == 0 || BYTE_B == 2) && THREAD_B < 4, "selectors of scale_vec::2X");
+  if (!emu::B.cur || emu::B.cur->state != emu::RUN) emu::stop("MXFP4 outside a running lane");
   uint32_t in[13];
   memcpy(in, c, 16);
   memcpy(in + 4, a, 16);
