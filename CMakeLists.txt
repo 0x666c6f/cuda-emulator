@@ -243,6 +243,9 @@ if(BUILD_TESTING)
   include(tests/cooperative_groups/collectives/replay.cmake)
   include(tests/cooperative_groups/grid_query/replay.cmake)
 
+  set(cg_invoke_header_dir "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
+  include(tests/cooperative_groups/invoke/replay.cmake)
+
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)

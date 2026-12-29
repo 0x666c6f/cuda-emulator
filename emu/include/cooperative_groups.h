@@ -325,3 +325,5 @@ auto group_size(const G& g) -> decltype(g.num_threads()) { return g.num_threads(
 template <class G>
 auto thread_rank(const G& g) -> decltype(g.thread_rank()) { return g.thread_rank(); }
 }  // namespace cooperative_groups
+
+#include <cooperative_groups/details/invoke.h>
