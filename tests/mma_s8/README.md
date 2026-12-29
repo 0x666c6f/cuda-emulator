@@ -29,4 +29,4 @@ directions, independent C words and two warps per block. Mutations must produce
 the predicted wrong bits. Refusals require SIGABRT with a specific diagnostic.
 With one lane at `__syncwarp()` or at an FP16 MMA, in each of the 32 places, there must also be no output.
 
-This test does not establish GPU parity.
+This test (`check.py`) does not establish GPU parity. Recorded RTX 4060 Ti (`sm_89`, CUDA 13.5) parity for `emu::mma_s8` (random and `int32` wraparound) is checked separately by `check_sm89.cpp` against `sm89.txt` in CTest (`mma_s8_sm89`).

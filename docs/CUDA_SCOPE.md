@@ -24,7 +24,7 @@ gone. All other names in the headers are internal: they can change without a new
 
 ## What they do
 
-[FP32 division](INTEGRATION_FDIV_RN.md) rounds once to nearest even and preserves subnormals.
+[FP32 division](INTEGRATION_FDIV_RN.md) rounds once to nearest even and preserves subnormals. Recorded RTX 4060 Ti (`sm_89`) parity for `__fdiv_rn`, `__fsub_rn`, `cvt.rn.satfinite.e4m3x2.f32`, `__ddiv_rn` and `__dsub_rn` is in [tests/sm89_parity](../tests/sm89_parity/README.md) (plus `arith.h`, `double_rn`, `__clz`, `__popc`, `__byte_perm`, and `tensor_inputs.h`); `emu::mma_s8` `sm_89` parity lives in [tests/mma_s8/sm89.txt](../tests/mma_s8/README.md).
 
 | Part | Supported | Limits |
 |---|---|---|

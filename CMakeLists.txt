@@ -144,6 +144,17 @@ if(BUILD_TESTING)
   endforeach()
 
   # The sum inside a tensor instruction, against the words of a GB10.
+  # Recorded RTX 4060 Ti (sm_89) parity for __fdiv_rn, __fsub_rn, cvt.e4m3x2, __ddiv_rn and __dsub_rn.
+  add_executable(sm89_parity tests/sm89_parity/check.cpp)
+  target_link_libraries(sm89_parity PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME sm89_parity COMMAND sm89_parity "${CMAKE_CURRENT_SOURCE_DIR}/tests/sm89_parity/sm89_math.txt")
+  add_executable(sm89_core_extra tests/sm89_parity/check_extra.cpp)
+  target_link_libraries(sm89_core_extra PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME sm89_core_extra COMMAND sm89_core_extra "${CMAKE_CURRENT_SOURCE_DIR}/tests/sm89_parity/sm89_core_extra.txt")
+  add_executable(mma_s8_sm89 tests/mma_s8/check_sm89.cpp)
+  target_link_libraries(mma_s8_sm89 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME mma_s8_sm89 COMMAND mma_s8_sm89 "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_s8/sm89.txt")
+
   add_executable(mma_gb10 tests/mma_gb10/check.cpp)
   target_link_libraries(mma_gb10 PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME mma_gb10_device COMMAND mma_gb10 device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_gb10/gb10.txt")
