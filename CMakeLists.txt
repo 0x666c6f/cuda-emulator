@@ -916,6 +916,23 @@ if(BUILD_TESTING)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
 
+  set(CUDA_EMULATOR_LIBCUDACXX "" CACHE PATH "Path to CCCL / libcu++ include directory (e.g. /usr/local/cuda-13.5/include/cccl)")
+  if(CUDA_EMULATOR_LIBCUDACXX)
+    add_executable(libcudacxx_pcg tests/libcudacxx_pcg/check.cpp)
+    target_link_libraries(libcudacxx_pcg PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_definitions(libcudacxx_pcg PRIVATE CCCL_DISABLE_FP16_SUPPORT)
+    target_include_directories(libcudacxx_pcg SYSTEM PRIVATE "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_pcg COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_pcg/check.py" "$<TARGET_FILE:libcudacxx_pcg>" legacy ascending descending interleaved:3)
+    add_test(NAME libcudacxx_pcg_refused COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_pcg/check.py" --refused "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_pcg_changed_seed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_pcg/check.py" --changed-seed "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_pcg_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_pcg/check.py" --installed "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    set_tests_properties(libcudacxx_pcg libcudacxx_pcg_refused libcudacxx_pcg_changed_seed libcudacxx_pcg_installed PROPERTIES TIMEOUT 120)
+  endif()
+
   add_executable(vector_types tests/vector_types/check.cpp)
   target_link_libraries(vector_types PRIVATE cuda_emulator::cuda_emulator)
   target_compile_definitions(vector_types PRIVATE CUDA_EMU_ENABLE_VECTORS)
