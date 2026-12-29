@@ -1685,6 +1685,27 @@ if(BUILD_TESTING)
   add_test(NAME runtime_copy_side_check_races COMMAND runtime_copy_side_check_races)
   set_tests_properties(runtime_copy_side_check_races PROPERTIES TIMEOUT 60)
 
+  add_executable(driver_launch_check tests/runtime_api/check_driver_launch.cpp)
+  target_link_libraries(driver_launch_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME driver_launch_check COMMAND driver_launch_check)
+  set_tests_properties(driver_launch_check PROPERTIES TIMEOUT 60)
+
+  add_executable(driver_launch_check_races tests/runtime_api/check_driver_launch.cpp)
+  target_link_libraries(driver_launch_check_races PRIVATE cuda_emulator::cuda_emulator cuda_emulator::races)
+  add_test(NAME driver_launch_check_races COMMAND driver_launch_check_races)
+  set_tests_properties(driver_launch_check_races PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_driver_launch.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++")
+  add_executable(runtime_gb10_parity_driver_launch tests/runtime_api/gb10_parity_driver_launch.cu)
+  target_link_libraries(runtime_gb10_parity_driver_launch PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_driver_launch COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_driver_launch.py"
+    "$<TARGET_FILE:runtime_gb10_parity_driver_launch>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_driver_launch.json")
+  set_tests_properties(runtime_driver_gb10_parity_driver_launch PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
