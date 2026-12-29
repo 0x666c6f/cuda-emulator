@@ -36,14 +36,12 @@
 #define CUDA_EMU_ENABLE_SYNCTHREADS_AND
 #define CUDA_EMU_ENABLE_SYNCTHREADS_COUNT
 #define CUDA_EMU_ENABLE_SYNCTHREADS_OR
+#define CUDA_EMU_ENABLE_VECTORS
 #define CUDA_EMU_FLOAT_BITS
 #define CUDA_EMU_INT_AS_FLOAT
 #define CUDA_EMU_LONGLONG_AS_DOUBLE
-#define CUDA_EMU_MAKE_FLOAT4
-#define CUDA_EMU_MAKE_UINT4
 #define CUDA_EMU_NOINLINE
 #define CUDA_EMU_SATURATEF
-#define CUDA_EMU_SHORT2
 #define CUDA_EMU_THREADFENCE
 #define CUDA_EMU_TRAP
 
@@ -54,6 +52,14 @@
 #include "integer.h"
 #include "small_float.h"
 #include "sqrt_bf16_rn.h"
+
+// Names of objects as in CUDA, and not macros, so that `config.gridDim = 4` compiles. Each host thread has blocks of its own, so each has its own references.
+#undef gridDim
+#undef blockDim
+#undef blockIdx
+[[maybe_unused]] static thread_local const auto& gridDim = emu::B.grid;
+[[maybe_unused]] static thread_local const auto& blockDim = emu::B.dims;
+[[maybe_unused]] static thread_local const auto& blockIdx = emu::B.idx;
 
 // The shuffles as functions with CUDA's own types and its default width, and not as the macros of cuda_builtins.h: a value of 8 or 16 bits becomes an int.
 // A value of 64 bits goes in two shuffles, as on a device. Those for FP16 and BF16 come with cuda_fp16.h and cuda_bf16.h, from fp16_family.h.

@@ -321,6 +321,7 @@ g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
 
 - **Names:** all device functions of the emulator that CUDA declares without a header, with CUDA's exact types. `cuda_fp16.h` and `cuda_bf16.h` then have all their functions here too, and `cuda_fp8.h` includes them as CUDA's does.
 - **Shuffles:** `__shfl_sync`, `__shfl_xor_sync`, `__shfl_up_sync` and `__shfl_down_sync` are functions for every type that CUDA lists, also of 16 and 64 bits, with the width 32 as a default. The limits on masks, widths and offsets stay.
+- **Vector types:** all of them, as with [`CUDA_EMU_ENABLE_VECTORS`](#opt-in-vector-types), so `uint2` and `float2` have CUDA's alignment of 8. A file without `nvcc.h` that shares them needs that switch.
 - **Macros:** `__CUDACC__`, `__NVCC__` and `__CUDACC_VER_MAJOR__` and `_MINOR__` for 13.5.
 - **Order:** it must come before every other header of the emulator, and says so if not.
 
@@ -328,7 +329,7 @@ g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
 
 - Launches with `<<<...>>>`, inline PTX, and shared memory of the launch as `extern __shared__ float s[];`.
 - `half(1.5f)`: write `__float2half(1.5f)`.
-- A member named `gridDim` or `blockDim`, as these are macros.
+- A member named `threadIdx`, as this is a macro. `gridDim`, `blockDim` and `blockIdx` are none here, so `config.gridDim = 4` compiles.
 
 **One thing compiles and differs:** nvcc fuses a product and a sum such as `x * y + z` into one rounding, unless `-fmad=false`. Here each operator rounds. Write `fmaf`, `fma` or `__hfma` where the bits matter.
 

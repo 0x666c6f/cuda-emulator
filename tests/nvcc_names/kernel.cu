@@ -53,8 +53,13 @@ __device__ unsigned long long word(float4 v) { return word(make_uint4(__float_as
   S("__saturatef", __saturatef(x)) S("__int_as_float", __int_as_float(int(b)))                                                   \
   S("__dadd_rn", __dadd_rn(u, v)) S("__dsub_rn", __dsub_rn(u, v)) S("__dmul_ru", __dmul_ru(u, v)) S("__ddiv_rn", __ddiv_rn(u, v)) \
   S("__longlong_as_double", __longlong_as_double((long long)b)) S("__double2float_rd", __double2float_rd(u))                     \
-  S("__fadd2_rn", __fadd2_rn(make_float2(x, y), make_float2(y, y))) S("make_float4", make_float4(x, y, y, 1.5f))                 \
+  S("__fadd2_rn", __fadd2_rn(make_float2(x, y), make_float2(y, y))) S("make_float4", make_float4(x, y, y, 1.5f)) S("alignof", (unsigned int)(alignof(uint2) + 16 * alignof(float2) + 256 * alignof(double2)))                 \
   S("half_product", h * i16) S("half_sum", h + i16) S("hsqrt", hsqrt(h)) S("__hfma2", __hfma2(p, p, p)) S("bf16_product", i * j) S("bf16_sum", i + j) S("bf162_fma", __hfma2(q, q, q))
+
+// cudaLaunchConfig_t has members of these names
+struct Shape {
+  dim3 gridDim, blockDim;
+};
 
 __global__ void unchanged(const unsigned long long* in, unsigned long long* out, int* sum) {
   __shared__ int together;
@@ -68,7 +73,9 @@ __global__ void unchanged(const unsigned long long* in, unsigned long long* out,
   const __nv_bfloat16 j = __ushort_as_bfloat16((unsigned short)(a >> 16));
   const __nv_bfloat162 q = __halves2bfloat162(i, j);
 #if __CUDA_ARCH__ >= 1000
-  if (blockDim.x > 1024) __trap();
+  Shape shape;
+  shape.gridDim = dim3(gridDim.x), shape.blockDim = dim3(blockDim.x);
+  if (shape.blockDim.x * shape.gridDim.x != (unsigned int)threads || cudaRoundNearest != 0) __trap();
 #endif
   int slot = 0;
 #define STORE(name, value) out[threads * slot++ + thread] = word(value);
