@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: Apache-2.0
+#ifndef CUDA_EMU_CUDA_FP8_H
+#define CUDA_EMU_CUDA_FP8_H
+
+#include "../small_float.h"
+
+using __nv_fp8_storage_t = uint8_t;
+using __nv_fp8x2_storage_t = uint16_t;
+using __nv_fp8x4_storage_t = uint32_t;
+enum __nv_saturation_t { __NV_NOSAT, __NV_SATFINITE };
+enum __nv_fp8_interpretation_t { __NV_E4M3, __NV_E5M2 };
+
+namespace emu::small_float {
+
+template <unsigned M>
+inline uint16_t fp8_expand(uint8_t x, __nv_fp8_interpretation_t kind) {
+  const unsigned mag = x & 127;
+  if (kind == __NV_E5M2) {
+    if (mag > 124) return 0x7fff;
+    if (M == 10) return unsigned(x) << 8;  // same exponent and bias, including subnormals
+    if (mag == 124) return (x & 128 ? 0x8000 : 0) | 0x7f80;
+    return expand<7>(x, {5, 2});
+  }
+  return mag == 127 ? 0x7fff : expand<M>(x, {4, 3});
+}
+
+}  // namespace emu::small_float
+
+static inline __half_raw __nv_cvt_fp8_to_halfraw(uint8_t x, __nv_fp8_interpretation_t kind) {
+  return {emu::small_float::fp8_expand<10>(x, kind)};
+}
+static inline __half2_raw __nv_cvt_fp8x2_to_halfraw2(uint16_t x, __nv_fp8_interpretation_t kind) {
+  return {__nv_cvt_fp8_to_halfraw(x, kind).x, __nv_cvt_fp8_to_halfraw(x >> 8, kind).x};
+}
+static inline __nv_bfloat16_raw __nv_cvt_fp8_to_bf16raw(uint8_t x, __nv_fp8_interpretation_t kind) {
+  return {emu::small_float::fp8_expand<7>(x, kind)};
+}
+static inline __nv_bfloat162_raw __nv_cvt_fp8x2_to_bf162raw(uint16_t x, __nv_fp8_interpretation_t kind) {
+  return {__nv_cvt_fp8_to_bf16raw(x, kind).x, __nv_cvt_fp8_to_bf16raw(x >> 8, kind).x};
+}
+
+static inline __nv_bfloat16_raw __nv_cvt_e8m0_to_bf16raw(uint8_t x) {
+  // Code zero is a power of two, represented by a BF16 subnormal.
+  return {uint16_t(x == 255 ? 0x7fff : x == 0 ? 0x0040 : x << 7)};
+}
+static inline __nv_bfloat162_raw __nv_cvt_e8m0x2_to_bf162raw(uint16_t x) {
+  return {__nv_cvt_e8m0_to_bf16raw(x).x, __nv_cvt_e8m0_to_bf16raw(x >> 8).x};
+}
+static inline __half_raw __nv_cvt_ue5m3_to_halfraw(uint8_t x) {
+  // Only 248 through 254 overflow to positive infinity.
+  return {uint16_t(x == 255 ? 0x7fff : x >= 248 ? 0x7c00 : x << 7)};
+}
+static inline __half2_raw __nv_cvt_ue5m3x2_to_halfraw2(uint16_t x) {
+  return {__nv_cvt_ue5m3_to_halfraw(x).x, __nv_cvt_ue5m3_to_halfraw(x >> 8).x};
+}
+static inline __nv_bfloat16_raw __nv_cvt_ue5m3_to_bf16raw(uint8_t x) {
+  if (x == 255) return {0x7fff};
+  return {emu::small_float::expand<7>(x, {5, 3})};
+}
+static inline __nv_bfloat162_raw __nv_cvt_ue5m3x2_to_bf162raw(uint16_t x) {
+  return {__nv_cvt_ue5m3_to_bf16raw(x).x, __nv_cvt_ue5m3_to_bf16raw(x >> 8).x};
+}
+
+// Narrowing
+namespace emu::small_float {
+
+// Feed the unsigned magnitude to the finite grid, then interpret reserved
+// codes and restore the sign. E5M2's first overflow code represents infinity.
+template <unsigned E, unsigned M>
+inline uint8_t signed8(uint64_t x, __nv_saturation_t sat, __nv_fp8_interpretation_t kind) {
+  constexpr uint64_t inf = ((uint64_t(1) << E) - 1) << M;
+  const uint64_t mag = x & ((uint64_t(1) << (M + E)) - 1);
+  const unsigned sign = unsigned(x >> (M + E)) << 7;
+  const bool e5 = kind == __NV_E5M2;
+  if (mag > inf) {
+    // CUDA 13.5 converts double directly. Other sources canonicalize first.
+    if (M != 52) return 127;
+    return sign | (e5 ? 126u | unsigned((mag >> (M - 2)) & 1) : 127u);
+  }
+  const unsigned limit = e5 ? 123 : 126;
+  unsigned code = narrow<E, M>(mag, e5 ? Format{5, 2} : Format{4, 3}, cudaRoundNearest);
+  if (code > limit) code = sat == __NV_NOSAT ? limit + 1 : limit;
+  return sign | code;
+}
+
+template <unsigned E, unsigned M>
+inline uint8_t ue5m3(uint64_t x, __nv_saturation_t sat, cudaRoundMode mode) {
+  constexpr uint64_t inf = ((uint64_t(1) << E) - 1) << M;
+  const uint64_t mag = x & ((uint64_t(1) << (M + E)) - 1);
+  if (mag > inf) return 255;
+  if (mag == inf) return sat == __NV_NOSAT ? 255 : 254;
+  unsigned code = narrow<E, M>(mag, {5, 3}, mode);
+  if (code == 255 && (sat != __NV_NOSAT || mode == cudaRoundZero || mode == cudaRoundMinInf))
+    return 254;
+  return code;
+}
+
+// E8M0 has no zero. Code 0 is 2^-127 and 255 is NaN. Even when
+// the input is subnormal the first midpoint is at 3 * 2^-128.
+template <unsigned E, unsigned M>
+inline uint8_t e8m0(uint64_t x, __nv_saturation_t sat, cudaRoundMode mode) {
+  constexpr unsigned max_exp = (1u << E) - 1;
+  constexpr uint64_t unit = uint64_t(1) << M;
+  const unsigned field = (x >> M) & max_exp;
+  const uint64_t frac = x & (unit - 1);
+  const unsigned top = sat == __NV_NOSAT ? 255 : 254;
+  if (field == max_exp) return frac ? 255 : top;
+  const bool up = mode == cudaRoundPosInf, nearest = mode == cudaRoundNearest;
+  if (E == 8 && !field) return up ? frac > unit / 2 : nearest && frac >= 3 * (unit / 4);
+  const int base = int(field) - int(max_exp / 2) + 127;
+  if (base < 0) return 0;
+  if (base > 254) return up || nearest ? top : 254;
+  unsigned code = base + (up ? frac != 0 : nearest && frac >= unit / 2);
+  return code > top ? top : code;
+}
+
+}  // namespace emu::small_float
+
+static inline uint8_t __nv_cvt_double_to_fp8(double x, __nv_saturation_t sat, __nv_fp8_interpretation_t kind) {
+  return emu::small_float::signed8<11, 52>(emu::bits<uint64_t>(x), sat, kind);
+}
+static inline uint16_t __nv_cvt_double2_to_fp8x2(double2 x, __nv_saturation_t sat, __nv_fp8_interpretation_t kind) {
+  return __nv_cvt_double_to_fp8(x.x, sat, kind) |
+         (__nv_cvt_double_to_fp8(x.y, sat, kind) << 8);
+}
+
+static inline uint8_t __nv_cvt_float_to_fp8(float x, __nv_saturation_t sat, __nv_fp8_interpretation_t kind) {
+  return emu::small_float::signed8<8, 23>(emu::bits<uint32_t>(x), sat, kind);
+}
+static inline uint16_t __nv_cvt_float2_to_fp8x2(float2 x, __nv_saturation_t sat, __nv_fp8_interpretation_t kind) {
+  return __nv_cvt_float_to_fp8(x.x, sat, kind) |
+         (__nv_cvt_float_to_fp8(x.y, sat, kind) << 8);
+}
+
+static inline uint8_t __nv_cvt_halfraw_to_fp8(__half_raw x, __nv_saturation_t sat, __nv_fp8_interpretation_t kind) {
+  return emu::small_float::signed8<5, 10>(x.x, sat, kind);
+}
+static inline uint16_t __nv_cvt_halfraw2_to_fp8x2(__half2_raw x, __nv_saturation_t sat, __nv_fp8_interpretation_t kind) {
+  return __nv_cvt_halfraw_to_fp8(__half_raw{x.x}, sat, kind) |
+         (__nv_cvt_halfraw_to_fp8(__half_raw{x.y}, sat, kind) << 8);
+}
+
+static inline uint8_t __nv_cvt_bfloat16raw_to_fp8(__nv_bfloat16_raw x, __nv_saturation_t sat, __nv_fp8_interpretation_t kind) {
+  return emu::small_float::signed8<8, 7>(x.x, sat, kind);
+}
+static inline uint16_t __nv_cvt_bfloat16raw2_to_fp8x2(__nv_bfloat162_raw x, __nv_saturation_t sat, __nv_fp8_interpretation_t kind) {
+  return __nv_cvt_bfloat16raw_to_fp8(__nv_bfloat16_raw{x.x}, sat, kind) |
+         (__nv_cvt_bfloat16raw_to_fp8(__nv_bfloat16_raw{x.y}, sat, kind) << 8);
+}
+
+static inline uint8_t __nv_cvt_double_to_e8m0(double x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return emu::small_float::e8m0<11, 52>(emu::bits<uint64_t>(x), sat, mode);
+}
+static inline uint16_t __nv_cvt_double2_to_e8m0x2(double2 x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return __nv_cvt_double_to_e8m0(x.x, sat, mode) |
+         (__nv_cvt_double_to_e8m0(x.y, sat, mode) << 8);
+}
+
+static inline uint8_t __nv_cvt_float_to_e8m0(float x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return emu::small_float::e8m0<8, 23>(emu::bits<uint32_t>(x), sat, mode);
+}
+static inline uint16_t __nv_cvt_float2_to_e8m0x2(float2 x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return __nv_cvt_float_to_e8m0(x.x, sat, mode) |
+         (__nv_cvt_float_to_e8m0(x.y, sat, mode) << 8);
+}
+
+static inline uint8_t __nv_cvt_bfloat16raw_to_e8m0(__nv_bfloat16_raw x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return emu::small_float::e8m0<8, 7>(x.x, sat, mode);
+}
+static inline uint16_t __nv_cvt_bfloat162raw_to_e8m0x2(__nv_bfloat162_raw x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return __nv_cvt_bfloat16raw_to_e8m0(__nv_bfloat16_raw{x.x}, sat, mode) |
+         (__nv_cvt_bfloat16raw_to_e8m0(__nv_bfloat16_raw{x.y}, sat, mode) << 8);
+}
+
+static inline uint8_t __nv_cvt_double_to_ue5m3(double x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return emu::small_float::ue5m3<11, 52>(emu::bits<uint64_t>(x), sat, mode);
+}
+static inline uint16_t __nv_cvt_double2_to_ue5m3x2(double2 x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return __nv_cvt_double_to_ue5m3(x.x, sat, mode) |
+         (__nv_cvt_double_to_ue5m3(x.y, sat, mode) << 8);
+}
+
+static inline uint8_t __nv_cvt_float_to_ue5m3(float x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return emu::small_float::ue5m3<8, 23>(emu::bits<uint32_t>(x), sat, mode);
+}
+static inline uint16_t __nv_cvt_float2_to_ue5m3x2(float2 x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return __nv_cvt_float_to_ue5m3(x.x, sat, mode) |
+         (__nv_cvt_float_to_ue5m3(x.y, sat, mode) << 8);
+}
+
+static inline uint8_t __nv_cvt_halfraw_to_ue5m3(__half_raw x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return emu::small_float::ue5m3<5, 10>(x.x, sat, mode);
+}
+static inline uint16_t __nv_cvt_half2raw_to_ue5m3x2(__half2_raw x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return __nv_cvt_halfraw_to_ue5m3(__half_raw{x.x}, sat, mode) |
+         (__nv_cvt_halfraw_to_ue5m3(__half_raw{x.y}, sat, mode) << 8);
+}
+
+static inline uint8_t __nv_cvt_bfloat16raw_to_ue5m3(__nv_bfloat16_raw x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return emu::small_float::ue5m3<8, 7>(x.x, sat, mode);
+}
+static inline uint16_t __nv_cvt_bfloat162raw_to_ue5m3x2(__nv_bfloat162_raw x, __nv_saturation_t sat, cudaRoundMode mode) {
+  return __nv_cvt_bfloat16raw_to_ue5m3(__nv_bfloat16_raw{x.x}, sat, mode) |
+         (__nv_cvt_bfloat16raw_to_ue5m3(__nv_bfloat16_raw{x.y}, sat, mode) << 8);
+}
+
+#endif

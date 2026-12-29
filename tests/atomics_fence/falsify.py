@@ -13,7 +13,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 EMU = HERE.parents[1] / "emu"
 FLAGS = "-std=c++17 -O1 -w -fno-strict-aliasing -U_FORTIFY_SOURCE -fno-extern-tls-init -ffp-contract=off -fno-lto".split()
-CHECKED = "-fsanitize=thread -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset -DCUDA_EMU_SHARED_RACES".split()
+CHECKED = "-fsanitize=thread --param=tsan-distinguish-volatile=1 -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset -DCUDA_EMU_SHARED_RACES".split()
 HEADER, CORE, RACES = "cuda_builtins.h", "cuda_emu.cpp", "shared_races.cpp"
 CASES = {"check": 86, "races": 69}
 XOR32, XOR64, ADD64 = "CUDA_EMU_ATOMIC_XOR_U32\n", "CUDA_EMU_ATOMIC_XOR_U64\n", "CUDA_EMU_ATOMIC_ADD_U64\n"
@@ -34,11 +34,10 @@ FAULTS = [
     ("no limit on the shared memory", "check", HEADER, "static inline void atomic_word", "offset + sizeof(T) > b.sm_size", "false", 3),
     ("only the first weight is read-only", "check", HEADER, "static inline void atomic_word", "address - weights < b.weight_bytes || ", "", 3),
     ("only a start in the weights is refused", "check", HEADER, "static inline void atomic_word", " || weights - address < sizeof(T)", "", 3),
-    ("a fence passes anywhere", "check", CORE, "void fence() {", 'if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");', "", 6),
-    ("a fence is a barrier", "check", CORE, "void fence() {", "if (races_fence) races_fence();", "block_sync(&launches);", 9),
+    ("a fence passes anywhere", "check", CORE, "void fence(bool other_blocks) {", 'if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");', "", 6),
+    ("a fence is a barrier", "check", CORE, "void fence(bool other_blocks) {", "if (races_fence) races_fence(other_blocks);", "block_sync(&launches);", 9),
     ("the race check takes an update for a load", "races", RACES, "#define UPDATE(bits, op)", "emu::ATOMIC_WRITE", "emu::ATOMIC_READ", 24),
     ("the race check sees half of a word of 64 bits", "races", RACES, "#define UPDATE(bits, op)", "bits / 8", "4", 9),
-    ("the race check goes on behind a fence", "races", RACES, "void races_fence() {", 'stop("the race check does not follow what a fence orders");', "", 9),
 ]
 
 

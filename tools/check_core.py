@@ -6,13 +6,15 @@ With --package: that the installed package has the core's headers and licenses, 
 import argparse, re, sys
 from pathlib import Path
 
-SYSTEM = set('algorithm array bitset condition_variable float.h functional link.h math.h memory mutex setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h system_error thread type_traits ucontext.h unordered_map utility vector'.split())
+SYSTEM = set('algorithm array bitset condition_variable float.h functional link.h map math.h memory mutex setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h system_error thread type_traits ucontext.h unordered_map unordered_set utility vector'.split())
 CORE = set("""
     emu/add_bf16x2.h emu/e2m1x2.h
+    emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
     emu/api.cpp emu/api.h emu/arith.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
     emu/include/cuda_fp16.h emu/include/cuda_runtime.h emu/integer.h emu/launch_ex.h emu/mma_exact.h emu/mma_gb10.h emu/mma_int.h emu/mma_s8.h
     emu/mxf4_emu.h emu/ptx_traps.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tensor_inputs.h emu/tensor_sum.h
-    emu/rounding.h
+    emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h
+    emu/e4m3x2.h emu/e5m2x2.h emu/ue8m0x2.h
 """.split())  # a new file of the core is added here
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 

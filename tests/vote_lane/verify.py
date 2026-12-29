@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 FLAGS = ["-std=c++17", "-O2", "-ffp-contract=off", "-fno-strict-aliasing", "-fno-extern-tls-init", "-U_FORTIFY_SOURCE", "-fno-lto", "-fno-ipa-icf", "-pthread"]
 # What cuda_emulator::races gives the files of a program.
-CHECKED = ["-fsanitize=thread", "-fno-builtin-memcpy", "-fno-builtin-memmove", "-fno-builtin-memset", "-DCUDA_EMU_SHARED_RACES"]
+CHECKED = ["-fsanitize=thread", "--param=tsan-distinguish-volatile=1", "-fno-builtin-memcpy", "-fno-builtin-memmove", "-fno-builtin-memset", "-DCUDA_EMU_SHARED_RACES"]
 CASES = 107
 GUARD = '  if (!B.cur || B.cur->state != RUN) stop("a warp instruction outside a running lane");\n'
 COPY = "  if (n) memcpy(f->lane.in, in, 4 * n);\n"
@@ -61,7 +61,7 @@ def copy(folder, fault):
 def texts(folder):
     for name, fault, wrong in [("as it is", None, 0)] + [(n, f, 1) for n, f in UNSAFE.items()]:
         r = subprocess.run([sys.executable, "-IB", HERE / "source.py", copy(folder, fault)], capture_output=True, text=True, timeout=60)
-        last = f"19 functions, {wrong} without the check at the start"
+        last = f"24 functions, {wrong} without the check at the start"
         if (r.returncode, r.stdout.splitlines()[-1:], r.stderr) != (wrong, [last], ""):
             raise SystemExit(f"{name}: {r}")
         print("ok, read only:", name + ":", last, flush=True)

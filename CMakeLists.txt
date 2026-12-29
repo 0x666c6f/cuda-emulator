@@ -27,7 +27,7 @@ target_link_libraries(cuda_emulator_races PUBLIC cuda_emulator_sim)
 target_compile_options(cuda_emulator_races
   PUBLIC -fno-lto # with it the compiler leaves its calls to the link, which makes none
   PRIVATE -fno-sanitize=thread
-  INTERFACE -fsanitize=thread -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
+  INTERFACE -fsanitize=thread --param=tsan-distinguish-volatile=1 -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
 target_compile_definitions(cuda_emulator_races INTERFACE CUDA_EMU_SHARED_RACES)
 
 include(GNUInstallDirs)
@@ -57,6 +57,14 @@ install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
 
 include(CTest)
 if(BUILD_TESTING)
+  foreach(part IN ITEMS finite pairs expand narrow)
+    add_executable(small_${part} tests/small_float/${part}.cpp)
+    target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME small_${part} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/small_float/check.py" ${part} "$<TARGET_FILE:small_${part}>")
+    set_tests_properties(small_${part} PROPERTIES TIMEOUT 90)
+  endforeach()
+
   add_executable(e2m1x2_values tests/e2m1x2/check.cpp)
   target_link_libraries(e2m1x2_values PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME e2m1x2_values COMMAND e2m1x2_values)
@@ -114,6 +122,15 @@ if(BUILD_TESTING)
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
+
+  foreach(type half bf16)
+    add_executable(${type}_functions tests/half/check.cpp)
+    target_link_libraries(${type}_functions PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME ${type}_functions COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/half/check.py" "$<TARGET_FILE:${type}_functions>" ${type})
+    set_tests_properties(${type}_functions PROPERTIES TIMEOUT 90)
+  endforeach()
+  target_compile_definitions(bf16_functions PRIVATE TEST_BF16)
 
   add_executable(rounding_functions tests/rounding/check.cpp)
   target_link_libraries(rounding_functions PRIVATE cuda_emulator::cuda_emulator)
@@ -281,6 +298,28 @@ if(BUILD_TESTING)
     target_compile_options(warp_votes_O${level} PRIVATE -O${level})
   endforeach()
 
+  # The reductions and matches of a warp, or of some of its lanes: against words worked out in Python, and what must stop.
+  foreach(test warp_reductions warp_match)
+    foreach(kind plain O0 O3)
+      add_executable(${test}_${kind} tests/${test}/check.cpp)
+      add_test(NAME ${test}_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/${test}/check.py" "$<TARGET_FILE:${test}_${kind}>")
+      set_tests_properties(${test}_${kind} PROPERTIES TIMEOUT 120)
+    endforeach()
+    target_link_libraries(${test}_plain PRIVATE cuda_emulator::cuda_emulator)
+    foreach(level 0 3)
+      target_link_libraries(${test}_O${level} PRIVATE cuda_emulator::races)
+      target_compile_options(${test}_O${level} PRIVATE -O${level})
+    endforeach()
+  endforeach()
+
+  # __activemask, the histogram that a kernel makes with it and a match, and ldmatrix with two matrices.
+  foreach(library cuda_emulator races)
+    add_executable(partial_warp_${library} tests/partial_warp/check.cpp)
+    target_link_libraries(partial_warp_${library} PRIVATE cuda_emulator::${library})
+    add_test(NAME partial_warp_${library} COMMAND partial_warp_${library})
+    set_tests_properties(partial_warp_${library} PROPERTIES TIMEOUT 120)
+  endforeach()
+
   # The votes where no lane runs. Without the check in the emulator such a call has no defined end, so its text is read first.
   add_test(NAME vote_lane_source COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vote_lane/source.py")
   set_tests_properties(vote_lane_source PROPERTIES TIMEOUT 60 FIXTURES_SETUP vote_lane)
@@ -342,6 +381,10 @@ if(BUILD_TESTING)
     target_link_libraries(atomics_fence_races_O${level} PRIVATE cuda_emulator::races)
     target_compile_options(atomics_fence_races_O${level} PRIVATE -O${level})
     add_test(NAME atomics_fence_races_O${level} COMMAND atomics_fence_races_O${level})
+    add_executable(race_fence_O${level} tests/race_fence/check.cpp)
+    target_link_libraries(race_fence_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(race_fence_O${level} PRIVATE -O${level})
+    add_test(NAME race_fence_O${level} COMMAND race_fence_O${level})
   endforeach()
   # The block votes and the plain barrier as an order of memory. Without the race check nothing stops.
   foreach(kind O0 O3 off)
@@ -451,6 +494,14 @@ if(BUILD_TESTING)
     "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/shared_races_package" "-DCXX=${CMAKE_CXX_COMPILER}" "-DNM=${CMAKE_NM}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_races/package.cmake")
 
+  # Warps of a block at different __syncthreads() of the source.
+  foreach(library cuda_emulator races)
+    add_executable(barrier_sites_${library} tests/barrier_sites/check.cpp)
+    target_link_libraries(barrier_sites_${library} PRIVATE cuda_emulator::${library})
+    add_test(NAME barrier_sites_${library} COMMAND barrier_sites_${library})
+    set_tests_properties(barrier_sites_${library} PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED launch_inside)
+  endforeach()
+
   add_executable(barrier_guard tests/barrier_guard/check.cpp)
   target_link_libraries(barrier_guard PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME barrier_guard_values COMMAND barrier_guard values)
@@ -531,6 +582,26 @@ if(BUILD_TESTING)
     add_abort_test(dsub_rn_${mode} "dsub_rn has no exact NaN encoding" dsub_rn)
   endforeach()
 
+  # Replay measured words on the CPU. The capture kernel is manual only.
+  add_executable(fp8_gb10 tests/fp8_gb10/check.cpp)
+  target_link_libraries(fp8_gb10 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp8_gb10_words COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8_gb10/check.py" "$<TARGET_FILE:fp8_gb10>")
+  set_tests_properties(fp8_gb10_words PROPERTIES TIMEOUT 60)
+
+  foreach(format e4m3x2 e5m2x2 ue8m0x2)
+    add_executable(${format}_values tests/${format}/check.cpp)
+    target_link_libraries(${format}_values PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME ${format}_values COMMAND ${format}_values)
+    set_tests_properties(${format}_values PROPERTIES TIMEOUT 60)
+  endforeach()
+  add_executable(e4m3x2_warp tests/e4m3x2/warp.cpp)
+  target_link_libraries(e4m3x2_warp PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME e4m3x2_warp COMMAND e4m3x2_warp "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3x2/gb10.txt")
+  add_test(NAME ue8m0x2_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ue8m0x2/replay.py" "$<TARGET_FILE:ue8m0x2_values>")
+  set_tests_properties(e4m3x2_warp ue8m0x2_gb10 PROPERTIES TIMEOUT 60)
+
   add_executable(sqrt_bf16_rn tests/sqrt_bf16_rn/check.cpp)
   target_link_libraries(sqrt_bf16_rn PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME sqrt_bf16_rn_values COMMAND python3 -IB
@@ -541,7 +612,8 @@ if(BUILD_TESTING)
   add_executable(tensor_inputs tests/tensor_inputs/check.cpp)
   target_link_libraries(tensor_inputs PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME tensor_input_values COMMAND tensor_inputs values)
-  foreach(mode fp16_nan_lo fp16_nan_hi bf16_nan_lo bf16_nan_hi)
+  add_test(NAME tensor_input_nan_keys COMMAND tensor_inputs nan_keys)
+  foreach(mode bf16_nan_lo bf16_nan_hi)
     add_abort_test(${mode} "NaN in finite E4M3 pair" tensor_inputs)
   endforeach()
   foreach(mode gather_null gather_unaligned)
@@ -626,6 +698,20 @@ if(BUILD_TESTING)
   add_executable(atomics_fence tests/atomics_fence/check.cpp)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
+
+  add_executable(kernel_names tests/kernel_names/check.cpp)
+  target_link_libraries(kernel_names PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_definitions(kernel_names PRIVATE CUDA_EMU_MAKE_FLOAT4 CUDA_EMU_NOINLINE)
+  add_test(NAME kernel_names COMMAND kernel_names)
+  add_test(NAME kernel_names_switches COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/kernel_names/verify.py" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(kernel_names_switches PROPERTIES TIMEOUT 90)
+
+  add_executable(float_bits tests/float_bits/check.cpp)
+  target_link_libraries(float_bits PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME float_bits COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/float_bits/check.py" "$<TARGET_FILE:float_bits>")
+  set_tests_properties(float_bits PROPERTIES TIMEOUT 30)
 
   add_executable(cast_and_trap tests/cast_and_trap/check.cpp)
   target_link_libraries(cast_and_trap PRIVATE cuda_emulator::cuda_emulator)

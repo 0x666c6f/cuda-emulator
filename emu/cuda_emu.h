@@ -40,6 +40,9 @@
 #ifdef CUDA_EMU_MAKE_UINT4
 static inline uint4 make_uint4(uint32_t x, uint32_t y, uint32_t z, uint32_t w) { return {x, y, z, w}; }
 #endif
+#ifdef CUDA_EMU_MAKE_FLOAT4
+static inline float4 make_float4(float x, float y, float z, float w) { return {x, y, z, w}; }
+#endif
 
 // Define CUDA_EMU_SHORT2 before the first include. In the packed word
 // x occupies bits 0..15 and y bits 16..31, both signed two's-complement.
@@ -180,10 +183,15 @@ uint64_t launch_count();
 /* Whether a grid of this thread is running, also where the scheduler has no current lane. Another launch then stops. Outside API 1. */
 bool launching();
 void yield(State s);
-/* Every __threadfence. It changes no value: one lane runs at a time, and a store is seen at once. Outside API 1. */
-void fence();
+/* Every __threadfence. It changes no value: one lane runs at a time, and a store is seen at once. The race check follows what it orders: with
+ * other blocks too, or in the block alone. Outside API 1. */
+void fence(bool other_blocks = true);
 /* The scheduler owns generation/participant state outside the public ABI layout. */
-void block_sync(const void* barrier);
+void block_sync(const void* barrier);    // of a block vote: every thread at the same place in the source
+void block_barrier(const void* barrier); // of __syncthreads(): the same, but for one_block_barrier()
+/* Opt-in, outside API 1, for the later launches of this host thread: warps that wait at different __syncthreads() of the source meet, as a device has one barrier for a block.
+ * The lanes of a warp must still be at the same one, and a block vote meets only itself. */
+void one_block_barrier(bool on);
 void warp_barrier(const void* site, uint32_t mask);
 
 /* p … p + n lies in the launch's shared memory, at a multiple of `align`. */
@@ -276,6 +284,17 @@ void ballot_warp(Lane* const l[32]);
 template <bool ALL> /* any or all */
 void vote_warp(Lane* const l[32]);
 void ldmatrix_warp(Lane* const l[32]);
+void ldmatrix_x2_warp(Lane* const l[32]);
+/* __activemask(): the lanes of a warp that wait at this place in the source when no lane of the warp can do anything else. */
+void active_warp(Lane* const l[32]);
+uint32_t active_mask(const void* site);
+/* redux.sync over the lanes of a mask, which are what l has: null for any other. The scheduler has them meet when all of them are here with that mask. */
+enum class Reduce { add_u32, add_s32, min_u32, min_s32, max_u32, max_s32, and_b32, or_b32, xor_b32 };
+template <Reduce OP>
+void reduce_warp(Lane* const l[32]);
+/* match.any.sync and match.all.sync in the same way: the lanes of the mask that have the bits of this one, or the mask if all have the same bits, and 0 if not. */
+template <bool ALL, uint32_t WORDS>
+void match_warp(Lane* const l[32]);
 /* The old, unlabelled marker is retained so stale direct callers fail closed.
  * The current builtin uses the distinct marker and records its site/mask/generation. */
 inline void sync_warp(Lane* const[32]) { stop("unlabelled __syncwarp; rebuild with the current emulator headers"); }
@@ -336,6 +355,15 @@ inline void ldmatrix_x4(uint32_t r[4], const void* p) {
   uint32_t in[2];
   memcpy(in, &a, 8);
   memcpy(r, warp_op(ldmatrix_warp, in, 2).out, 16);
+}
+/* The same with .x2: two matrices, whose rows lanes 0 to 15 give. The address of another lane is not looked at. */
+inline void ldmatrix_x2(uint32_t r[2], const void* p) {
+  running_lane();
+  if (B.cur->tid.x % 32u < 16u) check_shared(p, 16, 16, "ldmatrix: a row is outside shared memory or not aligned");
+  const uint64_t a = (uint64_t)(uintptr_t)p;
+  uint32_t in[2];
+  memcpy(in, &a, 8);
+  memcpy(r, warp_op(ldmatrix_x2_warp, in, 2).out, 8);
 }
 
 /* mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32, by the fragment maps of WEIGHT_FORMAT.md §6.2. The sum is that of
