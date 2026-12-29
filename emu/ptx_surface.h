@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+// What tools/inline_ptx.py calls for suld.b and sust.b of PTX, over the surface objects of surface.h. Not for use by hand. docs/INLINE_PTX.md has the rules.
+#ifndef CUDA_EMU_PTX_SURFACE_H
+#define CUDA_EMU_PTX_SURFACE_H
+
+#include "cuda_emu.h"
+#include "surface.h"
+
+namespace emu::ptx::surface {
+enum Kind { k1D = cudaSurfaceType1D, k2D = cudaSurfaceType2D, k3D = cudaSurfaceType3D, k1DLayered = cudaSurfaceType1DLayered, k2DLayered = cudaSurfaceType2DLayered };  // macros, which are gone when the translator comes
+/* x counts bytes. A layer is in z, as surface::transfer has it. */
+template <class Part, size_t N>
+inline void load(uint64_t object, int kind, uint32_t x, uint32_t y, uint32_t z, cudaSurfaceBoundaryMode mode, Part (&part)[N]) {
+  ::emu::surface::transfer(object, kind, int(x), int(y), int(z), mode, part, sizeof part, false);
+}
+template <class Part, size_t N>
+inline void store(uint64_t object, int kind, uint32_t x, uint32_t y, uint32_t z, cudaSurfaceBoundaryMode mode, const Part (&part)[N]) {
+  Part copy[N];
+  memcpy(copy, part, sizeof part);
+  ::emu::surface::transfer(object, kind, int(x), int(y), int(z), mode, copy, sizeof copy, true);
+}
+}  // namespace emu::ptx::surface
+
+#endif

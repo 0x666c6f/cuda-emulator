@@ -98,7 +98,7 @@ def direct(work, options):
     raw = work / "bindings.ii"
     args = command(src, work, options, output=raw)
     at = args.index(src)
-    args[at:at] = ["-x", "c++", "-E", "-P", "-DCUDA_EMULATOR_TRANSLATE_PTX"]
+    args[at:at] = ["-x", "c++", "-E", "-P", "-DCUDA_EMULATOR_TRANSLATE_PTX", "-DCUDA_EMU_CORE_TYPES_ONLY"]
     subprocess.run(args, cwd=work, check=True, timeout=180)
     translated, mix = lower(work, raw)
     check(sum(mix.values()) == 6, "copy inventory changed")

@@ -184,7 +184,7 @@ static inline unsigned __isShared(const void* p) { return emu::in_block(p); }
 static inline unsigned __isLocal(const void* p) { return emu::in_local(p); }
 static inline unsigned __isConstant(const void*) { return 0; }
 static inline unsigned __isGlobal(const void* p) { return !emu::in_local(p) && !emu::in_block(p); }
-static inline size_t __cvta_generic_to_global(const void* p) { return (size_t)p; }
+static inline size_t __cvta_generic_to_global(const void* p) { return emu::to_global(p); }
 static inline size_t __cvta_generic_to_local(const void* p) { return emu::to_local(p); }
 static inline void* __cvta_global_to_generic(size_t rawbits) { return emu::from_global(rawbits); }
 static inline void* __cvta_shared_to_generic(size_t rawbits) { return emu::from_shared(rawbits); }
