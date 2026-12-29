@@ -144,6 +144,8 @@ observations for the specified forms, not an assertion about other tensor shapes
 
 See [masked warp instructions](PTX_WARP.md) for shuffles, votes, comparisons, reductions and lane registers.
 
+See [floating atomic additions](PTX_ATOMIC_ADD.md) for per-component updates and exhaustive short-format tests.
+
 See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address forms.
 
 ## Reproducing the evidence

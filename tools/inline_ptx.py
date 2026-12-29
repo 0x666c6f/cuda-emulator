@@ -241,6 +241,29 @@ MMA = {
 MATRIX = {'ldmatrix.sync.aligned.m8n8.x2.shared.b16': 2, 'ldmatrix.sync.aligned.m8n8.x4.shared.b16': 4}
 # Only ordinary implicit/explicit relaxed access. CUDA 13.5 emits the
 # space-first order for its block and system variants.
+def floating_forms():
+    for field in ('f16', 'bf16', 'f16x2', 'bf16x2', 'f32'):
+        kind = 'h' if field in ('f16', 'bf16') else 'r'
+        for space, mode in (('', 'generic'), ('.global', 'global'), ('.shared', 'shared')):
+            for n in ((1, 2, 4, 8) if kind == 'h' else (1, 2, 4)):
+                if n > 1 and mode == 'shared':
+                    continue
+                vec = '' if n == 1 else f'.v{n}'
+                for ftz in (('', '.noftz') if field == 'f32' else ('.noftz',)):
+                    for op in ('atom', 'red'):
+                        tail = f'.add{ftz}{vec}.{field}'
+                        yield op + space + tail, (mode, 1, n, field, kind, bool(ftz))
+                        if n > 1 and not space:
+                            continue
+                        for scope, level in (('.cta', 0), ('.gpu', 1), ('.sys', 2)):
+                            yield f'{op}.relaxed{scope}{space}{tail}', (mode, level, n, field, kind, bool(ftz))
+                            if field == 'f32' and not ftz and n > 1 and mode == 'global' and scope != '.gpu':
+                                yield op + space + scope + tail, (mode, level, n, field, kind, False)
+
+
+FLOAT_ADDS = dict(floating_forms())
+
+
 def atomic_forms():
     for op in ('cas', 'exch'):
         for space, mode in (('', 'generic'), ('.global', 'global'),
@@ -548,6 +571,25 @@ class Program:
         fn = f'::emu::ptx::update128<::emu::ptx::AtomicSpace::{space}, {level}, {str(compare).lower()}>'
         self.write(args[0], 'q', f'{fn}("{self.op}", {ptr}, {values})')
 
+    def add_components(self, args):
+        space, level, n, field, kind, noftz = FLOAT_ADDS[self.op]
+        reduction = self.op.startswith('red.')
+        require(len(args) == (2 if reduction else 3), 'wrong operand count')
+        ptr = self.address(args[-2], 'r' if space == 'shared' else 'l')
+        src = [args[-1]] if n == 1 else self.vector(args[-1], n)
+        reg = self.regs.get(src[0])
+        if field == 'f32' and reg and reg.kind == 'f':
+            kind = 'f'
+        values = ', '.join(self.read(x, kind) for x in src)
+        data = field.split('x')[0]
+        fn = (f'::emu::ptx::add_components<::emu::ptx::AtomicSpace::{space}, {level}, '
+              f'::emu::ptx::AddKind::{data}, {str(noftz).lower()}, {n}, {TYPES[kind]}>')
+        call = fn + '("' + self.op + '", ' + ptr + ', {{' + values + '}})'
+        if reduction:
+            self.code.append(f'(void){call};')
+        else:
+            self.result(args[0], kind, n, call)
+
     def move128(self, args):
         require(len(args) == 2, 'expected a pair of operands')
         dst, src = args
@@ -594,6 +636,8 @@ class Program:
             if op in ARITHMETIC:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
             self.write(args[0], kinds[0], f'{fn}({src})')
+        elif op in FLOAT_ADDS:
+            self.add_components(args)
         elif op in ATOM128:
             self.atomic(args)
         elif op == 'mov.b128':
