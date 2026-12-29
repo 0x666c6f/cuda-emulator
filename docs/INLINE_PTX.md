@@ -7,6 +7,7 @@ the production census, which groups several cache modifiers together and stops a
 letters. No CUDA intrinsic name, API number or launch ABI changes.
 
 See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and ternary forms.
+[CTA barrier states](PTX_MBARRIER.md) lists the supported private arrival tokens, waits and copy completion forms.
 
 ## Using the pass
 

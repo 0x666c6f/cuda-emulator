@@ -159,7 +159,7 @@ VOTE['vote.sync.ballot.b32'] = 'ballot'
 MATCH = {f'match.{mode}.sync.b{width}': (mode, kind) for mode in ('all', 'any')
          for width, kind in [(32, 'r'), (64, 'l')]}
 WARP = set(REDUX) | set(SHUFFLE) | set(VOTE) | set(MATCH) | {
-    'mov.u32', 'setp.ne.u32', 'selp.u32', 'activemask.b32', 'bar.warp.sync'}
+    'mov.u32', 'setp.ne.u32', 'selp.u32', 'selp.b32', 'activemask.b32', 'bar.warp.sync'}
 
 
 TYPES = dict(p='bool', b='::uint8_t', h='::uint16_t', r='::uint32_t', l='::uint64_t', f='float', d='double')
@@ -470,6 +470,20 @@ def shared_conversion(expr):
     return None
 
 
+# The v0 layout and CTA scope. A token never escapes to a C++ operand.
+MB_SPACE = ('', '.shared', '.shared::cta')
+MB_INIT = {f'mbarrier.init{space}.b64' for space in MB_SPACE}
+MB_INVAL = {f'mbarrier.inval{space}.b64' for space in MB_SPACE}
+MB_COPY = {f'cp.async.mbarrier.arrive{space}.b64' for space in MB_SPACE}
+MB_ARRIVE = {f'mbarrier.{name}{partial}{order}{space}.b64': (name.endswith('_drop'), bool(partial))
+             for name in ('arrive', 'arrive_drop') for partial in ('', '.noComplete')
+             for order in ('', '.release.cta') for space in MB_SPACE}
+MB_WAIT = {f'mbarrier.{name}{parity}{order}{space}.b64': (name == 'try_wait', bool(parity))
+           for name in ('test_wait', 'try_wait') for parity in ('', '.parity')
+           for order in ('', '.acquire.cta') for space in MB_SPACE}
+MB_OPS = set(MB_ARRIVE) | set(MB_WAIT) | MB_INIT | MB_INVAL | MB_COPY | {'mbarrier.pending_count.b64'}
+
+
 class Program:
     def __init__(self, asm):
         self.asm = asm
@@ -477,6 +491,7 @@ class Program:
         self.code = []
         self.outputs = []
         self.shared_inputs = set()
+        self.tokens = {}
         self.opcodes = []
         self.op = asm.template
         # A local declaration must not shadow a name in a C++ expression.
@@ -493,7 +508,7 @@ class Program:
                 self.code.append(f'auto& {name}_out = ({expr});')
                 expr = name + '_out'
                 self.outputs.append(name)
-            if constraint == 'r' and 'cp.async.' in asm.template:
+            if constraint == 'r' and ('cp.async.' in asm.template or 'mbarrier.' in asm.template):
                 original = shared_conversion(expr)
                 if original:
                     # Keep pointer provenance through the input binding. The
@@ -541,7 +556,7 @@ class Program:
             require(len(args) == 3, 'expected predicate and two words')
             self.write(args[0], 'p', f'{self.word(args[1])} != {self.word(args[2])}')
             return
-        if op == 'selp.u32':
+        if op in ('selp.u32', 'selp.b32'):
             require(len(args) == 4, 'expected destination, two words and predicate')
             self.write(args[0], 'r', f'{self.read(args[3], "p")} ? {self.word(args[1])} : {self.word(args[2])}')
             return
@@ -587,6 +602,69 @@ class Program:
             self.write(dest[0], 'r', value)
             if len(dest) == 2:
                 self.write(dest[1], 'p', predicate)
+
+    def mbarrier(self, args):
+        op = self.op
+        prefix = '::emu::ptx::'
+        error = f'"{op}: invalid shared object, count or phase"'
+
+        def pointer(token):
+            addr = self.address(token, 'r' if '.shared' in op else 'l')
+            if addr in self.shared_inputs:
+                addr = f'{prefix}SharedInput{{{addr}, {addr}_full}}'
+            return f'{prefix}mbar_word({addr}, {error})'
+
+        # Expire private state conservatively before any mutation. This
+        # avoids alias or phase inference across multiple objects.
+        if op in MB_INIT | MB_INVAL | MB_COPY or op in MB_ARRIVE:
+            self.tokens.clear()
+        if op in MB_INIT:
+            require(len(args) == 2, 'expected object and count')
+            self.code.append(f'::emu::mbarrier_init({pointer(args[0])}, {self.word(args[1])});')
+        elif op in MB_INVAL:
+            require(len(args) == 1, 'expected object')
+            self.code.append(f'::emu::mbarrier_inval({pointer(args[0])});')
+        elif op in MB_COPY:
+            require(len(args) == 1, 'expected object')
+            self.code.append(f'::emu::copies_arrive_on({pointer(args[0])});')
+        elif op in MB_ARRIVE:
+            drop, partial = MB_ARRIVE[op]
+            require(len(args) == 3 or (len(args) == 2 and not partial), 'expected state, object and optional count')
+            dest = args[0]
+            count = self.word(args[2]) if len(args) == 3 else '1u'
+            obj = self.prefix + 'object' + str(len(self.opcodes))
+            self.code.append(f'auto* const {obj} = {pointer(args[1])};')
+            rhs = f'{prefix}mbar_arrive({obj}, {count}, {str(drop).lower()}, {str(partial).lower()}, {error})'
+            if dest == '_':
+                self.code.append(rhs + ';')
+            else:
+                r = self.regs.get(dest)
+                require(r and r.kind == 'l' and r.name not in self.outputs and r.writable and not r.written,
+                        'opaque state requires a fresh local .b64 or the sink')
+                self.write(dest, 'l', rhs)
+                self.code.append(f'(void){r.name};')
+                # No use as a raw integer, address, output or byte vector.
+                # Only the state consumers below may see this register.
+                r.readable = r.writable = False
+                self.tokens[dest] = (r.name, obj, partial)
+        elif op == 'mbarrier.pending_count.b64':
+            require(len(args) == 2 and args[1] in self.tokens, 'expected a local arrival state')
+            state, _, partial = self.tokens[args[1]]
+            require(partial, 'pending_count requires noComplete')
+            self.write(args[0], 'r', f'::emu::mbarrier_pending({state})')
+        else:
+            sleep, parity = MB_WAIT[op]
+            require(len(args) == 3 or (sleep and len(args) == 4), 'expected predicate, object, state and optional hint')
+            obj = pointer(args[1])
+            hint = self.word(args[3]) if len(args) == 4 else '0u'
+            tail = f'{str(sleep).lower()}, {hint}, {error})'
+            if parity:
+                rhs = f'{prefix}mbar_parity({obj}, {self.word(args[2])}, {tail}'
+            else:
+                require(args[2] in self.tokens, 'expected an opaque state of this asm')
+                state, owner, _ = self.tokens[args[2]]
+                rhs = f'{prefix}mbar_check({obj}, {owner}, {state}, {tail}'
+            self.write(args[0], 'p', rhs)
 
     def barrier(self, args):
         mode = BARRIER[self.op]
@@ -877,6 +955,8 @@ class Program:
                 if dst in self.shared_inputs:
                     dst = f'::emu::ptx::SharedInput{{{dst}, {dst}_full}}'
                 self.code.append(f'::emu::ptx::copy<{args[2]}>({dst}, {src}{count});')
+        elif op in MB_OPS:
+            self.mbarrier(args)
         elif op in WARP:
             self.warp(args)
         elif op in BARRIER:
@@ -917,7 +997,9 @@ class Program:
             if self.op == '.reg':
                 pair = args.split()
                 require(scoped and not self.opcodes and len(pair) == 2 and pair[0] in LOCAL and
-                        re.fullmatch(r'[a-zA-Z_]\w*', pair[1]) and pair[1] not in self.regs,
+                        (re.fullmatch(r'[a-zA-Z_]\w*', pair[1]) or
+                         (pair[0] == '.pred' and re.fullmatch(r'%%[a-zA-Z_]\w*', pair[1]))) and
+                        pair[1] not in self.regs and pair[1] not in SPECIAL,
                         'invalid or duplicate local register')
                 name, kind = self.prefix + str(len(self.regs)), LOCAL[pair[0]]
                 self.regs[pair[1]] = Register(kind, name, False, True)

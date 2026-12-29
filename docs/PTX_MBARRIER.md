@@ -1,0 +1,122 @@
+# CTA barriers in inline PTX
+
+A GB10 arrival token is **opaque**. The emulator exposes the documented
+count and wait results. It rejects code that would let an ordinary register
+or C++ variable observe an implementation-dependent representation.
+The existing scheduler owns the live eight-byte object and the arrival,
+wait and asynchronous-copy bookkeeping.
+
+## Supported forms and evidence
+
+[The fixture](../tests/ptx_mbarrier/arrivals.cu) and
+[its variants](../tests/ptx_mbarrier/variants.py) use identical sources
+for CUDA and emulation. In this table, S means no suffix for a generic
+64-bit pointer into the current CTA's shared memory, `.shared` or
+`.shared::cta` for a 32-bit shared address. R means the implicit order
+or `.release.cta`. A means the implicit order or `.acquire.cta`.
+The only layout is the implicit v0 layout.
+
+| PTX spelling | Scheduler operation | GB10 observations |
+| --- | --- | --- |
+| `mbarrier.init` S `.b64` and `mbarrier.inval` S `.b64` | Set up and retire the word | Each positive initial count through 1,048,575. Each word belongs to one CTA. |
+| `mbarrier.arrive` R S `.b64` and `mbarrier.arrive_drop` R S `.b64` | Unit arrivals without switching fibers, retaining the pre-arrival state | Completion predicate, single and counted arrivals, expected counts across three phases |
+| `mbarrier.arrive.noComplete` R S `.b64` and `mbarrier.arrive_drop.noComplete` R S `.b64` | Check a counted arrival cannot finish the current phase | Both choices on all counts greater than one across the two input orders, then counted drops |
+| `mbarrier.pending_count.b64` | Read the prior count of a private noComplete state | The initial count and the count after dropping part of the next generation |
+| `mbarrier.test_wait` A S `.b64` and `mbarrier.try_wait` A S `.b64` | Check the phase with the private state and its owning pointer | Current and previous phase, with and without a try-wait hint |
+| `mbarrier.test_wait.parity` A S `.b64` and `mbarrier.try_wait.parity` A S `.b64` | Check a parity bit, allowing other lanes to progress | Both parity values and wraparound, completion of tracked copies |
+| `cp.async.mbarrier.arrive` S `.b64` | Tie prior copies to an extra arrival | Four warps, three generations, each lane reads data from another warp |
+| `selp.b32` | Select a word with an initialized local predicate | Distinct non-Boolean sentinels and the escaped `%%p` spelling used in CUDA headers |
+
+The 58 barrier spellings cover three address choices and two ordering
+choices where defined. A counted arrival acts as one instruction. Its
+unit updates do not yield and only the last may end the phase. The code
+inspects the scheduler's v0 count encoding after the first validated drop
+to reject a zero expected count. Initialization and invalidation still
+require an aligned address and the normal object lifetime rules.
+
+Each of the six builds ran both input orders. Each order has 1,048,576
+rows, including a duplicate count of one. Of those rows, 65,536 also
+exercise three phases, with a starting count from 3 to 65, a nonzero
+counted drop and then one unit drop. The copy test checks 98,304 words
+per order. The modes share input data and yielded identical digests.
+The complete comparison covers 764,411,904 bytes including the input
+echoes. It is not that many independent trials.
+
+[CTest](../tests/ptx_mbarrier/check.py) pins each generated source
+and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 19
+translation failures in both modes and 16 execution failures in child
+processes. Reversing the predicate arms changes 65,536 rows. Reading
+the wrong completed lane changes 98,304 copied words. Each control
+leaves the other outputs and inputs unchanged.
+
+## Why opaque states stay local
+
+In a [separate device probe](../tests/ptx_mbarrier/uncertainty.cu),
+change one input from 1 to `0x68479ba7`. It is used only as a Boolean.
+The same arrival instructions run with the same counts and conditions.
+In the captured binary, 524,287 of 1,048,576 second arrival results
+differed in their low 32 bits. Those bits matched the earlier input
+register. The upper halves, first arrival states, pending counts and
+wait predicates stayed identical. Repeating the original input gave
+the original bytes. This is a counterexample to zero-filling unspecified
+bits, not a portable mapping of the token format. The experiment does
+not read a live barrier word as an ordinary integer.
+
+The translator allows a sink `_` or a fresh `.reg .b64` inside one
+asm template. Ordinary reads, output bindings and overwrites of this
+token are rejected. Only the matching object may consume it in a wait.
+Any further barrier mutation in the template conservatively retires
+the token, even if a different object was intended. A pending-count
+query requires `.noComplete`. Parity waits accept only 0 and 1.
+A time hint is advisory. No elapsed time, unsuccessful poll count or
+specific progress order is promised. No support here for explicit
+layouts, relaxed or cluster operations, transaction counting, `.noinc`,
+token passing across asm statements or arbitrary predication.
+
+These limits follow the
+[PTX mbarrier object and instruction rules](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-mbarrier).
+See also the [pending-count input contract](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-mbarrier-pending-count).
+
+## Replay
+
+From the repository root, with the simulator already built, run
+
+```sh
+ctest --test-dir build -R '^inline_ptx_mbarrier$' --output-on-failure
+```
+
+To regenerate the reference builds with CUDA 13.5, use a fresh directory.
+
+```sh
+set -eu
+t=tests/ptx_mbarrier
+d=build/barrier-capture
+python3 -IB "$t/variants.py" "$d"
+for mode in shared cta generic ordered_shared ordered_cta ordered_generic
+do
+  nvcc -std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a \
+    "$d/$mode.cu" -o "$d/$mode"
+done
+nvcc -std=c++17 -O3 -lineinfo -gencode arch=compute_121a,code=sm_121a \
+  "$t/uncertainty.cu" -o "$d/uncertainty"
+```
+
+Run the following only in an authorized GB10 correctness job.
+The optional opaque-bit observation can change with compiler allocation.
+
+```sh
+set -eu
+t=tests/ptx_mbarrier
+d=build/barrier-capture
+for mode in shared cta generic ordered_shared ordered_cta ordered_generic
+do
+  mkdir "$d/$mode-first" "$d/$mode-second"
+  (cd "$d/$mode-first" && "../$mode" && sha256sum arrivals.* tiles.*)
+  (cd "$d/$mode-second" && "../$mode" --permute && sha256sum arrivals.* tiles.*)
+done
+mkdir "$d/before" "$d/change" "$d/repeat"
+(cd "$d/before" && ../uncertainty --permute)
+(cd "$d/change" && ../uncertainty --permute --different)
+(cd "$d/repeat" && ../uncertainty --permute)
+python3 -IB "$t/diagnose.py" "$d/before" "$d/change" "$d/repeat"
+```
