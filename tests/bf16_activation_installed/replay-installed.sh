@@ -13,20 +13,28 @@ env -u CPATH -u CPLUS_INCLUDE_PATH -u C_INCLUDE_PATH -u CMAKE_PREFIX_PATH -u cud
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DBUILD_TESTING=ON \
     -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF
 cmake --build "$consumer" --parallel 2
-python3 -IB - "$prefix" "$consumer" <<'PY'
+python3 -IB - "$prefix" "$consumer" "$kit" <<'PY'
 from pathlib import Path
+import shlex
 import sys
 
-prefix, build = map(Path, sys.argv[1:])
-installed = prefix / 'include/cuda-emulator'
-target = build / 'CMakeFiles/activation_replay.dir'
-dependencies = (target / 'launch.cpp.o.d').read_text()
-for name in ('approx_ftz.h', 'approx_unit.h', 'api.h'):
-    assert str(installed / name) in dependencies, name
-for path in dependencies.replace('\\\n', '').split():
-    if '/cuda-emulator/' in path:
-        assert Path(path).is_relative_to(installed), path
-assert str(prefix / 'lib/libcuda_emulator_sim.a') in (target / 'link.txt').read_text()
+prefix, build, kit = map(Path, sys.argv[1:])
+installed = (prefix / "include/cuda-emulator").resolve()
+checkout_headers = (kit.parents[1] / "emu").resolve()
+target = build / "CMakeFiles/activation_replay.dir"
+rule = (target / "launch.cpp.o.d").read_text().replace('\\\n', "")
+_, separator, prerequisites = rule.partition(":")
+assert separator, "missing dependency rule"
+dependencies = {(build / path).resolve() for path in shlex.split(prerequisites)}
+for name in ("approx_ftz.h", "approx_unit.h", "api.h"):
+    assert (installed / name).resolve() in dependencies, name
+for path in dependencies:
+    assert not path.is_relative_to(checkout_headers), path
+    package_header = ("include", "cuda-emulator") in zip(path.parts, path.parts[1:])
+    if package_header:
+        assert path.is_relative_to(installed), path
+link_args = shlex.split((target / "link.txt").read_text())
+assert str(prefix / "lib/libcuda_emulator_sim.a") in link_args
 print("Verified headers and simulator library from the requested install")
 PY
 ctest --test-dir "$consumer" --output-on-failure --no-tests=error -V
