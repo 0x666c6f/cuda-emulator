@@ -1306,6 +1306,12 @@ if(BUILD_TESTING)
   add_test(NAME blocks_together_races COMMAND blocks_together_races)
   set_tests_properties(blocks_together blocks_together_races PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED launch_inside)
 
+  # The number of a place in shared memory as a GB10 has it, with emu::device_shared_addresses.
+  get_target_property(shared_base_sources cuda_emulator_sim SOURCES)
+  add_test(NAME shared_base COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_base/check.py" replay
+    "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim> ${shared_base_sources} WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+  set_tests_properties(shared_base PROPERTIES TIMEOUT 240)
+
   # Clusters of blocks: the words of a GB10, all orders of small launches with the refusals, and the race check.
   add_executable(cluster_replay tests/cluster/replay.cpp)
   add_executable(cluster_check tests/cluster/check.cpp)
