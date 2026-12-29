@@ -1,0 +1,5 @@
+# GB10 gpuq job 755 (sm_121a, CUDA 13.5) frozen digests for cuda::pcg64 large 64-bit discard & split-jump additivity
+large_discard 96 bd6e923106b7e3ec83d26c21fc2522546758d5d3a7cb7f28eb1ff13e2e2f3dc6
+split_jump 16 a41255ffb94d82439dd377cb1c077b7faea1be6d4969632ef58cc63bdea7e703
+TOTAL 112 3a91af729b54d5853b281c77d23a3afe94dc34b8bbf3702b94e781034d78ad18
+WRONG_STATE 112 753b7c51299e2e762ca855bde8078b98d24c14e549e8376af5ed46e9e673079d
