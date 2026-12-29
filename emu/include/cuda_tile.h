@@ -7,6 +7,9 @@
 #ifndef __cpp_concepts
 #error "cuda_tile.h needs C++20: compile with -std=c++20"
 #endif
+#if !defined(CUDA_EMU_ENABLE_HALF_CLASSES) && !defined(CUDA_EMU_NVCC)  // __half would be a plain struct, and __half(1.5f) in C++20 the number with the word 1
+#error "cuda_tile.h needs CUDA's FP16 classes: define CUDA_EMU_ENABLE_HALF_CLASSES for the whole build"
+#endif
 
 #include <array>
 #include <concepts>

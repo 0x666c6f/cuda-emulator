@@ -1,6 +1,6 @@
 # CUDA Tile C++
 
-`#include <cuda_tile.h>` takes a kernel of CUDA Tile C++ as it is: blocks work on whole tiles, not on threads. It needs `-std=c++20`, and it is outside API 1.
+`#include <cuda_tile.h>` takes a kernel of CUDA Tile C++ as it is: blocks work on whole tiles, not on threads. It needs `-std=c++20` and `-DCUDA_EMU_ENABLE_HALF_CLASSES`, both for the whole build, and it is outside API 1.
 
 ```cpp
 #include <cuda_builtins.h>
