@@ -172,6 +172,8 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
  * wrapping the names of launches compares its length with this one, and sees a name that was not wrapped. */
 uint64_t launch_count();
 void yield(State s);
+/* Every __threadfence. It changes no value: blocks run one after the other, and a store is seen at once. Outside API 1. */
+void fence();
 /* The scheduler owns generation/participant state outside the public ABI layout. */
 void block_sync(const void* barrier);
 void warp_barrier(const void* site, uint32_t mask);

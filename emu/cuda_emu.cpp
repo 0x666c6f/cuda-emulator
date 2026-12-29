@@ -56,6 +56,7 @@ static void resume(Fiber* f) {
 /* In shared_races.cpp, and null in a program that does not link cuda_emulator::races. */
 __attribute__((weak)) void races_launch();
 __attribute__((weak)) void races_block();
+__attribute__((weak)) void races_fence();
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
@@ -493,6 +494,11 @@ struct WarpOrder {
 }  // namespace
 
 uint64_t launch_count() { return launches; }
+
+void fence() {
+  if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");
+  if (races_fence) races_fence();
+}
 
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   const uint32_t threads = dims.x * dims.y * dims.z, warps = threads / 32u;
