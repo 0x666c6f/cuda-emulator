@@ -1999,6 +1999,10 @@ if(BUILD_TESTING)
     # The router checker builds its own temporary launcher with g++.
     add_test(NAME batch_router COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/batch_router/check.py")
 
+    # It builds its own programs with g++, as Debug and Release.
+    add_test(NAME hypot_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_edges/check.py")
+    set_tests_properties(hypot_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
     add_test(NAME e4m3_pack COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3_pack/check.py")
 
     # It builds its own programs with g++, as Debug and Release.
