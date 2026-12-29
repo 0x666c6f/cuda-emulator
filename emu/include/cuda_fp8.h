@@ -3,9 +3,7 @@
 #define CUDA_EMU_CUDA_FP8_H
 
 #include "../small_float.h"
-#ifdef CUDA_EMU_NVCC  // as CUDA's header does
 #include "cuda_bf16.h"
-#endif
 
 using __nv_fp8_storage_t = uint8_t;
 using __nv_fp8x2_storage_t = uint16_t;
@@ -206,5 +204,75 @@ static inline uint16_t __nv_cvt_bfloat162raw_to_ue5m3x2(__nv_bfloat162_raw x, __
   return __nv_cvt_bfloat16raw_to_ue5m3(__nv_bfloat16_raw{x.x}, sat, mode) |
          (__nv_cvt_bfloat16raw_to_ue5m3(__nv_bfloat16_raw{x.y}, sat, mode) << 8);
 }
+
+// One E4M3 value occupies all eight bits (0x7F and 0xFF are NaN; no Inf).
+// A default-initialized object leaves its storage untouched, while value
+// initialization zeroes the byte.
+struct __nv_fp8_e4m3 {
+  __nv_fp8_storage_t __x;
+  __nv_fp8_e4m3() = default;
+
+#ifndef __CUDA_NO_FP8_CONVERSIONS__
+  explicit __nv_fp8_e4m3(__half x)
+      : __x(__nv_cvt_halfraw_to_fp8({__half_as_ushort(x)}, __NV_SATFINITE, __NV_E4M3)) {}
+  explicit __nv_fp8_e4m3(__nv_bfloat16 x)
+      : __x(__nv_cvt_bfloat16raw_to_fp8({__bfloat16_as_ushort(x)}, __NV_SATFINITE, __NV_E4M3)) {}
+  explicit __nv_fp8_e4m3(float x) : __x(__nv_cvt_float_to_fp8(x, __NV_SATFINITE, __NV_E4M3)) {}
+  explicit __nv_fp8_e4m3(double x) : __x(__nv_cvt_double_to_fp8(x, __NV_SATFINITE, __NV_E4M3)) {}
+
+  explicit __nv_fp8_e4m3(short x) : __nv_fp8_e4m3(float(x)) {}
+  explicit __nv_fp8_e4m3(int x) : __nv_fp8_e4m3(float(x)) {}
+  explicit __nv_fp8_e4m3(long x) : __nv_fp8_e4m3(float(x)) {}
+  explicit __nv_fp8_e4m3(long long x) : __nv_fp8_e4m3(float(x)) {}
+  explicit __nv_fp8_e4m3(unsigned short x) : __nv_fp8_e4m3(float(x)) {}
+  explicit __nv_fp8_e4m3(unsigned x) : __nv_fp8_e4m3(float(x)) {}
+  explicit __nv_fp8_e4m3(unsigned long x) : __nv_fp8_e4m3(float(x)) {}
+  explicit __nv_fp8_e4m3(unsigned long long x) : __nv_fp8_e4m3(float(x)) {}
+
+#ifndef __CUDA_NO_FP8_CONVERSION_OPERATORS__
+  explicit operator __half() const { return __ushort_as_half(__nv_cvt_fp8_to_halfraw(__x, __NV_E4M3).x); }
+  explicit operator __nv_bfloat16() const {
+    return __ushort_as_bfloat16(__nv_cvt_fp8_to_bf16raw(__x, __NV_E4M3).x);
+  }
+  explicit operator float() const { return __half2float(static_cast<__half>(*this)); }
+  explicit operator double() const { return static_cast<float>(*this); }
+  explicit operator bool() const { return (__x & 0x7Fu) != 0u; }
+
+  explicit operator unsigned char() const {
+    if ((__x & 0x7Fu) == 0x7Fu) return 0u;
+    const float f = static_cast<float>(*this);
+    if (f > 255.0f) return 255u;
+    if (f < 0.0f) return 0u;
+    return static_cast<unsigned char>(f);
+  }
+  explicit operator signed char() const {
+    if ((__x & 0x7Fu) == 0x7Fu) return 0;
+    const float f = static_cast<float>(*this);
+    if (f > 127.0f) return 127;
+    if (f < -128.0f) return -128;
+    return static_cast<signed char>(f);
+  }
+  explicit operator char() const {
+    return char(-1) < 0 ? static_cast<char>(static_cast<signed char>(*this))
+                        : static_cast<char>(static_cast<unsigned char>(*this));
+  }
+  explicit operator unsigned short() const { return __half2ushort_rz(static_cast<__half>(*this)); }
+  explicit operator unsigned() const { return __half2uint_rz(static_cast<__half>(*this)); }
+  explicit operator unsigned long() const {
+    return sizeof(unsigned long) == sizeof(unsigned long long)
+               ? static_cast<unsigned long>(__half2ull_rz(static_cast<__half>(*this)))
+               : static_cast<unsigned long>(__half2uint_rz(static_cast<__half>(*this)));
+  }
+  explicit operator unsigned long long() const { return __half2ull_rz(static_cast<__half>(*this)); }
+  explicit operator short() const { return __half2short_rz(static_cast<__half>(*this)); }
+  explicit operator int() const { return __half2int_rz(static_cast<__half>(*this)); }
+  explicit operator long() const {
+    return sizeof(long) == sizeof(long long) ? static_cast<long>(__half2ll_rz(static_cast<__half>(*this)))
+                                             : static_cast<long>(__half2int_rz(static_cast<__half>(*this)));
+  }
+  explicit operator long long() const { return __half2ll_rz(static_cast<__half>(*this)); }
+#endif
+#endif
+};
 
 #endif

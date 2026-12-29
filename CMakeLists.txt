@@ -99,6 +99,16 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp4_scalar PROPERTIES TIMEOUT 90)
 
+  add_executable(fp8_e4m3_scalar tests/fp8_e4m3_scalar/scalar.cpp)
+  target_link_libraries(fp8_e4m3_scalar PRIVATE cuda_emulator::cuda_emulator)
+  add_executable(fp8_e4m3_scalar_specials tests/fp8_e4m3_scalar/specials.cpp)
+  target_link_libraries(fp8_e4m3_scalar_specials PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(fp8_e4m3_scalar_specials PRIVATE $<$<CONFIG:Debug>:-O2>)
+  add_test(NAME fp8_e4m3_scalar COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8_e4m3_scalar/check.py" "$<TARGET_FILE:fp8_e4m3_scalar>" "$<TARGET_FILE:fp8_e4m3_scalar_specials>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp8_e4m3_scalar PROPERTIES TIMEOUT 90)
+
   add_executable(e2m1x2_f32 tests/e2m1x2/f32.cpp)
   target_link_libraries(e2m1x2_f32 PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME e2m1x2_f32 COMMAND e2m1x2_f32)
@@ -958,7 +968,11 @@ if(BUILD_TESTING)
     add_test(NAME mxfp8_group_reduce COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxfp8_group_reduce/check.py" "$<TARGET_FILE:mxfp8_group_reduce>")
 
-    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce
+    add_executable(cluster_dsmem_range tests/cluster_dsmem_range/check.cpp)
+    target_link_libraries(cluster_dsmem_range PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_range COMMAND cluster_dsmem_range)
+
+    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
   endif()
 
