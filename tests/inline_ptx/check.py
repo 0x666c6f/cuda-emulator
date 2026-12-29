@@ -179,7 +179,8 @@ def main():
     mode.add_argument('--fixture', type=Path)
     options = parser.parse_args()
     options.optimization = '-O' + options.optimization
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-') as folder:
         runner = controls if options.controls else tiny if options.tiny else replay
         runner(options, Path(folder))

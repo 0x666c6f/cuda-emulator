@@ -129,7 +129,8 @@ def main():
     need(extra in ([], ['--full']), 'optional --full checks every input in the last gap')
     flags = [cxx, *FLAGS, '-O' + opt]
     library = Path(lib).resolve()
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-convert-') as tmp:
         work = Path(tmp)
         offsets, width, columns = runpy.run_path(str(HERE / 'generate.py'))['generate'](work)

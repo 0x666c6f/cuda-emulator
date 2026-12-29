@@ -104,7 +104,8 @@ def main():
     parser.add_argument('library', type=Path)
     parser.add_argument('optimization', choices=['0', '3'])
     parser.add_argument('fixture', type=Path)
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-kernels-') as folder:
         replay(Path(folder), parser.parse_args())
 

@@ -144,7 +144,8 @@ def main():
     parser.add_argument('--mutate', action='store_true')
     args = parser.parse_args()
     require(not (args.package and args.mutate), 'the mutations need the source, not a package')
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
         inc = args.package / 'include/cuda-emulator' if args.package else ROOT / 'emu'

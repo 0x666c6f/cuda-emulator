@@ -85,7 +85,8 @@ def main():
     cxx, lib, opt = sys.argv[1:]
     flags = [cxx, *FLAGS, '-O' + opt]
     library = Path(lib).resolve()
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-extrema-') as tmp:
         work = Path(tmp)
         for file, digest in GOLD['source'].items():
