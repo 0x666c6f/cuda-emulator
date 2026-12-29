@@ -57,6 +57,16 @@ install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(cg_multiwarp_sync_fixture tests/cooperative_groups/multiwarp_sync/sync.cpp)
+  target_link_libraries(cg_multiwarp_sync_fixture PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME cg_multiwarp_sync_fixture COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cooperative_groups/multiwarp_sync/check.py"
+    "$<TARGET_FILE:cg_multiwarp_sync_fixture>")
+  set_tests_properties(cg_multiwarp_sync_fixture PROPERTIES TIMEOUT 90)
+  add_test(NAME cg_multiwarp_sibling_reference COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cooperative_groups/multiwarp_sync/sibling_reference.py")
+  set_tests_properties(cg_multiwarp_sibling_reference PROPERTIES TIMEOUT 30)
+
   add_executable(approx_ftz tests/approx_ftz/check.cpp)
   target_link_libraries(approx_ftz PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME approx_ftz_values COMMAND python3 -IB
