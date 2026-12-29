@@ -884,6 +884,7 @@ struct RuntimeState {
   CoredumpConfig global_coredump;
 
   std::map<CUcontext, ContextRecord> contexts;
+  std::map<CUcontext, bool> destroyed_contexts;
   std::map<uintptr_t, AllocRecord> allocs;
   std::map<uintptr_t, HostRegRecord> host_regs;
   std::map<CUstream, StreamRecord> streams;
@@ -1202,6 +1203,7 @@ struct RuntimeState {
     vmm_handles.clear();
     vmm_inodes.clear();
     contexts.clear();
+    destroyed_contexts.clear();
     allocated_bytes = 0;
     driver_initialized = false;
     primary_active = false;
@@ -1780,7 +1782,8 @@ cudaError_t CUDARTAPI cudaDeviceSetSharedMemConfig(enum cudaSharedMemConfig conf
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord& ctx = s.ensure_rt_ctx_locked();
-  ctx.smem_cfg = (config == cudaSharedMemBankSizeDefault) ? cudaSharedMemBankSizeFourByte : config;
+  /* GB10 (sm_121a) has a fixed 4-byte shared-memory bank width. */
+  ctx.smem_cfg = cudaSharedMemBankSizeFourByte;
   return cudaSuccess;
 }
 
@@ -2875,8 +2878,10 @@ CUresult CUDAAPI cuCtxDestroy_v2(CUcontext ctx) {
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!ctx) return CUDA_ERROR_INVALID_CONTEXT;
+  if (s.destroyed_contexts.find(ctx) != s.destroyed_contexts.end()) return CUDA_ERROR_CONTEXT_IS_DESTROYED;
   auto it = s.contexts.find(ctx);
   if (it == s.contexts.end() || it->second.is_primary) return CUDA_ERROR_INVALID_CONTEXT;
+  s.destroyed_contexts[ctx] = true;
   s.contexts.erase(it);
   if (!g_tls.ctx_stack.empty() && g_tls.ctx_stack.back() == ctx) {
     g_tls.ctx_stack.pop_back();
@@ -3036,8 +3041,8 @@ CUresult CUDAAPI cuCtxSetSharedMemConfig(CUsharedconfig config) {
   if (config < CU_SHARED_MEM_CONFIG_DEFAULT_BANK_SIZE || config > CU_SHARED_MEM_CONFIG_EIGHT_BYTE_BANK_SIZE) {
     return CUDA_ERROR_INVALID_VALUE;
   }
-  ctx->smem_cfg = (config == CU_SHARED_MEM_CONFIG_DEFAULT_BANK_SIZE) ? cudaSharedMemBankSizeFourByte
-                                                                     : static_cast<cudaSharedMemConfig>(config);
+  /* GB10 (sm_121a) has a fixed 4-byte shared-memory bank width. */
+  ctx->smem_cfg = cudaSharedMemBankSizeFourByte;
   return CUDA_SUCCESS;
 }
 

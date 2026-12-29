@@ -118,3 +118,9 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   (`128->12`, `256->6`, `1024->1`, `2048->0`, `MaxPotentialBlockSize` `96/768` & `288/256`, `65536` dynamic
   shared memory, portable cluster size `8`), and graph kernel node parameters and Driver attributes on
   Driver and Runtime nodes bit-for-bit against NVIDIA GB10 (`sm_121a`) with six negative controls.
+- `runtime_driver_gb10_parity_ctx_lifetime` (`gb10_parity_ctx_lifetime.cpp`, `gb10_golden_ctx_lifetime.txt`,
+  `check_parity_ctx_lifetime.py`): Verifies Driver context destruction (`CUDA_ERROR_CONTEXT_IS_DESTROYED = 709`
+  on double-destroy), per-context flags/cache-config/limits isolation, GB10's fixed 4-byte shared-memory
+  bank width (`CU_SHARED_MEM_CONFIG_FOUR_BYTE_BANK_SIZE`), stream priority range, `cuCtxRecordEvent`/`WaitEvent`,
+  and Driver `cuEventQuery`/`cuEventElapsedTime` error states bit-for-bit against GB10 `sm_121a` with five
+  negative controls.
