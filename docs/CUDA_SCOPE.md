@@ -748,7 +748,8 @@ at hand have the same bytes with 0, with 1 and with that rule.
 `emu::mma_fp16` forms its sum as a GB10 does, by [tensor_sum.h](../emu/tensor_sum.h): each addend is cut off 25 bits below the largest
 exponent, all are added at once, and the sum is cut off to FP32, toward zero. That is not the exact sum, and nothing is rounded
 to nearest. It is held to the words of a real GB10, and so is the block-scaled E4M3 instruction of the opt-in header
-[mma_gb10.h](../emu/mma_gb10.h). The BF16 one there takes the same rule without such evidence. Both are outside API 1.
+[mma_gb10.h](../emu/mma_gb10.h). The BF16 and scaled E4M3 instructions there also match a GB10 underflow sweep.
+For these two shapes the smallest alignment unit is 2^−158 and a result truncated to zero is +0. Both are outside API 1.
 [What is measured and what is not](../tests/mma_gb10/README.md). Another device may add in another way.
 
 ## Finite tensor reference

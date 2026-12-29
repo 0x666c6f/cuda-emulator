@@ -329,7 +329,7 @@ if(BUILD_TESTING)
   add_executable(mma_gb10 tests/mma_gb10/check.cpp)
   target_link_libraries(mma_gb10 PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME mma_gb10_device COMMAND mma_gb10 device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_gb10/gb10.txt")
-  foreach(part rule places kept)
+  foreach(part rule places kept underflow)
     add_test(NAME mma_gb10_${part} COMMAND mma_gb10 ${part})
   endforeach()
 

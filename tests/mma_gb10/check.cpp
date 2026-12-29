@@ -2,7 +2,8 @@
 //   check device gb10.txt   every word that a GB10 wrote, and that no other accumulation gives them
 //   check rule              sums worked out by hand, one for each step of the rule, for FP16, BF16 and block-scaled E4M3
 //   check places            which element goes where, with sums that every order and rounding leaves alone
-//   check kept              NaN, infinity, overflow, subnormals and zero: not measured, held to what the header says
+//   check kept              exceptional values and existing boundary behavior
+//   check underflow         captured GB10 alignment and signed-zero cases in E4M3 and BF16
 #include "api.h"
 #include "cuda_builtins.h"
 #include "mma_gb10.h"
@@ -100,18 +101,19 @@ float to_fp32(double s, bool nearest) {
   if (s == 0 || nearest) return (float)s; /* the host rounds to nearest, ties to even */
   int e;
   frexp(s, &e);
-  return (float)cut(s, ldexp(1.0, e - 24));
+  const double v = cut(s, ldexp(1.0, std::max(e - 24, -149)));
+  return v == 0 ? 0.0f : (float)v;
 }
 // c + sum of a[k] * b[k] * 2^scale. Every sum here is exact in FP64, which is checked.
 float add(const Way& way, float c, const std::vector<Number>& a, const std::vector<Number>& b, int scale) {
   int top = -10000;
-  if (c != 0) top = ilogb(c);
+  if (c != 0) top = std::max(ilogb(c), -126);
   for (size_t k = 0; k < a.size(); k++)
     if (a[k].value * b[k].value != 0) top = std::max(top, a[k].exponent + b[k].exponent + scale);
   if (top == -10000) return 0.0f;
   double s = 0, lost = 0;
   const auto plus = [&](double v) {
-    if (way.align) v = cut(v, ldexp(1.0, top - way.fraction));
+    if (way.align) v = cut(v, ldexp(1.0, std::max(top - way.fraction, -158)));
     const double r = s + v, t = r - s;
     lost += fabs(s - (r - t)) + fabs(v - t);
     s = r;
@@ -366,6 +368,75 @@ void rule() {
   });
 }
 
+/* ---------- underflow ---------- */
+
+// Packed pairs from lane 0 of a GB10 capture. Each pair is placed at K=0,1
+// with all remaining products zero. Broadcast the selected C to all outputs.
+void underflow() {
+  struct Sample {
+    int tile, reg;
+    uint32_t a8, b8;
+    int sa, sb;
+    uint32_t a16, b16, c, want;
+  };
+  constexpr Sample samples[] = {
+      {  42, 0, 0x0038, 0x0038, 52, 52, 0x00001a00, 0x00001a00, 0x00000000, 0x00000000},
+      {  43, 0, 0x0038, 0x0038, 53, 52, 0x00001a80, 0x00001a00, 0x00000000, 0x00000001},
+      { 106, 0, 0x00b8, 0x0038, 52, 52, 0x00009a00, 0x00001a00, 0x00000000, 0x00000000},
+      { 107, 0, 0x00b8, 0x0038, 53, 52, 0x00009a80, 0x00001a00, 0x00000000, 0x80000001},
+      {1642, 0, 0x00b8, 0x0038, 52, 52, 0x00009a00, 0x00001a00, 0x80000000, 0x00000000},
+      { 225, 0, 0x50a0, 0x5020, 51, 50, 0x1a809800, 0x1b001780, 0x00000000, 0x00000004},
+      { 226, 0, 0x50a8, 0x5020, 51, 50, 0x1a809800, 0x1b001800, 0x00000000, 0x00000003},
+      { 417, 0, 0xd020, 0x5020, 51, 50, 0x9a801800, 0x1b001780, 0x00000000, 0x80000004},
+      { 418, 0, 0xd028, 0x5020, 51, 50, 0x9a801800, 0x1b001800, 0x00000000, 0x80000003},
+      {2152, 0, 0x00b8, 0x0038, 51, 51, 0x00009980, 0x00001980, 0x00000001, 0x00000001},
+      {2153, 0, 0x00b8, 0x0038, 52, 51, 0x00009a00, 0x00001980, 0x00000001, 0x00000000},
+      {2154, 0, 0x00b8, 0x0038, 52, 52, 0x00009a00, 0x00001a00, 0x80000001, 0x80000001},
+      {2155, 3, 0x00b8, 0x0038, 53, 52, 0x00009a80, 0x00001a00, 0x00000001, 0x00000000},
+      {2091, 0, 0x0038, 0x0038, 53, 52, 0x00001a80, 0x00001a00, 0x80000001, 0x00000000},
+      {2091, 1, 0x0038, 0x0038, 53, 52, 0x00001a80, 0x00001a00, 0x00000001, 0x00000002},
+  };
+  for (const Sample& s : samples) {
+    Out c;
+    for (auto& row : c.d) std::fill(row, row + 8, bits<float>(s.c));
+    const auto check = [&](const char* format, float reference, float scalar, const Out& warp) {
+      const std::string id = std::string(format) + " tile " + std::to_string(s.tile) + " C" + std::to_string(s.reg);
+      const std::string want = " expected " + hex(bits<float>(s.want));
+      expect(bits<uint32_t>(reference) == s.want, id + " reference " + hex(reference) + want);
+      expect(bits<uint32_t>(scalar) == s.want, id + " scalar " + hex(scalar) + want);
+      unsigned wrong = 0;
+      for (const auto& row : warp.d)
+        for (float v : row) wrong += bits<uint32_t>(v) != s.want;
+      expect(!wrong, id + " warp mismatches " + std::to_string(wrong) + " first output " + hex(warp.d[0][0]) + want);
+    };
+
+    uint8_t a8[16][32] = {}, b8[8][32] = {}, sa[16], sb[8];
+    uint16_t a16[16][16] = {}, b16[8][16] = {};
+    std::fill(sa, sa + 16, s.sa);
+    std::fill(sb, sb + 8, s.sb);
+    emu::tensor::Factor x8[32] = {}, y8[32] = {}, x16[16] = {}, y16[16] = {};
+    for (int k = 0; k < 2; ++k) {
+      for (auto& row : a8) row[k] = uint8_t(s.a8 >> (8 * k));
+      for (auto& row : b8) row[k] = uint8_t(s.b8 >> (8 * k));
+      for (auto& row : a16) row[k] = uint16_t(s.a16 >> (16 * k));
+      for (auto& row : b16) row[k] = uint16_t(s.b16 >> (16 * k));
+      x8[k] = emu::tensor::factor_e4m3(a8[0][k]);
+      y8[k] = emu::tensor::factor_e4m3(b8[0][k]);
+      x16[k] = emu::tensor::factor<8, 7>(a16[0][k]);
+      y16[k] = emu::tensor::factor<8, 7>(b16[0][k]);
+    }
+    const auto bf = [](uint16_t w) -> Number {
+      return {bits<float>(uint32_t(w) << 16), std::max(1, int(w >> 7 & 255)) - 127};
+    };
+    const int scale = s.sa + s.sb - 254;
+    const float acc = bits<float>(s.c);
+    check("E4M3", add(kGb10, acc, {e4m3(a8[0][0]), e4m3(a8[0][1])}, {e4m3(b8[0][0]), e4m3(b8[0][1])}, scale),
+          emu::tensor::add<3, 32>(acc, x8, y8, scale), k32<0, 0, 0, 0>(a8, b8, sa, sb, &c));
+    check("BF16", add(kGb10, acc, {bf(a16[0][0]), bf(a16[0][1])}, {bf(b16[0][0]), bf(b16[0][1])}, 0),
+          emu::tensor::add<7, 16>(acc, x16, y16, 0), k16<true>(a16, b16, &c));
+  }
+}
+
 /* ---------- places ---------- */
 
 // Small integers: every sum is exact in FP32 in any order, so a wrong word is an element or a scale in a wrong place.
@@ -459,7 +530,8 @@ int main(int argc, char** argv) {
   if (way == "device" && argc == 3) device(argv[2]);
   else if (way == "rule") rule();
   else if (way == "places") places();
+  else if (way == "underflow") underflow();
   else if (way == "kept") kept();
-  else return fprintf(stderr, "check device gb10.txt | rule | places | kept\n"), 2;
+  else return fprintf(stderr, "check device gb10.txt | rule | places | underflow | kept\n"), 2;
   return failures ? 1 : 0;
 }
