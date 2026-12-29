@@ -100,7 +100,7 @@ __global__ void sweep(const Inputs* src, Results* dst) {
                " vote.sync.ballot.b32 %0,p,%6;"
                " vote.sync.all.pred q,p,%6; selp.u32 %1,1,0,q;"
                " vote.sync.any.pred q,p,%6; selp.u32 %2,1,0,q;"
-               " vote.sync.uni.pred q,p,%6; selp.u32 %3,1,0,q;"
+               " vote.sync.uni.pred q,p,%6; selp.b32 %3,1,0,q;"
                " vote.sync.ballot.b32 %4,!p,%6; }"
                : "=r"(out.vote[0]), "=r"(out.vote[1]), "=r"(out.vote[2]), "=r"(out.vote[3]), "=r"(out.vote[4])
                : "r"(p), "r"(m));

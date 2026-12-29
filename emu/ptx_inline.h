@@ -913,15 +913,66 @@ struct SharedInput {
 };
 
 inline uint8_t* copy_dst(uint32_t addr, uint32_t n) { return shared(addr, n); }
-inline uint64_t direct_offset(SharedInput addr, uint64_t base, uint64_t size, uint32_t n) {
+inline uint64_t direct_offset(SharedInput addr, uint64_t base, uint64_t size, uint32_t n,
+                              const char* invalid = "cp.async: direct destination outside the launch's shared memory") {
   const uint64_t offset = addr.host - base;
   if (!base || uint32_t(addr.host) != addr.word || n > size || offset > size - n)
-    stop("cp.async: direct destination outside the launch's shared memory");
+    stop(invalid);
   return offset;
 }
 inline uint8_t* copy_dst(SharedInput addr, uint32_t n) {
   const auto offset = direct_offset(addr, uintptr_t(B.sm), B.sm_size, n);
   return B.sm + offset;
+}
+
+// Layout v0, current CTA only. The scheduler owns the live object and
+// the arrival, wait, race and async-copy bookkeeping. Never expose a
+// scheduler state as a hardware token. See docs/PTX_MBARRIER.md.
+inline uint64_t* mbar_word(uint32_t addr, const char* op) {
+  running_lane();
+  auto* p = shared(addr, 8, op);
+  check_shared(p, 8, 8, op);
+  return reinterpret_cast<uint64_t*>(p);
+}
+inline uint64_t* mbar_word(SharedInput addr, const char* op) {
+  running_lane();
+  const auto off = direct_offset(addr, uintptr_t(B.sm), B.sm_size, 8, op);
+  check_shared(B.sm + off, 8, 8, op);
+  return reinterpret_cast<uint64_t*>(B.sm + off);
+}
+
+inline uint64_t* mbar_word(uint64_t addr, const char* op) {
+  // A generic address must point into the same shared range.
+  return mbar_word(SharedInput{uint32_t(addr), addr}, op);
+}
+
+inline uint64_t mbar_arrive(uint64_t* p, uint32_t count, bool drop, bool partial, const char* op) {
+  // One indivisible instruction. The scheduler checks lifetime and
+  // alignment before reading the word. No unit arrival switches fibers.
+  if (!count || count > 0xfffffu) stop(op);
+  const auto state = mbarrier_arrive(p, drop);
+  const uint32_t pending = mbarrier_pending(state);
+  if (count > pending || (partial && count == pending)) stop(op);
+  // A drop must leave at least one expected arrival in the next phase.
+  // This is the scheduler's live v0 encoding after the first unit drop.
+  if (drop) {
+    const uint32_t left = (0x100000u - uint32_t(*p >> 1 & 0xfffffu)) & 0xfffffu;
+    if (count > left) stop(op);
+  }
+  for (uint32_t n = 1; n < count; ++n) mbarrier_arrive(p, drop);
+  return state;
+}
+
+inline bool mbar_check(uint64_t* p, uint64_t* owner, uint64_t state, bool may_sleep, uint32_t, const char* op) {
+  if (p != owner) stop(op);
+  // A try_wait time limit is advisory. Let the scheduler make progress
+  // and retest, without inventing a measurement of elapsed device time.
+  return mbarrier_wait(p, bool(state >> 63), may_sleep);
+}
+
+inline bool mbar_parity(uint64_t* p, uint32_t parity, bool may_sleep, uint32_t, const char* op) {
+  if (parity > 1) stop(op);
+  return mbarrier_wait(p, bool(parity), may_sleep);
 }
 
 template <unsigned N, class Dst>

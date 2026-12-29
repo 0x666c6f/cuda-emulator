@@ -9,7 +9,7 @@
   },
   "source": {
     "capture.h": "34f6909d864f1b280bd23e54e02609809a0e6d4481f220ec710489746a796280",
-    "groups.cu": "039a90dbf7ed2ee632af03430847037791154121d21e5e4710ba0a386207ebf5",
+    "groups.cu": "7347e9470c4aca6073f6d73ef3241045bc6bab87a31c01a486fcb6a60906004d",
     "shuffle.cu": "91c52d6e451a572995be903f3507c160d76de8916d7e13cabdecd8f4369707fe"
   },
   "target": "GB10 sm_121a, CUDA 13.5, little-endian"
