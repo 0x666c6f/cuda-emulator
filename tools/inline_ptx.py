@@ -56,9 +56,9 @@ class Asm:
                 parts.append(literal[start+1:-start])
             else:
                 # Reject escapes such as octal or hex instead of guessing at
-                # C++ literal semantics. These three become PTX whitespace.
-                require(not re.search(r'\\(?![nrt])', literal), 'unsupported escape in ' + literal)
-                parts.append(re.sub(r'\\[nrt]', lambda m: dict(n='\n', r='\r', t='\t')[m[0][1]], literal[1:-1]))
+                # C++ literal semantics. Three of these become PTX whitespace.
+                require(not re.search(r'\\(?![nrt"])', literal), 'unsupported escape in ' + literal)
+                parts.append(re.sub(r'\\[nrt"]', lambda m: {'n': '\n', 'r': '\r', 't': '\t', '"': '"'}[m[0][1]], literal[1:-1]))
             self.advance()
         require(parts, 'expected a literal PTX template')
         self.template = ''.join(parts)
@@ -144,6 +144,12 @@ class Register:
 SPECIAL = {'%%' + name + '.' + d: '::emu::B.' + field + '.' + d
            for name, field in [('tid', 'cur->tid'), ('ntid', 'dims'), ('ctaid', 'idx'), ('nctaid', 'grid')]
            for d in 'xyz'}
+SPECIAL.update({f'%%{name}.{d}': f'::emu::bulk::here().{field}.{d}' for name, field in [
+    ('clusterid', 'index'), ('nclusterid', 'grid'), ('cluster_ctaid', 'block'), ('cluster_nctaid', 'dims')] for d in 'xyz'})
+SPECIAL.update({'%%cluster_ctarank': '::emu::bulk::here().rank', '%%cluster_nctarank': '::emu::bulk::here().size',
+                '%%nwarpid': '48u',  # as on a GB10, whatever the launch. %warpid is a place in the device, which is not here
+                '%%clock': '::uint32_t(::emu::clock_cycles())', '%%clock_hi': '::uint32_t(::emu::clock_cycles() >> 32)',
+                '%%dynamic_smem_size': '::uint32_t(::emu::B.sm_size)'})
 LANE = '::emu::ptx::lane_id()'
 SPECIAL['%%laneid'] = LANE
 SPECIAL.update({'%%lanemask_' + name: expr for name, expr in [
@@ -177,6 +183,7 @@ SCALAR = {
     'cvt.rn.f16x2.e2m1x2': ('rb', '::emu::cvt_rn_f16x2_e2m1x2'),
     'cvt.u8.u32': ('br', '::uint8_t'),
     'cvt.u32.u16': ('rh', '::uint32_t'),
+    'cvt.u32.u8': ('rb', '::uint32_t'),
 }
 # Two- and three-source FP32 forms share a mnemonic. Keep arity in
 # the key so the absolute and XOR-sign modifiers cannot be interchanged.
@@ -315,9 +322,9 @@ TENSOR = {spelling(name): name for name in tensor_names()}
 SHARED = r'(?P<space>\.shared(?:::cta|::cluster)?)?\.b64'
 SEEN = r'(?:\.(?:relaxed|{})\.(?:cta|cluster))?'
 BARRIERS = {name: re.compile(r'mbarrier\.' + name + more + SHARED) for name, more in {
-    'init': '', 'inval': '', 'expect_tx': r'(?:\.relaxed\.(?:cta|cluster))?', 'complete_tx': r'(?:\.relaxed\.(?:cta|cluster))?',
-    **{a: r'(?P<expect>\.expect_tx)?' + SEEN.format('release') for a in ('arrive', 'arrive_drop')},
-    **{w: r'(?P<parity>\.parity)?' + SEEN.format('acquire') for w in ('test_wait', 'try_wait')}}.items()}
+    'init': r'(?:\.layout::v(?P<version>[01]))?', 'inval': '', 'expect_tx': r'(?:\.relaxed\.(?:cta|cluster))?', 'complete_tx': r'(?:\.relaxed\.(?:cta|cluster))?',
+    **{a: r'(?:(?P<expect>\.expect_tx)|(?P<part>\.noComplete))?' + SEEN.format('release') for a in ('arrive', 'arrive_drop')},
+    **{w: r'(?P<parity>\.parity)?(?:\.phase_type::(?P<phase>primary|conditional))?' + SEEN.format('acquire') for w in ('test_wait', 'try_wait')}}.items()}
 COMPLETE = 'mbarrier::complete_tx::bytes'
 BULK_OPS = {op + '.' + t: f'{kind}, ::emu::ptx::bulk::Op::{op.split(".")[0]}{"_" * (op in ("and", "or", "xor"))}'
             for ops, types in [('add min max', 'u32 s32 u64 s64 f32 f64 f16 bf16'), ('add.noftz', 'f32 f16 bf16'), ('inc dec', 'u32'), ('and or xor', 'b32 b64')]
@@ -327,6 +334,15 @@ OUTWARD = set(BULK_OPS) - {'add.s64', 'add.f16', 'add.bf16', 'min.f32', 'max.f32
 IN_CLUSTER = {f'{op}.{t}' for op in ('add', 'min', 'max') for t in ('u32', 's32')} | {'add.u64', 'inc.u32', 'dec.u32', 'and.b32', 'or.b32', 'xor.b32'}
 STORES = {vector + t: (n, 'r' if t[1:] == '32' else 'l') for vector, n in (('', 1), ('v2.', 2), ('v4.', 4))
           for t in ('b32', 'u32', 's32', 'f32', 'b64', 'u64', 's64', 'f64') if n < 4 or t[1:] == '32'}
+# Without operands
+PLAIN = {'trap': '::emu::stop("the kernel ran trap")', 'exit': '::emu::bulk::exit_lane()',
+         **{'barrier.cluster.arrive' + x: f'::emu::bulk::cluster_arrive({str(x == ".relaxed").lower()})' for x in ('', '.release', '.relaxed')},
+         **{'barrier.cluster.wait' + x: '::emu::bulk::cluster_wait()' for x in ('', '.acquire')},
+         **{f'fence.{order}.{scope}': f'::emu::{call}' for order in ('sc', 'acq_rel', 'acquire', 'release')
+            for scope, call in (('cta', 'fence(false)'), ('cluster', 'bulk::cluster_fence()'), ('gpu', 'fence()'), ('sys', 'fence()'))},
+         **dict.fromkeys(('fence.acquire.sync_restrict::shared::cluster.cluster', 'fence.release.sync_restrict::shared::cta.cluster'), '::emu::bulk::cluster_fence()'),
+         'fence.alias.sync_restrict::read.release.sys': '::emu::fence()'}
+PREFETCH = {'prefetch.global.' + x for x in ('L1', 'L2', 'L1::32B.valid_addr', 'L2::evict_last', 'L2::evict_normal')}
 # The fields of a tensor map: a dimension first where there are several (n), and the new value as a register of 32 or 64 bits or as an immediate
 MAP_FIELDS = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr',
               **dict.fromkeys(('elemtype', 'interleave_layout', 'swizzle_mode', 'fill_mode', 'swizzle_atomicity'), 'n')}
@@ -457,6 +473,17 @@ for direction, policies in [('ld', ('ca', 'cg', 'cs', 'lu', 'cv')), ('st', ('wb'
 for field, n in [('b8', 1), ('b8', 2), ('b16', 1), ('b32', 1), ('b32', 2), ('b32', 4), ('b64', 1), ('b64', 2)]:
     size = '' if n == 1 else f'v{n}.'
     CACHE[f'ld.global.nc.{size}{field}'] = (n, field)
+
+
+# As <cuda/ptx> of CUDA 13.5 has them: which cache keeps the line changes no value here.
+for head in ('ld.global', 'ld.global.nc', 'st.global'):
+    for keep in ('', '.L1::evict_first', '.L1::evict_last', '.L1::no_allocate'):
+        for hint in ('', '.L2::cache_hint'):
+            for more in ('', '.L2::256B') if head.startswith('ld') else ('',):
+                for size, field in [(1, 'b8'), (1, 'b16'), (1, 'b32'), (1, 'b64'), (1, 'b128'), (4, 'b64')]:
+                    name = f'{head}{keep}{hint}{more}{".v4" if size == 4 else ""}.{field}'
+                    if name not in LOADS:
+                        CACHE.setdefault(name, (size, field))
 
 
 # Explicit modes prevent contraction across instructions. The default-mode
@@ -676,9 +703,7 @@ class Program:
                 self.write(dest[1], 'p', predicate)
 
     def keeps_state(self, args):
-        """Whether no operand of the statement is the state of an mbarrier, so that nothing outside of it sees one. .noComplete has no other form."""
-        if '.noComplete' in self.op:
-            return True
+        """Whether no operand of the statement is the state of an mbarrier, so that nothing outside of it sees one."""
         i = 0 if self.op in MB_ARRIVE else 1 if self.op == 'mbarrier.pending_count.b64' else 2 if self.op in MB_WAIT and not MB_WAIT[self.op][1] else None
         if i is None or len(args) <= i or args[i].startswith('%'):
             return i is None or len(args) <= i
@@ -797,13 +822,16 @@ class Program:
         self.code.append('}')
 
     def cache(self, args):
+        if '.L2::cache_hint' in self.op:
+            require(len(args) == 3, 'expected a register or vector, an address and a cache policy')
+            self.code.append(f'::emu::ptx::policy({self.read(args.pop(), "l")});')
         require(len(args) == 2, 'expected a register or vector and an address')
         load = self.op.startswith('ld.')
         value, address = args if load else args[::-1]
         ptr = self.address(address, 'l')
         n, field = CACHE[self.op]
         width = int(field[1:]) // 8
-        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l'}[width])
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
         items = [value] if n == 1 else self.vector(value, n)
         reg = self.regs.get(items[0])
         require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
@@ -901,6 +929,42 @@ class Program:
         """Bulk copies and reductions, st.async and red.async, and the mbarriers with transactions. False for another instruction."""
         op, ns = self.op, '::emu::ptx::bulk::'
         emit = lambda call: self.code.append(ns + call + ';')
+        if op in PLAIN:
+            require(not args, 'unexpected operands')
+            self.code.append('::emu::running_lane(); ' + PLAIN[op] + ';')
+            return True
+        m = re.fullmatch(r'clusterlaunchcontrol\.try_cancel\.async\.shared::cta\.mbarrier::complete_tx::bytes(\.multicast::cluster::all)?\.b128', op)
+        if m:
+            require(len(args) == 2, 'expected two addresses')
+            emit(f'try_cancel({self.spot(args[0], ".shared::cta")}, {self.spot(args[1], ".shared::cta")}, {str(bool(m[1])).lower()})')
+            return True
+        if op == 'clusterlaunchcontrol.query_cancel.is_canceled.pred.b128':
+            require(len(args) == 2, 'expected a predicate and an answer')
+            self.write(args[0], 'p', f'::emu::ptx::bulk::canceled({self.read(args[1], "q")})')
+            return True
+        m = re.fullmatch(r'clusterlaunchcontrol\.query_cancel\.get_first_ctaid(?:::([xyz])|\.v4)\.b32\.b128', op)
+        if m:
+            require(len(args) == 2, 'expected a register or four and an answer')
+            items = [args[0]] if m[1] else self.vector(args[0], 4)
+            require(len(set(items)) == len(items), 'duplicate vector destination')
+            self.code.append(f'{{ const auto at = ::emu::ptx::bulk::first_block({self.read(args[1], "q")});')
+            for x, field in zip(items, m[1] or 'xyz0'):
+                self.write(x, 'r', '0u' if field == '0' else 'at.' + field)
+            self.code.append('}')
+            return True
+        if op == 'mov.u64' and args[1:] == ['%%clock64']:
+            self.code.append('::emu::running_lane();')
+            self.write(args[0], 'l', '::emu::clock_cycles()')
+            return True
+        if op == 'mov.pred' and args[1:] == ['%%is_explicit_cluster']:
+            self.write(args[0], 'p', '::emu::bulk::here().given')
+            return True
+        if op == 'elect.sync':
+            require(len(args) == 2 and args[0].startswith('_|'), 'expected _|predicate and a mask')
+            site, mask = self.prefix + 'site' + str(len(self.opcodes)), self.word(args[1])
+            self.code.append(f'static char {site}; if (!({mask} >> {LANE} & 1u)) ::emu::stop("elect.sync: the calling lane is not in the mask"); ::emu::warp_barrier(&{site}, {mask});')
+            self.write(args[0][2:], 'p', f'{mask} << (31u - {LANE}) == 0x80000000u')
+            return True
         if op in FENCES:
             require(not args, 'unexpected operands')
             emit('proxy_fence()')
@@ -1008,13 +1072,15 @@ class Program:
             emit(f'{ns}replace<::emu::ptx::bulk::tensor::Part::{m[1]}>({self.spot(args[0], ".shared::cta" if "shared" in (m[2] or "") else "")}, {value}{which})')
             return True
         if re.fullmatch(r'tensormap\.cp_fenceproxy\.global\.shared::cta\.tensormap::generic\.release\.(cta|cluster|gpu|sys)\.sync\.aligned', op):
-            require(len(args) == 3 and args[2] == '128', 'expected two addresses and 128')
+            require(len(args) == 3, 'expected two addresses and 128')
+            self.only_128(args[2])
             site = self.prefix + 'site' + str(len(self.opcodes))
             self.code.append(f'static char {site}[2];')
             emit(f'{ns}copy_map({site}, {self.spot(args[0], "")}, {self.spot(args[1], ".shared::cta")})')
             return True
         if re.fullmatch(r'fence\.proxy\.tensormap::generic\.acquire\.(cta|cluster|gpu|sys)', op):
-            require(len(args) == 2 and args[1] == '128', 'expected an address and 128')
+            require(len(args) == 2, 'expected an address and 128')
+            self.only_128(args[1])
             emit(f'{ns}acquire({self.spot(args[0], "")})')
             return True
         if op == 'prefetch.tensormap':
@@ -1061,6 +1127,11 @@ class Program:
         self.code.append(f'{{ const ::int32_t at[5] = {{{values}}}; ::emu::ptx::bulk::tensor::{call}; }}')
         return True
 
+    def only_128(self, token):
+        if token != '128':
+            require(getattr(self.regs.get(token), 'kind', '') == 'n', 'expected 128')
+            self.code.append(f'static_assert({self.read(token, "n")} == 128, "a tensor map has 128 bytes");')
+
     def spot(self, token, space):
         """The address in brackets: 64 bits for global memory and without a space, and 32 in shared memory, where a GB10 does not look at the upper half of 64."""
         m = re.fullmatch(r'\[\s*(%?\w+)\s*(?:\+\s*([0-9]{1,6})\s*)?\]', token)
@@ -1073,6 +1144,11 @@ class Program:
         if op == 'mbarrier.pending_count.b64':
             require(len(args) == 2, 'expected a register and a state')
             self.write(args[0], 'r', f'::emu::mbarrier_pending({self.read(args[1], "l")})')
+            return True
+        m = re.fullmatch(r'mbarrier\.check_layout\.layout::v([01])(\.shared(?:::cta)?)\.b64', op)
+        if m:
+            require(len(args) == 2, 'expected a predicate and an address')
+            self.write(args[0], 'p', f'::emu::ptx::bulk::layout({self.spot(args[1], m[2])}, {m[1]}u)')
             return True
         what, m = next(((k, m) for k, p in BARRIERS.items() for m in [p.fullmatch(op)] if m), (None, None))
         if not m:
@@ -1089,22 +1165,33 @@ class Program:
         elif what in ('init', 'expect_tx', 'complete_tx'):
             require(len(args) == 2, 'wrong operand count')
             word, n = self.spot(args[0], space), self.word(args[1])
-            emit(f'init({word}, {n})' if what == 'init' else f'transact{which}({word}, {n}, {str(what == "expect_tx").lower()})')
+            emit((f'init({word}, {n}, 1u)' if m['version'] == '1' else f'init({word}, {n})') if what == 'init' else f'transact{which}({word}, {n}, {str(what == "expect_tx").lower()})')
         elif what in ('arrive', 'arrive_drop'):
-            require(len(args) in ((3,) if m['expect'] else (2, 3)), 'wrong operand count')
+            require(len(args) in ((3,) if m['expect'] or m['part'] else (2, 3)), 'wrong operand count')
             n = self.word(args[2]) if len(args) == 3 else '1u'
             call = f'::emu::ptx::bulk::arrive{which}({self.spot(args[1], space)}, {"1u, " + n if m["expect"] else n + ", 0u"}, {str(what == "arrive_drop").lower()})'
+            if m['part']:
+                call = f'::emu::ptx::bulk::arrive_part{which}({self.spot(args[1], space)}, {n}, {str(what == "arrive_drop").lower()})'
             if args[0] == '_':
                 self.code.append(call + ';')
             else:
                 require(not space.endswith('cluster'), 'mbarrier of shared::cluster gives no state')
                 self.write(args[0], 'l', call)
         else:
+            require(len(args) > 2, 'wrong operand count')
+            dest, report = args[0].split('|'), None
+            if len(dest) == 2 and not args[1].startswith('['):
+                report, args = args[1], [args[0]] + args[2:]
+            require(m['phase'] != 'conditional' or m['parity'], 'the conditional phase takes a parity')
+            require(len(dest) == 1 or len(dest) == 2 and m['phase'] == 'primary', 'only .phase_type::primary has a report')
             require(len(args) == 3 or len(args) == 4 and what == 'try_wait', 'wrong operand count')
             if len(args) == 4:
                 self.word(args[3])  # a time limit: only a hint
             state = self.word(args[2]) if m['parity'] else self.read(args[2], 'l')
-            self.write(args[0], 'p', f'::emu::ptx::bulk::wait{"" if m["parity"] else "_state"}({self.spot(args[1], space)}, {state}, {str(what == "try_wait").lower()})')
+            self.write(dest[0], 'p', f'::emu::ptx::bulk::wait{"" if m["parity"] else "_state"}({self.spot(args[1], space)}, {state}, {str(what == "try_wait").lower()})')
+            for name, kind in zip((dest + [None])[1:2] + [report], 'pb'):  # the report, which only `fabric` writes on an sm_121a
+                if name:
+                    self.write(name, kind, 'false' if kind == 'p' else '::uint8_t(0)')
         return True
 
     def raw(self, token, allowed):
@@ -1316,7 +1403,7 @@ class Program:
         elif op == 'cp.async.commit_group':
             require(not args, 'unexpected operands')
             self.code.append('::emu::ptx::commit();')
-        elif op == 'prefetch.global.L2':
+        elif op in PREFETCH:
             require(len(args) == 1, 'expected address')
             self.code.append(f'::emu::ptx::prefetch({self.address(args[0], "l")});')
         elif op in ('griddepcontrol.wait', 'griddepcontrol.launch_dependents'):
@@ -1365,15 +1452,19 @@ class Program:
 def translate(source, strict=False):
     """Return GNU C++ preprocessed source and counts of lowered or refused opcodes."""
     # Search lexically: a raw string can contain the marker on its own line.
+    # Before the marker only the statements of <cuda/ptx> are of PTX, and the others belong to the host.
     tokens = TOKEN.finditer(source)
-    start = next((t for t in tokens if t[0] == START), None)
-    require(start, 'expected ptx_traps.h translation marker (use -E -P -DCUDA_EMULATOR_TRANSLATE_PTX)')
-    out = [source[:start.start()]]
+    out, started = [], False
     report = {key: collections.Counter() for key in ('lowered', 'refused')}
-    pos = start.end()
+    pos = 0
     for token in tokens:
-        require(token[0] != START, 'duplicate ptx_traps.h translation marker')
-        require(token[0] not in ASM, 'unmarked asm after ptx_traps.h')
+        if token[0] == START:
+            require(not started, 'duplicate ptx_traps.h translation marker')
+            started = True
+            out.append(source[pos:token.start()])
+            pos = token.end()
+            continue
+        require(not started or token[0] not in ASM, 'unmarked asm after ptx_traps.h')
         if token[0] != MARKER:
             continue
         out.append(source[pos:token.start()])
@@ -1395,6 +1486,7 @@ def translate(source, strict=False):
             report['lowered'].update(program.opcodes)
         out.append(code)
         out.append('\n' * max(0, source.count('\n', token.start(), pos) - code.count('\n')))
+    require(started or out, 'expected ptx_traps.h translation marker (use -E -P -DCUDA_EMULATOR_TRANSLATE_PTX)')
     out.append(source[pos:])
     return ''.join(out), report
 

@@ -10,7 +10,7 @@ A bulk copy moves many bytes with one instruction of one lane, while the block d
 | `cp.reduce.async.bulk` | 28 operations and types into global memory, 12 into `shared::cluster` |
 | `st.async.weak.shared::cluster` | One, two or four words of 32 bits, one or two of 64 |
 | `red.async.relaxed.cluster.shared::cluster` | The 12 of bulk reductions, and `.add.s64` |
-| `mbarrier` | `init`, `inval`, `arrive` and `arrive_drop` with a count and `.expect_tx`, `expect_tx`, `complete_tx`, `test_wait`, `try_wait`, with `.parity`, `pending_count`. Every order and scope that `ptxas` takes, and arrivals at another block of the cluster |
+| `mbarrier` | `init`, `inval`, `arrive` and `arrive_drop` with a count and `.expect_tx`, `expect_tx`, `complete_tx`, `test_wait`, `try_wait`, with `.parity`, `.phase_type` and the report of the phase, `check_layout`, `pending_count`. Every order and scope that `ptxas` takes, and arrivals at another block of the cluster |
 | `cp.async.bulk.tensor` | One to five dimensions. Global memory to `shared::cta`, also `.tile::gather4`, and to `shared::cluster`, with or without `.multicast::cluster`. `shared::cta` to global memory by `.bulk_group`. `prefetch.tensor` |
 | `cp.reduce.async.bulk.tensor` | `add`, `min`, `max`, `inc`, `dec`, `and`, `or`, `xor`, for the types that a GB10 has them for |
 | `tensormap.replace.tile`, `tensormap.cp_fenceproxy`, `prefetch.tensormap` | All 11 fields, in shared and in global memory |
@@ -24,10 +24,12 @@ A bulk copy moves many bytes with one instruction of one lane, while the block d
 | 43 to 62 | 2²⁰ less the arrivals that are missing |
 | 21 to 41 | 2²¹ less the bytes that are missing. They can be less than 0: more have come than anyone has expected so far |
 | 1 to 20 | 2²⁰ less the arrivals that each phase expects |
+| 0 | 1 in `layout::v1` |
 
 - **A phase ends when no arrival and no byte is missing,** whichever comes last. Bytes may come before anyone expects them.
 - **A state** is the upper half of the word before the instruction, over 32 zeros. PTX leaves the lower half open, and [a GB10 can have other bits there](PTX_MBARRIER.md#why-opaque-states-stay-local), so only hand it to a wait or to `pending_count`. `mbarrier.pending_count` of a state without a missing arrival is 2²⁰ and not 0.
 - **More than 1,048,575 bytes** too few or too many stop, and so do more arrivals than are missing. A GB10 stops too.
+- **`layout::v1` works like `layout::v0`** on an `sm_121a`: the same states and the same answers of each wait. Its report of the phase is always 0, so the conditional phase ends with the primary one: only two kinds of instruction write a report. `ptxas` refuses copies with `.mbarrier::report::validity` for an `sm_121a`, and `fabric` needs several GPUs and is not here. PTX counts up to 511 arrivals in it, and more stop here.
 
 ## What the copies do
 
@@ -82,7 +84,7 @@ memory that starts before its tensor or has the swizzle with a flip, `128B_ATOM_
 | `im2col`, `tile::scatter4`, `gather4` with a multicast, `cta_group`, `override`, `prefetch` with `evict_last` | Refused by the translator, as `ptxas` does for an `sm_121a` |
 | Maps of the packed types `16U4` and `16U6` | A copy with one stops. No GB10 result is there |
 | The bits of a tensor map | Those of the emulator, not of a device. Only `cuTensorMapEncodeTiled` and `tensormap.replace` may write them |
-| `st.async` of `.b128`, `mbarrier.arrive.noComplete`, `mbarrier.check_layout`, 32-bit generic addresses | Refused by the translator |
+| `st.async` of `.b128`, `.mbarrier::report::validity`, 32-bit generic addresses | Refused by the translator |
 | A missing `fence.proxy` | Not found. The emulator has one path to memory |
 | Variables declared `__shared__` with a value of the library | The barrier and the buffers must be in the [shared memory of the launch](CUDA_SCOPE.md#what-they-do) |
 | Time, and the order in which a device moves the bytes | Nothing is said about it |
