@@ -36,12 +36,27 @@ The emulator gives the GB10's bits in 3,848 lines. The other 2,200 are reads tha
 its own, which must stop with the name of what is missing. `check.py` counts the two apart, and holds the GB10's outcomes of both to the
 rules above.
 
+## Resource views
+
+`views.cu` makes 4,109 views on the GB10, and the emulator must give the same error or the same words (`views.txt`): all 15 kinds of
+resource, right and wrong sizes, all ranges of levels and layers and some beyond the array, all pairs of the 24 uncompressed formats in
+both read modes with both filters. Two runs on the GB10 gave the same. It showed what CUDA's documentation does not say:
+
+- `cudaResViewFormatNone` is refused. A view must name a format, also the array's own.
+- The first layer of a layered cubemap is counted in faces, and the number of layers in cubes: the second cube is 6 to 6.
+- A level beyond the array is the last one.
+- A layer beyond the array is taken too, and reads other memory. The emulator stops instead, and `views.txt` only has `outside` for these 110.
+- A view of linear or pitched memory is not looked at.
+- A 32-bit integer format gives whole numbers in every read mode, and is filtered as such. An 8 or 16-bit one gives fractions, unless the
+  array has integers of 8 or 16 bits and the read mode is the element type.
+
 ## Again
 
 ```sh
 nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/capture.cu -o capture && ./capture     # on a GB10
 nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/aniso.cu -o aniso && ./aniso         # the same
-python3 -B tests/texture/falsify.py                                                    # 49 faults in the rules, each must be noticed
+nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/views.cu -o views && ./views         # the same
+python3 -B tests/texture/falsify.py                                                    # 61 faults in the rules, each must be noticed
 ```
 
 `refuse.cpp` shows that what is missing stops with its name, and what the calls answer. See [the limits](../../docs/CUDA_SCOPE.md#opt-in-texture-objects).

@@ -54,6 +54,8 @@ static bool rejected(cudaTextureObject_t object, int op, const Query& q) {
   return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT && said.find("a gradient read with maxAnisotropy over 1 is not there") != said.npos;
 }
 #include "aniso.cu"
+#elif defined(TEXTURE_VIEWS)
+#include "views.cu"
 #else
 #include "capture.cu"
 #endif

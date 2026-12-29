@@ -1,5 +1,5 @@
 """falsify.py: faults put into a copy of emu/texture.cpp, one at a time. Each must change a case of golden.txt or,
-for the faults of maxAnisotropy, of aniso.txt.
+for the faults of maxAnisotropy and of a view, of aniso.txt and views.txt.
 
 Not part of CTest: it builds the emulator once for each fault. Needs GNU C++."""
 import subprocess, sys, tempfile
@@ -63,6 +63,20 @@ ANISO_FAULTS = [
     ('an array without levels gives one sample', 'if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 &&', 'if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 && t.levels.size() > 1 &&'),
     ('a step ends at 7/8', ', 0), 256);\n}', ', 0), 224);\n}'),
 ]
+VIEW_FAULTS = [
+    ('a view keeps the format of the array', 't->format.channels = channels, t->format.bits = bits, ', '0, '),
+    ('the sign of a view is that of the array', '*sign = type < 6 && type % 2;', '0;'),
+    ('the layers of a view begin at the first', 'l.bytes += v.firstLayer * l.slice, ', ''),
+    ('the first layer of a cubemap is a cube', 'v.firstLayer * l.slice', 'v.firstLayer * faces * l.slice'),
+    ('the layers of a view end with the array', ', l.depth = (v.lastLayer - v.firstLayer + 1) * faces', ''),
+    ('the levels of a view begin at the first', 't->levels.begin() + first,', 't->levels.begin(),'),
+    ('the levels of a view end with the array', 't->levels.begin() + last + 1', 't->levels.end()'),
+    ('words of 32 bits are fractions', 'm.bits < 32 && (!elements || number || words)', '(!elements || number || words)'),
+    ('an array of words seen as bytes has whole numbers', '(!elements || number || words) ?', '(!elements) ?'),
+    ('a view of no format is the array', 'if (!code || code > cudaResViewFormatFloat4) return cudaErrorInvalidValue;', 'if (!code) return cudaSuccess;'),
+    ('a view may be smaller', 'if (v.width != a.extent.width ||', 'if ('),
+    ('a view may be of another size of texel', 'if (channels * bits != t->format.channels * t->format.bits) return cudaErrorInvalidValue;', ''),
+]
 FLAGS = '-std=c++17 -O1 -w -ffp-contract=off -fno-strict-aliasing -U_FORTIFY_SOURCE -fno-extern-tls-init -pthread'.split()
 
 
@@ -71,10 +85,10 @@ def build(out, texture, objects):
 
 
 def main():
-    golden = [(Path(__file__).parent / name).read_text().split() for name in ('golden.txt', 'aniso.txt')]
+    golden = [(Path(__file__).parent / name).read_text().split() for name in ('golden.txt', 'aniso.txt', 'views.txt')]
     source = (ROOT / 'emu/texture.cpp').read_text()
-    all_faults = FAULTS + ANISO_FAULTS
-    programs, defines = ('reads', 'aniso'), {'aniso': ['-DTEXTURE_ANISO']}
+    all_faults = FAULTS + ANISO_FAULTS + VIEW_FAULTS
+    programs, defines = ('reads', 'aniso', 'views'), {'aniso': ['-DTEXTURE_ANISO'], 'views': ['-DTEXTURE_VIEWS']}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         parts = [(name, 'tests/texture/emulator.cpp') for name in programs] + [('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp'), ('runtime', 'emu/runtime_core.cpp')]
@@ -83,7 +97,7 @@ def main():
 
         def one(k):
             name, old, new = ('no fault', '', '') if k < 0 else all_faults[k]
-            which = -1 - k if k < 0 else int(k >= len(FAULTS))
+            which = -1 - k if k < 0 else int(k >= len(FAULTS)) + int(k >= len(FAULTS + ANISO_FAULTS))
             if k >= 0 and source.count(old) != 1:
                 return f'{name}: its place is not in the source once', False
             f = d / f'fault{k}.cpp'
@@ -98,7 +112,7 @@ def main():
             return f'{name}: {wrong} cases', (wrong == 0) == (k < 0)
 
         with ThreadPoolExecutor(6) as pool:
-            results = list(pool.map(one, range(-2, len(all_faults))))
+            results = list(pool.map(one, range(-len(programs), len(all_faults))))
     for text, fine in results:
         print('ok  ' if fine else 'BAD ', text)
     return 0 if all(fine for _, fine in results) else 1

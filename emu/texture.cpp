@@ -69,6 +69,7 @@ struct Level {
 struct Texture {
   cudaResourceDesc resource;
   cudaTextureDesc desc;
+  cudaResourceViewDesc view = {}; // zeros without one
   Format format;
   unsigned flags = 0;
   bool line = false, volume = false; // an array without a height, an array with a depth that is no layers
@@ -696,6 +697,32 @@ cudaError_t make_array(std::unique_ptr<cudaArray>* out, const cudaChannelFormatD
   *out = std::move(a);
   return cudaSuccess;
 }
+/* A resource view: another format of the same size, and a part of the levels and layers. CUDA wants the size of the whole array and first
+ * before last. It also takes levels and layers that are not there: such a level is the last one of the array, and such a layer is other memory, so
+ * it stops here. The first layer of a layered cubemap is counted in faces, and the number of layers in cubes. */
+cudaError_t narrow(Texture* t, const cudaResourceViewDesc& v, bool* number, bool* sign) {
+  const cudaArray& a = t->resource.resType == cudaResourceTypeArray ? *t->resource.res.array.array : *t->resource.res.mipmap.mipmap->levels[0];
+  const bool layered = t->flags & cudaArrayLayered, cube = t->flags & cudaArrayCubemap;
+  const uint32_t code = uint32_t(v.format);
+  if (code >= cudaResViewFormatUnsignedBlockCompressed1 && code <= cudaResViewFormatUnsignedBlockCompressed7) stop("a resource view of compressed blocks is not there");
+  if (!code || code > cudaResViewFormatFloat4) return cudaErrorInvalidValue;
+  if (v.width != a.extent.width || v.height != a.extent.height || v.depth != a.extent.depth) return cudaErrorInvalidValue;
+  if (v.firstMipmapLevel > v.lastMipmapLevel || (t->resource.resType == cudaResourceTypeArray && v.lastMipmapLevel)) return cudaErrorInvalidValue;
+  if (v.firstLayer > v.lastLayer || (!layered && v.lastLayer)) return cudaErrorInvalidValue;
+  const uint32_t type = (code - 1) / 3, channels = 1u << (code - 1) % 3; // u8 s8 u16 s16 u32 s32 f16 f32
+  const uint32_t bits = type == 6 ? 16 : type == 7 ? 32 : 8u << type / 2;
+  if (channels * bits != t->format.channels * t->format.bits) return cudaErrorInvalidValue;
+  const uint32_t faces = cube ? 6 : 1;
+  if (layered && uint64_t(v.firstLayer) + (uint64_t(v.lastLayer) - v.firstLayer + 1) * faces > a.depth()) stop("a resource view of layers that the array does not have");
+  t->format.channels = channels, t->format.bits = bits, *number = type >= 6, *sign = type < 6 && type % 2;
+  const size_t end = t->levels.size() - 1, first = std::min<size_t>(v.firstMipmapLevel, end), last = std::min<size_t>(v.lastMipmapLevel, end);
+  t->levels = std::vector<Level>(t->levels.begin() + first, t->levels.begin() + last + 1);
+  if (layered)
+    for (Level& l : t->levels) l.bytes += v.firstLayer * l.slice, l.depth = (v.lastLayer - v.firstLayer + 1) * faces;
+  t->view = v;
+  memset(t->view.reserved, 0, sizeof t->view.reserved); // as CUDA gives it back
+  return cudaSuccess;
+}
 } // namespace
 
 /* One side of a copy: an array, whose units are texels, or memory with a pitch. */
@@ -784,7 +811,6 @@ cudaError_t cudaArrayGetInfo(cudaChannelFormatDesc* desc, cudaExtent* extent, un
 
 cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResourceDesc* resource, const cudaTextureDesc* d,
                                     const cudaResourceViewDesc* view) {
-  if (view) stop("cudaCreateTextureObject: resource views are not there");
   if (!object || !resource || !d || resource->flags) return fail(cudaErrorInvalidValue);
   auto t = std::make_shared<Texture>();
   t->resource = *resource, t->desc = *d;
@@ -829,10 +855,17 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
     t->levels.push_back({static_cast<const unsigned char*>(l.devPtr), uint32_t(l.width), uint32_t(l.height), 1, l.pitchInBytes, l.pitchInBytes * l.height});
   }
   const bool number = f.f == cudaChannelFormatKindFloat;
-  if (d->readMode == cudaReadModeNormalizedFloat && (number || m.bits == 32)) return fail(cudaErrorInvalidNormSetting);
-  if (d->filterMode == cudaFilterModeLinear && !number && d->readMode == cudaReadModeElementType) return fail(cudaErrorInvalidFilterSetting);
+  const bool words = !number && m.bits == 32, elements = d->readMode == cudaReadModeElementType;
+  if (d->filterMode == cudaFilterModeLinear && !number && (elements || words)) return fail(cudaErrorInvalidFilterSetting);
+  if (!elements && (number || words)) return fail(cudaErrorInvalidNormSetting);
   const bool sign = f.f == cudaChannelFormatKindSigned;
-  m.kind = number ? (m.bits == 16 ? Class::F16 : Class::F32) : d->readMode == cudaReadModeNormalizedFloat ? (sign ? Class::Snorm : Class::Unorm) : sign ? Class::RawSigned : Class::Raw;
+  bool as_number = number, as_sign = sign;
+  if (view && resource->resType != cudaResourceTypeLinear && resource->resType != cudaResourceTypePitch2D) { // CUDA does not look at a view of plain memory
+    const cudaError_t e = narrow(t.get(), *view, &as_number, &as_sign);
+    if (e) return fail(e);
+  }
+  /* Through a view, words of 32 bits are whole numbers in every read mode, and smaller ones are fractions unless the array has whole numbers that small. */
+  m.kind = as_number ? (m.bits == 16 ? Class::F16 : Class::F32) : m.bits < 32 && (!elements || number || words) ? (as_sign ? Class::Snorm : Class::Unorm) : as_sign ? Class::RawSigned : Class::Raw;
   for (const Level& l : t->levels)
     if (resource->resType != cudaResourceTypeLinear && std::max({l.width, l.height, l.depth}) > 16384) stop("a texture with a side over 16,384 is not there");
   for (int c = 0; c < 4; c++) t->border[c] = srgb(*t, uint32_t(c)) ? srgb_code(d->borderColor[c]) : border_bits(m, d->borderColor[c]);
@@ -849,6 +882,12 @@ cudaError_t cudaGetTextureObjectResourceDesc(cudaResourceDesc* resource, cudaTex
   const auto t = find(object);
   if (!t || !resource) return fail(cudaErrorInvalidValue);
   *resource = t->resource;
+  return cudaSuccess;
+}
+cudaError_t cudaGetTextureObjectResourceViewDesc(cudaResourceViewDesc* view, cudaTextureObject_t object) {
+  const auto t = find(object);
+  if (!t || !view) return fail(cudaErrorInvalidValue);
+  *view = t->view;
   return cudaSuccess;
 }
 cudaError_t cudaGetTextureObjectTextureDesc(cudaTextureDesc* texture, cudaTextureObject_t object) {

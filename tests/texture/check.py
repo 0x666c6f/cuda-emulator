@@ -1,5 +1,5 @@
-"""check.py PROGRAM [aniso]: every case gives what a GB10 gave. golden.txt has a digest or an error for each case of capture.cu, and
-aniso.txt the outcome of each line of aniso.cu."""
+"""check.py PROGRAM [aniso | views]: every case gives what a GB10 gave. golden.txt has a digest or an error for each case of capture.cu, and
+aniso.txt and views.txt the outcome of each line of aniso.cu and views.cu."""
 import re, subprocess, sys
 from pathlib import Path
 
@@ -122,7 +122,7 @@ def check_clamping(names, golden):
 
 def main():
     kind = sys.argv[2] if len(sys.argv) > 2 else ''
-    named = kind == 'aniso'
+    named = kind in ('aniso', 'views')
     golden = (Path(__file__).parent / (f'{kind}.txt' if named else 'golden.txt')).read_text().split()
     run = subprocess.run([sys.argv[1]], capture_output=True, text=True, timeout=300)
     if run.returncode:
