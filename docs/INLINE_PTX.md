@@ -166,6 +166,14 @@ And with `CUDA_EMU_ENABLE_TEXTURES` for the whole build, reads of texture object
 
 The words are [those of a GB10](../tests/ptx_texture/README.md), as in [C++](CUDA_SCOPE.md#opt-in-texture-objects). Refused by name: offsets, `.s32` coordinates of arrays, samplers of their own, `tld4` of layers and cubes, `txq`, and `.2dms`.
 
+### Surface reads and writes
+
+`suld.b` and `sust.b` work on the objects of [`emu::Surface`](CUDA_SCOPE.md#surface-object-access), without a switch: `.1d`, `.2d`, `.3d`, `.a1d` and `.a2d`, one, two or four numbers of 8 to 64 bits up to 16 bytes, with `.trap`, `.clamp` and `.zero`. Those are 330 names, and each
+moves [the bytes that a GB10 moves](../tests/ptx_surface/README.md). x counts bytes. A number of 8 bits may be in a register of 16 or 32 bits, and a read leaves 0 above it.
+
+These stop: `.a2d` on a cubemap, which `emu::Surface` has as a type of its own, and a name with another number of bytes than an element of the surface has. Refused by name: cache operators (`suld.b.2d.ca`), `sust.p`, `sured`, and `suq`. `emu::Surface` keeps no format, and
+has no atomic operation.
+
 Taken without a switch are `cp.async.bulk`, `cp.async.bulk.tensor`, both as reductions, `tensormap`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies and tiles of tensors](PTX_BULK.md).
 
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,

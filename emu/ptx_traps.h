@@ -9,6 +9,7 @@
 #include "ptx_bulk.h"
 #include "ptx_tile.h"
 #include "ptx_wmma.h"
+#include "ptx_surface.h"
 #ifdef CUDA_EMU_ENABLE_TEXTURES
 #include "ptx_texture.h"
 #endif

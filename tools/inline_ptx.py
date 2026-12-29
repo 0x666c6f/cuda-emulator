@@ -1300,6 +1300,47 @@ class Program:
         self.code.append('}')
         return True
 
+    # The type of the surface, and where x, y and z are among the coordinates. A layer is z. A name of three dimensions or a layer of two has one number more
+    SURFACES = {'1d': ('1D', 1, (0, None, None)), '2d': ('2D', 2, (0, 1, None)), '3d': ('3D', 4, (0, 1, 2)), 'a1d': ('1DLayered', 2, (1, None, 0)), 'a2d': ('2DLayered', 4, (1, 2, 0))}
+
+    def surface(self, args):
+        """suld.b and sust.b with a surface object: bytes as they are. False for another instruction."""
+        m = re.fullmatch(r'su(ld|st)\.b\.(1d|2d|3d|a1d|a2d)(?:\.v([24]))?\.b(8|16|32|64)\.(trap|clamp|zero)', self.op)
+        if not m:
+            return False
+        load, geometry, count, width, mode = m[1] == 'ld', m[2], int(m[3] or 1), int(m[4]), m[5]
+        require(count * width <= 128, 'more than 16 bytes at once')
+        require(len(args) == 2, 'wrong operand count')
+        items, place = args if load else args[::-1]
+        items = self.group(items) if items[0] == '{' else [items]
+        require(len(items) == count, 'wrong number of registers')
+        found = re.fullmatch(r'\[\s*(%?\w+)\s*,\s*(\{[^{}]*\}|%?\w+)\s*\]', place)
+        require(found, 'expected [surface object, {coordinates}]')
+        at = self.group(found[2]) if found[2][0] == '{' else [found[2]]
+        kind, size, order = self.SURFACES[geometry]
+        require(len(at) == size, 'wrong number of coordinates')
+        at = [self.word(x) for x in at]
+        where = ', '.join('0u' if i is None else at[i] for i in order)
+        call = f'::emu::ptx::surface::{"load" if load else "store"}({self.read(found[1], "l")}, ::emu::ptx::surface::k{kind}, {where}, ::cudaBoundaryMode{mode.capitalize()}, part);'
+        allowed = {8: 'hr', 16: 'h', 32: 'rf', 64: 'ld'}[width]  # of 8 bits, the lower ones of a register
+        if load:
+            require(len(set(items)) == len(items), 'duplicate destination')
+            self.code.append(f'{{ ::uint{width}_t part[{count}]; {call}')
+            for i, item in enumerate(items):
+                reg = self.regs.get(item)
+                require(reg and reg.kind in allowed, f'expected a register of {" or ".join(allowed)}, got {item}')
+                self.write(item, reg.kind, f'part[{i}]' if reg.kind in 'hrl' else f'::emu::bits<{TYPES[reg.kind]}>(part[{i}])')
+            self.code.append('}')
+            return True
+        values = []
+        for item in items:
+            reg = self.regs.get(item)
+            require(reg and reg.kind in allowed, f'expected a register of {" or ".join(allowed)}, got {item}')
+            value = self.read(item, reg.kind)
+            values.append(f'::uint{width}_t({value})' if reg.kind in 'hrl' else f'::emu::bits<::uint{width}_t>({value})')
+        self.code.append(f'{{ const ::uint{width}_t part[] = {{{", ".join(values)}}}; {call} }}')
+        return True
+
     def selector(self, token, register):
         """An immediate, or a 16-bit register where PTX takes one. The instruction itself refuses what is out of range."""
         reg = self.regs.get(token)
@@ -1480,7 +1521,7 @@ class Program:
             self.cache(args)
         elif op in MB_OPS and self.keeps_state(args):
             self.private_mbarrier(args)
-        elif self.tensor(args) or self.wmma(args) or self.bulk(args) or self.texture(args):
+        elif self.tensor(args) or self.wmma(args) or self.bulk(args) or self.texture(args) or self.surface(args):
             pass
         elif op in MMA:
             self.mma(args)
