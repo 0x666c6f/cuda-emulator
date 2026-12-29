@@ -3914,6 +3914,10 @@ CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData)
   return CUDA_SUCCESS;
 }
 
+CUresult CUDAAPI cuLaunchHostFunc_ptsz(CUstream hStream, CUhostFn fn, void* userData) {
+  return cuLaunchHostFunc(hStream ? hStream : CU_STREAM_PER_THREAD, fn, userData);
+}
+
 CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   if (!fn || (syncMode != CU_HOST_TASK_BLOCKING && syncMode != CU_HOST_TASK_SPINWAIT)) return CUDA_ERROR_INVALID_VALUE;
@@ -3933,6 +3937,10 @@ CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userDa
   CallbackGuard guard;
   fn(userData);
   return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLaunchHostFunc_v2_ptsz(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode) {
+  return cuLaunchHostFunc_v2(hStream ? hStream : CU_STREAM_PER_THREAD, fn, userData, syncMode);
 }
 
 CUresult CUDAAPI cuStreamIsCapturing(CUstream hStream, CUstreamCaptureStatus* captureStatus) {
@@ -5585,6 +5593,10 @@ CUresult CUDAAPI cuStreamGetCtx_v2(CUstream hStream, CUcontext* pCtx, CUgreenCtx
   }
   if (pCtx) *pCtx = it->second.ctx;
   return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuStreamGetCtx_v2_ptsz(CUstream hStream, CUcontext* pCtx, CUgreenCtx* pGreenCtx) {
+  return cuStreamGetCtx_v2(hStream ? hStream : CU_STREAM_PER_THREAD, pCtx, pGreenCtx);
 }
 
 /* ---- Driver Peer Access & P2P ------------------------------------------------------------- */
@@ -13038,7 +13050,62 @@ CUresult CUDAAPI cuModuleLoadData(CUmodule* module, const void* image) {
 CUresult CUDAAPI cuModuleLoadDataEx(CUmodule* module, const void* image, unsigned int numOptions,
                                     CUjit_option* options, void** optionValues) {
   if (numOptions > 0 && (!options || !optionValues)) return CUDA_ERROR_INVALID_VALUE;
-  return cuModuleLoadData(module, image);
+  char* info_buf = nullptr;
+  int info_sz_idx = -1;
+  size_t info_cap = 0;
+  char* err_buf = nullptr;
+  int err_sz_idx = -1;
+  size_t err_cap = 0;
+  int wall_idx = -1;
+  for (unsigned int i = 0; i < numOptions; ++i) {
+    const int opt = static_cast<int>(options[i]);
+    if (opt < 0 || opt >= static_cast<int>(CU_JIT_NUM_OPTIONS)) return CUDA_ERROR_INVALID_VALUE;
+    switch (options[i]) {
+      case CU_JIT_INFO_LOG_BUFFER:
+        info_buf = static_cast<char*>(optionValues[i]);
+        break;
+      case CU_JIT_INFO_LOG_BUFFER_SIZE_BYTES:
+        info_sz_idx = static_cast<int>(i);
+        info_cap = reinterpret_cast<uintptr_t>(optionValues[i]);
+        break;
+      case CU_JIT_ERROR_LOG_BUFFER:
+        err_buf = static_cast<char*>(optionValues[i]);
+        break;
+      case CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES:
+        err_sz_idx = static_cast<int>(i);
+        err_cap = reinterpret_cast<uintptr_t>(optionValues[i]);
+        break;
+      case CU_JIT_WALL_TIME:
+        wall_idx = static_cast<int>(i);
+        break;
+      default:
+        break;
+    }
+  }
+  const CUresult r = cuModuleLoadData(module, image);
+  if (info_buf && info_cap > 0) info_buf[0] = '\0';
+  if (info_sz_idx >= 0) optionValues[info_sz_idx] = reinterpret_cast<void*>(static_cast<uintptr_t>(0u));
+  if (r == CUDA_SUCCESS) {
+    if (err_buf && err_cap > 0) err_buf[0] = '\0';
+    if (err_sz_idx >= 0) optionValues[err_sz_idx] = reinterpret_cast<void*>(static_cast<uintptr_t>(0u));
+  } else {
+    const char* msg = "ptxas error : invalid PTX module image";
+    const size_t msg_len = strlen(msg);
+    size_t written = 0;
+    if (err_buf && err_cap > 0) {
+      written = (msg_len < err_cap - 1) ? msg_len : (err_cap - 1);
+      memcpy(err_buf, msg, written);
+      err_buf[written] = '\0';
+    }
+    if (err_sz_idx >= 0) optionValues[err_sz_idx] = reinterpret_cast<void*>(static_cast<uintptr_t>(written));
+  }
+  if (wall_idx >= 0) {
+    const float elapsed_ms = 0.0f;
+    uintptr_t bits = 0;
+    memcpy(&bits, &elapsed_ms, sizeof(elapsed_ms));
+    optionValues[wall_idx] = reinterpret_cast<void*>(bits);
+  }
+  return r;
 }
 
 CUresult CUDAAPI cuModuleLoadFatBinary(CUmodule* module, const void* fatCubin) {
@@ -14981,6 +15048,41 @@ CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVer
     {"cuParamSetv", 2000, reinterpret_cast<void*>(&cuParamSetv)},
     {"cuParamSetTexRef", 2000, reinterpret_cast<void*>(&cuParamSetTexRef)},
   };
+
+  const bool want_ptsz = (flags & CU_GET_PROC_ADDRESS_PER_THREAD_DEFAULT_STREAM) != 0 &&
+                         (flags & CU_GET_PROC_ADDRESS_LEGACY_STREAM) == 0;
+  if (want_ptsz) {
+    if (strcmp(symbol, "cuStreamGetCtx") == 0 || strcmp(symbol, "cuStreamGetCtx_v2") == 0) {
+      if (cudaVersion < 12050) {
+        *pfn = nullptr;
+        if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_VERSION_NOT_SUFFICIENT;
+        return CUDA_SUCCESS;
+      }
+      *pfn = reinterpret_cast<void*>(&cuStreamGetCtx_v2_ptsz);
+      if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_SUCCESS;
+      return CUDA_SUCCESS;
+    }
+    if (strcmp(symbol, "cuLaunchHostFunc") == 0) {
+      if (cudaVersion < 10000) {
+        *pfn = nullptr;
+        if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_VERSION_NOT_SUFFICIENT;
+        return CUDA_SUCCESS;
+      }
+      *pfn = reinterpret_cast<void*>(&cuLaunchHostFunc_ptsz);
+      if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_SUCCESS;
+      return CUDA_SUCCESS;
+    }
+    if (strcmp(symbol, "cuLaunchHostFunc_v2") == 0) {
+      if (cudaVersion < 13050) {
+        *pfn = nullptr;
+        if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_VERSION_NOT_SUFFICIENT;
+        return CUDA_SUCCESS;
+      }
+      *pfn = reinterpret_cast<void*>(&cuLaunchHostFunc_v2_ptsz);
+      if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_SUCCESS;
+      return CUDA_SUCCESS;
+    }
+  }
 
   for (size_t i = 0; i < sizeof(kTable) / sizeof(kTable[0]); ++i) {
     if (strcmp(kTable[i].name, symbol) == 0) {

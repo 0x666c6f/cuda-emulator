@@ -1022,7 +1022,9 @@ extern CUresult CUDAAPI cuStreamGetCtx(CUstream hStream, CUcontext* pctx);
 extern CUresult CUDAAPI cuStreamGetId(CUstream hStream, unsigned long long* streamId);
 extern CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback, void* userData, unsigned int flags);
 extern CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData);
+extern CUresult CUDAAPI cuLaunchHostFunc_ptsz(CUstream hStream, CUhostFn fn, void* userData);
 extern CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode);
+extern CUresult CUDAAPI cuLaunchHostFunc_v2_ptsz(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode);
 extern CUresult CUDAAPI cuStreamIsCapturing(CUstream hStream, CUstreamCaptureStatus* captureStatus);
 
 /* ---- Event management --------------------------------------------------------------------- */
@@ -1089,9 +1091,35 @@ extern CUresult CUDAAPI cuStreamSetAttribute(CUstream hStream, CUstreamAttrID at
 extern CUresult CUDAAPI cuStreamCopyAttributes(CUstream dst, CUstream src);
 extern CUresult CUDAAPI cuStreamGetDevice(CUstream hStream, CUdevice* device);
 extern CUresult CUDAAPI cuStreamGetCtx_v2(CUstream hStream, CUcontext* pCtx, CUgreenCtx* pGreenCtx);
+extern CUresult CUDAAPI cuStreamGetCtx_v2_ptsz(CUstream hStream, CUcontext* pCtx, CUgreenCtx* pGreenCtx);
 
 /* ---- Driver entry-point lookup ------------------------------------------------------------ */
 extern CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVersion, cuuint64_t flags, CUdriverProcAddressQueryResult* symbolStatus);
+
+#if defined(CUDA_API_PER_THREAD_DEFAULT_STREAM)
+#ifndef __CUDA_API_PER_THREAD_DEFAULT_STREAM
+#define __CUDA_API_PER_THREAD_DEFAULT_STREAM
+#endif
+#endif
+
+#if defined(__CUDA_API_PER_THREAD_DEFAULT_STREAM)
+#ifndef __CUDA_API_PTSZ
+#define __CUDA_API_PTSZ(api) api##_ptsz
+#endif
+#define cuStreamGetCtx_v2   __CUDA_API_PTSZ(cuStreamGetCtx_v2)
+#define cuLaunchHostFunc    __CUDA_API_PTSZ(cuLaunchHostFunc)
+#define cuLaunchHostFunc_v2 __CUDA_API_PTSZ(cuLaunchHostFunc_v2)
+static inline CUresult cuGetProcAddress_v2_ptsz(const char* symbol, void** funcPtr, int driverVersion,
+                                                cuuint64_t flags, CUdriverProcAddressQueryResult* symbolStatus) {
+  const cuuint64_t procAddressMask =
+      (CU_GET_PROC_ADDRESS_LEGACY_STREAM | CU_GET_PROC_ADDRESS_PER_THREAD_DEFAULT_STREAM);
+  if ((flags & procAddressMask) == 0) {
+    flags |= CU_GET_PROC_ADDRESS_PER_THREAD_DEFAULT_STREAM;
+  }
+  return cuGetProcAddress_v2(symbol, funcPtr, driverVersion, flags, symbolStatus);
+}
+#define cuGetProcAddress_v2 cuGetProcAddress_v2_ptsz
+#endif
 
 /* ---- Peer access & P2P copies ------------------------------------------------------------- */
 extern CUresult CUDAAPI cuCtxEnablePeerAccess(CUcontext peerContext, unsigned int Flags);

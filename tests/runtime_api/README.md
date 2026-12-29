@@ -118,3 +118,8 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   (`128->12`, `256->6`, `1024->1`, `2048->0`, `MaxPotentialBlockSize` `96/768` & `288/256`, `65536` dynamic
   shared memory, portable cluster size `8`), and graph kernel node parameters and Driver attributes on
   Driver and Runtime nodes bit-for-bit against NVIDIA GB10 (`sm_121a`) with six negative controls.
+- `runtime_driver_gb10_parity_ptsz_jit` (`gb10_parity_ptsz_jit.cpp`, `gb10_golden_ptsz_jit.txt`,
+  `check_parity_ptsz_jit.py`): Verifies `CUDA_API_PER_THREAD_DEFAULT_STREAM` (`_ptsz`) Driver entry
+  points (`cuStreamGetCtx_v2_ptsz`, `cuLaunchHostFunc_ptsz`, `cuLaunchHostFunc_v2_ptsz`,
+  `cuGetProcAddress_v2_ptsz`) and `cuModuleLoadDataEx` JIT option validation, error/info log buffers,
+  and wall-time slot behavior bit-for-bit against GB10 `sm_121a` (`gpuq` gate 679) with four negative controls.
