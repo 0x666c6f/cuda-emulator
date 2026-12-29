@@ -37,6 +37,60 @@ template <class T>
 inline void consume(T x) { __asm__ volatile("" : : "g"(x)); }
 inline void clobber() { __asm__ volatile("" ::: "memory"); }
 
+// Selection on raw unsigned fields. No floating comparison can quiet
+// a signaling NaN, turn two zeros into a tie, or discard a subnormal.
+template <unsigned Fraction, unsigned Count, bool Max, bool Flush, bool Nan, bool Abs, class U>
+inline U extremum_lane(U a, U b, U c) {
+  constexpr U sign = U(1) << (sizeof(U) * 8 - 1);
+  constexpr U mag = sign - 1;
+  constexpr U unit = U(1) << Fraction;
+  constexpr U inf = sign - unit;
+  if constexpr (sizeof(U) == 8) {
+    // When both inputs are NaNs the compiled instruction may choose
+    // either payload. Only proceed when quieting both gives one answer.
+    if ((a & mag) > inf && (b & mag) > inf) {
+      constexpr U q = unit / 2;
+      if ((a | q) != (b | q))
+        stop(Max ? "max.f64: ambiguous NaN payloads" : "min.f64: ambiguous NaN payloads");
+      return a | q;
+    }
+  }
+  U selected = mag;  // canonical NaN on FP16, BF16 and FP32
+  const U items[] = {a, b, c};
+  for (unsigned i = 0; i < Count; ++i) {
+    U v = items[i];
+    if ((v & mag) > inf) {
+      if constexpr (Nan) return mag;
+      continue;
+    }
+    if (Flush && (v & mag) < unit) v &= sign;
+    if constexpr (Abs) v &= mag;
+    // Negative words precede positive words. Among negatives the
+    // larger unsigned word denotes the smaller number. Thus -0 < +0.
+    const bool less = ((v ^ selected) & sign) ? (v & sign) != 0
+                                             : (v & sign) ? v > selected : v < selected;
+    if (selected == mag || (Max ? !less : less)) selected = v;
+  }
+  if constexpr (Abs && Count == 2) {
+    if (selected != mag) selected |= (a ^ b) & sign;
+  }
+  return selected;
+}
+
+template <unsigned Fraction, unsigned Count, bool Max, bool Flush, bool Nan, bool Abs, class T>
+inline T extremum(T x, T y, T z = {}) {
+  using Word = std::conditional_t<sizeof(T) == 2, uint16_t, std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>;
+  using LaneBits = std::conditional_t<(Fraction == 7 || Fraction == 10), uint16_t, Word>;
+  const Word a = bits<Word>(x), b = bits<Word>(y), c = bits<Word>(z);
+  Word result = 0;
+  for (unsigned n = 0; n < sizeof(Word) * 8; n += sizeof(LaneBits) * 8) {
+    const auto v = extremum_lane<Fraction, Count, Max, Flush, Nan, Abs>(
+        LaneBits(a >> n), LaneBits(b >> n), LaneBits(c >> n));
+    result |= Word(v) << n;
+  }
+  return bits<T>(result);
+}
+
 inline uint32_t half_pair(float hi, float lo) {
   return uint32_t(half_rn(hi)) << 16 | half_rn(lo);
 }

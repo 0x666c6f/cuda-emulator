@@ -6,6 +6,8 @@ The 40 spellings correspond to 30 groups in
 the production census, which groups several cache modifiers together and stops at uppercase
 letters. No CUDA intrinsic name, API number or launch ABI changes.
 
+See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and ternary forms.
+
 ## Using the pass
 
 Include `ptx_traps.h` **after** the host and emulator headers and **before** the code that uses
