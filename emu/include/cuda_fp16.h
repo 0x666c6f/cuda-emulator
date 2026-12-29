@@ -12,4 +12,8 @@ static inline uint16_t __half_as_ushort(half h) { return h.code; }
 static inline half __float2half_rn(float v) { return {emu::half_rn(v)}; }
 static inline float __half2float(half h) { return emu::float_of_half(h.code); }
 
+#ifdef CUDA_EMU_NVCC  // the other functions of CUDA's header
+#include "../half.h"
+#endif
+
 #endif

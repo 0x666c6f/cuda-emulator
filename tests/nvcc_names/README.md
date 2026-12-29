@@ -1,0 +1,26 @@
+# Source as nvcc takes it
+
+`-include nvcc.h` puts [nvcc.h](../../emu/nvcc.h) before a `.cu` file, as nvcc does with its own `cuda_runtime.h`. These tests check what the file then sees.
+
+| Test | What it checks |
+|---|---|
+| `nvcc_names` | The 974 declarations in [declarations.txt](declarations.txt), of 684 names, are there with CUDA's exact types, behind no header but CUDA's own. They are those of the CUDA 13.5 headers that the emulator has, without operators and templates. A wrong type is noticed. The FP16 names are there only with `cuda_fp16.h`. Each `#define` and `#include` of `nvcc.h` is needed: without it a declaration or `kernel.cu` is lost |
+| `nvcc_kernel` | [kernel.cu](kernel.cu) names nothing of the emulator. g++ and nvcc compile the same file, and its 92 results for 4,096 threads have the digests of a GB10 in [golden.txt](golden.txt). Three faults in the header are found |
+
+The inputs are every pair of 24 words with special numbers of all formats, then words of a fixed sequence. 52 of the results are the four shuffles of 13 types.
+
+```sh
+ctest --test-dir build -R '^nvcc_' --output-on-failure --no-tests=error
+```
+
+To take the answers of a device again, with CUDA 13.5 and a GB10:
+
+```sh
+nvcc -arch=sm_121 -std=c++17 -O3 tests/nvcc_names/device.cu -o device && ./device > answers.bin
+python3 -IB tests/nvcc_names/check.py golden answers.bin
+```
+
+`check.py write CXX CENSUS` renews `declarations.txt` from a list of the declarations in CUDA's headers: a JSON list of `[name, "", header, result, arguments, ""]`.
+
+**Found on the way:** nvcc fuses `h * i + h` on `half` into one rounding, as it does by default for all types. Here each operator rounds. For the inputs of the test 394 of 4,096 results differed, and `__hfma(h, i, h)` gave all of them.
+So the kernel has products and sums apart.

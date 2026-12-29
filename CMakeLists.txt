@@ -713,6 +713,12 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/kernel_names/verify.py" "${CMAKE_CXX_COMPILER}")
   set_tests_properties(kernel_names_switches PROPERTIES TIMEOUT 90)
 
+  # Source with CUDA's own names and headers alone, behind `-include nvcc.h`.
+  add_test(NAME nvcc_names COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_names/check.py" names "${CMAKE_CXX_COMPILER}")
+  add_test(NAME nvcc_kernel COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_names/check.py" values "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+  set_tests_properties(nvcc_names nvcc_kernel PROPERTIES TIMEOUT 180)
+
   add_executable(float_bits tests/float_bits/check.cpp)
   target_link_libraries(float_bits PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME float_bits COMMAND python3 -IB

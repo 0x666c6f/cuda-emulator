@@ -3,6 +3,9 @@
 #define CUDA_EMU_CUDA_FP8_H
 
 #include "../small_float.h"
+#ifdef CUDA_EMU_NVCC  // as CUDA's header does
+#include "cuda_bf16.h"
+#endif
 
 using __nv_fp8_storage_t = uint8_t;
 using __nv_fp8x2_storage_t = uint16_t;

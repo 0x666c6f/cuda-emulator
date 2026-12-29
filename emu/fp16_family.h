@@ -105,6 +105,10 @@ CUDA_EMU_COMPARE(gt, >)
 CUDA_EMU_OPERATORS(CUDA_EMU_T, , (CUDA_EMU_T{emu::half_detail::unity<CUDA_EMU_F>}), __hdiv, __heq, __hneu, __hlt, __hgt, __hle, __hge)
 CUDA_EMU_OPERATORS(CUDA_EMU_T2, 2, (CUDA_EMU_T2{{emu::half_detail::unity<CUDA_EMU_F>}, {emu::half_detail::unity<CUDA_EMU_F>}}), __h2div, __hbeq2, __hbneu2, __hblt2, __hbgt2, __hble2, __hbge2)
 #undef CUDA_EMU_OPERATORS
+#ifdef CUDA_EMU_NVCC  // with nvcc.h, which has the shuffles of all other types
+CUDA_EMU_SHUFFLES(CUDA_EMU_T)
+CUDA_EMU_SHUFFLES(CUDA_EMU_T2)
+#endif
 #undef CUDA_EMU_T
 #undef CUDA_EMU_T2
 #undef CUDA_EMU_F
