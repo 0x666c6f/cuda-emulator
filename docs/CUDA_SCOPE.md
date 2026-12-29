@@ -150,10 +150,10 @@ The access and ordering limits of the 32-bit add apply, and a call from a callba
 ## Opt-in memory fences
 
 Define `CUDA_EMU_THREADFENCE` before including `cuda_builtins.h` for `__threadfence_block()`, `__threadfence()` and `__threadfence_system()`, outside API 1.
-A fence changes no value here. One lane runs at a time and a store is seen at once, as if each access had a fence, so **a fence that is missing or in the wrong place is not found**.
+A fence changes no value here. One lane runs at a time and a store is seen at once, as if each access had a fence, so without the race check **a fence that is missing or in the wrong place is not found**.
 It is not a barrier: no lane waits. Another block can go on there if there are [blocks side by side](#blocks-side-by-side). A fence outside a running fiber stops.
 
-With the race check, the first fence stops with `the race check does not follow what a fence orders`. A fence orders two lanes only through a word that one of them has read, and the check has no record of that.
+The [race check](#fences-in-the-race-check) follows what a fence orders, and there a missing one is found.
 
 ## Opt-in binary64 subtraction
 
@@ -341,7 +341,7 @@ the library. A program that links only `cuda_emulator::cuda_emulator` has no par
 The process then stops at the second of two unordered accesses to the same checked byte if two device threads make them and
 at least one is a store (except compatible supported relaxed atomics on the same aligned object). Same-lane program order,
 completed block barriers, and actual participants of `__syncwarp(mask)` establish ordering, including transitive ordering across
-overlapping masks. A relaxed atomic operation does not order other memory. Two stores of the same value are a race too.
+overlapping masks. A relaxed atomic operation does not order other memory, but [with fences](#fences-in-the-race-check) it does. Two stores of the same value are a race too.
 `addr2line -i -e PROGRAM CODE` gives the reported code locations' lines if the file was compiled with `-g`.
 
 The check adds no wait, changes no value and leaves the order of the lanes as it is. On the path that a run takes, whether
@@ -356,7 +356,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
-| The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | Fences: `__threadfence` and its variants stop the launch, and a file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
+| The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | A file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
 
 A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
 update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store
@@ -365,6 +365,26 @@ and not always the first: it can be the atomic update ([rule](../tests/async_pen
 
 Accesses that the host compiler removes are not seen, nor are paths that the run does not take. So a run without a stop is no
 proof that a kernel has no race, and a stop does not say what a device would compute.
+
+### Fences in the race check
+
+`__threadfence`, `__threadfence_block` and `__threadfence_system` order two lanes, also of two blocks, through a word between them:
+
+1. A lane passes a fence. Then it, or a lane behind a barrier with it, updates the word with an atomic.
+2. A lane reads the word by a `volatile` load or an atomic, and gets that update or a later one.
+3. Then it, or a lane behind a barrier with it, passes a fence.
+
+All that is before the first fence is then before all that is behind the second. Without one of the fences, or if the reader did not look at the word, the accesses are unordered, and a race stops the launch. `__threadfence_block` counts only between
+lanes of one block. This is the order of `fence.sc` in the [PTX memory model](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html), section 8.9, which `membar` is on a device: if the second fence came first, the reader could
+not have seen the update. That this also holds through a chain of atomics is taken from the coherence rule of C++.
+
+- **What was seen counts:** a run tells only of the order that it had. Two fences with nothing read between them do have some order on a device, and the check takes them as unordered.
+- **The word itself:** a `volatile` load does not race with an atomic on the same object. An update that a lane has read, also through later atomics, is before what the lane does next, so the last block can clear a count that it has read. That needs no fence, and
+  it orders this word alone. A `volatile` store still counts as a plain store, so a flag that is raised by one is reported as a race.
+- **An atomic whose result is not used** can be a `red` on a device, which reads nothing for its lane. The check does not know that and takes it as a read. So a missing order there is not found.
+- **Blocks side by side** are still refused. One after the other, a block can only wait for blocks before it.
+
+See the [tests](../tests/race_fence/README.md).
 
 A launch stops instead of running unchecked in these cases:
 

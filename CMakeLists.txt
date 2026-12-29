@@ -27,7 +27,7 @@ target_link_libraries(cuda_emulator_races PUBLIC cuda_emulator_sim)
 target_compile_options(cuda_emulator_races
   PUBLIC -fno-lto # with it the compiler leaves its calls to the link, which makes none
   PRIVATE -fno-sanitize=thread
-  INTERFACE -fsanitize=thread -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
+  INTERFACE -fsanitize=thread --param=tsan-distinguish-volatile=1 -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
 target_compile_definitions(cuda_emulator_races INTERFACE CUDA_EMU_SHARED_RACES)
 
 include(GNUInstallDirs)
@@ -339,6 +339,10 @@ if(BUILD_TESTING)
     target_link_libraries(atomics_fence_races_O${level} PRIVATE cuda_emulator::races)
     target_compile_options(atomics_fence_races_O${level} PRIVATE -O${level})
     add_test(NAME atomics_fence_races_O${level} COMMAND atomics_fence_races_O${level})
+    add_executable(race_fence_O${level} tests/race_fence/check.cpp)
+    target_link_libraries(race_fence_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(race_fence_O${level} PRIVATE -O${level})
+    add_test(NAME race_fence_O${level} COMMAND race_fence_O${level})
   endforeach()
   # The block votes and the plain barrier as an order of memory. Without the race check nothing stops.
   foreach(kind O0 O3 off)
