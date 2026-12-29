@@ -1,6 +1,7 @@
 /* cuda_emu.cpp — the scheduler and scalar instruction exports. */
 #define CUDA_EMU_NO_KERNEL
 #include "cuda_emu.h"
+#include "bulk.h"
 #include "cluster.h"
 #include "mma_exact.h"
 #include "mma_gb10.h"
@@ -50,6 +51,7 @@ constexpr size_t kGuard = 4096;
 }
 
 static bool untied_copies();
+static void end_bulk();
 static void cluster_exit();
 
 /* A fiber's stack is reused by the next block: it runs a body, says so, and waits for the next one. */
@@ -57,6 +59,7 @@ static void fiber_main() {
   for (;;) {
     kernel();
     if (untied_copies()) stop("a thread ends with a cp.async it never waited for");
+    end_bulk();
     cluster_exit();
     yield(DONE);
   }
@@ -113,6 +116,7 @@ __attribute__((weak)) void races_phase(const void* word);
 __attribute__((weak)) void races_waited(const void* word);
 __attribute__((weak)) void races_tie(const void* word, const Copy* copies, size_t n, const void* code);
 __attribute__((weak)) void races_landed(const Copy& copy);
+__attribute__((weak)) void races_bulk(const void* p, size_t n, bool landed);
 
 /* Blocks side by side. Each worker is a host thread with one block, and only the one whose turn it is runs. The others wait here, also from inside a lane. */
 namespace {
@@ -245,12 +249,39 @@ struct Tied {
   std::vector<Copy> copies;
 };
 thread_local std::vector<Tied> tied;
+/* The bulk copies on their way to barriers of this block, whoever started them. `there` is how many bytes have come. */
+struct Flight {
+  bulk::Incoming copy;
+  uint32_t starter, there = 0;  // the starter's rank in the cluster
+};
+thread_local std::vector<Flight> flights;
+/* A bulk copy of a lane to global memory. */
+struct Outgoing {
+  Fiber* lane;
+  uint32_t group;
+  const uint8_t* from;
+  uint32_t bytes;
+  std::vector<uint8_t> read;  // what a wait_group.read has seen
+  std::function<void(const uint8_t*)> write;
+};
+thread_local std::vector<Outgoing> outgoing;
+thread_local std::map<const Fiber*, uint32_t> bulk_groups;
+/* The block whose shared memory has a word: that of this host thread, or another one of the cluster. */
+struct Home {
+  std::map<uint64_t*, Meeting>* meetings;
+  std::vector<Flight>* flights;
+  uint32_t rank;
+};
+Home home_of(const void* p, size_t bytes, const char* what);
 thread_local uint64_t cycles = 0, looks = 0;  // looks since something else was done
 constexpr uint64_t kMostLooks = 1u << 17;
 
 void reset_barriers(uint32_t warps) {
   meetings.clear();
   tied.clear();
+  flights.clear();
+  outgoing.clear();
+  bulk_groups.clear();
   looks = 0;
   warp_barriers.resize(warps);
   for (auto& groups : warp_barriers) groups.clear();
@@ -333,10 +364,10 @@ void sleep_lane(uint32_t nanoseconds) {
   look_again();
 }
 
-/* The word of an mbarrier, as on a GB10: bit 63 is the parity of the phase, bits 43 to 62 are 2^20 less the arrivals that are missing in it, and bits 1 to 20
- * the same for the arrivals that each phase expects. A phase ends when bits 43 to 62 come to 2^20, which carries into the parity. */
+/* The word of an mbarrier, as on a GB10: bit 63 is the parity of the phase, bits 43 to 62 are 2^20 less the arrivals that are missing in it, bits 21 to 41 are 2^21 less the
+ * bytes that are missing in it, and bits 1 to 20 are 2^20 less the arrivals that each phase expects. A phase ends when no arrival and no byte is missing, whichever comes last. */
 namespace {
-constexpr uint64_t kPhase = 1ull << 63, kMissing = 0xFFFFFull << 43, kOne = 1ull << 43;
+constexpr uint64_t kPhase = 1ull << 63, kMissing = 0xFFFFFull << 43, kOne = 1ull << 43, kBytes = 0x1FFFFFull << 21;
 uint64_t missing_of(uint64_t word) { return 0x100000ull - (word >> 1 & 0xFFFFFull); }
 
 void lane_at(const uint64_t* word) {
@@ -349,18 +380,29 @@ Meeting& meeting(uint64_t* word) {
   if (*word != found->second.word) stop("something else has written over an mbarrier");
   return found->second;
 }
-/* One arrival. It can end the phase. */
-void arrival(uint64_t* word, Meeting& m) {
-  const uint64_t was = m.word;
-  m.word = (was & ~(kPhase | kMissing)) | ((was + kOne) & (kPhase | kMissing));
-  if ((m.word ^ was) & kPhase) {
-    const uint64_t next = missing_of(was) & 0xFFFFFull;  // 0 when all have dropped out
-    m.word = (m.word & ~kMissing) | ((0x100000ull - next) & 0xFFFFFull) << 43;
+int32_t bytes_of(uint64_t word) {  // missing ones. Less than 0 if more have come than anyone expects so far
+  const int32_t field = int32_t(word >> 21 & 0x1FFFFFu);
+  return field & 0x100000 ? 0x200000 - field : -field;
+}
+/* Ends the phase if nothing is missing in it. */
+void phase_end(uint64_t* word, Meeting& m) {
+  if (!(m.word & (kMissing | kBytes))) {
+    m.word = (m.word ^ kPhase) | (m.word >> 1 & 0xFFFFFull) << 43;  // none missing in the next one either when all have dropped out
     m.unseen = true;
     looks = 0;
     if (races_phase) races_phase(word);
   }
   *word = m.word;
+}
+/* Arrivals, no more than are missing. */
+void arrival(uint64_t* word, Meeting& m, uint32_t count = 1) {
+  m.word = (m.word & ~kMissing) | ((m.word + count * kOne) & kMissing);
+  phase_end(word, m);
+}
+void more_bytes(Meeting& m, int64_t bytes) {
+  const int64_t all = bytes_of(m.word) + bytes;
+  if (all > 0xFFFFF || all < -0xFFFFF) stop("an mbarrier that waits for more than 1048575 bytes, or has got as many too many");
+  m.word = (m.word & ~kBytes) | (uint64_t(-all) & 0x1FFFFFull) << 21;
 }
 /* What PTX asks before an arrival. */
 void may_arrive(const Meeting& m) {
@@ -389,6 +431,32 @@ void land(size_t i) {
 }
 }  // namespace
 
+namespace {
+/* What is copied while one of these is there is no access of the lane. */
+struct Unseen {
+  Fiber* const lane = B.cur;
+  Unseen() { B.cur = nullptr; }
+  ~Unseen() { B.cur = lane; }
+};
+/* A bulk copy comes, or the first part of what is left of it, and its barrier hears of these bytes. */
+void come(std::vector<Flight>& all, size_t i, bool part) {
+  Flight& f = all[i];
+  const uint32_t units = (f.copy.bytes - f.there) / f.copy.unit, bytes = part && units > 1 ? (1 + draw(units - 1)) * f.copy.unit : f.copy.bytes - f.there;
+  uint64_t* const word = f.copy.word;
+  if (races_bulk) races_bulk(f.copy.to + f.there, bytes, true);
+  {
+    const Unseen now;
+    f.copy.bring(f.there, f.there + bytes);
+  }
+  f.there += bytes;
+  if (f.there == f.copy.bytes) all.erase(all.begin() + ptrdiff_t(i));
+  Meeting& m = home_of(word, 8, "").meetings->at(word);
+  more_bytes(m, -int64_t(bytes));
+  phase_end(word, m);
+  looks = 0;
+}
+}  // namespace
+
 /* Whether the lane has a copy in flight that no mbarrier tracks. */
 static bool untied_copies() {
   size_t n = 0;
@@ -412,23 +480,36 @@ void mbarrier_inval(uint64_t* word) {
   meeting(word);
   for (const Tied& t : tied)
     if (t.word == word) stop("__mbarrier_inval while the mbarrier still tracks a cp.async");
+  for (const Flight& f : flights)
+    if (f.copy.word == word) stop("mbarrier.inval while a bulk copy to the mbarrier is on its way");
   if (races_barrier) races_barrier(word, Touch::all, __builtin_return_address(0));
   meetings.erase(word);
 }
+namespace {
+uint64_t arrive_at(uint64_t* word, Meeting& m, uint32_t count, uint32_t expect, bool drop) {
+  const uint64_t state = m.word >> 32 << 32;  // the lower half of a state is 0
+  if (!count && !expect) return state;
+  if (count) {
+    may_arrive(m);
+    if (count > ((0x100000ull - (m.word >> 43 & 0xFFFFFull)) & 0xFFFFFull)) stop("more arrivals at an mbarrier than its phase still expects");
+  }
+  more_bytes(m, expect);
+  if (drop) {
+    if (missing_of(m.word) > 0xFFFFFull || missing_of(m.word) < count) stop("__mbarrier_arrive_and_drop when no thread is left to drop out");
+    const uint64_t left = missing_of(m.word) - count;
+    m.word = (m.word & ~(0xFFFFFull << 1)) | ((0x100000ull - left) & 0xFFFFFull) << 1;
+  }
+  arrival(word, m, count);
+  return state;
+}
+}  // namespace
 uint64_t mbarrier_arrive(uint64_t* word, bool drop) {
   lane_at(word);
   Meeting& m = meeting(word);
   may_arrive(m);
   if (races_barrier) races_barrier(word, Touch::arrival, __builtin_return_address(0));
   if (races_arrive) races_arrive(word);
-  const uint64_t state = m.word & (kPhase | kMissing);
-  if (drop) {
-    if (!(m.word >> 1 & 0xFFFFFull)) stop("__mbarrier_arrive_and_drop when no thread is left to drop out");
-    const uint64_t left = missing_of(m.word) - 1u;
-    m.word = (m.word & ~(0xFFFFFull << 1)) | ((0x100000ull - left) & 0xFFFFFull) << 1;
-  }
-  arrival(word, m);
-  return state;
+  return arrive_at(word, m, 1, 0, drop);
 }
 bool mbarrier_wait(uint64_t* word, bool parity, bool sleep) {
   const auto ended = [&] {
@@ -444,7 +525,13 @@ bool mbarrier_wait(uint64_t* word, bool parity, bool sleep) {
     std::vector<size_t> here;
     for (size_t i = 0; i < tied.size(); ++i)
       if (tied[i].word == word) here.push_back(i);
-    if (!here.empty() && draw(2)) land(here[draw(uint32_t(here.size()))]);
+    const uint32_t copies = uint32_t(here.size());
+    for (size_t i = 0; i < flights.size(); ++i)
+      if (flights[i].copy.word == word) here.push_back(i);
+    if (here.empty() || !draw(2)) return;
+    const uint32_t one = draw(uint32_t(here.size()));
+    if (one < copies) land(here[one]);
+    else come(flights, here[one], draw(2));
   };
   if (ended()) return true;
   one_lands();
@@ -535,6 +622,8 @@ struct Member {
   Window region = {};
   size_t used = 0;
   std::vector<Window> variables;
+  std::map<uint64_t*, Meeting>* meetings = nullptr;
+  std::vector<Flight>* flights = nullptr;
 };
 /* A cluster whose blocks run now. Each block has a host thread, and one of them runs at a time, so this needs no lock. */
 struct Cluster {
@@ -706,6 +795,19 @@ Spot shared_spot(const void* p, const char* what) {
   if (s.rank == kNobody) stop(what);
   return s;
 }
+void* address(Spot s, uint32_t rank);
+Home home_of(const void* p, size_t bytes, const char* what) {
+  const uint8_t* const at = static_cast<const uint8_t*>(p);
+  if (at >= B.sm && at + bytes <= B.sm + B.sm_size) return {&meetings, &flights, place.rank};
+  const std::vector<Member>& members = cluster().members;
+  for (uint32_t r = 0; r < members.size(); ++r) {
+    const Member& m = members[r];
+    if (at < m.region.base || at + bytes > m.region.base + m.used) continue;
+    if (m.ended) stop("a bulk copy or an mbarrier instruction to a block that has ended");
+    return {m.meetings, m.flights, r};
+  }
+  stop(what);
+}
 void* address(Spot s, uint32_t rank) {
   const std::vector<Member>& members = cluster().members;
   if (s.window == 0) return (members.empty() ? B.sm : members[rank].region.base) + s.offset;
@@ -715,6 +817,128 @@ void* address(Spot s, uint32_t rank) {
   return all[s.window - 1].base + s.offset;
 }
 }  // namespace
+
+/* A GB10 has 16 MiB for each block, and dynamic shared memory starts at byte 1024 if the kernel has no `__shared__` variable of its own.
+ * Where such a variable is there is up to nvcc. Here those of library i start at (i + 1) MiB. */
+constexpr uint32_t kDynamic = 0x400, kLibrary = 1u << 20, kBlock = 1u << 24;
+namespace {
+Meeting& meeting_at(uint64_t* word, Home& home) {
+  if (!B.cur || B.cur->state != RUN) stop("an mbarrier instruction outside a running lane");
+  if (uintptr_t(word) % 8u) stop("an mbarrier outside shared memory or not aligned");
+  home = home_of(word, 8, "an mbarrier outside shared memory or not aligned");
+  const auto found = home.meetings->find(word);
+  if (found == home.meetings->end()) stop("an mbarrier instruction on a word that mbarrier.init has not set up, or that is invalid again");
+  if (*word != found->second.word) stop("something else has written over an mbarrier");
+  if (races_barrier && home.rank != place.rank) stop("the race check does not know mbarriers and bulk copies between blocks");
+  return found->second;
+}
+/* All that is on its way to this block, and from it to others of the cluster. */
+void bulk_block_ends() {
+  while (!flights.empty()) come(flights, 0, false);
+  for (Member& m : cluster().members) {
+    if (m.ended || !m.flights || m.flights == &flights) continue;
+    for (size_t i = m.flights->size(); i-- > 0;)
+      if ((*m.flights)[i].starter == place.rank) come(*m.flights, i, false);
+  }
+}
+void write_out(Outgoing& o) {
+  const Unseen now;
+  o.write(o.read.empty() ? o.from : o.read.data());
+}
+}  // namespace
+
+namespace bulk {
+uint64_t arrive(uint64_t* word, uint32_t count, uint32_t expect, bool drop) {
+  Home home;
+  Meeting& m = meeting_at(word, home);
+  if (races_barrier) races_barrier(word, Touch::arrival, __builtin_return_address(0));
+  if (races_arrive && count) races_arrive(word);
+  return arrive_at(word, m, count, expect, drop);
+}
+void transact(uint64_t* word, uint32_t bytes, bool more) {
+  Home home;
+  Meeting& m = meeting_at(word, home);
+  if (races_barrier) races_barrier(word, Touch::arrival, __builtin_return_address(0));
+  if (!bytes) return;
+  more_bytes(m, more ? int64_t(bytes) : -int64_t(bytes));
+  phase_end(word, m);
+}
+/* The word is the lower half of the host's address, which __cvta_generic_to_shared gives here, or an address as a GB10 has it: ptx_inline.h takes both too. */
+uint8_t* window(uint32_t at, size_t bytes, bool own, const char* what) {
+  if (!B.cur || B.cur->state != RUN) stop("an instruction on shared memory outside a running lane");
+  uint8_t* found = nullptr;
+  for (uint32_t r = own ? place.rank : 0; r < (own ? place.rank + 1 : place.size); ++r) {
+    uint8_t* const base = r == place.rank ? B.sm : static_cast<uint8_t*>(address({r, 0, 0}, r));
+    for (const uint32_t first : {uint32_t(uintptr_t(base)), r * kBlock + kDynamic}) {
+      const uint32_t offset = at - first;
+      if (offset > B.sm_size || bytes > B.sm_size - offset) continue;
+      if (found && found != base + offset) stop("a shared address of 32 bits that can stand for two places");
+      found = base + offset;
+    }
+  }
+  if (!found) stop(what);
+  return found;
+}
+uint8_t* at_rank(uint8_t* p, uint32_t rank) { return static_cast<uint8_t*>(cluster_map(p, rank)); }
+
+void start(Incoming copy) {
+  Home home;
+  Meeting& m = meeting_at(copy.word, home);
+  (void)m;
+  if (home_of(copy.to, copy.bytes, "a bulk copy: the destination is outside the shared memory of the cluster").rank != home.rank)
+    stop("a bulk copy whose mbarrier is not in the block of its destination");
+  if (!copy.bytes) return;
+  if (races_tie && copy.replaces && copy.from) {
+    const Copy one = {copy.to, copy.from, copy.bytes, 0};
+    races_tie(copy.word, &one, 1, __builtin_return_address(0));
+    races_bulk(copy.to, copy.bytes, false);
+  } else if (races_tie) stop("the race check does not know reductions in shared memory by bulk copies, and st.async");
+  if (copy.replaces) {
+    const Unseen now;
+    memset(copy.to, 0xA5, copy.bytes);
+  }
+  home.flights->push_back({std::move(copy), place.rank});
+}
+void start_out(const uint8_t* from, uint32_t bytes, std::function<void(const uint8_t*)> write) {
+  if (races_launch) stop("the race check does not know bulk copies to global memory");
+  if (bytes) outgoing.push_back({B.cur, bulk_groups[B.cur], from, bytes, {}, std::move(write)});
+}
+void commit() {
+  running_lane();
+  ++bulk_groups[B.cur];
+}
+void wait(uint32_t groups, bool read) {
+  running_lane();
+  const uint32_t now = bulk_groups[B.cur];
+  for (size_t i = 0; i < outgoing.size();) {
+    Outgoing& o = outgoing[i];
+    if (o.lane != B.cur || uint64_t(o.group) + groups >= now) {
+      ++i;
+      continue;
+    }
+    if (!read) {
+      write_out(o);
+      outgoing.erase(outgoing.begin() + ptrdiff_t(i));
+      continue;
+    }
+    if (o.read.empty()) o.read.assign(o.from, o.from + o.bytes);
+    ++i;
+  }
+}
+}  // namespace bulk
+
+/* A lane ends. What a wait_group.read has seen is written, and the rest had no wait at all. */
+static void end_bulk() {
+  for (size_t i = 0; i < outgoing.size();) {
+    if (outgoing[i].lane != B.cur) {
+      ++i;
+      continue;
+    }
+    if (outgoing[i].read.empty()) stop("a thread ends with a cp.async.bulk to global memory it never waited for");
+    write_out(outgoing[i]);
+    outgoing.erase(outgoing.begin() + ptrdiff_t(i));
+  }
+}
 
 static void cluster_exit() {
   Cluster& c = cluster();
@@ -789,9 +1013,6 @@ void* cluster_map(const void* p, uint32_t rank) {
   if (rank >= place.size) stop("__cluster_map_shared_rank to a block that the cluster does not have");
   return address(s, rank);
 }
-/* A GB10 has 16 MiB for each block, and dynamic shared memory starts at byte 1024 if the kernel has no `__shared__` variable of its own.
- * Where such a variable is there is up to nvcc. Here those of library i start at (i + 1) MiB. */
-constexpr uint32_t kDynamic = 0x400, kLibrary = 1u << 20, kBlock = 1u << 24;
 uint2 cluster_multicast(const void* p, uint32_t mask) {
   const Spot s = shared_spot(p, "__cluster_map_shared_multicast of an address outside shared memory");
   const size_t at = s.offset + (s.window ? 0u : kDynamic);
@@ -1585,14 +1806,6 @@ void fence_cluster() { fence_of(1u); }
 void block_atomic() {
   if (races_block_atomic) races_block_atomic();
 }
-namespace {
-/* What is copied while one of these is there is no access of the lane. */
-struct Unseen {
-  Fiber* const lane = B.cur;
-  Unseen() { B.cur = nullptr; }
-  ~Unseen() { B.cur = lane; }
-};
-}  // namespace
 void atomic_old(const void* word, void* old, size_t bytes) {
   const Unseen now;
   memcpy(old, word, bytes);
@@ -1653,6 +1866,7 @@ void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<u
     if (turns) turns->pass(worker);
   }
   while (!tied.empty()) land(0);  // copies that no lane waited for
+  bulk_block_ends();
   for (size_t i = 0; i < kGuard; i++)
     if (B.sm[smem + i] != 0x5A) stop("a write past the block's shared memory");
 }
@@ -1761,6 +1975,8 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim
       m.region = {B.sm, B.sm_cap};
       m.used = B.sm_size;
       m.variables = shared_variables();
+      m.meetings = &meetings;
+      m.flights = &flights;
       states[me] = races_state ? races_state() : nullptr;
       if (me + 1u == workers)
         for (uint32_t i = 0; i < groups.size(); ++i) settle(i);

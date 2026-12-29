@@ -223,7 +223,7 @@ void mbarrier_inval(uint64_t* word);
 uint64_t mbarrier_arrive(uint64_t* word, bool drop);
 enum class Touch { all, arrival, wait }; /* what an instruction does to the word, for the race check: `all` sets it up or makes it invalid */
 bool mbarrier_wait(uint64_t* word, bool parity, bool sleep); /* test_wait, or try_wait, which gives others a turn before it says no */
-constexpr uint32_t mbarrier_pending(uint64_t state) { return (0x100000u - uint32_t(state >> 43 & 0xFFFFFu)) & 0xFFFFFu; }
+constexpr uint32_t mbarrier_pending(uint64_t state) { return 0x100000u - uint32_t(state >> 43 & 0xFFFFFu); }
 /* cp.async.mbarrier.arrive.shared.b64: one more arrival, which comes when all copies are there that the lane has issued so far. They come when a lane waits for them, and not before. */
 void copies_arrive_on(uint64_t* word);
 

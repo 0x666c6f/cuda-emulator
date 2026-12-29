@@ -40,6 +40,7 @@ SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
+CORE |= {'emu/bulk.h', 'emu/ptx_bulk.h'}  # bulk copies and the transactions of an mbarrier
 SYSTEM.add('time.h')  # clock_t, for clock()
 
 
