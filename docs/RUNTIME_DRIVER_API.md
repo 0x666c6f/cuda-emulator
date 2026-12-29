@@ -14,27 +14,27 @@ Measured by [tools/runtime_census.py](../tools/runtime_census.py) against the
 CUDA 13.5 toolkit headers (`cuda_runtime_api.h` and `cuda.h`). Nothing is excluded
 from the denominator.
 
-### Runtime API (`cuda_runtime_api.h`): 265 / 338 unique names (before: 258 / 338)
+### Runtime API (`cuda_runtime_api.h`): 276 / 338 unique names (before: 265 / 338)
 
 Toolkit raw declarations: 415 across 338 unique `CUDARTAPI` names.
 
 | Owner | Family | Before | After | Denominator |
 |---|---|---:|---:|---:|
 | Runtime Core | Error Strings | 2 | 2 | 2 |
-| Runtime Core | Device & Version Management | 33 | 33 | 35 |
+| Runtime Core | Device & Version Management | 33 | 34 | 35 |
 | Runtime Core | Memory Allocation, Copies & Queries | 68 | 68 | 68 |
 | Runtime Core | Streams & Host Callbacks | 30 | 30 | 30 |
 | Runtime Core | Events | 12 | 12 | 12 |
-| Runtime Core (Ext) | CUDA Graphs & Graphics Interop | 85 | 92 | 99 |
-| Runtime Core (Ext) | IPC, Peer, External, GreenCtx, Library & Logs | 28 | 28 | 37 |
-| Runtime Core (Ext) | Other Runtime | 0 | 0 | 1 |
+| Runtime Core (Ext) | CUDA Graphs & Graphics Interop | 92 | 92 | 99 |
+| Runtime Core (Ext) | IPC, Peer, External, GreenCtx, Library & Logs | 28 | 37 | 37 |
+| Runtime Core (Ext) | Other Runtime (`cudaGetKernel`) | 0 | 1 | 1 |
 | Launch & Devices | Error Query (`cudaGetLastError`, `cudaPeekAtLastError`) | 0 | 0 | 2 |
 | Launch & Devices | Device Properties & Attributes (`cudaGetDeviceProperties*`, `cudaDeviceGetAttribute`) | 0 | 0 | 2 |
 | Launch & Devices | Launch, Function Attributes & Occupancy | 0 | 0 | 16 |
 | Texture / Surface | Texture, Surface & Arrays | 0 | 0 | 34 |
-| **Total** | | **258** | **265** | **338** |
+| **Total** | | **265** | **276** | **338** |
 
-`cuda_runtime.h` also provides all 36 Lane 6 CUDA 13.5 C++ typed and convenience
+`cuda_runtime.h` also provides all 40 Lane 6 CUDA 13.5 C++ typed and convenience
 overloads: `cudaEventCreate(ev, flags)`, `cudaMalloc`, `cudaMallocHost` (`void**` and `T**`),
 `cudaHostAlloc`, `cudaHostGetDevicePointer`, `cudaMallocManaged`, `cudaMallocPitch`,
 `cudaMallocAsync` (`void**` and `T**`), `cudaMallocFromPoolAsync`, `cudaStreamAttachMemAsync`,
@@ -42,9 +42,10 @@ overloads: `cudaEventCreate(ev, flags)`, `cudaMalloc`, `cudaMallocHost` (`void**
 `cudaMemPrefetchBatchAsync` (6- and 8-arg), `cudaMemDiscardAndPrefetchBatchAsync` (6- and 8-arg),
 `cudaGetSymbolAddress`, `cudaGetSymbolSize`, `cudaMemcpyToSymbol*`, `cudaMemcpyFromSymbol*`,
 `cudaGraphInstantiate` (5-arg), `cudaGraphExecUpdate` (4-arg), `cudaUserObjectCreate` (typed
-destructor overloads), and the 6 `cudaGraph*MemcpyNode*ToSymbol`/`FromSymbol` graph wrappers.
+destructor overloads), `cudaGetKernel`, `cudaLibraryGetGlobal`, `cudaLibraryGetManaged`,
+`cudaLibraryGetUnifiedFunction`, and the 6 `cudaGraph*MemcpyNode*ToSymbol`/`FromSymbol` graph wrappers.
 
-### Driver API (`cuda.h`): 352 / 487 canonical names (+ `cuLaunchHostFunc_v2`, 544 toolkit symbols)
+### Driver API (`cuda.h`): 382 / 487 canonical names (before: 352 / 487; + `cuLaunchHostFunc_v2`)
 
 Note: `cuLaunchHostFunc_v2` (CUDA 13.5, `CUhostTaskSyncMode`) is declared, implemented,
 registered in `cuGetProcAddress_v2` (version `13050`), and tested alongside `cuLaunchHostFunc`
@@ -62,11 +63,11 @@ Toolkit raw declarations: 685 across 544 unique symbols and 487 canonical
 | Driver Core | Driver Memory, Copies & Pointers | 96 | 96 | 104 |
 | Driver Core | Driver Streams & Host Callbacks | 34 | 34 | 35 |
 | Driver Core | Driver Events | 7 | 7 | 7 |
-| Driver Core (Ext) | Driver Graphs & Graphics Interop | 78 | 85 | 92 |
-| Driver Core (Ext) | Driver IPC, External, GreenCtx, TensorMap, Endpoints & Diag | 48 | 60 | 62 |
-| Launch & Devices / Ext | Driver Modules, Kernels, Launch & Occupancy | 0 | 0 | 67 |
+| Driver Core (Ext) | Driver Graphs & Graphics Interop | 85 | 85 | 92 |
+| Driver Core (Ext) | Driver IPC, External, GreenCtx, TensorMap, Endpoints & Diag | 60 | 60 | 62 |
+| Driver / Launch & Devices | Driver Modules, Libraries & Kernels (30) / Launch & Occupancy | 0 | 30 | 67 |
 | Texture / Surface | Driver Texture, Surface & Arrays | 0 | 0 | 50 |
-| **Total** | | **333** | **352** | **487** |
+| **Total** | | **352** | **382** | **487** |
 
 ## Measured NVIDIA GB10 (`sm_121a`) Hardware Semantics
 

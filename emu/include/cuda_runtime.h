@@ -339,6 +339,26 @@ static inline cudaError_t cudaUserObjectCreate(cudaUserObject_t* object_out, T* 
                                                unsigned int initialRefcount, cudaUserObjectFlags flags) {
   return cudaUserObjectCreate(object_out, objectToWrap, initialRefcount, static_cast<unsigned int>(flags));
 }
+
+template <class T>
+static inline cudaError_t cudaGetKernel(cudaKernel_t* kernelPtr, T* func) {
+  return ::cudaGetKernel(kernelPtr, (const void*)func);
+}
+
+template <class T>
+static inline cudaError_t cudaLibraryGetGlobal(T** dptr, size_t* bytes, cudaLibrary_t library, const char* name) {
+  return ::cudaLibraryGetGlobal((void**)(void*)dptr, bytes, library, name);
+}
+
+template <class T>
+static inline cudaError_t cudaLibraryGetManaged(T** dptr, size_t* bytes, cudaLibrary_t library, const char* name) {
+  return ::cudaLibraryGetManaged((void**)(void*)dptr, bytes, library, name);
+}
+
+template <class T>
+static inline cudaError_t cudaLibraryGetUnifiedFunction(T** fptr, cudaLibrary_t library, const char* symbol) {
+  return ::cudaLibraryGetUnifiedFunction((void**)(void*)fptr, library, symbol);
+}
 #endif
 
 // Arrays, texture objects and the functions that read them (texture_types.h, texture_indirect_functions.h).

@@ -94,3 +94,16 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   2-arg `cudaEventCreate`, `cudaUserObjectCreate<T>` destructors, 5-arg `cudaGraphInstantiate`, 4-arg
   `cudaGraphExecUpdate`, and `cuLaunchHostFunc`/`cudaLaunchHostFunc_v2` callback rules bit-for-bit against
   NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_library_module_check` / `runtime_library_module_check_races` (`check_library_module.cpp`):
+  Exercises all 11 Runtime Library/Kernel APIs (+ 4 C++ templates) and all 30 Driver Module/Library/Kernel
+  APIs (real PTX text parser for `.entry` parameter ABI offsets/sizes and `.global` device backing,
+  `cuKernelGetParamCount`, `cuModuleGetLoadingMode`, unload invalidation, and `cuGetProcAddress_v2`
+  lookup of all 30 Driver symbols) with and without `cuda_emulator::races`.
+- `runtime_driver_gb10_parity_library_module` (`gb10_parity_library_module.cu`, `gb10_golden_library_module.json`,
+  `check_parity_library_module.py`): Unchanged CUDA host + kernel program comparing real PTX module/library
+  loading (memory and file), SHA-256 readback of device globals and constants, kernel enumeration and
+  names, parameter offsets and sizes, kernel attributes (`MAX_DYNAMIC_SHARED_SIZE_BYTES`), `cudaGetKernel`,
+  callbacks, and unload behavior against NVIDIA GB10 (`sm_121a`). The fixture covers natural and explicit
+  alignment of byte arrays, exact floating-point hex literals (signed zero, subnormal, infinity, NaN
+  sign and payload), and decimal binary64-to-binary32 rounding. Eight negative controls catch corrupted
+  values and offsets. Initializer expressions requiring symbol relocation fail closed in the CPU loader.
