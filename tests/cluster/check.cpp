@@ -241,7 +241,7 @@ int main() {
   one("the size allowed inside a kernel", "emu::non_portable_clusters inside a kernel", [] { pair([] { emu::non_portable_clusters(other, true); }); });
   for (int p = 0; p < 3; p++) attribute("a policy", nullptr, policy(p), 4);
   attribute("no such policy", "a cluster scheduling policy the emulator does not have", policy(3), 4);
-  attribute("an attribute that is not there", "a launch attribute the emulator does not have", [](cudaLaunchAttribute* a) { a[1].id = 12; }, 4);
+  attribute("an attribute that is not there", "a launch attribute the emulator does not have", [](cudaLaunchAttribute* a) { a[1].id = cudaLaunchAttributeLaunchCompletionEvent; }, 4);
 
   // ---- a preferred cluster dimension: preferred.py has the launches of a GB10 ----
   const auto prefer = [](dim3 grid, dim3 cluster, dim3 preferred, const std::function<void()>& body, uint32_t blocks = 12, uint32_t threads = 32) {
