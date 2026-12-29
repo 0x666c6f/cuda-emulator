@@ -16,6 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <limits>
+#include <memory>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -392,16 +393,37 @@ template <class From, class To> constexpr size_t behind(size_t flat) {
   }
 }
 template <class To, class From, rounding_mode M = rounding_mode::round_ties_to_even> To converted(From);
+// N elements: here, or on the heap where they would fill the small stack that the emulator gives a kernel.
+template <class E, size_t N, bool Here = N * sizeof(E) <= 256> struct Room {
+  static constexpr bool kHere = true;
+  E e[N];
+  constexpr E* at() noexcept { return e; }
+  constexpr const E* at() const noexcept { return e; }
+};
+template <class E, size_t N> struct Room<E, N, false> {
+  static constexpr bool kHere = false;
+  std::unique_ptr<E[]> e{new E[N]};
+  Room() = default;
+  Room(const Room& o) { *this = o; }  // also for a move: the other tile keeps its numbers
+  Room& operator=(const Room& o) {
+    if (!e) e.reset(new E[N]);
+    for (size_t i = 0; i < N; ++i) e[i] = o.e[i];
+    return *this;
+  }
+  E* at() noexcept { return e.get(); }
+  const E* at() const noexcept { return e.get(); }
+};
 }  // namespace detail
 
 template <class E, class S>
   requires detail::element<E> && tile_shape<S>
 class alignas(alignof(E)) tile final {
-  E of[shape_size_v<S>];
+  using Room = detail::Room<E, shape_size_v<S>>;
+  Room of;
   friend struct detail::Access;
-  template <class T> consteval void fill(const T& values, size_t& n) {
+  template <class T> constexpr void fill(const T& values, size_t& n) {
     if constexpr (std::is_array_v<T>) for (const auto& v : values) fill(v, n);
-    else of[n++] = static_cast<E>(values);
+    else of.at()[n++] = static_cast<E>(values);
   }
 
  public:
@@ -412,8 +434,14 @@ class alignas(alignof(E)) tile final {
   tile() = default;
 #define CUDA_EMU_TILE_VALUES(RANK, EXTENTS, DIMENSIONS, SAME)                                                                       \
   template <scalar T, EXTENTS>                                                                                                      \
-    requires(S::rank() == RANK && (SAME)) && scalar_convertible_to<T, E> && (!detail::pointer<E>)                                   \
+    requires(S::rank() == RANK && (SAME)) && scalar_convertible_to<T, E> && (!detail::pointer<E>) && Room::kHere                    \
   consteval explicit(!non_narrowing_scalar_convertible_to<T, E>) tile(const T(&values) DIMENSIONS) noexcept : of{} {                \
+    size_t n = 0;                                                                                                                   \
+    fill(values, n);                                                                                                                \
+  }                                                                                                                                 \
+  template <scalar T, EXTENTS>                                                                                                      \
+    requires(S::rank() == RANK && (SAME)) && scalar_convertible_to<T, E> && (!detail::pointer<E>) && (!Room::kHere)                 \
+  explicit(!non_narrowing_scalar_convertible_to<T, E>) tile(const T(&values) DIMENSIONS) noexcept {                                 \
     size_t n = 0;                                                                                                                   \
     fill(values, n);                                                                                                                \
   }
@@ -432,7 +460,7 @@ class alignas(alignof(E)) tile final {
   explicit(!non_narrowing_tile_convertible_to<T, tile>) tile(T x) noexcept;
   template <scalar T>
     requires(shape_size_v<S> == 1) && scalar_convertible_to<E, T>
-  explicit operator T() noexcept { return detail::converted<T>(of[0]); }
+  explicit operator T() noexcept { return detail::converted<T>(of.at()[0]); }
 };
 template <scalar E> tile(E) -> tile<std::remove_cv_t<E>, shape<>>;
 template <class E, size_t A> tile(const E (&)[A]) -> tile<std::remove_cv_t<E>, shape<A>>;
@@ -448,7 +476,7 @@ template <class E> using Unsigned = std::make_unsigned_t<std::conditional_t<std:
 struct Access {
   template <class T> static constexpr auto* all(T& x) {
     if constexpr (Parts<std::remove_cv_t<T>>::scalar) return &x;
-    else return &x.of[0];
+    else return x.of.at();
   }
 };
 // A tile of type R from f(i) for each of its elements.
@@ -631,7 +659,7 @@ template <class E, class S>
 template <tile_like T>
   requires tile_convertible_to<T, tile<E, S>>
 inline tile<E, S>::tile(T x) noexcept {
-  for (size_t i = 0; i < shape_size_v<S>; ++i) of[i] = detail::converted<E>(detail::Access::all(x)[i]);
+  for (size_t i = 0; i < shape_size_v<S>; ++i) of.at()[i] = detail::converted<E>(detail::Access::all(x)[i]);
 }
 
 /* ---- operators ---- */

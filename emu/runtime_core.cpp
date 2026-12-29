@@ -11927,6 +11927,14 @@ CUresult CUDAAPI cuTensorMapEncodeIm2colWide(CUtensorMap* tensorMap, CUtensorMap
   if (mode != CU_TENSOR_MAP_IM2COL_WIDE_MODE_W && mode != CU_TENSOR_MAP_IM2COL_WIDE_MODE_W128) {
     return CUDA_ERROR_INVALID_VALUE;
   }
+  /* GB10 / CUDA 13.5: Im2colWide only supports 64B, 128B, and 128B_ATOM_32B swizzle modes. */
+  const bool swizzle_ok =
+      swizzle == CU_TENSOR_MAP_SWIZZLE_64B ||
+      swizzle == CU_TENSOR_MAP_SWIZZLE_128B ||
+      swizzle == CU_TENSOR_MAP_SWIZZLE_128B_ATOM_32B;
+  if (!swizzle_ok) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
   if (pixelBoxLowerCornerWidth > pixelBoxUpperCornerWidth || channelsPerPixel == 0u || channelsPerPixel > 256u ||
       pixelsPerColumn == 0u || pixelsPerColumn > 1024u) {
     return CUDA_ERROR_INVALID_VALUE;
@@ -12028,10 +12036,8 @@ CUresult CUDAAPI cuMulticastBindMem_v2(CUmemGenericAllocationHandle mcHandle, CU
                                        unsigned long long flags) {
   const CUresult ic = cu_check_init_only();
   if (ic != CUDA_SUCCESS) return ic;
-  (void)mcOffset; (void)memOffset;
-  if (mcHandle == 0u || memHandle == 0u || size == 0u || flags != 0ull) return CUDA_ERROR_INVALID_VALUE;
-  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
-  return CUDA_ERROR_NOT_SUPPORTED;
+  (void)mcHandle; (void)dev; (void)mcOffset; (void)memHandle; (void)memOffset; (void)size; (void)flags;
+  return CUDA_ERROR_NOT_SUPPORTED;  /* GB10 measured: 801 before handle validation */
 }
 
 CUresult CUDAAPI cuMulticastBindAddr(CUmemGenericAllocationHandle mcHandle, size_t mcOffset,

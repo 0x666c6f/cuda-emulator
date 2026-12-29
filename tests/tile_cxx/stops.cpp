@@ -27,5 +27,14 @@ int main(int, char** argv) {
       case 10: view.load(-1); break;
     }
   });
+  if (atoi(argv[1]) == 0)  // far more than the stack of a kernel
+    emu::run_tiles(1, [&] {
+      using Big = ct::tile<double, ct::shape<512, 256>>;
+      const Big x = ct::element_cast<double>(ct::iota<ct::tile<int, ct::shape<512, 256>>>()), y = ct::full<Big>(2);
+      Big z = x + y;
+      z = x * y - z;
+      auto last = ct::extract(ct::transpose(z), ct::shape<1, 1>{}, 255, 511);
+      if (double(last) != 131071. - 2) abort();
+    });
   puts("done");
 }

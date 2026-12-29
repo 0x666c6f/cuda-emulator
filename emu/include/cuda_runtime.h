@@ -17,36 +17,11 @@
 
 #include "cuda_runtime_api.h"
 
-/* The numbers are CUDA's. */
-enum {
-  cudaLaunchAttributeClusterDimension = 4,
-  cudaLaunchAttributeClusterSchedulingPolicyPreference = 5,
-  cudaLaunchAttributeProgrammaticStreamSerialization = 6,
-  cudaLaunchAttributePriority = 8,
-  cudaLaunchAttributePreferredClusterDimension = 11,
-  cudaLaunchAttributePortableClusterSizeMode = 17
-};
-enum cudaClusterSchedulingPolicy { cudaClusterSchedulingPolicyDefault, cudaClusterSchedulingPolicySpread, cudaClusterSchedulingPolicyLoadBalancing };
-typedef enum cudaLaunchAttributePortableClusterMode {
-  cudaLaunchPortableClusterModeDefault,
-  cudaLaunchPortableClusterModeRequirePortable,
-  cudaLaunchPortableClusterModeAllowNonPortable
-} cudaLaunchAttributePortableClusterMode;
-struct cudaLaunchAttribute {
-  int id;
-  union {
-    char pad[64];
-    int programmaticStreamSerializationAllowed, priority;
-    struct { unsigned int x, y, z; } clusterDim, preferredClusterDim;
-    enum cudaClusterSchedulingPolicy clusterSchedulingPolicyPreference;
-    cudaLaunchAttributePortableClusterMode portableClusterSizeMode;
-  } val;
-};
 struct cudaLaunchConfig_t {
   struct dim3 gridDim, blockDim;
   size_t dynamicSmemBytes;
   cudaStream_t stream;
-  struct cudaLaunchAttribute* attrs;
+  cudaLaunchAttribute* attrs;
   unsigned numAttrs;
 };
 
@@ -201,7 +176,7 @@ template <class T>
 static inline cudaError_t cudaMemcpyToSymbol(const T& symbol, const void* src, size_t count, size_t offset = 0,
                                              enum cudaMemcpyKind kind = cudaMemcpyHostToDevice) {
   if (offset > sizeof(T) || count > sizeof(T) - offset) {
-    return ::cudaMemcpyToSymbol(static_cast<const void*>(nullptr), src, count, offset, kind);
+    return ::cudaMemcpyToSymbol(static_cast<const void*>(&symbol), nullptr, 1u, 0u, kind);
   }
   return ::cudaMemcpyToSymbol(static_cast<const void*>(&symbol), src, count, offset, kind);
 }
@@ -210,7 +185,7 @@ template <class T>
 static inline cudaError_t cudaMemcpyToSymbolAsync(const T& symbol, const void* src, size_t count, size_t offset = 0,
                                                   enum cudaMemcpyKind kind = cudaMemcpyHostToDevice, cudaStream_t stream = 0) {
   if (offset > sizeof(T) || count > sizeof(T) - offset) {
-    return ::cudaMemcpyToSymbolAsync(static_cast<const void*>(nullptr), src, count, offset, kind, stream);
+    return ::cudaMemcpyToSymbolAsync(static_cast<const void*>(&symbol), nullptr, 1u, 0u, kind, stream);
   }
   return ::cudaMemcpyToSymbolAsync(static_cast<const void*>(&symbol), src, count, offset, kind, stream);
 }
@@ -219,7 +194,7 @@ template <class T>
 static inline cudaError_t cudaMemcpyFromSymbol(void* dst, const T& symbol, size_t count, size_t offset = 0,
                                                enum cudaMemcpyKind kind = cudaMemcpyDeviceToHost) {
   if (offset > sizeof(T) || count > sizeof(T) - offset) {
-    return ::cudaMemcpyFromSymbol(dst, static_cast<const void*>(nullptr), count, offset, kind);
+    return ::cudaMemcpyFromSymbol(nullptr, static_cast<const void*>(&symbol), 1u, 0u, kind);
   }
   return ::cudaMemcpyFromSymbol(dst, static_cast<const void*>(&symbol), count, offset, kind);
 }
@@ -228,7 +203,7 @@ template <class T>
 static inline cudaError_t cudaMemcpyFromSymbolAsync(void* dst, const T& symbol, size_t count, size_t offset = 0,
                                                     enum cudaMemcpyKind kind = cudaMemcpyDeviceToHost, cudaStream_t stream = 0) {
   if (offset > sizeof(T) || count > sizeof(T) - offset) {
-    return ::cudaMemcpyFromSymbolAsync(dst, static_cast<const void*>(nullptr), count, offset, kind, stream);
+    return ::cudaMemcpyFromSymbolAsync(nullptr, static_cast<const void*>(&symbol), 1u, 0u, kind, stream);
   }
   return ::cudaMemcpyFromSymbolAsync(dst, static_cast<const void*>(&symbol), count, offset, kind, stream);
 }
