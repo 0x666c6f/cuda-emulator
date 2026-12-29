@@ -17,6 +17,7 @@ CORE = set("""
     emu/approx_unit.h emu/fast_math.h emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h
     emu/e4m3x2.h emu/e5m2x2.h emu/ue8m0x2.h
     emu/w25.h
+    emu/texture.cpp emu/texture.h emu/texture_tables.inc emu/include/texture_types.h emu/include/channel_descriptor.h emu/include/texture_indirect_functions.h
 """.split())  # a new file of the core is added here
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 

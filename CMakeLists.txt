@@ -6,7 +6,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL 
 endif()
 
 # cuda_emulator::sim is the library. cuda_emulator::cuda_emulator is the one to link, here and from the installed package.
-add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp)
+add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp emu/texture.cpp)
 add_library(cuda_emulator::sim ALIAS cuda_emulator_sim)
 add_library(cuda_emulator INTERFACE)
 target_link_libraries(cuda_emulator INTERFACE cuda_emulator_sim)
@@ -821,6 +821,24 @@ if(BUILD_TESTING)
   add_abort_test(atomics_unaligned "atomicCAS_block needs an aligned word" atomic_functions)
   add_abort_test(atomics_guard "atomicAdd_system outside launch shared memory" atomic_functions)
   add_abort_test(atomics_weights "atomicExch to read-only weights" atomic_functions)
+
+  # Texture objects: every read against the digests of a GB10, and what is not there.
+  add_executable(texture_reads tests/texture/emulator.cpp)
+  add_executable(texture_refuse tests/texture/refuse.cpp)
+  foreach(program texture_reads texture_refuse)
+    target_link_libraries(${program} PRIVATE cuda_emulator::cuda_emulator)
+  endforeach()
+  add_test(NAME texture_reads COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_reads>")
+  set_tests_properties(texture_reads PROPERTIES TIMEOUT 300)
+  add_test(NAME texture_calls COMMAND texture_refuse calls)
+  add_abort_test(dead "a read of a texture object that does not live" texture_refuse)
+  add_abort_test(shape "a texture read with another number of dimensions than its array" texture_refuse)
+  add_abort_test(layers "a texture read with another number of dimensions than its array" texture_refuse)
+  add_abort_test(cube "a read of a cubemap is not there" texture_refuse)
+  add_abort_test(srgb "a linear filter over sRGB texels is not there" texture_refuse)
+  add_abort_test(wide "a texture with a side over 16,384 is not there" texture_refuse)
+  add_abort_test(view "cudaCreateTextureObject: resource views are not there" texture_refuse)
+  add_abort_test(aniso "a gradient read with maxAnisotropy over 1 is not there" texture_refuse)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)

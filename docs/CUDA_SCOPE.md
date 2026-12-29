@@ -48,8 +48,8 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits. The emulator does not support textures, streams,
-events or the CUDA runtime itself.
+Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits. [Texture objects](#opt-in-texture-objects) are opt-in. The emulator does not support surfaces, streams,
+events or the rest of the CUDA runtime.
 
 ## FP32 contraction in W25 expert sums
 
@@ -108,6 +108,37 @@ with and without the switch that share such a struct. As with CUDA, `long4`, `ul
 `longlong4`, `ulonglong4` and `double4` warn that they are deprecated, unless
 `__NV_NO_VECTOR_DEPRECATION_DIAG` is defined. The switch gives types and functions alone.
 `__ldg` checks the alignment of `uint2`, `float2`, `uint4` and `float4` only. Outside API 1.
+
+## Opt-in texture objects
+
+Define `CUDA_EMU_ENABLE_TEXTURES` for the whole build. `cuda_runtime.h` then has CUDA arrays, texture objects and
+[16 of CUDA 13.5's 23 functions](../tests/texture/README.md) that read them, and turns on the [vector types](#opt-in-vector-types).
+Outside API 1.
+
+| Part | There |
+|---|---|
+| Reads | `tex1Dfetch`; `tex1D`, `tex2D`, `tex3D`, `tex1DLayered`, `tex2DLayered`, each also with `Lod`; `tex1DGrad`, `tex2DGrad`, `tex1DLayeredGrad`, `tex2DLayeredGrad`; `tex2Dgather`. Also the forms that return through a pointer, and those with `isResident`, which is always true. |
+| Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32. |
+| Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the two calls that give the descriptions back |
+| Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB with a point filter; level bias and clamps |
+
+Results are the bits of a GB10, also where that is not what the CUDA guide's formula gives:
+
+- **Weights** have 8 bits. A coordinate that is not normalized is taken as floor(256x - 127.5). A normalized one is first cut to 21 bits,
+  or 22 for a side over 8,192.
+- **Floats** are blended in groups of four texels, cut below the last bits of the largest, and rounded once with ties away from zero. FP32
+  subnormals count as zero, FP16 keeps them. Every NaN comes out as `7fffffff`, or `7fffe000` from FP16.
+- **Normalized integers** are blended as integers and divided once.
+- **NaN** coordinates are 0. So are infinite ones with wrap or mirror. Without normalized coordinates, wrap and mirror act as clamp.
+- **`tex1D`** reads a plane at height 0. If `addressMode[1]` is border, half of the border color is in every linear read.
+- **`tex1Dfetch`** gives 0 out of range. Other functions give 0 on linear memory, and `tex1Dfetch` gives 0 on an array.
+
+Known gaps: a linear filter over floats with far-apart exponents, in a volume or between two mipmap levels, misses the GB10 now and then: over FP32
+volumes in about 1 of 400 reads, nearly always by one last place. The level from derivatives is off by 1/256 or 2/256 in about 1 of 25,000 reads. [The tests](../tests/texture/README.md#known-gaps) pin both.
+
+These do not compile: the cubemap functions, `tex3DGrad`, texture references (which CUDA 12 removed). These stop with their name: a read of a
+cubemap, a linear filter over sRGB, derivatives with `maxAnisotropy` over 1, resource views, a side over 16,384, and a function whose dimensions are not
+the array's, which CUDA leaves undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Packed FP8 capture
 
