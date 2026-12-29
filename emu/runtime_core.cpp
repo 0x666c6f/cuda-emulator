@@ -21,6 +21,7 @@
 #include "cuda.h"
 #include "cuda_runtime_api.h"
 #include "runtime_state.h"
+#include "texture.h"
 
 namespace {
 
@@ -1874,8 +1875,7 @@ static cudaError_t do_memcpy_3d_rt_locked(const RuntimeState& s, const struct cu
   if (!p) return cudaErrorInvalidValue;
   if (!valid_memcpy_kind(p->kind)) return cudaErrorInvalidMemcpyDirection;
   if (p->srcArray != nullptr || p->dstArray != nullptr) {
-    fprintf(stderr, "cuda_emu: cudaMemcpy3D with cudaArray_t is not supported (owned by Texture/Surface lanes)\n");
-    return cudaErrorNotSupported;
+    return emu::copy_with_arrays(p);
   }
   if (p->extent.width == 0 || p->extent.height == 0 || p->extent.depth == 0) return cudaSuccess;
   if (!p->srcPtr.ptr || !p->dstPtr.ptr) return cudaErrorInvalidValue;

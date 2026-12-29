@@ -20,6 +20,9 @@
 #define __constant__
 #endif
 
+#if defined(CUDA_EMU_ENABLE_TEXTURES) && !defined(CUDA_EMU_ENABLE_VECTORS) /* a texture read gives any of them */
+#define CUDA_EMU_ENABLE_VECTORS
+#endif
 #ifdef CUDA_EMU_ENABLE_VECTORS /* all vector types and make_ functions of CUDA, aligned as CUDA has them */
 #include "vector_types.h"
 #include "vector_functions.h"
@@ -161,6 +164,12 @@ static inline cudaError_t cudaMemcpyFromSymbolAsync(void* dst, const T& symbol, 
   }
   return ::cudaMemcpyFromSymbolAsync(dst, static_cast<const void*>(&symbol), count, offset, kind, stream);
 }
+#endif
+
+// Arrays, texture objects and the functions that read them (texture_types.h, texture_indirect_functions.h).
+#ifdef CUDA_EMU_ENABLE_TEXTURES
+#include "channel_descriptor.h"
+#include "texture_indirect_functions.h"
 #endif
 
 #endif

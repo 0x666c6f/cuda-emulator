@@ -52,8 +52,8 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 
 Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits.
 For host-side memory allocation and copies, streams, events, contexts, devices, error strings, and Driver API entry points
-(outside API 1), see [Runtime and Driver API](RUNTIME_DRIVER_API.md). Textures, surfaces, CUDA arrays, and `<<<>>>`
-launch lowering remain unsupported here (array copy paths fail closed with `cudaErrorNotSupported` / `CUDA_ERROR_NOT_SUPPORTED`).
+(outside API 1), see [Runtime and Driver API](RUNTIME_DRIVER_API.md). CUDA arrays and textures are [behind a switch](#opt-in-texture-objects). `<<<>>>` launch lowering and
+the Driver API's `CUarray` remain unsupported here (its copy paths fail closed with `CUDA_ERROR_NOT_SUPPORTED`).
 
 ## FP32 contraction in W25 expert sums
 
@@ -112,6 +112,44 @@ with and without the switch that share such a struct. As with CUDA, `long4`, `ul
 `longlong4`, `ulonglong4` and `double4` warn that they are deprecated, unless
 `__NV_NO_VECTOR_DEPRECATION_DIAG` is defined. The switch gives types and functions alone.
 `__ldg` checks the alignment of `uint2`, `float2`, `uint4` and `float4` only. Outside API 1.
+
+## Opt-in texture objects
+
+Define `CUDA_EMU_ENABLE_TEXTURES` for the whole build. `cuda_runtime.h` then has CUDA arrays, texture objects and
+[all 23 functions of CUDA 13.5](../tests/texture/README.md) that read them, and turns on the [vector types](#opt-in-vector-types).
+Outside API 1.
+
+| Part | There |
+|---|---|
+| Reads | `tex1Dfetch`; `tex1D`, `tex2D`, `tex3D`, `texCubemap`, `tex1DLayered`, `tex2DLayered`, `texCubemapLayered`, each also with `Lod` and `Grad`; `tex2Dgather`. Also the forms that return through a pointer, and those with `isResident`, which is always true. |
+| Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32. |
+| Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the two calls that give the descriptions back |
+| Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; seamless cubemaps |
+
+Results are the bits of a GB10, also where that is not what the CUDA guide's formula gives:
+
+- **Weights** have 8 bits. A coordinate that is not normalized is taken as floor(256x - 127.5). A normalized one is first cut to 21 bits,
+  or 22 for a side over 8,192.
+- **Floats** are blended in groups of four texels, cut four bits below the last bit of the largest. Groups are added in digits of base 16
+  and rounded down there, then the result is rounded once with ties away from zero. FP32 subnormals count as zero, FP16 keeps them. Every
+  NaN comes out as `7fffffff`, or `7fffe000` from FP16.
+- **sRGB** codes become floats of 8 digits, and a filtered result has 11.
+- **Normalized integers** are blended as integers and divided once.
+- **NaN** coordinates are 0. So are infinite ones with wrap or mirror. Without normalized coordinates, wrap and mirror act as clamp.
+- **`tex1D`** reads a plane at height 0. If `addressMode[1]` is border, half of the border color is in every linear read.
+- **`tex1Dfetch`** gives 0 out of range. Other functions give 0 on linear memory, and `tex1Dfetch` gives 0 on an array.
+
+- **Cubemaps** divide a direction by its largest part with the GB10's approximate reciprocal. Where three faces meet, the weight of the
+  missing texel goes to the other three.
+- **Derivatives** give a level by the unit's own arithmetic of ten digits. For volumes and cubemaps they are first added to the coordinate,
+  so they lose what that float cannot hold.
+- **`maxAnisotropy`** may have any value, and is cut to 16. From 2 on it makes the step between two mipmap levels steeper, unless
+  `disableTrilinearOptimization` is set.
+
+Texture references do not compile: CUDA 12 removed them. These stop with their name: derivatives with `maxAnisotropy` over 1
+other than of `tex3DGrad` and `tex1DLayeredGrad`, resource
+views, a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
 
