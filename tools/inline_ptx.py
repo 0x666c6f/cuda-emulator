@@ -625,7 +625,16 @@ class Program:
             if len(dest) == 2:
                 self.write(dest[1], 'p', predicate)
 
-    def mbarrier(self, args):
+    def keeps_state(self, args):
+        """Whether no operand of the statement is the state of an mbarrier, so that nothing outside of it sees one. .noComplete has no other form."""
+        if '.noComplete' in self.op:
+            return True
+        i = 0 if self.op in MB_ARRIVE else 1 if self.op == 'mbarrier.pending_count.b64' else 2 if self.op in MB_WAIT and not MB_WAIT[self.op][1] else None
+        if i is None or len(args) <= i or args[i].startswith('%'):
+            return i is None or len(args) <= i
+        return i == 0 or args[i] in self.tokens or not getattr(self.regs.get(args[i]), 'readable', False)
+
+    def private_mbarrier(self, args):
         op = self.op
         prefix = '::emu::ptx::'
         error = f'"{op}: invalid shared object, count or phase"'
@@ -945,6 +954,8 @@ class Program:
         which = f'<::emu::ptx::bulk::Space::{"cluster" if space.endswith("cluster") else "cta"}>'
         if space.endswith('cluster') and what in ('init', 'inval', 'test_wait', 'try_wait'):
             return False
+        if what not in ('test_wait', 'try_wait'):
+            self.tokens.clear()
         if what == 'inval':
             require(len(args) == 1, 'wrong operand count')
             emit(f'inval({self.spot(args[0], space)})')
@@ -1065,6 +1076,8 @@ class Program:
             self.move128(args)
         elif op in CACHE:
             self.cache(args)
+        elif op in MB_OPS and self.keeps_state(args):
+            self.private_mbarrier(args)
         elif self.tensor(args) or self.bulk(args):
             pass
         elif op in MMA:
@@ -1108,8 +1121,6 @@ class Program:
                 if dst in self.shared_inputs:
                     dst = f'::emu::ptx::SharedInput{{{dst}, {dst}_full}}'
                 self.code.append(f'::emu::ptx::copy<{args[2]}>({dst}, {src}{count});')
-        elif op in MB_OPS:
-            self.mbarrier(args)
         elif op in WARP:
             self.warp(args)
         elif op in BARRIER:
