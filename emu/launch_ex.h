@@ -22,7 +22,7 @@
 namespace emu {
 
 inline void launch_config(const cudaLaunchConfig_t* config, bool kernel, std::function<void()> body) {
-  if (B.cur) stop("a launch from inside a kernel");
+  if (B.cur || launching()) stop("a launch from inside a kernel");
   B.idx = {0, 0, 0}; /* a refusal names no block of the launch before */
   if (!config) stop("a launch without a configuration");
   if (!kernel) stop("a launch without a kernel");

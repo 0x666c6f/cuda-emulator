@@ -9,9 +9,10 @@
 
 namespace p1 {
 
-/* How D = C + Σ is rounded, which the ISA leaves open beyond "at least single precision": 0, one rounding
- * of the exact sum; 1, an FP32 addition for each of the 64 products, the worst it allows. */
-extern thread_local int emu_rounding; /* a test sets it for itself */
+/* Mode 0 adds the two exact 32-product sums in FP64, adds C in FP64, then converts to FP32.
+ * Either FP64 addition can round. Mode 1 starts at C and adds each product in K order in FP32.
+ */
+extern thread_local int emu_rounding; /* a test sets it for itself; each call reads it */
 
 /* An E2M1 code in halves. */
 inline int e2m1_halves(uint32_t c) {
@@ -27,59 +28,23 @@ inline int e2m1_halves(uint32_t c) {
  *   B  Shape ((4, 8), (8, 2))     Stride ((64, 1), (8, 256))       index = n + 8 k
  *   scale A  Shape (2, 2, 8)      Stride (8, 0, 1)                 index = m
  *   scale B  Shape (4, 8)         Stride (0, 1)                    index = n */
+/* In the library, for the reason at the exchanges of cuda_emu.h: one function for each of the 32 selectors, and one sum behind them. The library has no
+ * emu_rounding: a lane brings the one of its caller as the last operand, and lanes that bring two different ones stop. */
 template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
-void mxf4_warp(emu::Lane* const l[32]) {
-  static_assert((BYTE_A == 0 || BYTE_A == 2) && THREAD_A < 2 && (BYTE_B == 0 || BYTE_B == 2) && THREAD_B < 4, "selectors of scale_vec::2X");
-  int8_t a[16][64], b[8][64];
-  uint32_t ea[16][2], eb[8][2];
-  for (uint32_t t = 0; t < 32; t++) {
-    const uint32_t t0 = t % 4, t1 = t / 4, *in = l[t]->in;
-    for (uint32_t v = 0; v < 32; v++) {
-      const uint32_t i = t0 * 128 + t1 + (v % 8) * 16 + (v / 8 % 2) * 8 + (v / 16) * 512;
-      a[i % 16][i / 16] = (int8_t)e2m1_halves(in[4 + v / 8] >> (4 * (v % 8)) & 15u);
-    }
-    for (uint32_t v = 0; v < 16; v++) {
-      const uint32_t i = t0 * 64 + t1 + (v % 8) * 8 + (v / 8) * 256;
-      b[i % 8][i / 8] = (int8_t)e2m1_halves(in[8 + v / 8] >> (4 * (v % 8)) & 15u);
-    }
-    for (uint32_t h = 0; h < 2; h++) {
-      if (t0 / 2 == THREAD_A) ea[(t % 2) * 8 + t1][h] = in[10] >> (8 * (BYTE_A + h)) & 255u;
-      if (t0 == THREAD_B) eb[t1][h] = in[11] >> (8 * (BYTE_B + h)) & 255u;
-    }
-  }
-  float d[16][8];
-  for (uint32_t t = 0; t < 32; t++)
-    for (uint32_t r = 0; r < 4; r++) memcpy(&d[t / 4 + 8 * (r / 2)][2 * (t % 4) + r % 2], &l[t]->in[r], 4);
-  for (uint32_t m = 0; m < 16; m++) {
-    for (uint32_t n = 0; n < 8; n++) {
-      double sum = 0;
-      bool nan = false;
-      for (uint32_t h = 0; h < 2; h++) {
-        nan |= ea[m][h] == 255u || eb[n][h] == 255u;
-        const double unit = ldexp(0.25, (int)(ea[m][h] + eb[n][h]) - 254); /* two halves, two scales 2^(e − 127) */
-        int32_t s = 0;
-        for (uint32_t k = 0; k < 32; k++) s += (int32_t)a[m][32 * h + k] * b[n][32 * h + k];
-        sum += s * unit;
-        if (emu_rounding == 1)
-          for (uint32_t k = 0; k < 32; k++) d[m][n] += (float)((int32_t)a[m][32 * h + k] * b[n][32 * h + k] * unit);
-      }
-      if (emu_rounding == 0) d[m][n] = (float)((double)d[m][n] + sum);
-      if (nan) d[m][n] = emu::bits<float>(emu::kNan);
-    }
-  }
-  for (uint32_t t = 0; t < 32; t++)
-    for (uint32_t r = 0; r < 4; r++) memcpy(&l[t]->out[r], &d[t / 4 + 8 * (r / 2)][2 * (t % 4) + r % 2], 4);
-}
+void mxf4_exchange(emu::Lane* const l[32]);
 
 template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
 void mma_mxf4_fragments(float c[4], const uint32_t a[4], const uint32_t b[2], uint32_t sa, uint32_t sb) {
-  uint32_t in[12];
+  static_assert((BYTE_A == 0 || BYTE_A == 2) && THREAD_A < 2 && (BYTE_B == 0 || BYTE_B == 2) && THREAD_B < 4, "selectors of scale_vec::2X");
+  if (!emu::B.cur || emu::B.cur->state != emu::RUN) emu::stop("MXFP4 outside a running lane");
+  uint32_t in[13];
   memcpy(in, c, 16);
   memcpy(in + 4, a, 16);
   memcpy(in + 8, b, 8);
   in[10] = sa;
   in[11] = sb;
-  memcpy(c, emu::warp_op(mxf4_warp<BYTE_A, THREAD_A, BYTE_B, THREAD_B>, in, 12).out, 16);
+  in[12] = (uint32_t)emu_rounding;
+  memcpy(c, emu::warp_op(mxf4_exchange<BYTE_A, THREAD_A, BYTE_B, THREAD_B>, in, 13).out, 16);
 }
 
 inline void ldmatrix_x4(uint32_t r[4], const void* p) { emu::ldmatrix_x4(r, p); }

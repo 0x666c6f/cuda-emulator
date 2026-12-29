@@ -168,10 +168,20 @@ extern thread_local Block B;
 /* Where `extern __shared__` arrays of the kernel file live. */
 void shared_region(void* base, size_t capacity);
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
+/* Opt-in, outside API 1, for the later launches of this host thread: up to `blocks` blocks of a grid are there at once and take turns, so that one can wait for a
+ * word that another writes. 0 or 1 is the default, one block after the other. Each of these blocks has a host thread of its own, and one of them runs at a time.
+ * So each has its own `__shared__` variables and block votes. ready() runs once on each of these host threads before the first block. It must give the thread a
+ * shared region of its own by shared_region(), and set what else the kernel reads of the host thread, such as p1::emu_rounding. The launch stops when `limit`
+ * turns go by and no block ends. */
+void blocks_together(uint32_t blocks, std::function<void()> ready = {}, uint64_t limit = 1000000);
 /* Grids this thread has started: every launch, by whatever name the source calls it, ends in run_grid. Who keeps a log by
  * wrapping the names of launches compares its length with this one, and sees a name that was not wrapped. */
 uint64_t launch_count();
+/* Whether a grid of this thread is running, also where the scheduler has no current lane. Another launch then stops. Outside API 1. */
+bool launching();
 void yield(State s);
+/* Every __threadfence. It changes no value: one lane runs at a time, and a store is seen at once. Outside API 1. */
+void fence();
 /* The scheduler owns generation/participant state outside the public ABI layout. */
 void block_sync(const void* barrier);
 void warp_barrier(const void* site, uint32_t mask);
@@ -198,6 +208,8 @@ inline T scratch_load(const T* p) {
   return v;
 }
 
+/* What an instruction that reads operands through pointers asks before that. */
+inline void running_lane() { if (!B.cur || B.cur->state != RUN) stop("a warp instruction outside a running lane"); }
 /* The lanes of a warp meet: each gives n words, and fn runs once with all of them. Only for a running lane. In a callback of the scheduler
  * B.cur is a suspended one, and this would write over what is saved of it. Whoever reads operands before this call must ask first. */
 inline Lane& warp_op(WarpFn fn, const uint32_t* in, uint32_t n) {
@@ -254,8 +266,8 @@ inline void copies_wait() {
   f->copies.resize(keep);
 }
 
-/* The exchanges of the shuffles and the votes. They are in the library, so that each has one address in a program and its shared libraries. By that address
- * the scheduler tells what a lane is at, and an inline copy in a shared library with hidden names would have one of its own. */
+/* The exchanges of the shuffles, the votes and the row load. They are in the library, so that each has one address in a program and its shared libraries. By that address
+ * the scheduler tells what a lane is at, and whose rows the race check reads. An inline copy in a shared library with hidden names would have one of its own. */
 template <int KIND> /* 0 xor, 1 up */
 void shuffle_warp(Lane* const l[32]);
 void shuffle_index_warp(Lane* const l[32]);
@@ -263,6 +275,7 @@ void shuffle_down_warp(Lane* const l[32]);
 void ballot_warp(Lane* const l[32]);
 template <bool ALL> /* any or all */
 void vote_warp(Lane* const l[32]);
+void ldmatrix_warp(Lane* const l[32]);
 /* The old, unlabelled marker is retained so stale direct callers fail closed.
  * The current builtin uses the distinct marker and records its site/mask/generation. */
 inline void sync_warp(Lane* const[32]) { stop("unlabelled __syncwarp; rebuild with the current emulator headers"); }
@@ -316,16 +329,6 @@ inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
 
 /* cp.async and ldmatrix.sync.aligned.m8n8.x4.shared.b16: lanes 8r … 8r + 7 give the addresses of the eight
  * 16-byte rows of matrix r; quad g gets of each matrix word t of row g. */
-inline void ldmatrix_warp(Lane* const l[32]) {
-  const uint8_t* row[32];
-  for (uint32_t i = 0; i < 32; i++) {
-    uint64_t p;
-    memcpy(&p, l[i]->in, 8);
-    row[i] = (const uint8_t*)(uintptr_t)p;
-  }
-  for (uint32_t i = 0; i < 32; i++)
-    for (uint32_t r = 0; r < 4; r++) memcpy(&l[i]->out[r], row[8 * r + i / 4] + 4 * (i % 4), 4);
-}
 inline void ldmatrix_x4(uint32_t r[4], const void* p) {
   /* Check before yielding, while the current fiber is the lane supplying this row. */
   check_shared(p, 16, 16, "ldmatrix: a row is outside shared memory or not aligned");
@@ -361,8 +364,12 @@ void mma_k16_warp(Lane* const l[32]) {
     }
   }
 }
+/* The two that the emulator has are in the library, for the reason at the exchanges above. Any other E and M are the caller's own. */
+extern template void mma_k16_warp<5, 10>(Lane* const l[32]);
+extern template void mma_k16_warp<8, 7>(Lane* const l[32]);
 template <int E, int M>
 void mma_k16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
+  running_lane();
   uint32_t in[10];
   memcpy(in, c, 16);
   memcpy(in + 4, a, 16);

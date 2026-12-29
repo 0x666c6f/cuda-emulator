@@ -28,19 +28,19 @@ gone. All other names in the headers are internal: they can change without a new
 
 | Part | Supported | Limits |
 |---|---|---|
-| Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, with y and z 1. At most 101,376 bytes of shared memory. |
-| Blocks | One after the other, in configurable order | Blocks never overlap in time, so a kernel whose blocks wait for each other is not supported. |
+| Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, at most 1,024 threads, with y and z 1. At most 101,376 bytes of shared memory. See [the size of a launch](#the-size-of-a-launch). |
+| Blocks | One after the other, in configurable order | By default blocks never overlap in time, and a kernel whose blocks wait for each other does not end. For that there are [blocks side by side](#blocks-side-by-side). |
 | Threads | Fibers on one host thread. The default warp order is drawn anew at block barriers; opt-in fixed, seeded and interleaved orders are available. | A wrong order can be found, but one run does not show that there is no race. See [adversarial scheduling](#adversarial-scheduling-and-byte-comparison) and the [shared/registered-global race check](#opt-in-race-check-for-shared-memory). |
 | Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
 | Block count and all-true vote | Opt-in `__syncthreads_count(int)` returns how many threads of the block have a nonzero predicate. Opt-in `__syncthreads_and(int)` returns 1 if all have one and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_COUNT` or `CUDA_EMU_ENABLE_SYNCTHREADS_AND` before `cuda_builtins.h`. Outside API 1. All threads must take part: a kernel in which a thread ends before the vote stops. Same site limits as block barriers. They are macros of one argument, as `__syncthreads_or` is: put a predicate with a comma outside round brackets, such as `pick<1, 2>(x)`, in brackets of its own, or it does not compile. See [tests](../tests/block_votes/README.md). |
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Checks copy alignment, shared bounds and the full registered range for `__ldg`. Ordinary global loads have no general bounds check. |
-| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in signed byte instruction see [m16n8k32](../tests/mma_s8/README.md). |
+| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-Only unsigned 32-bit add, OR, AND and maximum are supported among atomics. The emulator does not support textures, streams,
+Only unsigned 32-bit add, OR, AND, XOR and maximum and unsigned 64-bit add and XOR are supported among atomics. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
 ## Registered vector loads
@@ -130,6 +130,37 @@ Define `CUDA_EMU_ENABLE_DOUBLE_RN` before including `cuda_builtins.h` for `__dad
 `__dmul_rn` outside API 1. Each rounds once to nearest, ties to even. Finite operands only.
 NaN or infinity inputs abort. See the [limits and checks](../tests/double_rn/README.md).
 
+## Opt-in packed E2M1 conversions
+
+Include `e2m1x2.h` explicitly. Each function takes raw register bits.
+The binary16 functions map bits 15:0 to bits 3:0 and bits 31:16 to bits 7:4.
+
+- `emu::cvt_rn_f16x2_e2m1x2(uint8_t)` returns a `uint32_t` containing two exact binary16 values.
+- `emu::cvt_rn_satfinite_e2m1x2_f16x2(uint32_t)` returns a `uint8_t`. It rounds to nearest,
+  ties to the even E2M1 code, retains the sign of rounded zero and clamps overflow and infinities
+  to signed 6. Every NaN becomes positive 6, including a negative signaling NaN.
+- `emu::cvt_rn_satfinite_e2m1x2_f32(uint32_t a, uint32_t b)` returns a `uint8_t`.
+  It applies those narrowing rules directly to two binary32 bit patterns.
+  In PTX source order `a` gives bits 7:4 and `b` gives bits 3:0.
+  The pair `0x3e800001, 0xbf3fffff` gives `0x19`. Going through binary16 gives `0x0a`.
+
+Only these non-ReLU forms are modeled, outside API 1. See NVIDIA's
+[PTX cvt rules](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#data-movement-and-conversion-instructions-cvt)
+and the [composition tests](../tests/e2m1x2/README.md).
+
+## Opt-in packed BF16 addition
+
+Include `add_bf16x2.h` for `emu::add_rn_bf16x2(uint32_t a, uint32_t b)`.
+This models `add.rn.bf16x2` on raw register bits. It adds corresponding
+16-bit halves independently, rounding each exact sum once to BF16 with ties
+to even. Subnormal inputs and outputs are preserved. Opposite signed zeros
+and exact cancellation give positive zero. Adding two negative zeros gives
+negative zero. Overflow gives signed infinity. The emulator chooses 7fff
+for a NaN input or a sum of opposite infinities. Device payloads may differ.
+
+This header is outside API 1. No saturation, flush-to-zero variant, exception
+flags or other rounding modes are modeled. See the [integer proof and tests](../tests/add_bf16x2/README.md).
+
 ## Opt-in binary64 division
 
 Define `CUDA_EMU_ENABLE_DDIV_RN` before including `cuda_builtins.h` for
@@ -168,6 +199,27 @@ Define `CUDA_EMU_ATOMIC_MAX_U32` before including `cuda_builtins.h` for
 `uint32_t atomicMax(uint32_t*, uint32_t)` outside API 1. A running fiber returns the old word
 and stores the larger unsigned value. The access and ordering limits for unsigned add apply.
 See the [maximum tests](../tests/atomic_max/README.md).
+
+## Opt-in atomic XOR, and 64-bit add
+
+Each has a name to define before including `cuda_builtins.h`, and all are outside API 1:
+
+| Define | Function |
+|---|---|
+| `CUDA_EMU_ATOMIC_XOR_U32` | `uint32_t atomicXor(uint32_t*, uint32_t)` |
+| `CUDA_EMU_ATOMIC_XOR_U64` | `unsigned long long atomicXor(unsigned long long*, unsigned long long)` |
+| `CUDA_EMU_ATOMIC_ADD_U64` | `unsigned long long atomicAdd(unsigned long long*, unsigned long long)` |
+
+A running fiber gets the old word, and the add is modulo 2⁶⁴. A word of 64 bits must be aligned to 8 bytes. A value of another type does not compile.
+The access and ordering limits of the 32-bit add apply, and a call from a callback of the scheduler stops too. See the [tests](../tests/atomics_fence/README.md).
+
+## Opt-in memory fences
+
+Define `CUDA_EMU_THREADFENCE` before including `cuda_builtins.h` for `__threadfence_block()`, `__threadfence()` and `__threadfence_system()`, outside API 1.
+A fence changes no value here. One lane runs at a time and a store is seen at once, as if each access had a fence, so **a fence that is missing or in the wrong place is not found**.
+It is not a barrier: no lane waits. Another block can go on there if there are [blocks side by side](#blocks-side-by-side). A fence outside a running fiber stops.
+
+With the race check, the first fence stops with `the race check does not follow what a fence orders`. A fence orders two lanes only through a word that one of them has read, and the check has no record of that.
 
 ## Opt-in binary64 subtraction
 
@@ -245,7 +297,8 @@ The predicate is an `int`, as in CUDA, so 0.5f and `1LL << 32` are converted to 
 Or define `CUDA_EMU_ENABLE_BALLOT_INT` before the first include of `cuda_builtins.h`, best for the whole program: then the ballot takes an
 `int` as in CUDA, outside API 1. Without it nothing changes. See its [limits and tests](../tests/ballot_int/README.md).
 
-A warp can meet at the same vote or shuffle of a program and of its shared library, also one with hidden names. `ldmatrix` and `mma` stop there.
+A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3`, `p1::mma_mxf4_fragments` or product of `mma_int.h`, `mma_s8.h` and `mma_exact.h` of a
+program and of its shared library, also one with hidden names. An `emu::mma_k16` with an E and M of your own still stops there.
 See [how to build one](../tests/ballot_library/README.md).
 
 ## Warp instructions where no lane runs
@@ -253,8 +306,8 @@ See [how to build one](../tests/ballot_library/README.md).
 Every shuffle, ballot, `ldmatrix` and `mma` goes through `emu::warp_op`. It stops with `a warp instruction outside a running lane` on the host, and in a callback of the scheduler, where the
 current lane is suspended, before it copies an input or changes that lane. A wrong mask, width or offset of a shuffle or ballot is told first. See the [tests](../tests/vote_lane/README.md).
 
-That is no promise for what an instruction does before it: `p1::mma_mxf4_fragments` and the functions of `mma_exact.h` and `mma_s8.h` read their operands first.
-A pointer that is wrong there can still end the process in another way.
+Every matrix product checks for a running lane before reading the operand arrays, some with words of their own, such as `MXFP4 outside a running lane` or `mma_u8s8 outside a running fiber`.
+This does not validate the caller's argument expressions or pointers in a running lane. See the [tests](../tests/int_mma/README.md).
 
 ## Opt-in down shuffle
 
@@ -264,6 +317,45 @@ Define `CUDA_EMU_SHFL_DOWN_SYNC` before the first include of any emulator header
 Lane i receives the 32 bits of lane i + delta, or keeps its own where that is past lane 31. All 32 lanes must take part
 with the full mask, width 32 and the same delta from 0 to 31; anything else stops. Only `int`, `unsigned` and `float`
 compile. See the [tests](../tests/shfl_down_sync/README.md).
+
+## The size of a launch
+
+A grid has at least one block, and at most 2,147,483,647 x 65,535 x 65,535. A block has at most 1,024 threads. `emu::run_grid` stops on anything else before it
+counts the launch or starts the race check, and no thread runs: `a launch of an empty grid`, `a larger grid than a device takes` or `a larger block than a device takes`.
+A caller of `emu::run_grid` that can have nothing to do must leave out the launch.
+
+`cudaLaunchKernelEx` has the same limits and words. Only when a launch has a second fault can the two differ in which one they tell: `cudaLaunchKernelEx` tells these sizes before
+the other limits of `emu::run_grid`, and `emu::run_grid` by itself tells them last. In a program with the race check, these sizes are told before anything that the race check says at the start of a launch.
+See the [tests](../tests/launch_limits/README.md).
+
+## Blocks side by side
+
+`emu::blocks_together(blocks, ready, limit)` is opt-in and outside API 1. It holds for the later launches of the calling host thread, by `emu::run_grid` or `cudaLaunchKernelEx`, until it is called again. Up to `blocks` blocks, 256 at most,
+are then there at once and take turns, so that one can wait for a word that another writes. 0 or 1 is the default: one block after the other, in the order and with the random numbers as if it was never called.
+
+```cpp
+extern __shared__ uint32_t smem[];                                          // the kernel's
+alignas(16) thread_local uint32_t smem[kWords + 1024];                      // the test's: one for each host thread, with 4,096 bytes behind it
+emu::blocks_together(48, [] { emu::shared_region(smem, sizeof smem); });
+emu::run_grid(48, 768, 4 * kWords, [&] { k_ring(args); });
+```
+
+- **Shared memory:** each of these blocks has a host thread of its own, so it also has its own `__shared__` variables and block votes. `ready()` runs once on each of these threads. It must give the thread a shared region of its own, and set what else
+  the kernel reads of its host thread, such as `p1::emu_rounding`. Two regions that overlap stop the launch. A `thread_local` variable that the kernel uses as global memory is another one in each of them: use one that all threads have.
+- **Turns:** one block runs at a time, so nothing in the kernel needs a lock. A turn ends at every block barrier, and now and then between two warp instructions or at a fence. The next block is drawn, and the same `emu::B.rng` gives the same turns.
+  Blocks start in the [block order](#adversarial-scheduling-and-byte-comparison), and the next one starts when one has ended.
+- **A cycle of waits** stops when `limit` turns, 1,000,000 by default, go by and no block ends: `no block of the launch ended within the limit of turns`. That is a limit and no proof: a very long kernel can need a higher one.
+  It also stops there if a block waits for one that has not started, because `blocks` is too low.
+- **Not found:** a lane that waits in a loop without a barrier, a warp instruction or a fence never lets another one run, so it never ends, and no limit stops it. A turn is no time, and a run that ends is no proof that a device's blocks cannot block each other.
+- **The race check** has the clocks of one block. A launch with more stops: `the race check does not follow blocks side by side`.
+
+See the [tests](../tests/blocks_together/README.md).
+
+## A launch inside a launch
+
+`emu::run_grid` and `cudaLaunchKernelEx` stop with `a launch from inside a kernel` when a grid of the same host thread is running, before they change anything and before they look at their own arguments.
+That holds in a lane, in a callback of the scheduler, and in a destructor that runs when the emulator lets go of the body of the launch before. There the scheduler has no current lane, and the message names
+thread 0. Another host thread has a scheduler of its own, so launches on two of them can run at once, also when a lane starts the other one. See the [tests](../tests/launch_inside/README.md).
 
 ## The number of launches
 
@@ -330,7 +422,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
-| The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | Fences and other atomics: a file with one does not link; nonrelaxed atomics on checked memory are refused |
+| The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | Fences: `__threadfence` and its variants stop the launch, and a file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
 
 A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
 update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store
@@ -376,15 +468,34 @@ opt-in check does not discover all device allocations, model concurrent streams 
 thread_local int p1::emu_rounding = 0;
 ```
 
-NVIDIA's instruction set leaves the rounding of this sum open. Use one of these two values and no other:
+Call `p1::mma_mxf4_fragments` only from a running lane. A host call before or after a launch, or a call
+from a warp callback while lanes are suspended, stops with `MXFP4 outside a running lane` before the
+function reads the operand arrays or starts an exchange. Arguments must still be valid for a running
+lane. All 32 lanes must reach the same instruction before the emulator checks the mode.
+
+NVIDIA's instruction set leaves the rounding of this sum open. After checking the lanes agree,
+values outside 0 and 1 stop the emulator with `MXFP4 requires p1::emu_rounding 0 or 1`,
+even with a NaN scale. The [selector and rounding tests](../tests/mxf4_selectors/README.md) cover both modes.
 
 - 0 adds the two halves of the sum and then C in FP64, and rounds the result to FP32. Each half is exact, but both
   additions can round.
-- 1 adds the 64 products to C one by one in FP32, and rounds after each.
+- 1 starts at C. In increasing K order it converts each scaled product to FP32, then adds it to the
+  running FP32 value with a separate rounding. With C = 2^-149 and one product of 2^-150, the
+  product rounds to zero. Mode 1 keeps 2^-149 while mode 0 gives 2^-148.
+
+The [boundary tests](../tests/mxf4_selectors/boundary.py) assume nearest-even rounding, gradual
+underflow and signed zeros. Integer decoding maps both E2M1 zeros to zero. A negative nonzero
+product can still round to negative zero. A selected scale byte of 255 sets the output word to
+`0x7fffffff` on this emulator. Unselected bytes have no effect. The finite regression keeps every
+conversion and FP32 addition in range, including the arithmetic before that scale override.
+The optional `profile` cases assume IEEE overflow behavior on the host. Results beyond the finite
+range are outside the portable contract.
+
+Each call reads the variable. A warp whose lanes bring two different values stops, as when a lane changes it between the calls of the others, or
+when a shared library with hidden names has a definition of its own with another value.
 
 So 0 is not always the exact sum rounded once. With C = 1 and halves of 2^-24 and 2^-60 it gives 1, because FP64
-loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23. The comment in the header that says "one
-rounding" does not mention it.
+loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23.
 
 A GB10 adds in another way in its FP16 and E4M3 instructions (next section). Whether it does so here is not known: the captures
 at hand have the same bytes with 0, with 1 and with that rule.
@@ -430,6 +541,22 @@ It does not find a missing wait for the kernel before, a missing dependency betw
 conversion and a bounds-checked 16-byte load from a caller-supplied allocation.
 [Its tests](../tests/tensor_inputs/README.md) list the mappings and
 limits. These helpers are outside API 1 and do not redirect inline PTX.
+
+## Rounding with a direction, and conversions between numbers
+
+Include [rounding.h](../emu/rounding.h). It works in integers, so an answer does not depend on the rounding of the host, and subnormals stay. Outside API 1.
+`rn` is to nearest with ties to even, `rz` toward zero, `ru` up and `rd` down.
+
+| Names | Directions |
+|---|---|
+| `__fadd`, `__fsub`, `__fmul`, `__fdiv`, `__fsqrt`, `__fmaf`, `__dadd`, `__dsub`, `__dmul`, `__ddiv` | `_rz`, `_ru`, `_rd`. The `_rn` of some are in other headers |
+| `__frcp`, `__fmaf_ieee`, `__dsqrt`, `__drcp`, `__fma`, `__double2float` | all four |
+| `__float2` and `__double2` to `int`, `uint`, `ll` and `ull` | all four. `__float2int_rn` is in `cuda_emu.h` |
+| `__int2float`, `__uint2float`, `__ll2float`, `__ull2float`, `__ll2double`, `__ull2double` | all four, and `__int2double_rn`, `__uint2double_rn` |
+| `__frsqrt` | `_rn` |
+
+A number past the ends of an integer gives that end. A NaN gives 2⁶³ where the integer has 64 bits; where it has 32, 2³¹ from FP64 and 0 from FP32.
+An FP32 NaN is 0x7fffffff. An FP64 operation gives the NaN of an operand, made quiet, with its sign and other bits; of two, the second one of a sum, a difference or a product, and the first one of a quotient. `__fma` looks at y, z and x, in this order. The answers are those of a GB10 for the inputs of the [tests](../tests/rounding/README.md).
 
 ## Square root and narrowing to BF16
 

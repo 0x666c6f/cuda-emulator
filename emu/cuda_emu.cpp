@@ -1,6 +1,16 @@
 /* cuda_emu.cpp — the scheduler and scalar instruction exports. */
 #define CUDA_EMU_NO_KERNEL
 #include "cuda_emu.h"
+#include "mma_exact.h"
+#include "mma_gb10.h"
+#include "mma_int.h"
+#include "mxf4_emu.h"
+
+#include <algorithm>
+#include <condition_variable>
+#include <mutex>
+#include <system_error>
+#include <thread>
 
 namespace emu {
 
@@ -8,6 +18,21 @@ thread_local Block B;
 static thread_local std::vector<std::unique_ptr<Fiber>> fibers;
 static thread_local std::function<void()> kernel;
 static thread_local uint64_t launches = 0;
+
+/* A grid of this host thread runs. B.cur does not tell it: the scheduler has no current lane when it lets go of the body of the launch before, whose
+ * captures can have a destructor. */
+static thread_local bool in_grid = false;
+bool launching() { return in_grid; }
+namespace {
+struct InGrid {
+  InGrid() {
+    if (in_grid) stop("a launch from inside a kernel");
+    in_grid = true;
+  }
+  ~InGrid() { in_grid = false; }
+  InGrid(const InGrid&) = delete;
+};
+}  // namespace
 
 constexpr size_t kStack = 96u << 10;
 
@@ -54,10 +79,64 @@ static void resume(Fiber* f) {
 /* In shared_races.cpp, and null in a program that does not link cuda_emulator::races. */
 __attribute__((weak)) void races_launch();
 __attribute__((weak)) void races_block();
+__attribute__((weak)) void races_fence();
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
 __attribute__((weak)) void races_rows(Fiber* const lanes[32]);
+
+/* Blocks side by side. Each worker is a host thread with one block, and only the one whose turn it is runs. The others wait here, also from inside a lane. */
+namespace {
+struct Turns {
+  std::mutex lock;
+  std::vector<std::condition_variable> wake;
+  std::vector<uint32_t> live;  // the workers that have a block
+  uint32_t now = UINT32_MAX;
+  uint64_t rng, limit, since = 0;  // turns since a block ended
+
+  Turns(uint32_t workers, uint64_t seed, uint64_t most) : wake(workers), rng(seed), limit(most) {
+    for (uint32_t i = 0; i < workers; ++i) live.push_back(i);
+  }
+  uint32_t draw(uint32_t n) {
+    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+    return uint32_t((rng >> 32) % n);
+  }
+  void wait(uint32_t me) {
+    std::unique_lock<std::mutex> held(lock);
+    wake[me].wait(held, [&] { return now == me; });
+  }
+  void give(uint32_t to) {
+    std::lock_guard<std::mutex> held(lock);
+    now = to;
+    wake[to].notify_one();
+  }
+  /* Only the worker whose turn it is calls these, so what they change needs no lock but `now`. */
+  void pass(uint32_t me) {
+    if (++since > limit)
+      stop("no block of the launch ended within the limit of turns: blocks wait for each other in a cycle, or for one that has not started, or the limit of emu::blocks_together is too low");
+    const uint32_t to = live[draw(uint32_t(live.size()))];
+    if (to == me) return;
+    give(to);
+    wait(me);
+  }
+  void leave(uint32_t me) {
+    live.erase(std::find(live.begin(), live.end(), me));
+    if (!live.empty()) give(live[draw(uint32_t(live.size()))]);
+  }
+};
+struct Together {
+  uint32_t blocks = 1;
+  std::function<void()> ready;
+  uint64_t limit = 0;
+};
+thread_local Together together;
+thread_local Turns* turns = nullptr;  // only on a worker
+thread_local uint32_t worker = 0;
+/* Between two steps of a warp, and at a fence: now and then another block goes on here. At a block barrier always. */
+void may_pass() {
+  if (turns && !turns->draw(16)) turns->pass(worker);
+}
+}  // namespace
 
 static uint32_t draw(uint32_t n) {
   B.rng ^= B.rng << 13;
@@ -311,6 +390,76 @@ void vote_warp(Lane* const l[32]) {
 template void vote_warp<false>(Lane* const l[32]);
 template void vote_warp<true>(Lane* const l[32]);
 
+void ldmatrix_warp(Lane* const l[32]) {
+  const uint8_t* row[32];
+  for (uint32_t i = 0; i < 32; i++) {
+    uint64_t p;
+    memcpy(&p, l[i]->in, 8);
+    row[i] = (const uint8_t*)(uintptr_t)p;
+  }
+  for (uint32_t i = 0; i < 32; i++)
+    for (uint32_t r = 0; r < 4; r++) memcpy(&l[i]->out[r], row[8 * r + i / 4] + 4 * (i % 4), 4);
+}
+
+template void mma_k16_warp<5, 10>(Lane* const l[32]);
+template void mma_k16_warp<8, 7>(Lane* const l[32]);
+template void int_detail::warp<8, true>(Lane* const l[32]);
+template void int_detail::warp<8, false>(Lane* const l[32]);
+template void int_detail::warp<4, false>(Lane* const l[32]);
+template void mma_exact::detail::warp<mma_exact::detail::Op::half_acc>(Lane* const l[32]);
+template void mma_exact::detail::warp<mma_exact::detail::Op::bf_zero>(Lane* const l[32]);
+template void mma_exact::detail::warp<mma_exact::detail::Op::bf_acc>(Lane* const l[32]);
+
+/* The products with block scales. The selectors only say where the scales are, so each selector has a few instructions here and the sum is there once. */
+namespace mma_gb10 {
+[[gnu::noinline, gnu::noclone]] static void e4m3_sum(Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B) {
+  tensor::Factor a[16][32], b[8][32];
+  uint32_t of_row[16], of_column[8];
+  bool finite = true;
+  for (uint32_t i = 0; i < 32; i++) {
+    const uint32_t *in = l[i]->in, g = i / 4, t = i % 4;
+    for (uint32_t j = 0; j < 4; j++) {
+      const auto take = [&](uint32_t word) {
+        const tensor::Factor f = tensor::factor_e4m3(word >> (8 * j) & 255u);
+        finite &= f.kind == tensor::Factor::finite;
+        return f;
+      };
+      for (uint32_t r = 0; r < 4; r++) a[g + 8 * (r % 2)][16 * (r / 2) + 4 * t + j] = take(in[4 + r]);
+      for (uint32_t r = 0; r < 2; r++) b[g][16 * r + 4 * t + j] = take(in[8 + r]);
+    }
+    if (t / 2 == THREAD_A) of_row[g + 8 * (t % 2)] = in[10] >> (8 * BYTE_A) & 255u;
+    if (t == THREAD_B) of_column[g] = in[11] >> (8 * BYTE_B) & 255u;
+  }
+  for (uint32_t i = 0; i < 32; i++)
+    for (uint32_t r = 0; r < 4; r++) {
+      const uint32_t row = i / 4 + 8 * (r / 2), column = 2 * (i % 4) + r % 2;
+      const float c = bits<float>(l[i]->in[r]);
+      const int32_t scale = (int32_t)(of_row[row] + of_column[column]) - 254;
+      const bool numbers = finite && (l[i]->in[r] & 0x7F800000u) != 0x7F800000u;
+      const float d = of_row[row] == 255u || of_column[column] == 255u ? bits<float>(kNan)
+                      : numbers                                         ? tensor::add<3, 32>(c, a[row], b[column], scale)
+                                                                        : tensor::add_any<3, 32>(c, a[row], b[column], scale);
+      l[i]->out[r] = bits<uint32_t>(d);
+    }
+}
+template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
+void e4m3_warp(Lane* const l[32]) {
+  e4m3_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
+}
+#define E4M3_THREAD_B(...) \
+  template void e4m3_warp<__VA_ARGS__, 0>(Lane* const l[32]); \
+  template void e4m3_warp<__VA_ARGS__, 1>(Lane* const l[32]); \
+  template void e4m3_warp<__VA_ARGS__, 2>(Lane* const l[32]); \
+  template void e4m3_warp<__VA_ARGS__, 3>(Lane* const l[32]);
+#define E4M3_BYTE_B(...) E4M3_THREAD_B(__VA_ARGS__, 0) E4M3_THREAD_B(__VA_ARGS__, 1) E4M3_THREAD_B(__VA_ARGS__, 2) E4M3_THREAD_B(__VA_ARGS__, 3)
+E4M3_BYTE_B(0, 0) E4M3_BYTE_B(0, 1)
+E4M3_BYTE_B(1, 0) E4M3_BYTE_B(1, 1)
+E4M3_BYTE_B(2, 0) E4M3_BYTE_B(2, 1)
+E4M3_BYTE_B(3, 0) E4M3_BYTE_B(3, 1)
+#undef E4M3_THREAD_B
+#undef E4M3_BYTE_B
+}  // namespace mma_gb10
+
 void weights(const void* base, size_t bytes) {
   B.weights = (const uint8_t*)base;
   B.weight_bytes = bytes;
@@ -410,7 +559,7 @@ struct WarpOrder {
       if (mode == seeded) shuffle(order);
     }
     if (mode != interleaved) {
-      for (uint32_t w : order) while (step_warp(w)) {}
+      for (uint32_t w : order) while (step_warp(w)) may_pass();
       return;
     }
     // Shuffle one round of runnable warps, giving every warp a turn before the next round.
@@ -419,7 +568,11 @@ struct WarpOrder {
     while (!live.empty()) {
       shuffle(live);
       size_t next_size = 0;
-      for (uint32_t w : live) if (step_warp(w)) live[next_size++] = w;
+      for (uint32_t w : live)
+        if (step_warp(w)) {
+          live[next_size++] = w;
+          may_pass();
+        }
       live.resize(next_size);
     }
   }
@@ -428,69 +581,245 @@ struct WarpOrder {
 
 uint64_t launch_count() { return launches; }
 
+void fence() {
+  if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");
+  if (races_fence) races_fence();
+  may_pass();
+}
+
+namespace {
+constexpr size_t kGuard = 4096;
+
+/* One block from its start to its end, on this host thread. */
+void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<uint32_t>& order) {
+  const uint32_t warps = threads / 32u;
+  const size_t smem = B.sm_size;
+  B.idx = idx;
+  scratch.clear();
+  reset_barriers(warps);
+  memset(B.sm, 0xCD, smem);
+  memset(B.sm + smem, 0x5A, kGuard);
+  for (uint32_t t = 0; t < threads; t++) {
+    Fiber* f = fibers[t].get();
+    f->tid = {t, 0, 0};
+    f->state = RUN;
+    f->group = 0;
+  }
+  if (races_block_start) races_block_start();
+  else if (races_block) races_block();
+  for (;;) {
+    warp_order.run(order);
+    uint32_t waiting = 0, done = 0;
+    for (uint32_t t = 0; t < threads; t++) (fibers[t]->state == BLOCK ? waiting : done)++;
+    if (waiting == 0) break;
+    if (done != 0) stop("some threads left the kernel, others wait at a barrier");
+    if (block_arrived != threads) stop("block barrier rendezvous missing arrivals; rebuild with the current emulator headers");
+    for (uint32_t t = 0; t < threads; t++) {
+      B.cur = fibers[t].get();
+      if (B.cur->barrier != fibers[0]->barrier) stop("threads of a block are at different barriers");
+      if (generation(*B.cur) != block_generation) stop("block barrier rendezvous generation mismatch");
+    }
+    block_arrived = 0;
+    advance_generation(block_generation);
+    for (uint32_t t = 0; t < threads; t++) fibers[t]->state = RUN;
+    if (!scratch.empty())
+      for (auto& phase : phases) ++phase;
+    B.cur = nullptr;
+    if (races_block) races_block();
+    if (turns) turns->pass(worker);
+  }
+  for (size_t i = 0; i < kGuard; i++)
+    if (B.sm[smem + i] != 0x5A) stop("a write past the block's shared memory");
+}
+
+std::vector<uint32_t> ready_to_run(uint32_t threads) {
+  while (fibers.size() < threads) fibers.emplace_back(new Fiber);
+  std::vector<uint32_t> order(threads / 32u);
+  for (uint32_t i = 0; i < order.size(); i++) order[i] = i;
+  return order;
+}
+
+/* The next position of a grid, x first. False behind the last one. */
+bool advance(uint3& pos, dim3 grid) {
+  if (++pos.x < grid.x) return true;
+  pos.x = 0;
+  if (++pos.y < grid.y) return true;
+  pos.y = 0;
+  return ++pos.z < grid.z;
+}
+
+/* All launch checks have passed, and B is that of the launch. */
+void run_together(uint32_t workers, BlockOrder& blocks, const std::function<void()>& body) {
+  const Block launch = B;
+  const uint64_t count = launches;
+  Turns shared(workers, (launch.rng ^ 0xD1B54A32D192ED03ull) | 1u, together.limit);
+  draw(1);  // the next launch gets other turns
+  uint3 pos{};
+  bool more = true;
+  std::vector<uint3> first(workers);
+  for (uint3& at : first) {
+    at = blocks.index(launch.grid, pos);
+    more = advance(pos, launch.grid);
+  }
+  std::vector<std::pair<uintptr_t, size_t>> regions(workers);
+  const auto work = [&, ready = &together.ready](uint32_t me) {
+    in_grid = true;
+    launches = count;
+    B.grid = launch.grid;
+    B.dims = launch.dims;
+    B.idx = first[me];
+    B.rng = (launch.rng + 0x9E3779B97F4A7C15ull * (me + 1u)) | 1u;
+    B.weights = launch.weights;
+    B.weight_bytes = launch.weight_bytes;
+    (*ready)();
+    if (!B.sm) stop("ready() of emu::blocks_together gave this host thread no shared region");
+    if (launch.sm_size + kGuard > B.sm_cap) stop("the test's shared region is too small");
+    B.sm_size = launch.sm_size;
+    regions[me] = {reinterpret_cast<uintptr_t>(B.sm), B.sm_size + kGuard};
+    for (uint32_t i = 0; i < me; ++i)
+      if (regions[i].first < regions[me].first + regions[me].second && regions[me].first < regions[i].first + regions[i].second)
+        stop("two blocks have the same shared region: ready() of emu::blocks_together must give each host thread its own");
+    std::vector<uint32_t> order = ready_to_run(B.dims.x);
+    WarpOrder warp_order;
+    kernel = [&body] { body(); };
+    turns = &shared;
+    worker = me;
+    // The workers get ready one after the other. The last one starts the turns.
+    shared.give(me + 1u < workers ? me + 1u : shared.live[shared.draw(workers)]);
+    shared.wait(me);
+    for (uint3 at = first[me];;) {
+      run_block(at, B.dims.x, warp_order, order);
+      shared.since = 0;
+      if (!more) break;
+      at = blocks.index(B.grid, pos);
+      more = advance(pos, B.grid);
+      shared.pass(me);
+    }
+    shared.leave(me);
+  };
+  std::vector<std::thread> hosts;
+  hosts.reserve(workers);
+  try {
+    for (uint32_t i = 0; i < workers; ++i)
+      hosts.emplace_back([&, i] {
+        shared.wait(i);
+        work(i);
+      });
+  } catch (const std::system_error&) {
+    stop("no host thread for a block of emu::blocks_together");
+  }
+  shared.give(0);
+  for (std::thread& host : hosts) host.join();
+}
+}  // namespace
+
+void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limit) {
+  if (in_grid) stop("emu::blocks_together inside a kernel");
+  if (blocks > 256u) stop("more than 256 blocks side by side");
+  if (blocks > 1u && !ready) stop("emu::blocks_together needs a ready() that gives each host thread a shared region");
+  if (blocks > 1u && !limit) stop("emu::blocks_together needs a limit of at least one turn");
+  together = {blocks, std::move(ready), limit};
+}
+
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
-  const uint32_t threads = dims.x * dims.y * dims.z, warps = threads / 32u;
+  const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
+  const uint32_t threads = dims.x * dims.y * dims.z;
   B.cur = nullptr;
   B.idx = {0, 0, 0};
   if (threads == 0 || threads % 32u || dims.y != 1 || dims.z != 1) stop("blocks are whole warps in x");
-  constexpr size_t kGuard = 4096;
   if (smem > 101376u) stop("more shared memory than a block of the device may have");
-  if (smem + kGuard > B.sm_cap) stop("the test's shared region is too small");
+  const bool several = together.blocks > 1u;
+  if (!several && smem + kGuard > B.sm_cap) stop("the test's shared region is too small");  // else each block's own is looked at
   BlockOrder blocks(grid);
   WarpOrder warp_order;
-  while (fibers.size() < threads) fibers.emplace_back(new Fiber);
+  // Last of the checks here, so what they stop already keeps its words. launch_ex.h has these three too, before the others.
+  if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
+  if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
+  if (dims.x > 1024u) stop("a larger block than a device takes");
+  if (several && races_launch) stop("the race check does not follow blocks side by side");
   B.grid = grid;
   B.dims = dims;
   B.sm_size = smem;
   kernel = std::move(body);
-  std::vector<uint32_t> order(warps);
-  for (uint32_t i = 0; i < warps; i++) order[i] = i;
+  std::vector<uint32_t> order = ready_to_run(several ? 0 : threads);
   if (races_launch) races_launch();
   ++launches;  // All launch checks passed. A stop inside the grid still counts.
+  if (several) {
+    const uint64_t plane = uint64_t(grid.x) * grid.y;
+    run_together(uint32_t(std::min<uint64_t>(plane < together.blocks ? plane * grid.z : plane, together.blocks)), blocks, kernel);
+    B.idx = {grid.x, grid.y, grid.z};
+    return;
+  }
   uint3 pos{};
   for (pos.z = 0; pos.z < grid.z; pos.z++)
     for (pos.y = 0; pos.y < grid.y; pos.y++)
-      for (pos.x = 0; pos.x < grid.x; pos.x++) {
-        B.idx = blocks.index(grid, pos);
-        scratch.clear();
-        reset_barriers(warps);
-        memset(B.sm, 0xCD, smem);
-        memset(B.sm + smem, 0x5A, kGuard);
-        for (uint32_t t = 0; t < threads; t++) {
-          Fiber* f = fibers[t].get();
-          f->tid = {t, 0, 0};
-          f->state = RUN;
-          f->group = 0;
-        }
-        if (races_block_start) races_block_start();
-        else if (races_block) races_block();
-        for (;;) {
-          warp_order.run(order);
-          uint32_t waiting = 0, done = 0;
-          for (uint32_t t = 0; t < threads; t++) (fibers[t]->state == BLOCK ? waiting : done)++;
-          if (waiting == 0) break;
-          if (done != 0) stop("some threads left the kernel, others wait at a barrier");
-          if (block_arrived != threads) stop("block barrier rendezvous missing arrivals; rebuild with the current emulator headers");
-          for (uint32_t t = 0; t < threads; t++) {
-            B.cur = fibers[t].get();
-            if (B.cur->barrier != fibers[0]->barrier) stop("threads of a block are at different barriers");
-            if (generation(*B.cur) != block_generation) stop("block barrier rendezvous generation mismatch");
-          }
-          block_arrived = 0;
-          advance_generation(block_generation);
-          for (uint32_t t = 0; t < threads; t++) fibers[t]->state = RUN;
-          if (!scratch.empty())
-            for (auto& phase : phases) ++phase;
-          B.cur = nullptr;
-          if (races_block) races_block();
-        }
-        for (size_t i = 0; i < kGuard; i++)
-          if (B.sm[smem + i] != 0x5A) stop("a write past the block's shared memory");
-      }
+      for (pos.x = 0; pos.x < grid.x; pos.x++) run_block(blocks.index(grid, pos), threads, warp_order, order);
   B.idx = pos;
 }
 
 }  // namespace emu
+
+namespace p1 {
+[[gnu::noinline, gnu::noclone]] static void mxf4_sum(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B) {
+  const int rounding = (int)l[0]->in[12]; /* p1::emu_rounding of the callers */
+  for (uint32_t t = 1; t < 32; t++)
+    if (l[t]->in[12] != l[0]->in[12]) emu::stop("the lanes of an MXFP4 mma disagree on the rounding");
+  if (rounding != 0 && rounding != 1) emu::stop("MXFP4 requires p1::emu_rounding 0 or 1");
+  int8_t a[16][64], b[8][64];
+  uint32_t ea[16][2], eb[8][2];
+  for (uint32_t t = 0; t < 32; t++) {
+    const uint32_t t0 = t % 4, t1 = t / 4, *in = l[t]->in;
+    for (uint32_t v = 0; v < 32; v++) {
+      const uint32_t i = t0 * 128 + t1 + (v % 8) * 16 + (v / 8 % 2) * 8 + (v / 16) * 512;
+      a[i % 16][i / 16] = (int8_t)e2m1_halves(in[4 + v / 8] >> (4 * (v % 8)) & 15u);
+    }
+    for (uint32_t v = 0; v < 16; v++) {
+      const uint32_t i = t0 * 64 + t1 + (v % 8) * 8 + (v / 8) * 256;
+      b[i % 8][i / 8] = (int8_t)e2m1_halves(in[8 + v / 8] >> (4 * (v % 8)) & 15u);
+    }
+    for (uint32_t h = 0; h < 2; h++) {
+      if (t0 / 2 == THREAD_A) ea[(t % 2) * 8 + t1][h] = in[10] >> (8 * (BYTE_A + h)) & 255u;
+      if (t0 == THREAD_B) eb[t1][h] = in[11] >> (8 * (BYTE_B + h)) & 255u;
+    }
+  }
+  float d[16][8];
+  for (uint32_t t = 0; t < 32; t++)
+    for (uint32_t r = 0; r < 4; r++) memcpy(&d[t / 4 + 8 * (r / 2)][2 * (t % 4) + r % 2], &l[t]->in[r], 4);
+  for (uint32_t m = 0; m < 16; m++) {
+    for (uint32_t n = 0; n < 8; n++) {
+      double sum = 0;
+      bool nan = false;
+      for (uint32_t h = 0; h < 2; h++) {
+        nan |= ea[m][h] == 255u || eb[n][h] == 255u;
+        const double unit = ldexp(0.25, (int)(ea[m][h] + eb[n][h]) - 254); /* two halves, two scales 2^(e − 127) */
+        int32_t s = 0;
+        for (uint32_t k = 0; k < 32; k++) s += (int32_t)a[m][32 * h + k] * b[n][32 * h + k];
+        sum += s * unit;
+        if (rounding == 1)
+          for (uint32_t k = 0; k < 32; k++) d[m][n] += (float)((int32_t)a[m][32 * h + k] * b[n][32 * h + k] * unit);
+      }
+      if (rounding == 0) d[m][n] = (float)((double)d[m][n] + sum);
+      if (nan) d[m][n] = emu::bits<float>(emu::kNan);
+    }
+  }
+  for (uint32_t t = 0; t < 32; t++)
+    for (uint32_t r = 0; r < 4; r++) memcpy(&l[t]->out[r], &d[t / 4 + 8 * (r / 2)][2 * (t % 4) + r % 2], 4);
+}
+template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
+void mxf4_exchange(emu::Lane* const l[32]) {
+  mxf4_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
+}
+#define MXF4_THREAD_B(...) \
+  template void mxf4_exchange<__VA_ARGS__, 0>(emu::Lane* const l[32]); \
+  template void mxf4_exchange<__VA_ARGS__, 1>(emu::Lane* const l[32]); \
+  template void mxf4_exchange<__VA_ARGS__, 2>(emu::Lane* const l[32]); \
+  template void mxf4_exchange<__VA_ARGS__, 3>(emu::Lane* const l[32]);
+#define MXF4_BYTE_B(...) MXF4_THREAD_B(__VA_ARGS__, 0) MXF4_THREAD_B(__VA_ARGS__, 2)
+MXF4_BYTE_B(0, 0) MXF4_BYTE_B(0, 1)
+MXF4_BYTE_B(2, 0) MXF4_BYTE_B(2, 1)
+#undef MXF4_THREAD_B
+#undef MXF4_BYTE_B
+}  // namespace p1
 
 /* The scalar instructions by the names the kernels call them by, FP32 as its bits. */
 extern "C" {

@@ -216,6 +216,62 @@ static inline uint32_t atomicMax(uint32_t* word, uint32_t value) {
 }
 #endif
 
+#if defined(CUDA_EMU_ATOMIC_XOR_U32) || defined(CUDA_EMU_ATOMIC_XOR_U64) || defined(CUDA_EMU_ATOMIC_ADD_U64)
+namespace emu {
+// What an atomic below refuses, with the words for each: no running lane, a bad address, the end of the shared memory, registered weights.
+template <class T>
+static inline void atomic_word(const T* word, const char* lane, const char* aligned, const char* shared, const char* read_only) {
+  const auto& b = B;
+  if (!b.cur || b.cur->state != RUN) stop(lane);
+  const auto address = reinterpret_cast<uintptr_t>(word);
+  if (!word || address % sizeof(T)) stop(aligned);
+  const auto offset = address - reinterpret_cast<uintptr_t>(b.sm);
+  if (offset < b.sm_cap && offset + sizeof(T) > b.sm_size) stop(shared);
+  const auto weights = reinterpret_cast<uintptr_t>(b.weights);
+  if (b.weight_bytes && (address - weights < b.weight_bytes || weights - address < sizeof(T))) stop(read_only);
+}
+}  // namespace emu
+#endif
+
+#ifdef CUDA_EMU_ATOMIC_XOR_U32
+template <class T>
+static uint32_t atomicXor(uint32_t*, T) = delete;
+
+static inline uint32_t atomicXor(uint32_t* word, uint32_t mask) {
+  emu::atomic_word(word, "atomicXor outside a running fiber", "atomicXor needs an aligned word", "atomicXor outside launch shared memory",
+                   "atomicXor to read-only weights");
+  return __atomic_fetch_xor(word, mask, __ATOMIC_RELAXED);
+}
+#endif
+
+#ifdef CUDA_EMU_ATOMIC_XOR_U64
+template <class T>
+static unsigned long long atomicXor(unsigned long long*, T) = delete;
+
+static inline unsigned long long atomicXor(unsigned long long* word, unsigned long long mask) {
+  emu::atomic_word(word, "atomicXor outside a running fiber", "atomicXor needs an aligned word", "atomicXor outside launch shared memory",
+                   "atomicXor to read-only weights");
+  return __atomic_fetch_xor(word, mask, __ATOMIC_RELAXED);
+}
+#endif
+
+#ifdef CUDA_EMU_ATOMIC_ADD_U64
+template <class T>
+static unsigned long long atomicAdd(unsigned long long*, T) = delete;
+
+static inline unsigned long long atomicAdd(unsigned long long* word, unsigned long long increment) {
+  emu::atomic_word(word, "atomicAdd outside a running fiber", "atomicAdd needs an aligned word", "atomicAdd outside launch shared memory",
+                   "atomicAdd to read-only weights");
+  return __atomic_fetch_add(word, increment, __ATOMIC_RELAXED);
+}
+#endif
+
+#ifdef CUDA_EMU_THREADFENCE
+static inline void __threadfence_block() { emu::fence(); }
+static inline void __threadfence() { emu::fence(); }
+static inline void __threadfence_system() { emu::fence(); }
+#endif
+
 #ifdef CUDA_EMU_ENABLE_DDIV_RN
 // Binary64 division. Zero by zero is a quiet NaN, not a stop: a kernel can divide before it checks a total.
 static inline double __ddiv_rn(double a, double b) {
