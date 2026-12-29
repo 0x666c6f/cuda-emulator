@@ -334,6 +334,8 @@ extern cudaError_t CUDARTAPI cudaLogsRegisterCallback(cudaLogsCallback_t callbac
 extern cudaError_t CUDARTAPI cudaLogsUnregisterCallback(cudaLogsCallbackHandle callback);
 extern cudaError_t CUDARTAPI cudaDeviceRegisterAsyncNotification(int device, cudaAsyncCallback callbackFunc, void* userData, cudaAsyncCallbackHandle_t* callback);
 extern cudaError_t CUDARTAPI cudaDeviceUnregisterAsyncNotification(int device, cudaAsyncCallbackHandle_t callback);
+extern cudaError_t CUDARTAPI cudaGetExportTable(const void** ppExportTable, const cudaUUID_t* pExportTableId);
+extern cudaError_t CUDARTAPI cudaDeviceGetNvSciSyncAttributes(void* nvSciSyncAttrList, int device, int flags);
 
 #ifdef __cplusplus
 }

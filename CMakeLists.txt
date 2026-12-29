@@ -1206,6 +1206,22 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_ipc_green.json")
   set_tests_properties(runtime_driver_gb10_parity_ipc_green PROPERTIES TIMEOUT 60)
 
+  add_executable(driver_api_tensormap_check tests/runtime_api/check_driver_tensormap.cpp)
+  target_link_libraries(driver_api_tensormap_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME driver_api_tensormap_check COMMAND driver_api_tensormap_check)
+  set_tests_properties(driver_api_tensormap_check PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_tensormap.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++")
+  add_executable(runtime_gb10_parity_tensormap tests/runtime_api/gb10_parity_tensormap.cu)
+  target_link_libraries(runtime_gb10_parity_tensormap PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_tensormap COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_tensormap.py"
+    "$<TARGET_FILE:runtime_gb10_parity_tensormap>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_tensormap.json")
+  set_tests_properties(runtime_driver_gb10_parity_tensormap PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(layout_prefix tests/layout_prefix/check.cpp)
