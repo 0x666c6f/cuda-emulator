@@ -462,7 +462,7 @@ none, as for `sinpi(double)`, the call does not compile. The names are macros fr
 A function of one operand has a GB10's bits for all 2^32 inputs. The others have them for 2^32 sets of operands, chosen near each other, near 1, at the edges of the
 format and at random. Both hold with subnormals kept and, with `CUDA_EMU_FTZ`, as under `nvcc -ftz=true`. See the [tests](../tests/fast_math/README.md).
 The answers are those of CUDA 13.0. CUDA 13.5 has the same but for `expm1f` and `erff`, which it computes in another way,
-and for `j0f`, `y0f`, `jnf`, `ynf`, `cyl_bessel_i0f` and `cyl_bessel_i1f`. Those of 13.5, but for `erff`, are there as `emu::device_math::Device<false>::j0<13050>(x)`, `expm1<13050>(x)` and so on, `true` for `-ftz=true`.
+and for `j0f`, `y0f`, `jnf`, `ynf`, `cyl_bessel_i0f` and `cyl_bessel_i1f`. Those of 13.5 are there as `emu::device_math::Device<false>::j0<13050>(x)`, `expm1<13050>(x)`, `erf<13050>(x)` and so on, `true` for `-ftz=true`.
 `-use_fast_math`, `-prec-sqrt=false` and `-prec-div=false` make other sequences, which are not here. Not here either: `abs(float)` and `std::abs(float)`, which stay the
 host's and keep the payload of a NaN. A plain `/`, `+`, `*` or the sign in `-x` is not changed by the header, and `-fabsf(x)` of a NaN is 7FFFFFFF on a GB10 and FFFFFFFF here.
 `jnf`, `ynf`, `powif`, `normf` and `rnormf` were compared for 2^23 and 2^24 cases, orders up to 2,000 and vectors of up to 70 components, and the others that give or take a whole number for
