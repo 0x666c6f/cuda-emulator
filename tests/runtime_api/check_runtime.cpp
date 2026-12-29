@@ -284,7 +284,7 @@ void test_memory_and_templates() {
   for (uint8_t b : h2) CHECK(b == 0x5Au);
   CHECK(cudaFree(d_2d) == cudaSuccess);
 
-  /* 3D malloc + memset3D + memcpy3D + async + fail-closed cudaArray */
+  /* 3D malloc + memset3D + memcpy3D + async + refused cudaArray */
   cudaPitchedPtr d_3d = {};
   const cudaExtent ext = make_cudaExtent(17, 4, 3);
   CHECK(cudaMalloc3D(&d_3d, ext) == cudaSuccess && d_3d.ptr != nullptr && d_3d.pitch == 512u);
@@ -298,10 +298,10 @@ void test_memory_and_templates() {
   CHECK(cudaMemcpy3DAsync(&p3, nullptr) == cudaSuccess);
   for (uint8_t b : h3) CHECK(b == 0x7Eu);
 
-  /* Fail-closed: cudaArray_t in cudaMemcpy3D returns cudaErrorNotSupported */
+  /* A side that is both an array and memory is refused. tests/texture has the copies with arrays. */
   cudaMemcpy3DParms p3_arr = p3;
   p3_arr.srcArray = reinterpret_cast<cudaArray_t>(0x1234);
-  CHECK(cudaMemcpy3D(&p3_arr) == cudaErrorNotSupported);
+  CHECK(cudaMemcpy3D(&p3_arr) == cudaErrorInvalidValue);
   CHECK(cudaFree(d_3d.ptr) == cudaSuccess);
 
   /* Stream-ordered malloc/free template + invalid stream */
