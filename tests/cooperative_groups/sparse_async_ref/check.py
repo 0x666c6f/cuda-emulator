@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+
+ROW = struct.Struct("<3I")
+FIELDS = ("before", "destination", "after")
+ORDERS = ("ascending", "descending", "seeded:17")
+
+# Group sums are 41, 37, 30 and 0. Seeds are 11 and 2**32-4.
+EXPECTED = ((0x53170000, 89, 0xBCDA0000), (0x53170001, 26, 0xBCDA0001))
+WRONG = ((0x53170000, 48, 0xBCDA0000), (0x53170001, 67, 0xBCDA0001))
+
+def differences(raw, expected):
+    if len(raw) != ROW.size * len(expected):
+        raise ValueError(f"{len(raw)} bytes, expected {ROW.size * len(expected)}")
+    return [
+        (slot, field, actual, wanted)
+        for slot, (row, want) in enumerate(zip(ROW.iter_unpack(raw), expected))
+        for field, actual, wanted in zip(FIELDS, row, want)
+        if actual != wanted
+    ]
+
+
+def main(executable, capture, control_capture):
+    hardware = Path(capture).read_bytes()
+    hardware_control = Path(control_capture).read_bytes()
+    for name, raw, expected in (
+        ("GB10", hardware, EXPECTED),
+        ("GB10 control", hardware_control, WRONG),
+    ):
+        mismatch = differences(raw, expected)
+        if mismatch:
+            raise ValueError(f"{name}: {mismatch}")
+    print(f"GB10: both {len(hardware)}-byte captures match the frozen results")
+
+    for order in ORDERS:
+        env = dict(os.environ, CUDA_EMU_BLOCK_ORDER=order, CUDA_EMU_WARP_ORDER=order)
+        normal = subprocess.check_output([executable], env=env, timeout=30)
+        mismatch = differences(normal, EXPECTED)
+        if mismatch or normal != hardware:
+            raise ValueError(f"{order}: {mismatch}")
+        control = subprocess.check_output([executable, "wrong-destination"], env=env, timeout=30)
+        if control != hardware_control or differences(control, EXPECTED) != [
+            (0, "destination", 48, 89), (1, "destination", 67, 26)
+        ]:
+            raise ValueError(f"{order}: wrong-destination control did not change exactly both destinations")
+        print(f"{order}: all {len(normal)} bytes matched; both misdirected destination values detected")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

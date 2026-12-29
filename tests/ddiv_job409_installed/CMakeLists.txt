@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.19)
+project(ddiv_job409 LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+add_executable(ddiv_replay replay.cpp)
+target_compile_features(ddiv_replay PRIVATE cxx_std_17)
+target_link_libraries(ddiv_replay PRIVATE cuda_emulator::cuda_emulator)
+install(TARGETS ddiv_replay RUNTIME DESTINATION bin)

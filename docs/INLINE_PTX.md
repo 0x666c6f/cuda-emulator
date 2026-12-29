@@ -152,7 +152,21 @@ The fragments have the registers of a GB10, the same as those of [`<mma.h>`](CUD
 | `applypriority.L2::evict_normal` | Checks the address. There is no cache |
 | `tensormap.replace.tile` with `.alloc_small`, `.alloc_large` or `.alloc_same`, `tensormap.query.alloc_class_large` | [The allocation class of a tensor map](PTX_BULK.md) |
 
-So are `cp.async.bulk`, `cp.async.bulk.tensor`, both as reductions, `tensormap`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies and tiles of tensors](PTX_BULK.md).
+And with `CUDA_EMU_ENABLE_TEXTURES` for the whole build, reads of texture objects:
+
+### Texture reads
+
+| | What is there |
+|---|---|
+| `tex`, `tex.base`, `tex.level`, `tex.grad` | `.1d`, `.2d`, `.3d`, `.a1d`, `.a2d`, `.cube` and `.acube` with `.f32` coordinates, and `.1d` with `.s32` for linear memory |
+| `tld4` | Each component of `.2d` |
+| Types | `.v4.u32`, `.v4.s32` and `.v4.f32` give the same words. `.v4.f16` and `.v2.f16x2` round each word, taken as FP32, to nearest even |
+| The predicate <code>&#124;p</code> | Always true: no array here is sparse |
+| A value to compare with | Read and without effect, as on a GB10 for arrays of colors. Not with `.grad` |
+
+The words are [those of a GB10](../tests/ptx_texture/README.md), as in [C++](CUDA_SCOPE.md#opt-in-texture-objects). Refused by name: offsets, `.s32` coordinates of arrays, samplers of their own, `tld4` of layers and cubes, `txq`, and `.2dms`.
+
+Taken without a switch are `cp.async.bulk`, `cp.async.bulk.tensor`, both as reductions, `tensormap`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies and tiles of tensors](PTX_BULK.md).
 
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,
 and checks the entire range of `.nc` loads against `emu::weights`. Shared rows and copies must lie
