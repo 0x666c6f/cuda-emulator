@@ -179,7 +179,8 @@ The predicate is an `int`, as in CUDA, so 0.5f and `1LL << 32` are converted to 
 Or define `CUDA_EMU_ENABLE_BALLOT_INT` before the first include of `cuda_builtins.h`, best for the whole program: then the ballot takes an
 `int` as in CUDA, outside API 1. Without it nothing changes. See its [limits and tests](../tests/ballot_int/README.md).
 
-A warp can meet at the same vote or shuffle of a program and of its shared library, also one with hidden names. `ldmatrix` and `mma` stop there.
+A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3` or `p1::mma_mxf4_fragments` of a
+program and of its shared library, also one with hidden names. Every other `mma` stops there.
 See [how to build one](../tests/ballot_library/README.md).
 
 ## Warp instructions where no lane runs
@@ -315,6 +316,9 @@ NVIDIA's instruction set leaves the rounding of this sum open. Use one of these 
 - 0 adds the two halves of the sum and then C in FP64, and rounds the result to FP32. Each half is exact, but both
   additions can round.
 - 1 adds the 64 products to C one by one in FP32, and rounds after each.
+
+Each call reads the variable. A warp whose lanes bring two different values stops, as when a lane changes it between the calls of the others, or
+when a shared library with hidden names has a definition of its own with another value.
 
 So 0 is not always the exact sum rounded once. With C = 1 and halves of 2^-24 and 2^-60 it gives 1, because FP64
 loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23. The comment in the header that says "one

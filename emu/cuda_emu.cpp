@@ -1,6 +1,8 @@
 /* cuda_emu.cpp — the scheduler and scalar instruction exports. */
 #define CUDA_EMU_NO_KERNEL
 #include "cuda_emu.h"
+#include "mma_gb10.h"
+#include "mxf4_emu.h"
 
 namespace emu {
 
@@ -311,6 +313,70 @@ void vote_warp(Lane* const l[32]) {
 template void vote_warp<false>(Lane* const l[32]);
 template void vote_warp<true>(Lane* const l[32]);
 
+void ldmatrix_warp(Lane* const l[32]) {
+  const uint8_t* row[32];
+  for (uint32_t i = 0; i < 32; i++) {
+    uint64_t p;
+    memcpy(&p, l[i]->in, 8);
+    row[i] = (const uint8_t*)(uintptr_t)p;
+  }
+  for (uint32_t i = 0; i < 32; i++)
+    for (uint32_t r = 0; r < 4; r++) memcpy(&l[i]->out[r], row[8 * r + i / 4] + 4 * (i % 4), 4);
+}
+
+template void mma_k16_warp<5, 10>(Lane* const l[32]);
+template void mma_k16_warp<8, 7>(Lane* const l[32]);
+
+/* The products with block scales. The selectors only say where the scales are, so each selector has a few instructions here and the sum is there once. */
+namespace mma_gb10 {
+[[gnu::noinline, gnu::noclone]] static void e4m3_sum(Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B) {
+  tensor::Factor a[16][32], b[8][32];
+  uint32_t of_row[16], of_column[8];
+  bool finite = true;
+  for (uint32_t i = 0; i < 32; i++) {
+    const uint32_t *in = l[i]->in, g = i / 4, t = i % 4;
+    for (uint32_t j = 0; j < 4; j++) {
+      const auto take = [&](uint32_t word) {
+        const tensor::Factor f = tensor::factor_e4m3(word >> (8 * j) & 255u);
+        finite &= f.kind == tensor::Factor::finite;
+        return f;
+      };
+      for (uint32_t r = 0; r < 4; r++) a[g + 8 * (r % 2)][16 * (r / 2) + 4 * t + j] = take(in[4 + r]);
+      for (uint32_t r = 0; r < 2; r++) b[g][16 * r + 4 * t + j] = take(in[8 + r]);
+    }
+    if (t / 2 == THREAD_A) of_row[g + 8 * (t % 2)] = in[10] >> (8 * BYTE_A) & 255u;
+    if (t == THREAD_B) of_column[g] = in[11] >> (8 * BYTE_B) & 255u;
+  }
+  for (uint32_t i = 0; i < 32; i++)
+    for (uint32_t r = 0; r < 4; r++) {
+      const uint32_t row = i / 4 + 8 * (r / 2), column = 2 * (i % 4) + r % 2;
+      const float c = bits<float>(l[i]->in[r]);
+      const int32_t scale = (int32_t)(of_row[row] + of_column[column]) - 254;
+      const bool numbers = finite && (l[i]->in[r] & 0x7F800000u) != 0x7F800000u;
+      const float d = of_row[row] == 255u || of_column[column] == 255u ? bits<float>(kNan)
+                      : numbers                                         ? tensor::add<3, 32>(c, a[row], b[column], scale)
+                                                                        : tensor::add_any<3, 32>(c, a[row], b[column], scale);
+      l[i]->out[r] = bits<uint32_t>(d);
+    }
+}
+template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
+void e4m3_warp(Lane* const l[32]) {
+  e4m3_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
+}
+#define E4M3_THREAD_B(...) \
+  template void e4m3_warp<__VA_ARGS__, 0>(Lane* const l[32]); \
+  template void e4m3_warp<__VA_ARGS__, 1>(Lane* const l[32]); \
+  template void e4m3_warp<__VA_ARGS__, 2>(Lane* const l[32]); \
+  template void e4m3_warp<__VA_ARGS__, 3>(Lane* const l[32]);
+#define E4M3_BYTE_B(...) E4M3_THREAD_B(__VA_ARGS__, 0) E4M3_THREAD_B(__VA_ARGS__, 1) E4M3_THREAD_B(__VA_ARGS__, 2) E4M3_THREAD_B(__VA_ARGS__, 3)
+E4M3_BYTE_B(0, 0) E4M3_BYTE_B(0, 1)
+E4M3_BYTE_B(1, 0) E4M3_BYTE_B(1, 1)
+E4M3_BYTE_B(2, 0) E4M3_BYTE_B(2, 1)
+E4M3_BYTE_B(3, 0) E4M3_BYTE_B(3, 1)
+#undef E4M3_THREAD_B
+#undef E4M3_BYTE_B
+}  // namespace mma_gb10
+
 void weights(const void* base, size_t bytes) {
   B.weights = (const uint8_t*)base;
   B.weight_bytes = bytes;
@@ -491,6 +557,67 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
 }
 
 }  // namespace emu
+
+namespace p1 {
+[[gnu::noinline, gnu::noclone]] static void mxf4_sum(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B) {
+  const int rounding = (int)l[0]->in[12]; /* p1::emu_rounding of the callers */
+  for (uint32_t t = 1; t < 32; t++)
+    if (l[t]->in[12] != l[0]->in[12]) emu::stop("the lanes of an MXFP4 mma disagree on the rounding");
+  int8_t a[16][64], b[8][64];
+  uint32_t ea[16][2], eb[8][2];
+  for (uint32_t t = 0; t < 32; t++) {
+    const uint32_t t0 = t % 4, t1 = t / 4, *in = l[t]->in;
+    for (uint32_t v = 0; v < 32; v++) {
+      const uint32_t i = t0 * 128 + t1 + (v % 8) * 16 + (v / 8 % 2) * 8 + (v / 16) * 512;
+      a[i % 16][i / 16] = (int8_t)e2m1_halves(in[4 + v / 8] >> (4 * (v % 8)) & 15u);
+    }
+    for (uint32_t v = 0; v < 16; v++) {
+      const uint32_t i = t0 * 64 + t1 + (v % 8) * 8 + (v / 8) * 256;
+      b[i % 8][i / 8] = (int8_t)e2m1_halves(in[8 + v / 8] >> (4 * (v % 8)) & 15u);
+    }
+    for (uint32_t h = 0; h < 2; h++) {
+      if (t0 / 2 == THREAD_A) ea[(t % 2) * 8 + t1][h] = in[10] >> (8 * (BYTE_A + h)) & 255u;
+      if (t0 == THREAD_B) eb[t1][h] = in[11] >> (8 * (BYTE_B + h)) & 255u;
+    }
+  }
+  float d[16][8];
+  for (uint32_t t = 0; t < 32; t++)
+    for (uint32_t r = 0; r < 4; r++) memcpy(&d[t / 4 + 8 * (r / 2)][2 * (t % 4) + r % 2], &l[t]->in[r], 4);
+  for (uint32_t m = 0; m < 16; m++) {
+    for (uint32_t n = 0; n < 8; n++) {
+      double sum = 0;
+      bool nan = false;
+      for (uint32_t h = 0; h < 2; h++) {
+        nan |= ea[m][h] == 255u || eb[n][h] == 255u;
+        const double unit = ldexp(0.25, (int)(ea[m][h] + eb[n][h]) - 254); /* two halves, two scales 2^(e − 127) */
+        int32_t s = 0;
+        for (uint32_t k = 0; k < 32; k++) s += (int32_t)a[m][32 * h + k] * b[n][32 * h + k];
+        sum += s * unit;
+        if (rounding == 1)
+          for (uint32_t k = 0; k < 32; k++) d[m][n] += (float)((int32_t)a[m][32 * h + k] * b[n][32 * h + k] * unit);
+      }
+      if (rounding == 0) d[m][n] = (float)((double)d[m][n] + sum);
+      if (nan) d[m][n] = emu::bits<float>(emu::kNan);
+    }
+  }
+  for (uint32_t t = 0; t < 32; t++)
+    for (uint32_t r = 0; r < 4; r++) memcpy(&l[t]->out[r], &d[t / 4 + 8 * (r / 2)][2 * (t % 4) + r % 2], 4);
+}
+template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
+void mxf4_exchange(emu::Lane* const l[32]) {
+  mxf4_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
+}
+#define MXF4_THREAD_B(...) \
+  template void mxf4_exchange<__VA_ARGS__, 0>(emu::Lane* const l[32]); \
+  template void mxf4_exchange<__VA_ARGS__, 1>(emu::Lane* const l[32]); \
+  template void mxf4_exchange<__VA_ARGS__, 2>(emu::Lane* const l[32]); \
+  template void mxf4_exchange<__VA_ARGS__, 3>(emu::Lane* const l[32]);
+#define MXF4_BYTE_B(...) MXF4_THREAD_B(__VA_ARGS__, 0) MXF4_THREAD_B(__VA_ARGS__, 2)
+MXF4_BYTE_B(0, 0) MXF4_BYTE_B(0, 1)
+MXF4_BYTE_B(2, 0) MXF4_BYTE_B(2, 1)
+#undef MXF4_THREAD_B
+#undef MXF4_BYTE_B
+}  // namespace p1
 
 /* The scalar instructions by the names the kernels call them by, FP32 as its bits. */
 extern "C" {
