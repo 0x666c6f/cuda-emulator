@@ -557,6 +557,18 @@ if(BUILD_TESTING)
     add_build_test(fused_sums "the caller is built without -ffp-contract=off" "-O2;-ffp-contract=fast")
   endif()
 
+  add_executable(align tests/align/check.cpp)
+  target_link_libraries(align PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(align PRIVATE -Werror)
+  add_test(NAME align COMMAND align)
+
+  add_executable(integer_functions tests/integer/check.cpp)
+  target_link_libraries(integer_functions PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME integer_functions COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/integer/check.py" "$<TARGET_FILE:integer_functions>")
+  set_tests_properties(integer_functions PROPERTIES TIMEOUT 90)
+  add_abort_test(integer_base "__fns needs a base from 0 to 31" integer_functions)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(layout_prefix tests/layout_prefix/check.cpp)
