@@ -81,3 +81,16 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   comparing all 7 Runtime and 7 Driver Graphics APIs (pre-init `3`, `count <= 0` -> `1`, zeroed-pointer vs
   preserved-array output rules, stream capture non-invalidation, host callback `800`, `cuGetProcAddress_v2`)
   and `CUlogicalEndpoint*` struct layout bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_cxx_wrappers_check` / `runtime_cxx_wrappers_check_races` (`check_cxx_wrappers.cpp`):
+  Exercises all 16 newly added Lane 6 C++ typed/convenience overloads in `cuda_runtime.h` (including
+  `cudaMemcpyAsync(..., cudaMemcpyAttributes*, stream)` and typed `cudaUserObjectCreate<T>`) plus
+  CUDA 13.5 Driver `cuLaunchHostFunc_v2` (`CU_HOST_TASK_BLOCKING`/`SPINWAIT`, pre-init `3`, invalid
+  `syncMode` `1`, callback guard `800`, stream capture + graph replay, `cuGetProcAddress_v2` at `13050`),
+  with and without `cuda_emulator::races`.
+- `runtime_driver_gb10_parity_cxx_wrappers` (`gb10_parity_cxx_wrappers.cu`, `gb10_golden_cxx_wrappers.json`,
+  `check_parity_cxx_wrappers.py`): Unchanged CUDA host + kernel program comparing kernel output fed via
+  typed `cudaMallocHost`, `cudaHostGetDevicePointer<T>`, `cudaMallocAsync`, 6/8-arg `cudaMemcpyBatchAsync<T,U>`,
+  6/8-arg `cudaMemPrefetchBatchAsync<T>`/`cudaMemDiscardAndPrefetchBatchAsync<T>`, `cudaStreamAttachMemAsync<T>`,
+  2-arg `cudaEventCreate`, `cudaUserObjectCreate<T>` destructors, 5-arg `cudaGraphInstantiate`, 4-arg
+  `cudaGraphExecUpdate`, and `cuLaunchHostFunc`/`cudaLaunchHostFunc_v2` callback rules bit-for-bit against
+  NVIDIA GB10 (`sm_121a`) with 5 negative controls.

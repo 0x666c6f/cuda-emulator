@@ -316,12 +316,20 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   }
 
   // Error functions
-  static float erf(float x) {
+  // Toolkit as for expm1. erff is 13.0's.
+  template <int Toolkit = 13000> static float erf(float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     const float a = abs(x);
+    if (Toolkit == 13050) {
+      if (!ge(a, 0x1.00f65p+0f)) return fma(poly(mul(x, x), {0x1.1b1c12p-14f, -0x1.90f4fap-11f, 0x1.510d82p-8f, -0x1.b7899ep-6f, 0x1.ce2576p-4f, -0x1.81271p-2f, 0x1.06eba8p-3f}), x, x);
+      const float t = fma(poly(a, {0x1.1c936ep-14f, -0x1.e78e46p-11f, 0x1.c7c088p-8f, -0x1.336deep-5f, 0x1.40e556p-3f, 0x1.d431e6p-1f, 0x1.41e7d6p-1f}), x, x);
+      return signed_as(x, sub(1.0f, unit_ex2(neg(abs(t)))));
+    }
     if (!ge(a, 0x1.00c1fcp+0f)) return fma(poly(mul(x, x), {0x1.63d2d4p-14f, -0x1.ae9a4p-11f, 0x1.55abd4p-8f, -0x1.b837cep-6f, 0x1.ce315ep-4f, -0x1.812758p-2f, 0x1.06eba6p-3f}), x, x);
     const float t = fma(poly(a, {0x1.d69874p-14f, -0x1.5c00b6p-10f, 0x1.13233ep-7f, -0x1.49b334p-5f, 0x1.46aa32p-3f, 0x1.d369f2p-1f, 0x1.421428p-1f}), neg(a), neg(a));
     return signed_as(x, sub(1.0f, unit_ex2(t)));
   }
+  template <int Toolkit = 13000> static float cuda_emu_erf(float x) { return erf<Toolkit>(x); }  // behind the macro erf, as cuda_emu_expm1
   // e^(a^2) * erfc(a) for a from 0 to 10.055
   static float erfc_scaled(float a) {
     const float r = unit_rcp(add(a, 4.0f)), q = mul(add(a, -4.0f), r);

@@ -462,7 +462,7 @@ none, as for `sinpi(double)`, the call does not compile. The names are macros fr
 A function of one operand has a GB10's bits for all 2^32 inputs. The others have them for 2^32 sets of operands, chosen near each other, near 1, at the edges of the
 format and at random. Both hold with subnormals kept and, with `CUDA_EMU_FTZ`, as under `nvcc -ftz=true`. See the [tests](../tests/fast_math/README.md).
 The answers are those of CUDA 13.0. CUDA 13.5 has the same but for `expm1f` and `erff`, which it computes in another way,
-and for `j0f`, `y0f`, `jnf`, `ynf`, `cyl_bessel_i0f` and `cyl_bessel_i1f`. Those of 13.5, but for `erff`, are there as `emu::device_math::Device<false>::j0<13050>(x)`, `expm1<13050>(x)` and so on, `true` for `-ftz=true`.
+and for `j0f`, `y0f`, `jnf`, `ynf`, `cyl_bessel_i0f` and `cyl_bessel_i1f`. Those of 13.5 are there as `emu::device_math::Device<false>::j0<13050>(x)`, `expm1<13050>(x)`, `erf<13050>(x)` and so on, `true` for `-ftz=true`.
 `-use_fast_math`, `-prec-sqrt=false` and `-prec-div=false` make other sequences, which are not here. Not here either: `abs(float)` and `std::abs(float)`, which stay the
 host's and keep the payload of a NaN. A plain `/`, `+`, `*` or the sign in `-x` is not changed by the header, and `-fabsf(x)` of a NaN is 7FFFFFFF on a GB10 and FFFFFFFF here.
 `jnf`, `ynf`, `powif`, `normf` and `rnormf` were compared for 2^23 and 2^24 cases, orders up to 2,000 and vectors of up to 70 components, and the others that give or take a whole number for
@@ -534,6 +534,17 @@ Define `CUDA_EMU_SHFL_SYNC` before the first include of any emulator header to e
 Each lane selects its own source lane (0–31) in the same warp. All 32 lanes must participate with the full mask
 (`0xffffffff`) and width 32. The emulator aborts on any other mask or width or an out-of-range source. It does
 not wrap the source. Only 32-bit values compile.
+
+## Opt-in named barriers
+
+Define `CUDA_EMU_ENABLE_NAMED_BARRIERS` before the first include of `cuda_builtins.h` for `__barrier_sync(id)` and `__barrier_sync_count(id, count)`, outside API 1. A block has 16 barriers, told apart by their number and not by the place in the source.
+
+- **Without a count** a barrier waits for all warps that have not ended. **With one** it waits for as many warps as have that many threads, and the others go on.
+- **Barrier 0 is `__syncthreads()`:** warps at the one meet warps at the other.
+- **Stops:** a number above 15; a count that is 0, no multiple of 32 or more than the block has; lanes of a warp at different barriers or with different counts; warps that give different counts at one barrier, or only some of them one, which ends the kernel on a GB10; and warps whose barrier nobody can complete.
+- **The race check** orders those who met, and nobody else.
+
+The answers of nine kernels are [those of a GB10](../tests/named_barriers/README.md). Where all are at a `__syncthreads()`, its own rules hold as before: one place in the source, and no thread that has ended.
 
 ## Opt-in warp votes
 

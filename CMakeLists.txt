@@ -250,8 +250,11 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface/check.py" "$<TARGET_FILE:surface_vector_replay>" --vectors)
   add_test(NAME surface_array_interop_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_array_interop/check.py" "${CMAKE_CURRENT_BINARY_DIR}")
+  add_test(NAME surface_array_flags_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_array_flags/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(surface_gb10 surface_vectors_gb10 PROPERTIES TIMEOUT 60)
-  set_tests_properties(surface_array_interop_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+  set_tests_properties(surface_array_interop_installed surface_array_flags_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
   include(tests/cooperative_groups/async_copy/replay.cmake)
 
@@ -576,6 +579,26 @@ if(BUILD_TESTING)
     endforeach()
   endforeach()
 
+  # __barrier_sync and __barrier_sync_count: the words of a GB10, what must stop, and what the race check says. The reference has a host thread for each thread.
+  foreach(kind plain O0 O3 reference)
+    add_executable(named_barriers_${kind} tests/named_barriers/check.cpp)
+    foreach(order legacy descending interleaved:5)
+      if(kind STREQUAL "reference" AND NOT order STREQUAL "legacy")
+        continue()
+      endif()
+      string(REPLACE ":" "_" name "named_barriers_${kind}_${order}")
+      add_test(NAME ${name} COMMAND named_barriers_${kind})
+      set_tests_properties(${name} PROPERTIES TIMEOUT 120 ENVIRONMENT "CUDA_EMU_WARP_ORDER=${order}")
+    endforeach()
+  endforeach()
+  target_link_libraries(named_barriers_plain PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_definitions(named_barriers_reference PRIVATE REFERENCE)
+  target_link_libraries(named_barriers_reference PRIVATE -pthread)
+  foreach(level 0 3)
+    target_link_libraries(named_barriers_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(named_barriers_O${level} PRIVATE -O${level})
+  endforeach()
+
   # __activemask, the histogram that a kernel makes with it and a match, and ldmatrix with two matrices.
   foreach(library cuda_emulator races)
     add_executable(partial_warp_${library} tests/partial_warp/check.cpp)
@@ -599,8 +622,18 @@ if(BUILD_TESTING)
   endforeach()
 
   # A warp at the votes and shuffles of a program and of its shared library, with the installed package. It calls some where no lane runs.
-  add_test(NAME ballot_library COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ballot_library/check.py")
-  set_tests_properties(ballot_library PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED vote_lane)
+  # One package, and then its programs without the race check and with it at the same time. The first test fails if the shards do not have each program once.
+  set(ballot_library_shards cuda_emulator races)
+  set(ballot_library_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ballot_library/check.py" --package "${CMAKE_CURRENT_BINARY_DIR}/ballot_library_package")
+  if(CMAKE_CXX_COMPILER_LAUNCHER)
+    list(APPEND ballot_library_check "--launcher=${CMAKE_CXX_COMPILER_LAUNCHER}")
+  endif()
+  add_test(NAME ballot_library_package COMMAND ${ballot_library_check} ${ballot_library_shards})
+  set_tests_properties(ballot_library_package PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED vote_lane FIXTURES_SETUP ballot_library)
+  foreach(shard ${ballot_library_shards})
+    add_test(NAME ballot_library_${shard} COMMAND ${ballot_library_check} --shard ${shard})
+    set_tests_properties(ballot_library_${shard} PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED "vote_lane;ballot_library")
+  endforeach()
 
   # The integer products against a dense one, and every matrix product where no lane runs.
   add_test(NAME int_mma COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/int_mma/check.py")
@@ -840,6 +873,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_atomic COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_atomic/check.py"
     "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_atomic PROPERTIES TIMEOUT 420)
+  add_test(NAME inline_ptx_atomic_add COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_atomic_add/check.py"
+    "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_atomic_add PROPERTIES TIMEOUT 420)
   add_abort_test(plain_ptx "an instruction the emulator does not have")
   add_test(NAME inline_ptx_address COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_address/check.py"
     "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
@@ -1075,6 +1111,20 @@ if(BUILD_TESTING)
     add_test(NAME nvcc_libcu_matrix COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_libcu_matrix/check.py" "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}" "${CMAKE_CXX_COMPILER}")
     set_tests_properties(libcudacxx_pcg libcudacxx_pcg_refused libcudacxx_pcg_changed_seed libcudacxx_pcg_installed nvcc_libcu_matrix PROPERTIES TIMEOUT 120)
+
+    add_executable(libcudacxx_format tests/libcudacxx_format/check.cpp)
+    target_link_libraries(libcudacxx_format PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_definitions(libcudacxx_format PRIVATE CCCL_DISABLE_FP16_SUPPORT)
+    target_include_directories(libcudacxx_format SYSTEM PRIVATE "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_format COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_format/check.py" "$<TARGET_FILE:libcudacxx_format>" legacy ascending descending interleaved:3)
+    add_test(NAME libcudacxx_format_refused COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_format/check.py" --refused "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_format_fault COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_format/check.py" --fault "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_format_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_format/check.py" --installed "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    set_tests_properties(libcudacxx_format libcudacxx_format_refused libcudacxx_format_fault libcudacxx_format_installed PROPERTIES TIMEOUT 120)
   endif()
 
   add_executable(vector_types tests/vector_types/check.cpp)
@@ -1394,6 +1444,27 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_graphics_endpoints.json")
   set_tests_properties(runtime_driver_gb10_parity_graphics_endpoints PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_cxx_wrappers_check tests/runtime_api/check_cxx_wrappers.cpp)
+  target_link_libraries(runtime_cxx_wrappers_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_cxx_wrappers_check COMMAND runtime_cxx_wrappers_check)
+  set_tests_properties(runtime_cxx_wrappers_check PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_cxx_wrappers_check_races tests/runtime_api/check_cxx_wrappers.cpp)
+  target_link_libraries(runtime_cxx_wrappers_check_races PRIVATE cuda_emulator::cuda_emulator cuda_emulator::races)
+  add_test(NAME runtime_cxx_wrappers_check_races COMMAND runtime_cxx_wrappers_check_races)
+  set_tests_properties(runtime_cxx_wrappers_check_races PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_cxx_wrappers.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++;-include;launch_ex.h;-include;cuda_builtins.h")
+  add_executable(runtime_gb10_parity_cxx_wrappers tests/runtime_api/gb10_parity_cxx_wrappers.cu tests/runtime_api/cpu_shared_init.cpp)
+  target_link_libraries(runtime_gb10_parity_cxx_wrappers PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_cxx_wrappers COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_cxx_wrappers.py"
+    "$<TARGET_FILE:runtime_gb10_parity_cxx_wrappers>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_cxx_wrappers.json")
+  set_tests_properties(runtime_driver_gb10_parity_cxx_wrappers PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
@@ -1439,8 +1510,14 @@ if(BUILD_TESTING)
     add_executable(cluster_dsmem_bounds tests/cluster_dsmem_bounds/check.cpp)
     target_link_libraries(cluster_dsmem_bounds PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_bounds COMMAND cluster_dsmem_bounds)
+    set_tests_properties(cluster_dsmem_bounds PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
-    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range cluster_peer_mapping cluster_dsmem_bounds
+    add_executable(cluster_fence tests/cluster_fence/check.cpp)
+    target_link_libraries(cluster_fence PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_fence COMMAND cluster_fence
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence/gb10.txt")
+
+    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range cluster_peer_mapping cluster_fence
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
     set_tests_properties(cluster_dsmem_range_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 150 RUN_SERIAL TRUE)

@@ -308,3 +308,5 @@ sm_32_intrinsics.h | void | __stwt | unsigned long long *, unsigned long long | 
 sm_32_intrinsics.h | void | __stwt | unsigned short *, unsigned short | function
 sm_32_intrinsics.h | void | __stwt | ushort2 *, ushort2 | function
 sm_32_intrinsics.h | void | __stwt | ushort4 *, ushort4 | function
+sm_30_intrinsics.h | void | __barrier_sync | unsigned | function
+sm_30_intrinsics.h | void | __barrier_sync_count | unsigned, unsigned | function

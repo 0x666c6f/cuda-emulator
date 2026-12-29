@@ -14,7 +14,13 @@ ACCURATE = """sinf cosf tanf sinpif cospif expf exp2f exp10f expm1f sinhf coshf 
 SEVERAL = """powf atan2f fmodf remainderf remquof remquof_quo hypotf rhypotf norm3df rnorm3df norm4df rnorm4df fmaf fdimf fmaxf fminf copysignf nextafterf ldexpf scalbnf scalblnf
     frexpf frexpf_exp modff modff_whole sincosf_sin sincosf_cos sincospif_sin sincospif_cos""".split()
 BESSEL = "j0f j1f y0f y1f cyl_bessel_i0f cyl_bessel_i1f".split()
-ACCURATE_13_5 = ["expm1f"]  # those of ACCURATE that 13.5 computes in another way, and the emulator has
+ACCURATE_13_5 = ["expm1f", "erff"]  # those of ACCURATE that 13.5 computes in another way, and the emulator has
+# Inputs where the two toolkits part, with a GB10's answers for 13.0 and 13.5, the same in both modes. erff takes another polynomial from 3F8060FE on in 13.0 and from 3F807B28 on
+# in 13.5, and is 1 from 407A807F and 407AA81C on. The digest of the sample alone would show a wrong switch in few of its inputs.
+NAMED = {"erff": {
+    0x3F8060FD: (0x3F580B86, 0x3F580B86), 0x3F8060FE: (0x3F580B86, 0x3F580B87), 0x3F806E00: (0x3F581642, 0x3F581641), 0x3F807B21: (0x3F582114, 0x3F582115),
+    0x3F807B27: (0x3F582119, 0x3F582119), 0x3F807B28: (0x3F58211A, 0x3F58211A), 0x407A807E: (0x3F7FFFFF, 0x3F7FFFFF), 0x407A807F: (0x3F800000, 0x3F7FFFFF),
+    0x407A9000: (0x3F800000, 0x3F7FFFFF), 0x407AA81B: (0x3F800000, 0x3F7FFFFF), 0x407AA81C: (0x3F800000, 0x3F800000), 0x00800008: (0x00906EC3, 0x00906EC4)}}
 EXACT = "logbf sqrtf floorf ceilf truncf rintf nearbyintf roundf".split()  # one right answer, so the C library has it too
 # What the functions give at 0, -0, 1, -1, inf, -inf: from the definitions, but for the ones that a comment names. NaN is one word.
 SPECIAL = {
@@ -110,6 +116,12 @@ def main():
             digest = hashlib.sha256(words).hexdigest()
             if digest != old[name]: wrong.append(f"{name}: the name of the header is not the function of 13.0")
             if digest == golden[name][0]: wrong.append(f"{name}: the function of 13.0 has the digest too")
+        for name, table in NAMED.items():
+            both = {x ^ sign: tuple(v ^ sign for v in want) for x, want in table.items() for sign in (0, 0x80000000)}  # both are odd
+            lines = run(program, "at", names.index(name), *(f"{x:08X}" for x in both)).decode().split("\n")
+            for (x, (old_, new)), line in zip(both.items(), lines):
+                special += 2
+                if line != f"{new:08X} {old_:08X}": wrong.append(f"{name}({x:08X}) is {line} for 13.5 and 13.0, not {new:08X} {old_:08X}")
     print(*wrong, f"{len(sample)} functions: {len(sample) << 20:,} answers against the GPU's digests, {special} special values, {len(wrong)} wrong", sep="\n")
     return bool(wrong)
 
