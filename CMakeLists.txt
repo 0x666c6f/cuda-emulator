@@ -56,6 +56,26 @@ install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(e2m1x2_values tests/e2m1x2/check.cpp)
+  target_link_libraries(e2m1x2_values PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME e2m1x2_values COMMAND e2m1x2_values)
+  set_tests_properties(e2m1x2_values PROPERTIES TIMEOUT 20)
+
+  add_executable(e2m1x2_f32 tests/e2m1x2/f32.cpp)
+  target_link_libraries(e2m1x2_f32 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME e2m1x2_f32 COMMAND e2m1x2_f32)
+  set_tests_properties(e2m1x2_f32 PROPERTIES TIMEOUT 20)
+
+  add_executable(e2m1x2_mxf4 tests/e2m1x2/warp.cpp)
+  target_link_libraries(e2m1x2_mxf4 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME e2m1x2_mxf4 COMMAND e2m1x2_mxf4)
+  set_tests_properties(e2m1x2_mxf4 PROPERTIES TIMEOUT 20)
+
+  add_executable(add_bf16x2 tests/add_bf16x2/check.cpp)
+  target_link_libraries(add_bf16x2 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME add_bf16x2_values COMMAND add_bf16x2)
+  set_tests_properties(add_bf16x2_values PROPERTIES TIMEOUT 60)
+
   add_executable(hosttest_smoke tests/hosttest_smoke.cpp)
   target_link_libraries(hosttest_smoke PRIVATE cuda_emulator_sim)
   add_test(NAME scalar_arithmetic COMMAND hosttest_smoke scalar)
