@@ -9,6 +9,7 @@
 #include "approx_unit.h"
 #include "mma_gb10.h"
 #include "mma_s8.h"
+#include "rounding.h"
 #include "sqrt_bf16_rn.h"
 
 namespace emu::ptx {
@@ -60,6 +61,87 @@ inline float measured(float x) {
 }
 
 #pragma pop_macro("rsqrt")
+
+// Precision conversions use the integer rounding primitives. Only the FP32
+// end of a conversion may flush subnormals. A flushed value keeps its sign.
+inline float flush_float(float x) {
+  const uint32_t v = bits<uint32_t>(x);
+  return bits<float>((v & 0x7f800000u) ? v : v & 0x80000000u);
+}
+
+inline double widen(float x) {
+  const auto a = rounding::number<rounding::F32>(x);
+  if (a.kind == rounding::Number::nan) {
+    // The sign and all 23 payload bits survive, with the quiet bit set.
+    const uint32_t v = bits<uint32_t>(x);
+    const uint64_t payload = uint64_t(v & 0x7fffffu) << 29;
+    return bits<double>((uint64_t(v >> 31) << 63) | 0x7ff8000000000000ull | payload);
+  }
+  if (a.kind == rounding::Number::infinite) return rounding::special<rounding::F64>(a.negative, true);
+  return rounding::rounded<rounding::F64, rounding::rn>(a.negative, a.m, a.e);
+}
+
+template <class F, rounding::Mode Mode>
+inline typename F::Value integral_value(typename F::Value x) {
+  const auto a = rounding::number<F>(x);
+  if (a.kind == rounding::Number::nan) return rounding::passed<F>(x, x, x);
+  if (a.kind == rounding::Number::infinite || a.e >= 0) return x;
+  // A finite number with a negative shift has magnitude below 2^52.
+  // Restoring an integer this small as a float of the same type is exact.
+  const int64_t i = rounding::integer<F, int64_t, Mode>(x);
+  if (!i) return rounding::special<F>(a.negative, false);
+  return rounding::from<F, int64_t, rounding::rn>(i);
+}
+
+template <class T>
+using Layout = std::conditional_t<sizeof(T) == 4, rounding::F32, rounding::F64>;
+
+// With FTZ, GB10 rounds to 24 significant bits at the source exponent
+// before discarding a result below 2^-126. The FP64 spacing just below
+// that point is 2^-179. A 24-bit normal at exponent -127 has spacing
+// 2^-150, or 2^29 such steps, half the final FP32 subnormal interval.
+template <rounding::Mode Mode>
+inline float narrow_ftz(double x) {
+  constexpr uint64_t edge = 0x3810000000000000ull;
+  const uint64_t raw = bits<uint64_t>(x), mag = raw & 0x7fffffffffffffffull;
+  if (mag >= edge) return rounding::narrow<Mode>(x);
+  const uint64_t gap = edge - mag;
+  const uint32_t sign = uint32_t(raw >> 63) << 31;
+  const bool away = Mode == (sign ? rounding::rd : rounding::ru);
+  const bool carry = Mode == rounding::rn ? gap <= (1u << 28) : away && gap < (1u << 29);
+  return bits<float>(sign | (carry ? 0x00800000u : 0u));
+}
+
+template <class Dest, class Source, rounding::Mode Mode, bool Flush>
+inline Dest convert_value(Source x) {
+  if constexpr (std::is_integral_v<Dest>) return rounding::integer<Layout<Source>, Dest, Mode>(x);
+  else if constexpr (std::is_integral_v<Source>) return rounding::from<Layout<Dest>, Source, Mode>(x);
+  else if constexpr (std::is_same_v<Dest, Source>) return integral_value<Layout<Dest>, Mode>(x);
+  else if constexpr (sizeof(Dest) == 4 && Flush) return narrow_ftz<Mode>(x);
+  else if constexpr (sizeof(Dest) == 4) return rounding::narrow<Mode>(x);
+  else return widen(x);
+}
+
+template <class Dest, class Source, rounding::Mode Mode, bool Flush, bool Saturate, class Reg>
+inline Dest convert(Reg reg) {
+  Source x = bits<Source>(reg);
+  if constexpr (Flush && std::is_same_v<Source, float>) {
+    // The FP32 FTZ stage also canonicalizes NaNs before widening.
+    x = (bits<uint32_t>(x) & 0x7fffffffu) > 0x7f800000u ? rounding::nan<rounding::F32>() : flush_float(x);
+  }
+  Dest result = convert_value<Dest, Source, Mode, Flush>(x);
+  if constexpr (Saturate && std::is_floating_point_v<Dest>) {
+    // Compare positive encodings only. Both signs of NaN and -0 map to +0.
+    using F = Layout<Dest>;
+    using B = typename F::Bits;
+    const B v = bits<B>(result);
+    const B infinity = B((1 << F::E) - 1) << F::M;
+    const B one = B((1 << (F::E - 1)) - 1) << F::M;
+    if (v > infinity) return Dest(0);
+    if (v >= one) return Dest(1);
+  }
+  return result;
+}
 
 // Opaque b64 values captured on GB10 for createpolicy.fractional with 1.0.
 // No model of L2 residency or of load latency.

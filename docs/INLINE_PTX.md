@@ -108,6 +108,8 @@ length. Its zero tail becomes visible at the same group wait. Existing launch, w
 and race-check restrictions still apply. The test makes no assertion about partially completed
 copies before the wait.
 
+See [precision conversions](PTX_CONVERT.md) for the additional 236 spellings and the FP64 to FP32 boundary.
+
 ## Very small products
 
 The arithmetic of the BF16 and scaled E4M3 instructions needs a lower bound

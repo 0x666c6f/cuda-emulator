@@ -176,6 +176,32 @@ COPIES = {'cp.async.ca.shared.global': ('4', '8', '16'),
           'cp.async.cg.shared.global.L2::cache_hint': ('16',)}
 
 
+
+
+# Precision conversions between FP32/64 and 32/64-bit integers. Each form
+# has an independent PTX capture. Require the exact register class here.
+def conversions():
+    formats = {'s32': ('r', '::int32_t'), 'u32': ('r', '::uint32_t'),
+               's64': ('l', '::int64_t'), 'u64': ('l', '::uint64_t'),
+               'f32': ('f', 'float'), 'f64': ('d', 'double')}
+    modes = {'rn': 'rn', 'rz': 'rz', 'rm': 'rd', 'rp': 'ru'}
+    for dest, (out, dst) in formats.items():
+        for source, (arg, src) in formats.items():
+            if 'f' not in (out, arg) and 'd' not in (out, arg):
+                continue
+            widening = out == 'd' and arg == 'f'
+            integer = out in 'rl' or out == arg
+            for mode in (['rn'] if widening else modes):
+                rnd = '' if widening else '.' + mode + ('i' if integer else '')
+                for flush in (['', '.ftz'] if 'f' in (out, arg) else ['']):
+                    for sat in ('', '.sat'):
+                        name = f'cvt{rnd}{flush}{sat}.{dest}.{source}'
+                        flags = ('true' if flush else 'false') + ', ' + ('true' if sat else 'false')
+                        fn = f'::emu::ptx::convert<{dst}, {src}, ::emu::rounding::{modes[mode]}, {flags}>'
+                        yield name, (out + arg, fn)
+
+
+SCALAR.update(conversions())
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}
