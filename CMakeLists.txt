@@ -142,6 +142,13 @@ if(BUILD_TESTING)
   target_link_libraries(api PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME api_and_abi COMMAND api)
 
+  # Standalone GB10 model, deliberately independent of the runtime.
+  add_executable(cluster_occupancy_probe tests/cluster_occupancy/probe.cpp)
+  target_compile_features(cluster_occupancy_probe PRIVATE cxx_std_17)
+  add_test(NAME cluster_occupancy_replay COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/check.py" "$<TARGET_FILE:cluster_occupancy_probe>")
+  set_tests_properties(cluster_occupancy_replay PROPERTIES TIMEOUT 30)
+
   add_executable(ldg_vectors tests/ldg_vectors/check.cpp)
   target_link_libraries(ldg_vectors PRIVATE cuda_emulator::cuda_emulator -pthread)
   add_executable(ldg_caller tests/ldg_vectors/caller.cpp)  # with the race check, which counts the reads
