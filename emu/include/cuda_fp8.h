@@ -205,6 +205,83 @@ static inline uint16_t __nv_cvt_bfloat162raw_to_ue5m3x2(__nv_bfloat162_raw x, __
          (__nv_cvt_bfloat16raw_to_ue5m3(__nv_bfloat16_raw{x.y}, sat, mode) << 8);
 }
 
+// One E8M0 scale factor occupies eight bits: 0..254 represent 2^-127..2^127,
+// and 0xFF is NaN. Constructors use __NV_SATFINITE with cudaRoundPosInf;
+// all values are non-zero so operator bool() always returns true.
+struct __nv_fp8_e8m0 {
+  __nv_fp8_storage_t __x;
+  __nv_fp8_e8m0() = default;
+
+#ifndef __CUDA_NO_FP8_CONVERSIONS__
+  explicit __nv_fp8_e8m0(__half x) : __x(__nv_cvt_float_to_e8m0(__half2float(x), __NV_SATFINITE, cudaRoundPosInf)) {}
+  explicit __nv_fp8_e8m0(__nv_bfloat16 x)
+      : __x(__nv_cvt_bfloat16raw_to_e8m0({__bfloat16_as_ushort(x)}, __NV_SATFINITE, cudaRoundPosInf)) {}
+  explicit __nv_fp8_e8m0(float x) : __x(__nv_cvt_float_to_e8m0(x, __NV_SATFINITE, cudaRoundPosInf)) {}
+  explicit __nv_fp8_e8m0(double x) : __x(__nv_cvt_double_to_e8m0(x, __NV_SATFINITE, cudaRoundPosInf)) {}
+
+  explicit __nv_fp8_e8m0(unsigned short x) : __nv_fp8_e8m0(static_cast<float>(x)) {}
+  explicit __nv_fp8_e8m0(unsigned x) : __nv_fp8_e8m0(static_cast<double>(x)) {}
+  explicit __nv_fp8_e8m0(unsigned long long x) {
+    const __nv_bfloat16 rn = __ull2bfloat16_rn(x);
+    __nv_bfloat16_raw rn_raw{__bfloat16_as_ushort(rn)};
+    if (__bfloat162ull_rz(rn) < x) rn_raw.x++;
+    __x = __nv_cvt_bfloat16raw_to_e8m0(rn_raw, __NV_SATFINITE, cudaRoundPosInf);
+  }
+  explicit __nv_fp8_e8m0(unsigned long x) : __nv_fp8_e8m0(static_cast<unsigned long long>(x)) {}
+
+  explicit __nv_fp8_e8m0(short x) : __nv_fp8_e8m0(static_cast<float>(x)) {}
+  explicit __nv_fp8_e8m0(int x) : __nv_fp8_e8m0(static_cast<double>(x)) {}
+  explicit __nv_fp8_e8m0(long long x) {
+    const __nv_bfloat16 rn = __ll2bfloat16_rn(x);
+    __nv_bfloat16_raw rn_raw{__bfloat16_as_ushort(rn)};
+    const long long back_int = __bfloat162ll_rz(rn);
+    if ((x > 0 && back_int < x) || (x < 0 && back_int > x)) rn_raw.x++;
+    __x = __nv_cvt_bfloat16raw_to_e8m0(rn_raw, __NV_SATFINITE, cudaRoundPosInf);
+  }
+  explicit __nv_fp8_e8m0(long x) : __nv_fp8_e8m0(static_cast<long long>(x)) {}
+
+#ifndef __CUDA_NO_FP8_CONVERSION_OPERATORS__
+  explicit operator float() const { return __bfloat162float(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator __nv_bfloat16() const { return __ushort_as_bfloat16(__nv_cvt_e8m0_to_bf16raw(__x).x); }
+  explicit operator double() const { return static_cast<float>(*this); }
+  explicit operator __half() const { return __float2half_rn(static_cast<float>(*this)); }
+  explicit operator bool() const { return true; }
+
+  explicit operator unsigned char() const {
+    if (__x == 0xFFu) return 0u;
+    const float f = static_cast<float>(*this);
+    if (f > 255.0f) return 255u;
+    return static_cast<unsigned char>(f);
+  }
+  explicit operator signed char() const {
+    if (__x == 0xFFu) return 0;
+    const float f = static_cast<float>(*this);
+    if (f > 127.0f) return 127;
+    return static_cast<signed char>(f);
+  }
+  explicit operator char() const {
+    return char(-1) < 0 ? static_cast<char>(static_cast<signed char>(*this))
+                        : static_cast<char>(static_cast<unsigned char>(*this));
+  }
+  explicit operator unsigned short() const { return __bfloat162ushort_rz(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator unsigned() const { return __bfloat162uint_rz(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator unsigned long() const {
+    return sizeof(unsigned long) == sizeof(unsigned long long)
+               ? static_cast<unsigned long>(__bfloat162ull_rz(static_cast<__nv_bfloat16>(*this)))
+               : static_cast<unsigned long>(__bfloat162uint_rz(static_cast<__nv_bfloat16>(*this)));
+  }
+  explicit operator unsigned long long() const { return __bfloat162ull_rz(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator short() const { return __bfloat162short_rz(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator int() const { return __bfloat162int_rz(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator long() const {
+    return sizeof(long) == sizeof(long long) ? static_cast<long>(__bfloat162ll_rz(static_cast<__nv_bfloat16>(*this)))
+                                             : static_cast<long>(__bfloat162int_rz(static_cast<__nv_bfloat16>(*this)));
+  }
+  explicit operator long long() const { return __bfloat162ll_rz(static_cast<__nv_bfloat16>(*this)); }
+#endif
+#endif
+};
+
 // One E4M3 value occupies all eight bits (0x7F and 0xFF are NaN; no Inf).
 // A default-initialized object leaves its storage untouched, while value
 // initialization zeroes the byte.
