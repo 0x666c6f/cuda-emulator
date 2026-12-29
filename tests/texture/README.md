@@ -259,6 +259,25 @@ both directions. Its 3,116 lines in `copies.txt` have the error and a digest of 
 A GB10 tells the two kinds of memory in the last rule apart by the pointer. The emulator goes by `kind`, so six lines are not compared: those
 with `cudaMemcpyDefault` for memory of the device, or with a `kind` that names the wrong side, and an `ysize` that is not 1.
 
+## Resource views
+
+`views.cu` makes 4,109 views on the GB10, and the emulator must give the same error or the same words (`views.txt`): all 15 kinds of
+resource, right and wrong sizes, all ranges of levels and layers and some beyond the array, all pairs of the 24 uncompressed formats in
+both read modes with both filters. Two runs on the GB10 gave the same. It showed what CUDA's documentation does not say:
+
+- `cudaResViewFormatNone` is refused. A view must name a format, also the array's own.
+- The first layer of a layered cubemap is counted in faces, and the number of layers in cubes: the second cube is 6 to 6.
+- A level beyond the array is the last one.
+- A layer beyond the array is taken too, and reads other memory. The emulator stops instead, and `views.txt` only has `outside` for these 110.
+- A view of linear or pitched memory is not looked at.
+- A 32-bit integer format gives whole numbers in every read mode, and is filtered as such. An 8 or 16-bit one gives fractions, unless the
+  array has integers of 8 or 16 bits and the read mode is the element type.
+
+Derivatives count in texels of the first level of the array, not of the view, for one sample and for several; the levels before the view are then
+taken off. It shows where a side is not halved exactly. The part `TEXTURE_VIEW_GRADIENTS` of `emulator.cpp` has 120 lines of 256 reads: planes,
+volumes and cubemaps with odd sides, views from each of four levels, `maxAnisotropy` 0, 2 and 16. The digests of a GB10 are in `check.py`;
+two runs gave the same.
+
 ## Again
 
 ```sh
@@ -274,7 +293,9 @@ nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/copies.cu -o copies && ./copies 
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/aniso_mixed.cu -o aniso_mixed && ./aniso_mixed
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/long_sides.cu -o long_sides && ./long_sides                # and long_filter.cu and side_limits.cu
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/limit_filter.cu -o limit_filter && ./limit_filter
-python3 -B tests/texture/falsify.py                                                    # 99 faults in the rules, each must be noticed
+nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/views.cu -o views && ./views         # the same
+nvcc -x cu -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off -DTEXTURE_VIEW_GRADIENTS tests/texture/emulator.cpp -o view_gradients
+python3 -B tests/texture/falsify.py                                                    # 115 faults in the rules, each must be noticed
 ```
 
 `refuse.cpp` shows that what is missing stops with its name, and what the calls answer. See [the limits](../../docs/CUDA_SCOPE.md#opt-in-texture-objects).

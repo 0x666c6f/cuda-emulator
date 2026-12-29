@@ -319,6 +319,9 @@ TENSOR = {spelling(name): name for name in tensor_names()}
 
 
 # Bulk copies and reductions, and the mbarriers they tell. As ptxas 13.5 has them for an sm_121a: after the memories the parts stand in any order.
+# The shapes and types of wmma.load, wmma.store and wmma.mma
+WMMA = {'m16n16k16', 'm8n32k16', 'm32n8k16', 'm16n16k8', 'm8n8k32', 'm8n8k128', 'm8n8k4'}
+WMMA_TYPES = {'f16', 'bf16', 'tf32', 'f32', 'f64', 's32', 'u8', 's8', 'u4', 's4', 'b1'}
 SHARED = r'(?P<space>\.shared(?:::cta|::cluster)?)?\.b64'
 SEEN = r'(?:\.(?:relaxed|{})\.(?:cta|cluster))?'
 BARRIERS = {name: re.compile(r'mbarrier\.' + name + more + SHARED) for name, more in {
@@ -971,6 +974,18 @@ class Program:
             return True
         if op.startswith('mbarrier.'):
             return self.mbarrier(args, emit)
+        m = re.fullmatch(r'st\.bulk(?:\.weak)?(\.shared::cta)?', op)
+        if m:
+            require(len(args) == 3 and args[2] == '0', 'expected an address, a size and 0')
+            size = self.read(args[1], 'l') if getattr(self.regs.get(args[1]), 'kind', '') == 'l' else self.word(args[1])
+            emit(f'zero({self.spot(args[0], m[1] or "")}, {size})')
+            return True
+        m = re.fullmatch(r'(discard)(?:\.global)?\.L2|applypriority(?:\.global)?\.L2::evict_normal', op)
+        if m:
+            require(len(args) == 2, 'expected an address and 128')
+            self.only_128(args[1])
+            emit(f'line_of_l2({self.spot(args[0], "")}, {str(bool(m[1])).lower()})')
+            return True
         if self.tile(args, emit):
             return True
         policy = lambda: self.code.append(f'::emu::ptx::policy({self.read(args.pop(), "l")});')
@@ -1053,6 +1068,21 @@ class Program:
     def tile(self, args, emit):
         """Tiles of tensors and the instructions on a tensor map. False for another instruction."""
         op, ns = self.op, 'tensor::'
+        m = re.fullmatch(r'tensormap\.replace\.tile((?:\.global_address|\.alloc_(?:small|large|same)){1,2})(\.global|\.shared::cta)?\.b1024(\.b64)?', op)
+        if m:
+            fields = m[1][1:].split('.')
+            moves, classes = 'global_address' in fields, [x[6:] for x in fields if x != 'global_address']
+            if len(classes) + moves != len(fields) or len(classes) > 1 or moves != bool(m[3]) or not moves and classes == ['same']:
+                return False
+            require(len(args) == 1 + moves, 'wrong operand count')
+            value = (f', {self.read(args[1], "l")}' if moves else '') + (f', ::emu::ptx::bulk::tensor::Alloc::{classes[0]}' if classes else '')
+            emit(f'{ns}replace_{"address" if moves else "class"}({self.spot(args[0], m[2] if m[2] == ".shared::cta" else "")}{value})')
+            return True
+        m = re.fullmatch(r'tensormap\.query\.alloc_class_large(\.global|\.shared::cta|\.const|\.param(?:::entry)?)?\.b1024', op)
+        if m:
+            require(len(args) == 2, 'expected a predicate and an address')
+            self.write(args[0], 'p', f'::emu::ptx::bulk::tensor::is_large({self.spot(args[1], m[1] if m[1] == ".shared::cta" else "")})')
+            return True
         m = re.fullmatch(r'tensormap\.replace\.tile\.(\w+)(\.global|\.shared::cta)?\.b1024\.(b32|b64)', op)
         if m:
             kind = MAP_FIELDS.get(m[1])
@@ -1270,6 +1300,47 @@ class Program:
         self.code.append('}')
         return True
 
+    # The type of the surface, and where x, y and z are among the coordinates. A layer is z. A name of three dimensions or a layer of two has one number more
+    SURFACES = {'1d': ('1D', 1, (0, None, None)), '2d': ('2D', 2, (0, 1, None)), '3d': ('3D', 4, (0, 1, 2)), 'a1d': ('1DLayered', 2, (1, None, 0)), 'a2d': ('2DLayered', 4, (1, 2, 0))}
+
+    def surface(self, args):
+        """suld.b and sust.b with a surface object: bytes as they are. False for another instruction."""
+        m = re.fullmatch(r'su(ld|st)\.b\.(1d|2d|3d|a1d|a2d)(?:\.v([24]))?\.b(8|16|32|64)\.(trap|clamp|zero)', self.op)
+        if not m:
+            return False
+        load, geometry, count, width, mode = m[1] == 'ld', m[2], int(m[3] or 1), int(m[4]), m[5]
+        require(count * width <= 128, 'more than 16 bytes at once')
+        require(len(args) == 2, 'wrong operand count')
+        items, place = args if load else args[::-1]
+        items = self.group(items) if items[0] == '{' else [items]
+        require(len(items) == count, 'wrong number of registers')
+        found = re.fullmatch(r'\[\s*(%?\w+)\s*,\s*(\{[^{}]*\}|%?\w+)\s*\]', place)
+        require(found, 'expected [surface object, {coordinates}]')
+        at = self.group(found[2]) if found[2][0] == '{' else [found[2]]
+        kind, size, order = self.SURFACES[geometry]
+        require(len(at) == size, 'wrong number of coordinates')
+        at = [self.word(x) for x in at]
+        where = ', '.join('0u' if i is None else at[i] for i in order)
+        call = f'::emu::ptx::surface::{"load" if load else "store"}({self.read(found[1], "l")}, ::emu::ptx::surface::k{kind}, {where}, ::cudaBoundaryMode{mode.capitalize()}, part);'
+        allowed = {8: 'hr', 16: 'h', 32: 'rf', 64: 'ld'}[width]  # of 8 bits, the lower ones of a register
+        if load:
+            require(len(set(items)) == len(items), 'duplicate destination')
+            self.code.append(f'{{ ::uint{width}_t part[{count}]; {call}')
+            for i, item in enumerate(items):
+                reg = self.regs.get(item)
+                require(reg and reg.kind in allowed, f'expected a register of {" or ".join(allowed)}, got {item}')
+                self.write(item, reg.kind, f'part[{i}]' if reg.kind in 'hrl' else f'::emu::bits<{TYPES[reg.kind]}>(part[{i}])')
+            self.code.append('}')
+            return True
+        values = []
+        for item in items:
+            reg = self.regs.get(item)
+            require(reg and reg.kind in allowed, f'expected a register of {" or ".join(allowed)}, got {item}')
+            value = self.read(item, reg.kind)
+            values.append(f'::uint{width}_t({value})' if reg.kind in 'hrl' else f'::emu::bits<::uint{width}_t>({value})')
+        self.code.append(f'{{ const ::uint{width}_t part[] = {{{", ".join(values)}}}; {call} }}')
+        return True
+
     def selector(self, token, register):
         """An immediate, or a 16-bit register where PTX takes one. The instruction itself refuses what is out of range."""
         reg = self.regs.get(token)
@@ -1304,6 +1375,55 @@ class Program:
             more += f', {self.read(rest[i], "r")}, ::emu::mma::Pick{{{self.selector(pick[0], True)}, {self.selector(pick[1], True)}}}'
         self.code.append(f'::emu::mma::sync(form, d, a, b, c{more});')
         self.write_raw(d, floats(types[0]), 'd')
+
+    def wmma(self, args):
+        """wmma.load, wmma.store and wmma.mma. What comes after .aligned stands in any order, but for the types. The library refuses at compile time what an sm_121a does not have."""
+        m = re.fullmatch(r'wmma\.(load\.[abc]|store\.d|mma|mma\.(?:xor|and)\.popc)\.sync\.aligned((?:\.[\w:]+)+)', self.op)
+        if not m:
+            return False
+        what, words = m[1], m[2][1:].split('.')
+        shapes = [x for x in words if x in WMMA]
+        layouts = [x for x in words if x in ('row', 'col')]
+        spaces = [x for x in words if x in ('global', 'shared', 'shared::cta')]
+        rounds = [x for x in words if x in ('rn', 'rz', 'rm', 'rp')]
+        types = [x for x in words if x in WMMA_TYPES]
+        saturate = 'satfinite' in words
+        require(len(shapes) == 1 and len(shapes + layouts + spaces + rounds + types) + saturate == len(words), 'unknown words in the name')
+        ns, size = '::emu::ptx::wmma::', ', '.join(re.findall(r'\d+', shapes[0]))
+        kind = lambda t: '::emu::mma::Type::' + t
+        rows = lambda layout: str(layout == 'row').lower()
+        wide = types[:1] == ['f64']
+        held = lambda t: 'ld' if wide else 'rf' if t == 'f32' else 'r'
+        if what.startswith('mma'):
+            require(len(layouts) == 2 and not spaces and len(rounds) <= wide and len(args) == 4, 'expected two layouts, four operands, and a rounding only for f64')
+            require(len(types) == 2 or len(types) == 4 and types[1] == types[2] != 'f16', 'expected the types of D, A, B and C, or for FP16 those of D and C')
+            types = [types[0], 'f16', 'f16', types[1]] if len(types) == 2 else types
+            d, t, _, c = types
+            popc = what != 'mma'
+            require(popc == (t == 'b1') and (not saturate or t in ('u8', 's8', 'u4', 's4')), 'the name mixes what does not go together')
+            require((d, c) in {'f16': [(x, y) for x in ('f16', 'f32') for y in ('f16', 'f32')], 'bf16': [('f32', 'f32')], 'tf32': [('f32', 'f32')], 'f64': [('f64', 'f64')]}.get(t, [('s32', 's32')]), 'no such accumulator')
+            groups = [self.group(x) for x in args]
+            self.code.append('{')
+            for label, items, allowed in zip('abc', groups[1:], (held(t), held(t), held(c))):
+                self.code.append(f'const ::uint{64 if wide else 32}_t {label}[] = {{' + ', '.join(self.raw(x, allowed) for x in items) + '};')
+            self.code.append(f'::uint{64 if wide else 32}_t d[{len(groups[0])}];')
+            self.code.append(f'{ns}product<{size}, {kind(d)}, {kind(t)}, {kind(c)}, {rows(layouts[0])}, {rows(layouts[1])}>(d, a, b, c, {str(saturate).lower()}, {str("xor" in what).lower()}, '
+                             f'::emu::mma::Form::{rounds[0] if rounds else "rn"});')
+            self.write_raw(groups[0], held(d), 'd')
+            self.code.append('}')
+            return True
+        require(len(layouts) == len(types) == 1 and len(spaces) < 2 and not rounds and not saturate and len(args) in (2, 3), 'expected one layout, one type and at most one memory')
+        load = what.startswith('load')
+        items = self.group(args[0 if load else 1])
+        place = self.spot(args[1 if load else 0], 'shared' if spaces and spaces[0] != 'global' else '') + (', ' + self.word(args[2]) if len(args) == 3 else '')
+        self.code.append(f'{{ ::uint{64 if wide else 32}_t r[{len(items)}]' + (';' if load else ' = {' + ', '.join(self.raw(x, held(types[0])) for x in items) + '};'))
+        if load:
+            self.code.append(f"{ns}load<'{what[-1]}', {size}, {kind(types[0])}, {rows(layouts[0])}>(r, {place});")
+            self.write_raw(items, held(types[0]), 'r')
+        else:
+            self.code.append(f'{ns}store<{size}, {kind(types[0])}, {rows(layouts[0])}>({place.split(", ")[0]}, r{"".join(", " + x for x in place.split(", ")[1:])});')
+        self.code.append('}')
+        return True
 
     def rows(self, name, args):
         require(len(args) == 2, 'expected two operands')
@@ -1401,7 +1521,7 @@ class Program:
             self.cache(args)
         elif op in MB_OPS and self.keeps_state(args):
             self.private_mbarrier(args)
-        elif self.tensor(args) or self.bulk(args) or self.texture(args):
+        elif self.tensor(args) or self.wmma(args) or self.bulk(args) or self.texture(args) or self.surface(args):
             pass
         elif op in MMA:
             self.mma(args)

@@ -131,7 +131,7 @@ Outside API 1.
 |---|---|
 | Reads | `tex1Dfetch`; `tex1D`, `tex2D`, `tex3D`, `texCubemap`, `tex1DLayered`, `tex2DLayered`, `texCubemapLayered`, each also with `Lod` and `Grad`; `tex2Dgather`. Also the forms that return through a pointer, and those with `isResident`, which is always true. |
 | Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32. |
-| Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the two calls that give the descriptions back |
+| Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the three calls that give the descriptions back; [resource views](../tests/texture/README.md#resource-views) with the 24 uncompressed formats |
 | Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; seamless cubemaps |
 
 In a `cudaMemcpy3D` with an array on one side, `srcPos.x` or `dstPos.x` of the memory counts texels, as on a GB10. The comment in
@@ -164,7 +164,7 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
   or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
 Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
-except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views, derivatives on a cubemap with a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, derivatives on a cubemap with a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
@@ -355,6 +355,7 @@ Define `CUDA_EMU_ATOMICS` before including `cuda_builtins.h` for all of these, o
 | `atomicCAS` | `int`, `unsigned`, `unsigned long long`, `unsigned short` |
 | `atomicAdd` | `float2`, `float4`. With `half.h` or `cuda_bf16.h` also `half`, `half2`, `__nv_bfloat16` and `__nv_bfloat162`, without the two endings |
 | `atomicExch`, `atomicCAS` | any type of 16 bytes that is aligned to 16 and copied bit by bit, such as `uint4` |
+| `__u128AtomicExch`, `__u128AtomicCAS` | what the line above calls, on `void*`. Of 128 bits there is nothing with `__NV_DISABLE_128_ATOMICS` |
 
 - **Arguments** convert as in CUDA, so `atomicAdd(&word, 1)` compiles for a word of any of the types.
 - **Values:** they are held to the answers of a GB10, in global and in shared memory. **The two add differently:** in global memory `atomicAdd` on `float` takes subnormal numbers as zeros and gives none, and on `double` it keeps a NaN as it is, the added one before the one
@@ -368,7 +369,7 @@ Define `CUDA_EMU_ATOMICS` before including `cuda_builtins.h` for all of these, o
 - **The shared memory of another block** of the cluster has the rules of the own one. A GB10 gave the same answers there for 120 functions on 16,384 inputs each. **Not so `half2` and `__nv_bfloat162`:** there a GB10 adds the two words as 32-bit integers, without a warning. Neither CUDA's guide nor that of
   PTX says so. The emulator stops at such a call. One `half` or `__nv_bfloat16` is added as it should be.
 
-See the [tests](../tests/atomics/README.md) and [those of the wider and narrower types](../tests/atomics_wide/README.md).
+See the [tests](../tests/atomics/README.md) [those of the wider and narrower types](../tests/atomics_wide/README.md) and [of 128 bits](../tests/atomics_128/README.md).
 
 ## Loads and stores with a cache hint
 
@@ -391,6 +392,16 @@ With `CUDA_EMU_ENABLE_ADDRESS_SPACES` or `nvcc.h`, the number that `__cvta_gener
 - **Absent:** the functions for constant memory and for `__grid_constant__` parameters. The emulator cannot tell either from another variable.
 
 `CUDA_EMU_ENABLE_SYNCTHREADS_NAMES`, beside the three switches of the [block votes](../tests/block_votes/README.md), gives them their old names `syncthreads_count`, `syncthreads_and` and `syncthreads_or`, which take a `bool`. See the [tests](../tests/address_back/README.md).
+
+## Waiting in libcu++
+
+A lane that waits in `cuda::atomic::wait`, `cuda::latch`, `cuda::counting_semaphore` or `cuda::barrier` lets the others run, also in `cuda::std`. There is no switch: it is enough that `emu/include` is in front of the toolkit's `include/cccl`.
+
+- **Tried** at block scope against a GB10, in 15 orders of the warps, where the last thread of a block releases all others ([test](../tests/libcu_wait/README.md)).
+- **When nobody comes,** the launch stops with "what they wait for never comes". With [blocks side by side](#blocks-side-by-side) it is their limit of turns that stops it.
+- **A wait for another block** needs blocks side by side.
+- **Times are not a device's.** A wait with a time limit, `try_acquire_for`, looks at the clock of the host.
+- **With the race check** a publisher that releases before it writes is [reported](#release-and-acquire-in-the-race-check). Without it nobody notices, as a lane runs on until it waits.
 
 ## Asynchronous copies and barriers in shared memory
 
@@ -869,7 +880,7 @@ the library. A program that links only `cuda_emulator::cuda_emulator` has no par
 The process then stops at the second of two unordered accesses to the same checked byte if two device threads make them and
 at least one is a store (except compatible supported relaxed atomics on the same aligned object). Same-lane program order,
 completed block barriers, and actual participants of `__syncwarp(mask)` establish ordering, including transitive ordering across
-overlapping masks. A relaxed atomic operation does not order other memory, but [with fences](#fences-in-the-race-check) it does. Two stores of the same value are a race too.
+overlapping masks. A relaxed atomic operation does not order other memory, but [with fences](#fences-in-the-race-check) it does, and so do [release and acquire](#release-and-acquire-in-the-race-check). Two stores of the same value are a race too.
 `addr2line -i -e PROGRAM CODE` gives the reported code locations' lines if the file was compiled with `-g`.
 
 The check adds no wait, changes no value and leaves the order of the lanes as it is. On the path that a run takes, whether
@@ -884,7 +895,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | `cp.async`, as a store where it is issued and one where the thread waits for it or has a barrier track it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
-| The supported relaxed atomics above, with same-object atomic pairs exempted | A file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
+| The compiler's atomics of up to 64 bits in every order, also those of libcu++, with same-object atomic pairs exempted, and C++ fences | A file with an atomic of 128 bits does not link |
 
 A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
 update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store
@@ -913,6 +924,18 @@ not have seen the update. That this also holds through a chain of atomics is tak
 - **Which blocks:** one after the other, a block can only wait for blocks before it, so a fence that matters when two wait for each other needs [blocks side by side](#blocks-side-by-side).
 
 See the [tests](../tests/race_fence/README.md).
+
+### Release and acquire in the race check
+
+Atomics of the compiler and of libcu++ order other memory by the rules of C++. All that is before a release is before all that is behind an acquire which reads its value, or a value that atomic updates have made of it since.
+
+- **A plain atomic store in between ends that,** as the reader then has another value. A relaxed update does not.
+- **C++ fences count,** and go together with release, acquire and `__threadfence`. A release fence does not acquire, and the other way round.
+- **`seq_cst`** is taken as release and acquire. That there is one order of all such operations gives no more.
+- **A swap that fails** is a read, with the order given for that case.
+- **Scopes of libcu++ are not known.** Its functions for the host leave them out, so an atomic of `thread_scope_block` is taken as one of the device, and its use between two blocks is not found.
+
+See the [tests](../tests/race_order/README.md).
 
 A launch stops instead of running unchecked in these cases:
 

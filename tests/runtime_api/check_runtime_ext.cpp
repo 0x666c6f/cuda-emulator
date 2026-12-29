@@ -186,7 +186,8 @@ void test_symbols_entry_points_and_peer() {
   CHECK(cudaMemcpyFromSymbolAsync(sub_out, g_const_sym, sizeof(sub_out), 4 * sizeof(uint32_t), cudaMemcpyDeviceToHost, nullptr) == cudaSuccess);
   CHECK(memcmp(sub_in, sub_out, sizeof(sub_in)) == 0);
   /* Out-of-bounds offset fails closed */
-  CHECK(cudaMemcpyToSymbol(g_const_sym, sub_in, sizeof(sub_in), sizeof(g_const_sym)) == cudaErrorInvalidSymbol);
+  /* GB10 (sm_121a) returns cudaErrorInvalidValue (1) for out-of-bounds offset on a valid symbol. */
+  CHECK(cudaMemcpyToSymbol(g_const_sym, sub_in, sizeof(sub_in), sizeof(g_const_sym)) == cudaErrorInvalidValue);
 
   /* Driver entry-point lookup */
   void* fn = nullptr;
