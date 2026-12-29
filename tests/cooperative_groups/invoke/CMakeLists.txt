@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+cmake_minimum_required(VERSION 3.19)
+project(installed_group_invoke LANGUAGES CXX)
+find_package(cuda_emulator 0.2 CONFIG REQUIRED)
+enable_testing()
+set(header "cooperative_groups/details/invoke.h")
+get_target_property(package_dirs cuda_emulator::sim INTERFACE_INCLUDE_DIRECTORIES)
+find_path(cg_invoke_header_dir NAMES "${header}" PATHS ${package_dirs} NO_DEFAULT_PATH)
+if(NOT cg_invoke_header_dir)
+  message(FATAL_ERROR "The installed simulator package lacks cooperative_groups/details/invoke.h")
+endif()
+include(replay.cmake)

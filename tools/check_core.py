@@ -21,6 +21,7 @@ CORE = set("""
     emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/driver_types.h
     emu/integer.h emu/launch_ex.h emu/mma_exact.h emu/mma_gb10.h emu/mma_int.h emu/mma_s8.h
     emu/mxf4_emu.h emu/ptx_inline.h emu/ptx_traps.h emu/runtime_core.cpp emu/runtime_state.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tanh_approx.h emu/tensor_inputs.h emu/tensor_sum.h emu/include/cooperative_groups.h
+    emu/include/cooperative_groups/details/invoke.h
     emu/cooperative_groups_fp64.cpp emu/include/cooperative_groups/reduce.h emu/include/cooperative_groups/scan.h
     emu/include/cooperative_groups/details/operations.h
     emu/approx_unit.h emu/fast_math.h emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h

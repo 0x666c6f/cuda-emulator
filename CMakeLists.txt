@@ -204,6 +204,9 @@ if(BUILD_TESTING)
   set_tests_properties(cooperative_groups_gb10 PROPERTIES TIMEOUT 90)
   include(tests/cooperative_groups/collectives/replay.cmake)
 
+  set(cg_invoke_header_dir "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
+  include(tests/cooperative_groups/invoke/replay.cmake)
+
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
