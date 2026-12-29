@@ -177,7 +177,19 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   static float exp(float x) { const Scaled e = exp_parts(x, 0x1.77313ap-8f, 0x1.715476p+0f, 0x1.4ae0cp-26f); return mul(e.value, e.scale); }
   static float exp10(float x) { const Scaled e = exp_parts(x, 0x1.aff4c4p-7f, 0x1.a934fp+1f, 0x1.2f346ep-24f); return mul(e.value, e.scale); }
   static float exp2(float x) { return ex2(x); }
-  static float expm1(float x) {
+  // Toolkit is the CUDART_VERSION whose sequence it is, 13000 or 13050. expm1f is 13.0's.
+  template <int Toolkit = 13000> static float expm1(float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    if (Toolkit == 13050) {
+      const float t = gt(abs(x), 88.72284f) ? signed_as(x, 88.72284f) : x;
+      const float n = fma(t, 0x1.715476p+0f, 0x1.8000fep+23f), k = add(n, -0x1.8000fep+23f);
+      const float r = fma(k, -0x1.efa39ep-25f, fma(k, -0x1.62e42ep-1f, t));
+      const bool big = ge(k, 25.0f);
+      const float scale = eq(k, -128.0f) ? 0.0f : word((code(n) << 23) - (big ? 0x00800000u : 0u));
+      const float p = fma(poly(r, {0x1.6b658cp-10f, 0x1.1226acp-7f, 0x1.55535ep-5f, 0x1.5554b2p-3f, 0x1.000006p-1f, 0.0f}), r, r);
+      const float v = fma(p, scale, neg(sub(1.0f, scale)));
+      return big ? add(v, v) : v;
+    }
     const float n = lt(abs(x), 0x1.a3d70ap-2f) ? 0.0f : nearest(mul(x, 0x1.715476p+0f));
     const float r = fma(n, -0x1.7f7d1cp-20f, fma(n, -0x1.62e4p-1f, x));
     const bool end = eq(n, 128.0f);
@@ -187,6 +199,8 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     if (eq(x, 0.0f)) return add(x, x);
     return lt(k, -25.0f) ? -1.0f : gt(k, 128.0f) ? kInf : end ? add(v, v) : v;
   }
+  // The same under the name that the macro expm1 makes of it, so that Device<false>::expm1<13050>(x) works behind the header.
+  template <int Toolkit = 13000> static float cuda_emu_expm1(float x) { return expm1<Toolkit>(x); }
   // e^x / 4 for sinh and cosh, e^x for erfc
   static float exp_near(float x, float bias) {
     float n = whole(mul(x, 0x1.715476p+0f));
@@ -683,20 +697,9 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     const float r = unit_rcp(a), s = mul(r, r);
     return swing(a, poly(s, {0x1.4cfecp-1f, -0x1.89572p-3f, 0x1.7ffd7ep-3f, 1.0f}), fma(poly(s, {-0x1.c9c356p+0f, 0x1.76e756p-2f, -0x1.4ff6dcp-3f, 0x1.7ffffep-2f}), r, a), -0x1.f6a7a2p+1f);
   }
-  // expm1f as CUDA 13.5 has it. The function of that name is 13.0's.
-  static float expm1_of_13_5(float x) {
-    const float t = gt(abs(x), 88.72284f) ? signed_as(x, 88.72284f) : x;
-    const float n = fma(t, 0x1.715476p+0f, 0x1.8000fep+23f), k = add(n, -0x1.8000fep+23f);
-    const float r = fma(k, -0x1.efa39ep-25f, fma(k, -0x1.62e42ep-1f, t));
-    const bool big = ge(k, 25.0f);
-    const float scale = eq(k, -128.0f) ? 0.0f : word((code(n) << 23) - (big ? 0x00800000u : 0u));
-    const float p = fma(poly(r, {0x1.6b658cp-10f, 0x1.1226acp-7f, 0x1.55535ep-5f, 0x1.5554b2p-3f, 0x1.000006p-1f, 0.0f}), r, r);
-    const float v = fma(p, scale, neg(sub(1.0f, scale)));
-    return big ? add(v, v) : v;
-  }
   // p * e^a, with e^(a / 2) - 1 so that nothing overflows early
   template <int Toolkit> static float grown(float a, float p) {
-    const float h = mul(a, 0.5f), e = Toolkit == 13050 ? expm1_of_13_5(h) : expm1(h);
+    const float h = mul(a, 0.5f), e = expm1<Toolkit>(h);
     return add(mul(mul(p, e), add(e, 2.0f)), p);
   }
   template <int Toolkit = 13000> static float cyl_bessel_i0(float x) {
