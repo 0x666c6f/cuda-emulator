@@ -1,5 +1,5 @@
 """python3 -IB verify.py CXX      what the two switches change, and what they leave alone. No toolkit required."""
-import pathlib, re, subprocess, sys, tempfile
+import pathlib, re, shutil, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 CORE = HERE.parents[1] / "emu"
 FLOAT4, NOINLINE = "-DCUDA_EMU_MAKE_FLOAT4", "-DCUDA_EMU_NOINLINE"
@@ -41,10 +41,7 @@ def verify(cxx, tmp):
     apart = ("behind_static", "in_front", "of_a_template", "Holder::member")
     if missing := [n for n in ("kept_apart", *apart) if n not in symbols(CORE)]: sys.exit(f"inlined all the same: {missing}")
     # an empty macro, for which nothing else would fail
-    fault = tmp / "emu"; fault.mkdir()
-    for p in CORE.iterdir():
-        if p.is_file(): (fault / p.name).write_text(p.read_text())
-    (fault / "include").mkdir(); [(fault / "include" / p.name).write_text(p.read_text()) for p in (CORE / "include").iterdir()]
+    fault = tmp / "emu"; shutil.copytree(CORE, fault)
     header = (fault / "cuda_builtins.h").read_text(); line = "#define __noinline__ __attribute__((noinline))\n"
     if header.count(line) != 1: sys.exit("the definition is not where it was")
     (fault / "cuda_builtins.h").write_text(header.replace(line, "#define __noinline__\n"))
