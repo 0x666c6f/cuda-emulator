@@ -1971,6 +1971,10 @@ if(BUILD_TESTING)
       "$<TARGET_FILE:device_ordinal_job526_probe>")
     set_tests_properties(device_ordinal_job526 PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release.
+    add_test(NAME remquo_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/remquo_edges/check.py")
+    set_tests_properties(remquo_edges PROPERTIES LABELS standalone_fixture TIMEOUT 240)
+
     add_executable(layout_prefix tests/layout_prefix/check.cpp)
     target_link_libraries(layout_prefix PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME layout_prefix COMMAND layout_prefix)
