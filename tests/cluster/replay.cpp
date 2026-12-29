@@ -21,14 +21,13 @@ struct Cpu {
   }
   template <class... P, class... A>
   void launch(void (*kernel)(P...), Shape3 grid, uint32_t threads, size_t bytes, Shape3 cluster, A... args) {
-    cudaLaunchAttribute at[3] = {};
-    at[0].id = cudaLaunchAttributePortableClusterSizeMode;
-    at[0].val.portableClusterSizeMode = cudaLaunchPortableClusterModeAllowNonPortable;
-    at[1].id = cudaLaunchAttributeClusterSchedulingPolicyPreference;
-    at[1].val.clusterSchedulingPolicyPreference = cudaClusterSchedulingPolicySpread;
-    at[2].id = cudaLaunchAttributeClusterDimension;
-    at[2].val.clusterDim.x = cluster.x, at[2].val.clusterDim.y = cluster.y, at[2].val.clusterDim.z = cluster.z;
-    const cudaLaunchConfig_t c = {dim3(grid.x, grid.y, grid.z), threads, bytes, nullptr, at, cluster.x ? 3u : 0u};
+    emu::non_portable_clusters(kernel, true);  // as capture.cu does with cudaFuncSetAttribute
+    cudaLaunchAttribute at[2] = {};
+    at[0].id = cudaLaunchAttributeClusterSchedulingPolicyPreference;
+    at[0].val.clusterSchedulingPolicyPreference = cudaClusterSchedulingPolicySpread;
+    at[1].id = cudaLaunchAttributeClusterDimension;
+    at[1].val.clusterDim.x = cluster.x, at[1].val.clusterDim.y = cluster.y, at[1].val.clusterDim.z = cluster.z;
+    const cudaLaunchConfig_t c = {dim3(grid.x, grid.y, grid.z), threads, bytes, nullptr, at, cluster.x ? 2u : 0u};
     cudaLaunchKernelEx(&c, kernel, args...);
   }
 };
