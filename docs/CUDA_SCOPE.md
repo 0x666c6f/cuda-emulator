@@ -126,6 +126,10 @@ Outside API 1.
 | Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the two calls that give the descriptions back |
 | Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; seamless cubemaps |
 
+In a `cudaMemcpy3D` with an array on one side, `srcPos.x` or `dstPos.x` of the memory counts texels, as on a GB10. The comment in
+`cuda_runtime_api.h` says bytes. Layers of a 1D array in device memory need `cudaMemcpyDeviceToDevice` as `kind` to lie one pitch apart, as a
+GB10 has them for every `kind`. See [what was measured](../tests/texture/README.md#copies).
+
 Results are the bits of a GB10, also where that is not what the CUDA guide's formula gives:
 
 - **Weights** have 8 bits. A coordinate that is not normalized is taken as floor(256x - 127.5). A normalized one is first cut to 21 bits,

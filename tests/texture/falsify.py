@@ -1,5 +1,5 @@
 """falsify.py: faults put into a copy of emu/texture.cpp, one at a time. Each must change a case of golden.txt or,
-for the faults of maxAnisotropy, of aniso.txt.
+for the faults of maxAnisotropy and of copies, of aniso.txt and copies.txt.
 
 Not part of CTest: it builds the emulator once for each fault. Needs GNU C++."""
 import subprocess, sys, tempfile
@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from check import differing
+from check import OTHER_KIND, differing
 
 ROOT = Path(__file__).resolve().parents[2]
 FAULTS = [
@@ -63,6 +63,16 @@ ANISO_FAULTS = [
     ('an array without levels gives one sample', 'if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 &&', 'if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 && t.levels.size() > 1 &&'),
     ('a step ends at 7/8', ', 0), 256);\n}', ', 0), 224);\n}'),
 ]
+COPY_FAULTS = [
+    ('x of the memory counts bytes', 'o.y * s->pitch + o.x * unit;\n    // CUDA', 'o.y * s->pitch + o.x;\n    // CUDA'),
+    ('a short pitch is taken', 'm.pitch < o.x * unit + row', 'm.pitch < row'),
+    ('a short pitch has one error', '(rows && m.pitch < p->extent.width) || ', ''),
+    ('few rows of a slice have one error', ' || (slices && m.ysize < p->extent.height)', ''),
+    ('few rows of a slice are taken', 'm.ysize < o.y + p->extent.height', 'm.ysize < p->extent.height'),
+    ('no pitch is the width alone', 'm.pitch = o.x * unit + row', 'm.pitch = row'),
+    ('no rows is the height alone', 'm.ysize = o.y + p->extent.height', 'm.ysize = p->extent.height'),
+    ('layers of lines are ysize rows apart on the device', 's->slice = m.pitch;\n    return', ';\n    return'),
+]
 FLAGS = '-std=c++17 -O1 -w -ffp-contract=off -fno-strict-aliasing -U_FORTIFY_SOURCE -fno-extern-tls-init -pthread'.split()
 
 
@@ -71,10 +81,10 @@ def build(out, texture, objects):
 
 
 def main():
-    golden = [(Path(__file__).parent / name).read_text().split() for name in ('golden.txt', 'aniso.txt')]
+    golden = [(Path(__file__).parent / name).read_text().split() for name in ('golden.txt', 'aniso.txt', 'copies.txt')]
     source = (ROOT / 'emu/texture.cpp').read_text()
-    all_faults = FAULTS + ANISO_FAULTS
-    programs, defines = ('reads', 'aniso'), {'aniso': ['-DTEXTURE_ANISO']}
+    all_faults = FAULTS + ANISO_FAULTS + COPY_FAULTS
+    programs, defines = ('reads', 'aniso', 'copies'), {'aniso': ['-DTEXTURE_ANISO'], 'copies': ['-DTEXTURE_COPIES']}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         parts = [(name, 'tests/texture/emulator.cpp') for name in programs] + [('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp'), ('runtime', 'emu/runtime_core.cpp')]
@@ -83,7 +93,7 @@ def main():
 
         def one(k):
             name, old, new = ('no fault', '', '') if k < 0 else all_faults[k]
-            which = -1 - k if k < 0 else int(k >= len(FAULTS))
+            which = -1 - k if k < 0 else (k >= len(FAULTS)) + (k >= len(FAULTS + ANISO_FAULTS))
             if k >= 0 and source.count(old) != 1:
                 return f'{name}: its place is not in the source once', False
             f = d / f'fault{k}.cpp'
@@ -94,11 +104,13 @@ def main():
             if run.returncode or len(lines) != len(golden[which]):
                 return f'{name}: the program stops', k >= 0
             rejected = {n for n, line in enumerate(lines) if line.endswith(' rejected')}
-            wrong = len(differing(lines, golden[which], which > 0) - rejected)
+            if which == 2:
+                rejected = {n for n, line in enumerate(lines) if line.split(' ')[1] in OTHER_KIND}
+            wrong = len(differing(lines, golden[which], (0, 2, 1)[which]) - rejected)
             return f'{name}: {wrong} cases', (wrong == 0) == (k < 0)
 
         with ThreadPoolExecutor(6) as pool:
-            results = list(pool.map(one, range(-2, len(all_faults))))
+            results = list(pool.map(one, range(-3, len(all_faults))))
     for text, fine in results:
         print('ok  ' if fine else 'BAD ', text)
     return 0 if all(fine for _, fine in results) else 1
