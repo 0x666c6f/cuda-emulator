@@ -2040,6 +2040,10 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt")
     set_tests_properties(cluster_geometry_reject PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release.
+    add_test(NAME rhypot_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/rhypot_edges/check.py")
+    set_tests_properties(rhypot_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
     add_executable(cluster_dsmem_range tests/cluster_dsmem_range/check.cpp)
     target_link_libraries(cluster_dsmem_range PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_range COMMAND cluster_dsmem_range)
