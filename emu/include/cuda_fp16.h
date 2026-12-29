@@ -29,8 +29,8 @@ static inline uint16_t __half_as_ushort(half h) { return h.code; }
 static inline half __float2half_rn(float v) { return emu::of_word<half>(emu::half_rn(v)); }
 static inline float __half2float(half h) { return emu::float_of_half(h.code); }
 
-#ifdef CUDA_EMU_ENABLE_HALF_CLASSES
-#include "../half.h" /* the members of the classes, and all of the toolkit's cuda_fp16.h with them */
+#if defined(CUDA_EMU_ENABLE_HALF_CLASSES) || defined(CUDA_EMU_NVCC)  // the classes, or the other functions of CUDA's header
+#include "../half.h"
 #endif
 
 #endif

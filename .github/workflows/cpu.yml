@@ -8,35 +8,97 @@ on:
 permissions:
   contents: read
 
+# A new head of a pull request cancels that pull request's older run.
+# Pushes to main share one group with cancel-in-progress false: a newer push replaces
+# an older main run that has not started yet, and never cancels a main run that is running.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     strategy:
       fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-        build: [Release, Debug]
+      # Pull requests run two of the four combinations; pushes to main run all four.
+      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"runner":"ubuntu-24.04","build":"Release"},{"runner":"ubuntu-24.04-arm","build":"Debug"}]}' || '{"include":[{"runner":"ubuntu-24.04","build":"Release"},{"runner":"ubuntu-24.04","build":"Debug"},{"runner":"ubuntu-24.04-arm","build":"Release"},{"runner":"ubuntu-24.04-arm","build":"Debug"}]}') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
       BUILD_TYPE: ${{ matrix.build }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # A pull request that changes only Markdown files or files under docs/ skips the
+      # build and the tests, but the job still runs and reports success, so no check is missing.
+      # Pushes to main always build and test.
+      - name: Changed files
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
+            files=$(git diff --name-only "$BASE_SHA" HEAD)
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '(^docs/|\.md$)'; then
+              docs_only=true
+            fi
+            printf 'Changed files:\n%s\n' "$files"
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "Documentation only: $docs_only"
       - name: Sources and tools
+        if: steps.changes.outputs.docs_only != 'true'
         run: |
           python3 tools/check_core.py
           python3 -B -m unittest tests/test_tools.py
-      - name: Build
+      - name: Compiler cache
+        id: ccache
+        if: steps.changes.outputs.docs_only != 'true'
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCUDA_EMULATOR_FIXTURES=ON
+          missing=""
+          command -v ccache >/dev/null || missing="$missing ccache"
+          command -v ninja >/dev/null || missing="$missing ninja-build"
+          if [ -n "$missing" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq $missing
+          fi
+          echo "compiler=$(c++ -dumpfullversion)" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: Restore compiler cache
+        if: steps.changes.outputs.docs_only != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ matrix.runner }}-${{ matrix.build }}-gcc${{ steps.ccache.outputs.compiler }}-${{ steps.ccache.outputs.week }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ matrix.runner }}-${{ matrix.build }}-gcc${{ steps.ccache.outputs.compiler }}-${{ steps.ccache.outputs.week }}-
+            ccache-${{ matrix.runner }}-${{ matrix.build }}-gcc${{ steps.ccache.outputs.compiler }}-
+      - name: Build
+        if: steps.changes.outputs.docs_only != 'true'
+        run: |
+          ccache --zero-stats >/dev/null || true
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCUDA_EMULATOR_FIXTURES=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build --parallel "$(nproc)"
       - name: Test
+        if: steps.changes.outputs.docs_only != 'true'
         run: ctest --test-dir build --parallel "$(nproc)" --output-on-failure --no-tests=error
       - name: Quickstart from the installed package
+        if: steps.changes.outputs.docs_only != 'true'
         run: |
           cmake --install build --prefix "$PWD/build/package"
-          cmake -S examples/quickstart -B build/example -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_PREFIX_PATH="$PWD/build/package"
+          cmake -S examples/quickstart -B build/example -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_PREFIX_PATH="$PWD/build/package" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build/example
           build/example/quickstart
           python3 tools/check_core.py --package build/package
+      - name: Compiler cache statistics
+        if: always() && steps.changes.outputs.docs_only != 'true'
+        run: ccache --show-stats || true
+      - name: Save compiler cache
+        if: success() && steps.changes.outputs.docs_only != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ matrix.runner }}-${{ matrix.build }}-gcc${{ steps.ccache.outputs.compiler }}-${{ steps.ccache.outputs.week }}-${{ github.sha }}

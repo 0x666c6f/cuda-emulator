@@ -111,6 +111,10 @@ static inline int __any_sync(uint32_t mask, int predicate) { return emu::warp_vo
 static inline int __all_sync(uint32_t mask, int predicate) { return emu::warp_vote<true>(mask, predicate); }
 #endif
 
+#ifdef CUDA_EMU_ENABLE_NAMED_BARRIERS
+static inline void __barrier_sync(unsigned id) { emu::named_barrier(id); }
+static inline void __barrier_sync_count(unsigned id, unsigned cnt) { emu::named_barrier_count(id, cnt); }
+#endif
 #ifdef CUDA_EMU_ENABLE_CLUSTER
 #include "cluster.h"
 #endif
@@ -150,6 +154,64 @@ CUDA_EMU_MATCH(long long)
 CUDA_EMU_MATCH(float)
 CUDA_EMU_MATCH(double)
 #undef CUDA_EMU_MATCH
+#endif
+#ifdef CUDA_EMU_ENABLE_ADDRESS_SPACES
+/* The emulator has no constant memory, so no address is in it. */
+static inline unsigned __isShared(const void* p) { return emu::in_shared(p); }
+static inline unsigned __isLocal(const void* p) { return emu::in_local(p); }
+static inline unsigned __isConstant(const void*) { return 0; }
+static inline unsigned __isGlobal(const void* p) { return !emu::in_shared(p) && !emu::in_local(p); }
+static inline size_t __cvta_generic_to_global(const void* p) { return (size_t)p; }
+#endif
+#ifdef CUDA_EMU_ENABLE_CLOCK
+/* The time of no device: it goes up, and that is all. clock() is a macro because the C library has a function of that name. */
+#include <time.h>
+static inline long long clock64() { return (long long)emu::clock_cycles(); }
+#define clock() ((clock_t)(int)emu::clock_cycles())
+static inline void __nanosleep(unsigned nanoseconds) { emu::sleep_lane(nanoseconds); }
+#endif
+#ifdef CUDA_EMU_ENABLE_MEMCPY_ASYNC
+/* cp.async of sm_80_rt.h: src_size bytes from the source, and zeros behind them. */
+static inline void __nv_memcpy_async_shared_global_4(void* dst, const void* src, const unsigned src_size) { emu::copy_async_filled(dst, src, 4, src_size); }
+static inline void __nv_memcpy_async_shared_global_8(void* dst, const void* src, const unsigned src_size) { emu::copy_async_filled(dst, src, 8, src_size); }
+static inline void __nv_memcpy_async_shared_global_16(void* dst, const void* src, const unsigned src_size) { emu::copy_async_filled(dst, src, 16, src_size); }
+/* Advice for the L2 cache, which the emulator does not have. */
+static inline void* __nv_associate_access_property(const void* ptr, unsigned long long) { return const_cast<void*>(ptr); }
+#endif
+#ifdef CUDA_EMU_ENABLE_CACHE_HINTS
+namespace emu {
+/* A device has these in global memory alone, at a multiple of the size. There is no cache here, so the hint changes nothing. */
+template <class T>
+__forceinline__ void hinted_access(const T* p, const char* wrong, const char* memory, const char* weight) {
+  if (!B.cur || B.cur->state != RUN || !p || uintptr_t(p) % sizeof(T)) stop(wrong);
+  if (in_shared(p) || in_local(p)) stop(memory);
+  if (weight && B.weight_bytes && (uintptr_t(p) - uintptr_t(B.weights) < B.weight_bytes || uintptr_t(B.weights) - uintptr_t(p) < sizeof(T))) stop(weight);
+}
+}  // namespace emu
+#define CUDA_EMU_LOAD(name)                                                                                                                     \
+  template <class T>                                                                                                                            \
+  static inline std::enable_if_t<emu::loadable<T>::value, T> name(const T* ptr) {                                                                 \
+    emu::hinted_access(ptr, #name " needs a running lane and an aligned address", #name " of an address that is not in global memory", nullptr); \
+    return *ptr;                                                                                                                                \
+  }
+#define CUDA_EMU_STORE(name)                                                                                                                    \
+  template <class T>                                                                                                                            \
+  static inline std::enable_if_t<emu::loadable<T>::value> name(T* ptr, std::common_type_t<T> value) {                                             \
+    emu::hinted_access(ptr, #name " needs a running lane and an aligned address", #name " to an address that is not in global memory",          \
+                       #name " to read-only weights");                                                                                          \
+    *ptr = value;                                                                                                                               \
+  }
+CUDA_EMU_LOAD(__ldca)
+CUDA_EMU_LOAD(__ldcg)
+CUDA_EMU_LOAD(__ldcs)
+CUDA_EMU_LOAD(__ldcv)
+CUDA_EMU_LOAD(__ldlu)
+CUDA_EMU_STORE(__stcg)
+CUDA_EMU_STORE(__stcs)
+CUDA_EMU_STORE(__stwb)
+CUDA_EMU_STORE(__stwt)
+#undef CUDA_EMU_LOAD
+#undef CUDA_EMU_STORE
 #endif
 #ifdef CUDA_EMU_ENABLE_REDUCE_SYNC
 namespace emu {
@@ -573,6 +635,34 @@ static inline double __dsub_rn(double x, double y) {
 // A device ends the kernel here and reports an error; the process stops instead.
 #ifdef CUDA_EMU_TRAP
 [[noreturn]] static inline void __trap() { emu::stop("the kernel called __trap"); }
+#endif
+
+// CUDA's names for a debugger and a profiler, as a GB10 has them when neither is there.
+#ifdef CUDA_EMU_DEBUG_NAMES
+// The same instruction as __trap.
+[[noreturn]] static inline void __brkpt() { emu::stop("the kernel called __brkpt, and there is no debugger"); }
+// Nobody counts the events 0 to 15, and a program cannot tell that they happened. The device ends the kernel at any other.
+static inline void __prof_trigger(int event) {
+  if (event < 0 || event > 15) emu::stop("the kernel called __prof_trigger with an event outside 0 to 15");
+}
+// Hardware counters, whose values nothing here could give. A call does not compile, and the compiler says why; GCC before 12 only that they are deleted.
+#if defined(__has_attribute)
+#if __has_attribute(unavailable)
+#define CUDA_EMU_NO_COUNTER __attribute__((unavailable("cuda_emu: there are no hardware performance counters to read")))
+#endif
+#endif
+#ifdef CUDA_EMU_NO_COUNTER
+CUDA_EMU_NO_COUNTER unsigned int __pm0(void);
+CUDA_EMU_NO_COUNTER unsigned int __pm1(void);
+CUDA_EMU_NO_COUNTER unsigned int __pm2(void);
+CUDA_EMU_NO_COUNTER unsigned int __pm3(void);
+#undef CUDA_EMU_NO_COUNTER
+#else
+unsigned int __pm0(void) = delete;
+unsigned int __pm1(void) = delete;
+unsigned int __pm2(void) = delete;
+unsigned int __pm3(void) = delete;
+#endif
 #endif
 
 // The qualifier of CUDA. A macro of this name breaks a C++ library header that is read after it and has __attribute__((__noinline__)):

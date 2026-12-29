@@ -1,0 +1,20 @@
+{
+  "sha256": {
+    "barrier.in": "817f9b9856fc12f17857f3bca2d55b7533de3bac57c8cbfb15c81d6da9c6579f",
+    "barrier.out": "7c79d3dc0afefb06edb2bf2cfe1ef0d514c22904b79e6b4b8a2191809db688c7",
+    "copy.in": "046404826c0edcbdb2c08ac61a02083eb3b9fa4ed953d2967647170eed029f49",
+    "copy.out": "1ea5da8f718ea03ca495dc0ccd76bf89d8009506a48e843899a5372d9ad81100",
+    "native-barrier.in": "817f9b9856fc12f17857f3bca2d55b7533de3bac57c8cbfb15c81d6da9c6579f",
+    "native-barrier.out": "7c79d3dc0afefb06edb2bf2cfe1ef0d514c22904b79e6b4b8a2191809db688c7",
+    "native-copy.in": "046404826c0edcbdb2c08ac61a02083eb3b9fa4ed953d2967647170eed029f49",
+    "native-copy.out": "1ea5da8f718ea03ca495dc0ccd76bf89d8009506a48e843899a5372d9ad81100"
+  },
+  "source": {
+    "barriers.cu": "9bb73d7f7e33f67e38ffe4f46db990e0aa9246244e0a0f5a08e9d6ba9aa0d0b6",
+    "copies.cu": "6da958f855a6c994bef31b5d75d4250a1ef6fd1bd4384e825d977f51c21a65a9",
+    "device.h": "d76c7d411ee3ed4c2051b709f2df428e3cb5df756d56631bee9dd6c473de6b1a",
+    "generate.py": "66b4f2be3454aa6bd97bec2870525253b6bb72dc7d63d603689f1c2ee77fdfb9",
+    "schedule.inc": "71717d98d059605309156037ea0a67436e92e2e826648675286ffe2e4d3b3126"
+  },
+  "target": "GB10 sm_121a, CUDA 13.5, little-endian"
+}

@@ -1,4 +1,4 @@
-// capture.cu and aniso.cu on the emulator: the launch, which stands for <<<>>>.
+// capture.cu, aniso.cu and copies.cu on the emulator: the launch, which stands for <<<>>>.
 #define CUDA_EMU_ENABLE_TEXTURES
 #include <cuda_runtime.h>
 
@@ -54,6 +54,8 @@ static bool rejected(cudaTextureObject_t object, int op, const Query& q) {
   return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT && said.find("a gradient read with maxAnisotropy over 1 is not there") != said.npos;
 }
 #include "aniso.cu"
+#elif defined(TEXTURE_COPIES)
+#include "copies.cu"
 #else
 #include "capture.cu"
 #endif

@@ -10,6 +10,9 @@
 enum cudaRoundMode { cudaRoundNearest, cudaRoundZero, cudaRoundPosInf, cudaRoundMinInf };
 #ifndef CUDA_EMU_ENABLE_VECTORS
 struct alignas(16) double2 { double x, y; };
+struct alignas(16) double4 { double x, y, z, w; };
+struct alignas(16) double4_16a { double x, y, z, w; };
+struct alignas(32) double4_32a { double x, y, z, w; };
 #endif
 
 namespace emu::small_float {

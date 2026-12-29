@@ -1,0 +1,32 @@
+no call | cudaSuccess 0 | 64 64
+__trap, all | cudaErrorLaunchFailure 719 | 64 0
+__trap, thread 5 | cudaErrorLaunchFailure 719 | 64 32
+__brkpt, all | cudaErrorLaunchFailure 719 | 64 0
+__brkpt, thread 5 | cudaErrorLaunchFailure 719 | 64 32
+__prof_trigger(0) | cudaSuccess 0 | 64 64
+__prof_trigger(1) | cudaSuccess 0 | 64 64
+__prof_trigger(2) | cudaSuccess 0 | 64 64
+__prof_trigger(3) | cudaSuccess 0 | 64 64
+__prof_trigger(4) | cudaSuccess 0 | 64 64
+__prof_trigger(5) | cudaSuccess 0 | 64 64
+__prof_trigger(6) | cudaSuccess 0 | 64 64
+__prof_trigger(7) | cudaSuccess 0 | 64 64
+__prof_trigger(8) | cudaSuccess 0 | 64 64
+__prof_trigger(9) | cudaSuccess 0 | 64 64
+__prof_trigger(10) | cudaSuccess 0 | 64 64
+__prof_trigger(11) | cudaSuccess 0 | 64 64
+__prof_trigger(12) | cudaSuccess 0 | 64 64
+__prof_trigger(13) | cudaSuccess 0 | 64 64
+__prof_trigger(14) | cudaSuccess 0 | 64 64
+__prof_trigger(15) | cudaSuccess 0 | 64 64
+__prof_trigger(16) | cudaErrorLaunchFailure 719 | 64 0
+__prof_trigger(16), no one | cudaSuccess 0 | 64 64
+variable 0 | cudaSuccess 0 | 64 64
+variable 7 | cudaSuccess 0 | 64 64
+variable 15 | cudaSuccess 0 | 64 64
+variable 16 | cudaErrorLaunchFailure 719 | 64 0
+variable 31 | cudaErrorLaunchFailure 719 | 64 0
+variable -1 | cudaErrorLaunchFailure 719 | 64 0
+variable -2147483648 | cudaErrorLaunchFailure 719 | 64 0
+variable 2147483647 | cudaErrorLaunchFailure 719 | 64 0
+no call, at the end | cudaSuccess 0 | 64 64

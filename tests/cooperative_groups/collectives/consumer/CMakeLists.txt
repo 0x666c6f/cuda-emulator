@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(collectives_consumer LANGUAGES CXX)
+find_package(cuda_emulator 0.2 CONFIG REQUIRED)
+add_executable(collectives_consumer main.cpp reduce.cpp scan.cpp)
+target_link_libraries(collectives_consumer PRIVATE cuda_emulator::cuda_emulator)
+enable_testing()
+add_test(NAME installed_collectives COMMAND collectives_consumer)

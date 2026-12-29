@@ -38,3 +38,59 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   Unchanged CUDA host + kernel program comparing dual-mapped VMM aliasing, custom MemPools,
   `__device__` symbols, stream memory operations, `cuGetProcAddress`, and single-GPU P2P
   error semantics bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 injected negative controls.
+- `runtime_api_graphs_check` / `runtime_api_graphs_check_races` (`check_runtime_graphs.cpp`):
+  Exercises all 97 Runtime API PR 3 additions (CUDA Graphs DAG CRUD, clone, update, enable/disable,
+  MemAlloc/MemFree, UserObjects, Stream Capture, Batch/3D Batch Memcpy, Atomic Capabilities, RDMA Flush,
+  and C++ symbol graph templates) with and without `cuda_emulator::races`.
+- `driver_api_graphs_check` (`check_driver_graphs.cpp`): Exercises all 95 canonical Driver API PR 3
+  additions (Driver Graphs, `cuGraphAddBatchMemOpNode`, Driver Stream Capture, Context Attach/ExecAffinity,
+  Batch Memcpy, `cuGetProcAddress` lookup of all new Driver symbols, and fail-closed unsupported paths).
+- `runtime_driver_gb10_parity_graphs` (`gb10_parity_graphs.cu`, `gb10_golden_graphs.json`, `check_parity_graphs.py`):
+  Unchanged CUDA host + kernel program comparing explicit CUDA Graph DAG execution, multi-stream
+  fork/join Stream Capture feeding a kernel launch, Driver Graph BatchMemOp + Batch Memcpy,
+  and device/context capabilities bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_api_ipc_green_check` / `runtime_api_ipc_green_check_races` (`check_runtime_ipc_green.cpp`):
+  Exercises all 49 Runtime API PR 4 additions (POSIX-FD shareable MemPool export/import & pointer
+  aliasing, IPC handles, Green Contexts/Execution Contexts/DevResources, POSIX-FD External Memory &
+  Timeline/Binary External Semaphores with Graph Signal/Wait nodes and Stream Recapture, Conditional
+  Handles, CUDA Logs ring buffer & callbacks, and Async Notifications) with and without `cuda_emulator::races`.
+- `driver_api_ipc_green_check` (`check_driver_ipc_green.cpp`): Exercises all 62 canonical Driver API PR 4
+  additions (Driver MemPool/VMM POSIX-FD export/import aliasing, IPC, Green Contexts & `cuStreamGetCtx_v2`,
+  External Memory/Semaphores & Graph nodes, Conditional Handles, Stream Recapture, Logs, Async Notifications,
+  Driver Coredump global/per-context attributes & callbacks, fail-closed fabric clique queries, and
+  `cuGetProcAddress_v2` lookup of all 62 new Driver symbols).
+- `runtime_driver_gb10_parity_ipc_green` (`gb10_parity_ipc_green.cu`, `gb10_golden_ipc_green.json`,
+  `check_parity_ipc_green.py`): Unchanged CUDA host + kernel program comparing POSIX-FD MemPool/VMM
+  kernel aliasing, 48-SM Green Context partitioning & stream kernel execution, Execution Contexts,
+  IPC, Logs, Coredump, and Async Notification semantics bit-for-bit against NVIDIA GB10 (`sm_121a`)
+  with 5 injected negative controls.
+- `driver_api_tensormap_check` (`check_driver_tensormap.cpp`): Exercises all 24 Driver + 2 Runtime PR 5
+  additions (TMA `CUtensorMap` tiled/im2col/im2colWide encoding across all 16 data types & 7 swizzle modes,
+  `cuTensorMapReplaceAddress`, `cuTensorMapSetAllocationClass`, Multicast, Process Checkpoint, CIG capture,
+  Batch Decompress, Fabric Copy Batch, ExportTable, NvSciSync, and `cuGetProcAddress_v2` lookup).
+- `runtime_driver_gb10_parity_tensormap` (`gb10_parity_tensormap.cu`, `gb10_golden_tensormap.json`,
+  `check_parity_tensormap.py`): Unchanged CUDA program comparing TMA `CUtensorMap` validation rules,
+  `opaque[0]` replacement semantics, Multicast, Checkpoint, Decompress, ExportTable, and NvSciSync
+  bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_graphics_endpoints_check` / `runtime_graphics_endpoints_check_races` (`check_graphics_endpoints.cpp`):
+  Exercises all 7 Runtime `cudaGraphics*`, all 7 Driver `cuGraphics*`, and all 12 CUDA 13.5 Driver
+  `cuLogicalEndpoint*` entry points (full single-GPU unicast logical endpoint lifecycle, VMM `BindMem`/`BindAddr`,
+  enclosing `Unbind`, fail-closed multicast/fabric `801`, `cuGetProcAddress_v2` lookup, and `cuda_emulator::races`).
+- `runtime_driver_gb10_parity_graphics_endpoints` (`gb10_parity_graphics_endpoints.cu`,
+  `gb10_golden_graphics_endpoints.json`, `check_parity_graphics_endpoints.py`): Unchanged CUDA program
+  comparing all 7 Runtime and 7 Driver Graphics APIs (pre-init `3`, `count <= 0` -> `1`, zeroed-pointer vs
+  preserved-array output rules, stream capture non-invalidation, host callback `800`, `cuGetProcAddress_v2`)
+  and `CUlogicalEndpoint*` struct layout bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_cxx_wrappers_check` / `runtime_cxx_wrappers_check_races` (`check_cxx_wrappers.cpp`):
+  Exercises all 16 newly added Lane 6 C++ typed/convenience overloads in `cuda_runtime.h` (including
+  `cudaMemcpyAsync(..., cudaMemcpyAttributes*, stream)` and typed `cudaUserObjectCreate<T>`) plus
+  CUDA 13.5 Driver `cuLaunchHostFunc_v2` (`CU_HOST_TASK_BLOCKING`/`SPINWAIT`, pre-init `3`, invalid
+  `syncMode` `1`, callback guard `800`, stream capture + graph replay, `cuGetProcAddress_v2` at `13050`),
+  with and without `cuda_emulator::races`.
+- `runtime_driver_gb10_parity_cxx_wrappers` (`gb10_parity_cxx_wrappers.cu`, `gb10_golden_cxx_wrappers.json`,
+  `check_parity_cxx_wrappers.py`): Unchanged CUDA host + kernel program comparing kernel output fed via
+  typed `cudaMallocHost`, `cudaHostGetDevicePointer<T>`, `cudaMallocAsync`, 6/8-arg `cudaMemcpyBatchAsync<T,U>`,
+  6/8-arg `cudaMemPrefetchBatchAsync<T>`/`cudaMemDiscardAndPrefetchBatchAsync<T>`, `cudaStreamAttachMemAsync<T>`,
+  2-arg `cudaEventCreate`, `cudaUserObjectCreate<T>` destructors, 5-arg `cudaGraphInstantiate`, 4-arg
+  `cudaGraphExecUpdate`, and `cuLaunchHostFunc`/`cudaLaunchHostFunc_v2` callback rules bit-for-bit against
+  NVIDIA GB10 (`sm_121a`) with 5 negative controls.
