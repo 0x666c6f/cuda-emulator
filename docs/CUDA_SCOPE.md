@@ -65,6 +65,21 @@ See the [CUDA vector alignment table and low-level loads, §5.4.8.3](https://doc
 and [device memory size and alignment](https://docs.nvidia.com/cuda/archive/12.9.1/cuda-c-programming-guide/index.html#device-memory-accesses).
 These diagnostics do not model cache behavior or predict the result of a misaligned device access.
 
+## Opt-in vector types
+
+Define `CUDA_EMU_ENABLE_VECTORS` for the whole build, and `cuda_runtime.h` has all 58 vector
+types of CUDA 13.5, a `make_` function for each, and a `dim3` that converts from and to `uint3`.
+`vector_types.h` and `vector_functions.h` can also be included by their own names, before the
+other headers. Sizes, alignments, member places and function results are
+[those of a GB10](../tests/vector_types/README.md).
+
+Without the switch nothing changes: `uint2` and `float2` keep an alignment of 4, where CUDA has
+8, and a struct that holds one can have another layout than on the device. Do not link files
+with and without the switch that share such a struct. As with CUDA, `long4`, `ulong4`,
+`longlong4`, `ulonglong4` and `double4` warn that they are deprecated, unless
+`__NV_NO_VECTOR_DEPRECATION_DIAG` is defined. The switch gives types and functions alone.
+`__ldg` checks the alignment of `uint2`, `float2`, `uint4` and `float4` only. Outside API 1.
+
 ## Packed FP8 capture
 
 [Six raw conversions on one GB10](../tests/fp8_gb10/README.md) match

@@ -698,6 +698,13 @@ if(BUILD_TESTING)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
 
+  add_executable(vector_types tests/vector_types/check.cpp)
+  target_link_libraries(vector_types PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_definitions(vector_types PRIVATE CUDA_EMU_ENABLE_VECTORS)
+  add_test(NAME vector_types COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vector_types/check.py" "$<TARGET_FILE:vector_types>")
+  add_test(NAME vector_types_switches COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vector_types/check.py" --switches "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(vector_types vector_types_switches PROPERTIES TIMEOUT 120)
+
   add_executable(kernel_names tests/kernel_names/check.cpp)
   target_link_libraries(kernel_names PRIVATE cuda_emulator::cuda_emulator)
   target_compile_definitions(kernel_names PRIVATE CUDA_EMU_MAKE_FLOAT4 CUDA_EMU_NOINLINE)
