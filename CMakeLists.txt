@@ -1605,6 +1605,11 @@ if(BUILD_TESTING)
     target_link_libraries(layout_prefix PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME layout_prefix COMMAND layout_prefix)
 
+    add_test(NAME cluster_preferred_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/preferred_installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_preferred_installed PROPERTIES LABELS standalone_fixture TIMEOUT 240 RUN_SERIAL TRUE)
+
     add_executable(vision_norms tests/vision_norms/launch.cpp)
     target_link_libraries(vision_norms PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME vision_norms COMMAND python3 -IB
