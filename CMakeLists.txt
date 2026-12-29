@@ -2070,6 +2070,10 @@ if(BUILD_TESTING)
     add_test(NAME cluster_async_peer_races COMMAND cluster_async_peer_races)
     set_tests_properties(cluster_async_peer cluster_async_peer_races PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release.
+    add_test(NAME fmod_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fmod_edges/check.py")
+    set_tests_properties(fmod_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
     add_executable(cluster_peer_mapping tests/cluster_peer_mapping/check.cpp)
     target_link_libraries(cluster_peer_mapping PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_peer_mapping COMMAND cluster_peer_mapping
