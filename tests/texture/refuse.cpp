@@ -21,7 +21,7 @@ static cudaTextureObject_t object(cudaArray_t a, cudaTextureDesc t = {}) {
 }
 int main(int argc, char** argv) {
   const std::string what = argc > 1 ? argv[1] : "";
-  const cudaChannelFormatDesc f = cudaCreateChannelDesc(32, 0, 0, 0, cudaChannelFormatKindFloat), color = cudaCreateChannelDesc(8, 8, 8, 8, cudaChannelFormatKindUnsigned);
+  const cudaChannelFormatDesc f = cudaCreateChannelDesc(32, 0, 0, 0, cudaChannelFormatKindFloat);
   cudaTextureDesc t = {};
   if (what == "dead") {
     const cudaTextureObject_t o = object(array({4, 4, 0}, 0, f));
@@ -31,10 +31,6 @@ int main(int argc, char** argv) {
   if (what == "shape") tex3D<float>(object(array({4, 4, 0}, 0, f)), 1, 1, 1);
   if (what == "layers") tex2D<float>(object(array({4, 4, 3}, cudaArrayLayered, f)), 1, 1);
   if (what == "cube") tex2DLayered<float>(object(array({4, 4, 6}, cudaArrayCubemap, f)), 1, 1, 0);
-  if (what == "srgb") {
-    t.sRGB = 1, t.readMode = cudaReadModeNormalizedFloat, t.filterMode = cudaFilterModeLinear;
-    tex2D<float4>(object(array({4, 4, 0}, 0, color), t), 1, 1);
-  }
   if (what == "wide") object(array({16385, 0, 0}, 0, f));
   if (what == "view") {
     cudaResourceDesc r = {};

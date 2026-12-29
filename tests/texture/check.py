@@ -1,12 +1,6 @@
-"""check.py PROGRAM: the reads of every case give the words that a GB10 gave (golden.txt has a digest of each case).
-
-The last 64 cases go where the emulator is known to miss a GB10 now and then, by a last place. Those of them that differ are named in
-KNOWN: one more, or one less, fails too."""
+"""check.py PROGRAM: the reads of every case give the words that a GB10 gave (golden.txt has a digest of each case)."""
 import subprocess, sys
 from pathlib import Path
-
-GAP = 2192  # the first case of the known gaps
-KNOWN = {*range(2192, 2201), *range(2202, 2225), 2253}
 
 
 def differing(lines, golden):
@@ -34,11 +28,11 @@ def main():
     broken[7] = broken[7][:-1] + ('0' if broken[7][-1] != '0' else '1')
     if differing(lines, broken) != wrong ^ {7}:
         sys.exit('a wrong digest went unnoticed')
-    for n in sorted(wrong ^ KNOWN)[:20]:
-        print('unlike the GB10:' if n in wrong else 'now like the GB10, take it out of KNOWN:', lines[n])
-    if wrong != KNOWN:
-        sys.exit(1)
-    print(f'{GAP} cases like the GB10, and {len(golden) - GAP - len(KNOWN)} of the {len(golden) - GAP} in the known gaps')
+    for n in sorted(wrong)[:20]:
+        print('unlike the GB10:', lines[n])
+    if wrong:
+        sys.exit(f'{len(wrong)} of {len(golden)} cases differ')
+    print(f'{len(golden)} cases like the GB10')
 
 
 if __name__ == '__main__':

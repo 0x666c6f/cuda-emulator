@@ -1,5 +1,4 @@
-/* texture_indirect_functions.h — in place of the toolkit's: the reads of texture objects, as CUDA 13.5 declares them, but for
- * cubemaps and tex3DGrad, which are not there yet.
+/* texture_indirect_functions.h — in place of the toolkit's: the reads of texture objects, as CUDA 13.5 declares them.
  *
  * The type of the result only names registers: a read gives four 32-bit words, whatever the texture holds, and T takes the low bits
  * of as many as it has. As in CUDA it does not compile for a type of three elements, of FP16 or of 64 bits. */
@@ -51,8 +50,9 @@ inline void take_texel(T* out, cudaTextureObject_t object, const TextureRead& re
   for (int i = 0; i < __nv_itex_trait<T>::count; i++) memcpy(&e[i], &t.word[i], sizeof(E)); // the low bits: little-endian
   memcpy(static_cast<void*>(out), e, sizeof e);
 }
-inline void derivative(float (&to)[2], float d) { to[0] = d; }
-inline void derivative(float (&to)[2], float2 d) { to[0] = d.x, to[1] = d.y; }
+inline void derivative(float (&to)[3], float d) { to[0] = d; }
+inline void derivative(float (&to)[3], float2 d) { to[0] = d.x, to[1] = d.y; }
+inline void derivative(float (&to)[3], float4 d) { to[0] = d.x, to[1] = d.y, to[2] = d.z; }
 } // namespace emu
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "a texel's low bits come first");
 
@@ -359,6 +359,115 @@ template <class T>
 static __device__ T tex2DLayeredGrad(cudaTextureObject_t texObject, float x, float y, int layer, float2 dPdx, float2 dPdy, bool* isResident) {
   T ret;
   tex2DLayeredGrad(&ret, texObject, x, y, layer, dPdx, dPdy, isResident);
+  return ret;
+}
+
+template <typename T>
+static __device__ typename __nv_itex_trait<T>::type texCubemap(T* ptr, cudaTextureObject_t obj, float x, float y, float z) {
+  emu::TextureRead r{emu::Shape::Cube, emu::Detail::Base, {x, y, z}};
+  emu::take_texel(ptr, obj, r);
+}
+template <class T>
+static __device__ T texCubemap(cudaTextureObject_t texObject, float x, float y, float z) {
+  T ret;
+  texCubemap(&ret, texObject, x, y, z);
+  return ret;
+}
+
+template <typename T>
+static __device__ typename __nv_itex_trait<T>::type texCubemapLayered(T* ptr, cudaTextureObject_t obj, float x, float y, float z, int layer) {
+  emu::TextureRead r{emu::Shape::LayeredCube, emu::Detail::Base, {x, y, z}};
+  r.layer = layer;
+  emu::take_texel(ptr, obj, r);
+}
+template <class T>
+static __device__ T texCubemapLayered(cudaTextureObject_t texObject, float x, float y, float z, int layer) {
+  T ret;
+  texCubemapLayered(&ret, texObject, x, y, z, layer);
+  return ret;
+}
+
+template <typename T>
+static __device__ typename __nv_itex_trait<T>::type texCubemapLod(T* ptr, cudaTextureObject_t obj, float x, float y, float z, float level) {
+  emu::TextureRead r{emu::Shape::Cube, emu::Detail::Level, {x, y, z}};
+  r.level = level;
+  emu::take_texel(ptr, obj, r);
+}
+template <class T>
+static __device__ T texCubemapLod(cudaTextureObject_t texObject, float x, float y, float z, float level) {
+  T ret;
+  texCubemapLod(&ret, texObject, x, y, z, level);
+  return ret;
+}
+
+template <typename T>
+static __device__ typename __nv_itex_trait<T>::type texCubemapLayeredLod(T* ptr, cudaTextureObject_t obj, float x, float y, float z, int layer, float level) {
+  emu::TextureRead r{emu::Shape::LayeredCube, emu::Detail::Level, {x, y, z}};
+  r.layer = layer;
+  r.level = level;
+  emu::take_texel(ptr, obj, r);
+}
+template <class T>
+static __device__ T texCubemapLayeredLod(cudaTextureObject_t texObject, float x, float y, float z, int layer, float level) {
+  T ret;
+  texCubemapLayeredLod(&ret, texObject, x, y, z, layer, level);
+  return ret;
+}
+
+template <typename T>
+static __device__ typename __nv_itex_trait<T>::type tex3DGrad(T* ptr, cudaTextureObject_t obj, float x, float y, float z, float4 dPdx, float4 dPdy) {
+  emu::TextureRead r{emu::Shape::D3, emu::Detail::Gradient, {x, y, z}};
+  emu::derivative(r.dx, dPdx);
+  emu::derivative(r.dy, dPdy);
+  emu::take_texel(ptr, obj, r);
+}
+template <class T>
+static __device__ T tex3DGrad(cudaTextureObject_t texObject, float x, float y, float z, float4 dPdx, float4 dPdy) {
+  T ret;
+  tex3DGrad(&ret, texObject, x, y, z, dPdx, dPdy);
+  return ret;
+}
+
+template <typename T>
+static __device__ typename __nv_itex_trait<T>::type tex3DGrad(T* ptr, cudaTextureObject_t obj, float x, float y, float z, float4 dPdx, float4 dPdy, bool* isResident) {
+  emu::TextureRead r{emu::Shape::D3, emu::Detail::Gradient, {x, y, z}};
+  emu::derivative(r.dx, dPdx);
+  emu::derivative(r.dy, dPdy);
+  emu::take_texel(ptr, obj, r, isResident);
+}
+template <class T>
+static __device__ T tex3DGrad(cudaTextureObject_t texObject, float x, float y, float z, float4 dPdx, float4 dPdy, bool* isResident) {
+  T ret;
+  tex3DGrad(&ret, texObject, x, y, z, dPdx, dPdy, isResident);
+  return ret;
+}
+
+template <typename T>
+static __device__ typename __nv_itex_trait<T>::type texCubemapGrad(T* ptr, cudaTextureObject_t obj, float x, float y, float z, float4 dPdx, float4 dPdy) {
+  emu::TextureRead r{emu::Shape::Cube, emu::Detail::Gradient, {x, y, z}};
+  emu::derivative(r.dx, dPdx);
+  emu::derivative(r.dy, dPdy);
+  emu::take_texel(ptr, obj, r);
+}
+template <class T>
+static __device__ T texCubemapGrad(cudaTextureObject_t texObject, float x, float y, float z, float4 dPdx, float4 dPdy) {
+  T ret;
+  texCubemapGrad(&ret, texObject, x, y, z, dPdx, dPdy);
+  return ret;
+}
+
+template <typename T>
+static __device__ typename __nv_itex_trait<T>::type texCubemapLayeredGrad(T* ptr, cudaTextureObject_t obj, float x, float y, float z, int layer, float4 dPdx, float4 dPdy) {
+  emu::TextureRead r{emu::Shape::LayeredCube, emu::Detail::Gradient, {x, y, z}};
+  r.layer = layer;
+  emu::derivative(r.dx, dPdx);
+  emu::derivative(r.dy, dPdy);
+  emu::take_texel(ptr, obj, r);
+}
+template <class T>
+static __device__ T texCubemapLayeredGrad(cudaTextureObject_t texObject, float x, float y, float z, int layer, float4 dPdx, float4 dPdy) {
+  T ret;
+  texCubemapLayeredGrad(&ret, texObject, x, y, z, layer, dPdx, dPdy);
   return ret;
 }
 

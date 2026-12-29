@@ -60,7 +60,7 @@ static Object make(const Case& c, int number) {
     for (int l = 0; l < c.levels; l++) {
       cudaArray_t to = o.array;
       if (o.mipmap) ok(cudaGetMipmappedArrayLevel(&to, o.mipmap, l), "cudaGetMipmappedArrayLevel", number);
-      const size_t w = side(c.w, l), h = side(c.h, l), d = c.flags & cudaArrayLayered ? c.d : side(c.d, l);
+      const size_t w = side(c.w, l), h = side(c.h, l), d = stacked(c) ? c.d : side(c.d, l);
       cudaMemcpy3DParms p;
       memset(&p, 0, sizeof p);
       p.srcPtr = make_cudaPitchedPtr((void*)(c.texels.data() + at), w * texel, w, h);
@@ -74,7 +74,7 @@ static Object make(const Case& c, int number) {
   for (int i = 0; i < 3; i++) t.addressMode[i] = (cudaTextureAddressMode)c.address[i];
   for (int i = 0; i < 4; i++) t.borderColor[i] = c.border[i];
   t.filterMode = (cudaTextureFilterMode)c.filter, t.readMode = (cudaTextureReadMode)c.read, t.sRGB = c.srgb;
-  t.normalizedCoords = c.normalized, t.mipmapFilterMode = (cudaTextureFilterMode)c.mip_filter;
+  t.normalizedCoords = c.normalized, t.seamlessCubemap = c.seamless, t.mipmapFilterMode = (cudaTextureFilterMode)c.mip_filter;
   t.mipmapLevelBias = c.bias, t.minMipmapLevelClamp = c.low, t.maxMipmapLevelClamp = c.high;
   o.error = cudaCreateTextureObject(&o.id, &r, &t, 0);
   return o;

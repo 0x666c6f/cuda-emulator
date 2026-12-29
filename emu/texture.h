@@ -12,7 +12,7 @@
 
 namespace emu {
 
-enum class Shape { Fetch, D1, D2, D3, Layered1, Layered2, Gather };
+enum class Shape { Fetch, D1, D2, D3, Layered1, Layered2, Gather, Cube, LayeredCube };
 enum class Detail { Base, Level, Gradient }; // which mipmap level: the first, the one asked for, the one the derivatives give
 
 struct TextureRead {
@@ -21,7 +21,7 @@ struct TextureRead {
   float at[3] = {0, 0, 0};
   int32_t layer = 0; // the texel of Fetch, the component of Gather too
   float level = 0;
-  float dx[2] = {0, 0}, dy[2] = {0, 0};
+  float dx[3] = {0, 0, 0}, dy[3] = {0, 0, 0};
 };
 struct Texel {
   uint32_t word[4];

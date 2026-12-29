@@ -18,7 +18,12 @@ struct Draw { // splitmix64
   int in(int low, int high) { return low + below(high - low + 1); }
   float unit() { return (float)(next() >> 40) * (1.0f / 16777216.0f); }                      // 24 bits from 0 to 1
   float span(int low, int high) { return (float)in(low * 65536, high * 65536) * (1.0f / 65536.0f); }
-  float number(int low, int high) { return scale((1.0f + (float)(next() >> 41) * (1.0f / 8388608.0f)) * (below(2) ? -1.0f : 1.0f), in(low, high)); }
+  float number(int low, int high) { // one draw in a statement: compilers differ in which argument they work out first
+    const float size = (float)((next() >> 41) + 8388608u) * (1.0f / 8388608.0f);
+    const bool negative = below(2);
+    const int exponent = in(low, high);
+    return scale(negative ? -size : size, exponent);
+  }
   template <class T, size_t N>
   T of(const T (&a)[N]) { return a[below((int)N)]; }
   static float scale(float v, int e) {
@@ -30,7 +35,7 @@ struct Draw { // splitmix64
 struct Case {
   char name[160];
   int op, kind, bits, channels, read, number, types, sparse, resource, w, h, d, levels, flags, pitch;
-  int address[3], filter, normalized, srgb, mip_filter;
+  int address[3], filter, normalized, srgb, mip_filter, seamless;
   float border[4], bias, low, high;
   std::vector<unsigned char> texels;
   std::vector<Query> queries;
@@ -42,8 +47,8 @@ inline float from_bits(uint32_t u) {
   return f;
 }
 
-constexpr int kRandom = 1920, kThresholds = 192, kSpecial = 48, kTyped = 24, kRefused = 8, kGap = 64;
-constexpr int kCases = kRandom + kThresholds + kSpecial + kTyped + kRefused + kGap;
+constexpr int kRandom = 23 * 128, kThresholds = 192, kSpecial = 48, kTyped = 24, kRefused = 8, kFine = 192;
+constexpr int kCases = kRandom + kThresholds + kSpecial + kTyped + kRefused + kFine;
 constexpr int kQueries = 384;
 
 struct Format {
@@ -53,21 +58,23 @@ struct Format {
 const Format kFormats[12] = {{"f32", 2, 32, 0}, {"f16", 2, 16, 0}, {"un8", 1, 8, 1}, {"sn8", 0, 8, 1}, {"un16", 1, 16, 1}, {"sn16", 0, 16, 1},
                              {"u8", 1, 8, 0}, {"s8", 0, 8, 0}, {"u16", 1, 16, 0}, {"s16", 0, 16, 0}, {"u32", 1, 32, 0}, {"s32", 0, 32, 0}};
 const char* const kOps[OPS] = {"tex1Dfetch", "tex1D", "tex2D", "tex3D", "tex1DLayered", "tex2DLayered", "tex2Dgather", "tex1DLod", "tex2DLod", "tex3DLod",
-                               "tex1DLayeredLod", "tex2DLayeredLod", "tex1DGrad", "tex2DGrad", "tex1DLayeredGrad", "tex2DLayeredGrad"};
-inline int dimensions(int op) { return op == T3D || op == L3D ? 3 : op == T1D || op == T1DL || op == L1D || op == L1DL || op == G1D || op == G1DL || op == FETCH1D ? 1 : 2; }
-inline bool layers(int op) { return op == T1DL || op == T2DL || op == L1DL || op == L2DL || op == G1DL || op == G2DL; }
+                               "tex1DLayeredLod", "tex2DLayeredLod", "tex1DGrad", "tex2DGrad", "tex1DLayeredGrad", "tex2DLayeredGrad",
+                               "texCubemap", "texCubemapLayered", "texCubemapLod", "texCubemapLayeredLod", "tex3DGrad", "texCubemapGrad", "texCubemapLayeredGrad"};
+inline bool cubes(int op) { return op >= CUBE && op != G3D; }
+inline int dimensions(int op) { return op == T3D || op == L3D || op == G3D ? 3 : op == T1D || op == T1DL || op == L1D || op == L1DL || op == G1D || op == G1DL || op == FETCH1D ? 1 : 2; }
+inline bool layers(int op) { return op == T1DL || op == T2DL || op == L1DL || op == L2DL || op == G1DL || op == G2DL || op == CUBEL || op == LCUBEL || op == GCUBEL; }
+inline bool stacked(const Case& c) { return c.flags & (cudaArrayLayered | cudaArrayCubemap); }
 
-inline void texels_of(Case& c, Draw& r, bool special, bool groups) {
-  // Numbers of one binade where two groups of four are blended: docs/CUDA_SCOPE.md says what a GB10 does with others.
+inline void texels_of(Case& c, Draw& r, bool special, int least = -9, int most = 9) {
   for (int l = 0; l < c.levels; l++) {
-    const int n = side(c.w, l) * side(c.h, l) * (c.flags & cudaArrayLayered ? c.d : side(c.d, l)) * c.channels;
+    const int n = side(c.w, l) * side(c.h, l) * (stacked(c) ? c.d : side(c.d, l)) * c.channels;
     for (int i = 0; i < n; i++) {
       uint32_t u = (uint32_t)(r.next() >> 32);
       if (c.kind == 2 && c.bits == 32 && !special) {
-        const float f = r.number(groups ? 0 : -9, groups ? 0 : 9);
+        const float f = r.number(least, most);
         memcpy(&u, &f, 4);
       }
-      if (c.kind == 2 && c.bits == 16 && !special) u = (u & 0x83FFu) | (uint32_t)(groups ? 15 : r.in(6, 24)) << 10;
+      if (c.kind == 2 && c.bits == 16 && !special) u = (u & 0x83FFu) | (uint32_t)(15 + r.in(least < -14 ? -14 : least, most > 15 ? 15 : most)) << 10;
       if (c.kind == 2 && special && r.below(2)) {
         static const uint32_t a[] = {0, 0x80000000u, 1, 0x807FFFFFu, 0x00800000u, 0x80800000u, 0x7F7FFFFFu, 0xFF7FFFFFu, 0x7F800000u, 0xFF800000u, 0x7F800001u, 0xFFC12345u, 0x7FC00000u, 0x3F800000u};
         static const uint32_t b[] = {0, 0x8000u, 1, 0x83FFu, 0x0400u, 0x8400u, 0x7BFFu, 0xFBFFu, 0x7C00u, 0xFC00u, 0x7C01u, 0xFE12u, 0x7E00u, 0x3C00u};
@@ -90,7 +97,7 @@ inline void describe(Case& c, const char* format) {
   snprintf(c.name, sizeof c.name, "%s%s/%sx%d/%dx%dx%d/levels%d/%s/%s/address%d%d%d/%s%s%s%s", kOps[c.op], c.sparse ? "+resident" : "", format, c.channels, c.w, c.h, c.d,
            c.levels, c.filter ? "linear" : "point", c.normalized ? "normalized" : "texels", c.address[0], c.address[1], c.address[2],
            c.mip_filter ? "miplinear" : "mippoint", c.srgb ? "/srgb" : "", c.resource == 3 ? "/pitch" : c.resource == 2 ? "/memory" : c.resource == 1 ? "/mipmap" : "/array",
-           c.types ? "/types" : "");
+           c.types ? "/types" : c.seamless ? "/seamless" : "");
 }
 
 inline Case make_case(int number) {
@@ -110,10 +117,11 @@ inline Case make_case(int number) {
     const int dims = dimensions(c.op);
     if (dims == 1) c.h = 0;
     if (dims != 3 && !layers(c.op)) c.d = 0;
-    c.flags = (layers(c.op) ? cudaArrayLayered : 0) | (c.op == GATHER ? cudaArrayTextureGather : 0);
+    if (cubes(c.op)) c.h = c.w = c.w == 100 ? 12 : c.w, c.d = 6 * (layers(c.op) ? r.in(1, 3) : 1), c.seamless = r.below(3) > 0;
+    c.flags = (layers(c.op) ? cudaArrayLayered : 0) | (c.op == GATHER ? cudaArrayTextureGather : 0) | (cubes(c.op) ? cudaArrayCubemap : 0);
     if (c.op == FETCH1D) {
       c.resource = 2, c.w = r.in(1, 300), c.filter = 0;
-    } else if (c.op >= L1D || (c.op != GATHER && r.below(6) == 0)) {
+    } else if ((c.op >= L1D && c.op != CUBE && c.op != CUBEL) || (c.op != GATHER && r.below(6) == 0)) {
       c.resource = 1;
       int most = 1;
       for (int s = c.w > c.h ? c.w : c.h, t = dims == 3 && c.d > s ? c.d : s; t > 1; t >>= 1) most++;
@@ -122,14 +130,11 @@ inline Case make_case(int number) {
       c.resource = 3;
     }
     c.srgb = r.below(6) == 0;
-    if (c.srgb && f.bits == 8 && f.kind == 1 && f.read) c.filter = 0, c.mip_filter = 0; // no filter over sRGB on the emulator
     static const float border[] = {0, 1, 0.3f, -0.7f, 5, -300, 1e6f, 1e-3f, 0.5f}, bias[] = {0, 0, 0.37f, -1.2f, 0.004f}, low[] = {0, 0, 0.7f}, top[] = {15, 15, 1.6f};
     for (float& b : c.border) b = r.of(border);
-    if (f.kind == 2 && (dims == 3 || c.levels > 1))
-      for (float& b : c.border) b = r.number(0, 0); // see texels_of
     c.bias = r.of(bias), c.low = r.of(low), c.high = r.of(top);
     c.sparse = has_sparse(c.op) && r.below(4) == 0;
-    texels_of(c, r, false, dims == 3 || c.levels > 1);
+    texels_of(c, r, false);
     if (c.resource == 3) { // rows of 256 bytes and more
       const int row = c.w * c.channels * c.bits / 8;
       c.pitch = (row + 255) / 256 * 256;
@@ -137,15 +142,21 @@ inline Case make_case(int number) {
       for (int y = 0; y < c.h; y++) memcpy(&t[(size_t)y * c.pitch], &c.texels[(size_t)y * row], row);
       c.texels.swap(t);
     }
-    const bool share = c.normalized || c.levels > 1;
+    const bool share = c.normalized || c.levels > 1, cube = cubes(c.op);
     for (int i = 0; i < kQueries; i++) {
       Query q = Query();
       q.x = place_of(r, c.w, share), q.y = place_of(r, c.h ? c.h : 1, share), q.z = place_of(r, c.d ? c.d : 1, share);
-      q.layer = c.op == FETCH1D ? r.in(-3, c.w + 3) : c.op == GATHER ? r.below(4) : r.in(-2, c.d + 2);
+      if (cube) { // a direction; every third lies on an edge or a corner
+        float v[3];
+        for (float& a : v) a = r.below(40) ? r.span(-1, 1) : place_of(r, 1, true);
+        if (i % 3 == 0) v[r.below(3)] = 1, v[r.below(3)] = -1;
+        q.x = v[0], q.y = v[1], q.z = v[2];
+      }
+      q.layer = c.op == FETCH1D ? r.in(-3, c.w + 3) : c.op == GATHER ? r.below(4) : r.in(-2, c.d / (cube ? 6 : 1) + 2);
       static const uint32_t odd[] = {0x7FC00000u, 0x7F800000u, 0xFF800000u, 0x000116C2u, 0x80000000u};
       q.level = r.below(24) ? r.span(-2, c.levels + 2) : from_bits(r.of(odd));
       for (float* v : {q.dx, q.dy})
-        for (int k = 0; k < 2; k++) v[k] = r.below(16) ? r.number(-9, 0) : 0;
+        for (int k = 0; k < 3; k++) v[k] = r.below(16) ? r.number(-9, 0) : r.below(4) ? 0 : from_bits(r.of(odd));
       c.queries.push_back(q);
     }
     describe(c, f.name);
@@ -183,11 +194,12 @@ inline Case make_case(int number) {
     c.w = c.h = 16, c.filter = number % 3 != 0;
     static const uint32_t border[] = {0x7FC00000u, 0x7F800000u, 0xFF800000u, 0x000116C2u, 0x80000000u, 0x7F7FFFFFu, 0x477FF000u, 0x33000001u};
     for (float& b : c.border) b = from_bits(r.of(border));
-    texels_of(c, r, true, false);
+    texels_of(c, r, true);
     for (int i = 0; i < 4 * kQueries; i++) {
       Query q = Query();
       // eighths, so that many weights are zero or small
-      q.x = (float)(r.in(-8, 17 * 8) * 32 + (r.below(4) ? 0 : r.in(0, 31))) / 256, q.y = (float)r.in(-8, 17 * 8) / 8, q.layer = r.below(4);
+      const int eighth = r.in(-8, 17 * 8), more = r.below(4) ? 0 : r.in(0, 31);
+      q.x = (float)(eighth * 32 + more) / 256, q.y = (float)r.in(-8, 17 * 8) / 8, q.layer = r.below(4);
       if (c.normalized) q.x /= 16, q.y /= 16;
       c.queries.push_back(q);
     }
@@ -198,7 +210,7 @@ inline Case make_case(int number) {
   if (number < kTyped) { // all types of a result
     const Format& f = kFormats[number % 12];
     c.op = T2D, c.types = 1, c.kind = f.kind, c.bits = f.bits, c.read = f.read, c.number = f.kind == 2 || f.read, c.channels = number / 12 ? 2 : 4, c.w = c.h = 8;
-    texels_of(c, r, false, false);
+    texels_of(c, r, false);
     for (int i = 0; i < 64; i++) {
       Query q = Query();
       q.x = (float)(i % 8) + 0.5f, q.y = (float)(i / 8) + 0.5f;
@@ -209,31 +221,54 @@ inline Case make_case(int number) {
     return c;
   }
   number -= kTyped;
-  if (number >= kRefused) { // where a GB10 is known to give now and then the next number: docs/CUDA_SCOPE.md
+  if (number >= kRefused) { // what the last digits depend on
     number -= kRefused;
-    c.kind = 2, c.number = 1, c.channels = 1, c.filter = 1, c.normalized = 1;
+    c.number = 1, c.filter = 1, c.normalized = 1, c.mip_filter = 1;
     for (int& a : c.address) a = 1;
-    if (number < 32) { // volumes of numbers of many sizes: two groups with different largest exponents
-      c.op = T3D, c.bits = number % 2 ? 16 : 32, c.w = c.h = c.d = 16;
-      texels_of(c, r, false, false);
-    } else { // gradients on a level that shows its number
-      static const int sizes[] = {3, 5, 33, 100, 255, 700, 1000, 1021};
-      c.op = G2D, c.bits = 32, c.w = sizes[number % 8], c.h = sizes[number / 8 % 4 * 2 + 1], c.resource = 1, c.mip_filter = 1;
-      for (int s = c.w > c.h ? c.w : c.h; s > 1; s >>= 1) c.levels++;
+    const char* name = "f32 fine";
+    if (number < 96) { // groups of texels whose exponents are far apart, in volumes and between levels
+      static const int ops[] = {T3D, L3D, L2D, LCUBE};
+      const int format = number / 4 % 3;
+      c.op = ops[number % 4], c.w = c.h = c.d = 8;
+      if (c.op == L2D) c.d = 0;
+      if (c.op == LCUBE) c.d = 6, c.flags = cudaArrayCubemap, c.seamless = 1;
+      if (c.op != T3D) c.resource = 1, c.levels = 4;
+      c.kind = format == 2 ? 1 : 2, c.bits = format == 0 ? 32 : format == 1 ? 16 : 8, c.channels = 4, c.read = format == 2, c.srgb = format == 2;
+      const int far = number / 12 % 2 ? 24 : 5;
+      texels_of(c, r, false, -far, far);
+      if (format == 2)
+        for (unsigned char& t : c.texels) t = (unsigned char)(t >> number / 12 % 4); // small codes too
+      name = format == 0 ? "f32 fine" : format == 1 ? "f16 fine" : "srgb fine";
+    } else { // derivatives, on levels that show their number
+      static const int ops[] = {G2D, G3D, GCUBE}, sizes[] = {3, 5, 33, 64, 100, 255, 700, 1021}, small[] = {1, 5, 7, 16, 31, 40, 64, 64};
+      number -= 96;
+      c.op = ops[number % 3], c.kind = 2, c.bits = 32, c.channels = 1, c.resource = 1;
+      const int a = number / 3 % 8, b = r.below(8);
+      if (c.op == G2D) c.w = sizes[a], c.h = sizes[b];
+      if (c.op == G3D) c.w = small[a], c.h = small[b], c.d = small[r.below(8)];
+      if (c.op == GCUBE) c.w = c.h = small[a], c.d = 6, c.flags = cudaArrayCubemap;
+      int most = c.w > c.h ? c.w : c.h;
+      if (c.op == G3D && c.d > most) most = c.d;
+      for (; most; most >>= 1) c.levels++;
+      c.levels--;
+      if (c.op == GCUBE && number / 24 % 2) c.bias = -2; // the way to the opposite face is over all levels
       for (int l = 0; l < c.levels; l++)
-        for (int i = 0; i < side(c.w, l) * side(c.h, l); i++) {
+        for (int i = 0; i < side(c.w, l) * side(c.h, l) * (stacked(c) ? c.d : side(c.d, l)); i++) {
           const float v = (float)(l * 256);
-          for (int b = 0; b < 4; b++) c.texels.push_back(((const unsigned char*)&v)[b]);
+          for (int k = 0; k < 4; k++) c.texels.push_back(((const unsigned char*)&v)[k]);
         }
     }
+    const bool cube = cubes(c.op);
     for (int i = 0; i < 4 * kQueries; i++) {
       Query q = Query();
-      q.x = r.unit(), q.y = r.unit(), q.z = r.unit();
+      q.x = r.unit(), q.y = r.unit(), q.z = r.unit(), q.level = r.span(0, 3);
+      if (cube) q.x = r.span(-1, 1), q.y = r.span(-1, 1), q.z = r.span(-1, 1);
+      const int small = r.in(-10, 0);
       for (float* v : {q.dx, q.dy})
-        for (int k = 0; k < 2; k++) v[k] = r.number(-10, 0);
+        for (int k = 0; k < 3; k++) v[k] = r.number(small, cube ? 1 : 0);
       c.queries.push_back(q);
     }
-    describe(c, c.bits == 16 ? "f16 wide" : "f32 wide");
+    describe(c, name);
     return c;
   }
   // what cudaCreateTextureObject refuses
@@ -249,7 +284,7 @@ inline Case make_case(int number) {
     case 6: c.mip_filter = 9; break;
     default: c.resource = 3, c.pitch = 100; break;                // a pitch that is no multiple of the alignment
   }
-  texels_of(c, r, false, false);
+  texels_of(c, r, false);
   if (c.resource == 3) c.texels.resize(400);
   describe(c, name);
   return c;
