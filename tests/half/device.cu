@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The answers of the GPU: the functions of CUDA's cuda_fp16.h over the same inputs. Nothing of the emulator is in this file.
-#include <cuda_fp16.h>
+// The answers of the GPU: the functions of CUDA's cuda_fp16.h, or with TEST_BF16 defined of its cuda_bf16.h, over the same inputs. Nothing of the emulator is in this file.
+#include <cuda_bf16.h>
 #include <cuda_runtime.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,12 +12,22 @@ template <class T> __device__ uint64_t word(T v) {
   memcpy(&r, &v, sizeof v);
   return r;
 }
-__device__ half2 pair(const uint16_t* h) { return __halves2half2(__ushort_as_half(h[0]), __ushort_as_half(h[1])); }
+#ifdef TEST_BF16
+typedef __nv_bfloat16 One;
+typedef __nv_bfloat162 Two;
+__device__ One one(uint16_t w) { return __ushort_as_bfloat16(w); }
+__device__ Two pair(const uint16_t* h) { return __halves2bfloat162(one(h[0]), one(h[1])); }
+#else
+typedef half One;
+typedef half2 Two;
+__device__ One one(uint16_t w) { return __ushort_as_half(w); }
+__device__ Two pair(const uint16_t* h) { return __halves2half2(one(h[0]), one(h[1])); }
+#endif
 __global__ void answer(const Input* in, uint64_t* out, uint32_t n, int f) {
   const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n) return;
-  const half2 A = pair(in[i].h), B = pair(in[i].h + 2), C = pair(in[i].h + 4);
-  const half a = __ushort_as_half(in[i].h[0]), b = __ushort_as_half(in[i].h[2]), c = __ushort_as_half(in[i].h[4]);
+  const Two A = pair(in[i].h), B = pair(in[i].h + 2), C = pair(in[i].h + 4);
+  const One a = one(in[i].h[0]), b = one(in[i].h[2]), c = one(in[i].h[4]);
   const float s = __uint_as_float(in[i].s[0]), t = __uint_as_float(in[i].s[1]);
   const double d = __longlong_as_double(in[i].d);
   const uint64_t p = in[i].p;

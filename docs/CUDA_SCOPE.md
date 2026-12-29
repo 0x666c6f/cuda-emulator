@@ -453,9 +453,10 @@ conversion and a bounds-checked 16-byte load from a caller-supplied allocation.
 [Its tests](../tests/tensor_inputs/README.md) list the mappings and
 limits. These helpers are outside API 1 and do not redirect inline PTX.
 
-## FP16 numbers and pairs
+## FP16 and BF16 numbers and pairs
 
-Include [half.h](../emu/half.h) for 169 more functions of `cuda_fp16.h`, the type `half2` and the operators. Outside API 1. Subnormals stay.
+Include [half.h](../emu/half.h) for 169 more functions of `cuda_fp16.h`, the type `half2` and the operators. Include `cuda_bf16.h`, as with CUDA, for the same functions of
+`__nv_bfloat16` and `__nv_bfloat162`: 173 with their conversions, such as `__float2bfloat16_rz`. Outside API 1. Subnormals stay. The names below are those of FP16.
 
 | Names | What they do |
 |---|---|
@@ -472,8 +473,8 @@ Include [half.h](../emu/half.h) for 169 more functions of `cuda_fp16.h`, the typ
 Every NaN that comes out is 0x7fff. A number past the ends of an integer gives that end; a NaN gives 0, or 2⁶³ where the integer has 64 bits. The rules are those of IEEE 754 and of PTX;
 no answer is compared with a GPU yet. See the [tests](../tests/half/README.md).
 
-What is absent does not compile: `__hdiv`, `__h2div` and the operator `/`, the functions that a GPU approximates (`hsqrt`, `hexp`, `hsin` and so on), loads and stores with a cache hint, and shuffles of FP16.
-`half` stays a plain struct: write `__float2half(1.5f)` for `half(1.5f)`, and `__half2float(h)` for a conversion.
+What is absent does not compile: `__hdiv`, `__h2div` and the operator `/`, the functions that a GPU approximates (`hsqrt`, `hexp`, `hsin` and so on), loads and stores with a cache hint, shuffles of these types, and `atomicAdd` on BF16.
+The numbers are plain structs: write `__float2half(1.5f)` for `half(1.5f)`, and `__half2float(h)` for a conversion.
 
 ## Rounding with a direction, and conversions between numbers
 

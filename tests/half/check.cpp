@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// half_functions and, with TEST_BF16 defined, bf16_functions
 // half_functions inputs COUNT    the inputs as they are in memory
 // half_functions FROM COUNT      each function in turn: its name, and the 64-bit answers of the emulator for those inputs
 // With device.cu (see README.md): compares every answer with the GPU's, and gives the GPU's.
@@ -8,7 +9,15 @@
 #include <string.h>
 #include <vector>
 #include "cuda_builtins.h"
+#ifdef TEST_BF16
+#include "cuda_bf16.h"
+typedef __nv_bfloat16 One;
+typedef __nv_bfloat162 Two;
+#else
 #include "half.h"
+typedef half One;
+typedef half2 Two;
+#endif
 #include "calls.h"
 
 template <class T> static uint64_t word(T v) {
@@ -16,10 +25,10 @@ template <class T> static uint64_t word(T v) {
   memcpy(&r, &v, sizeof v);
   return r;
 }
-static half2 pair(const uint16_t* h) { return {{h[0]}, {h[1]}}; }
+static Two pair(const uint16_t* h) { return {{h[0]}, {h[1]}}; }
 static uint64_t answer(int f, const Input& in) {
-  const half2 A = pair(in.h), B = pair(in.h + 2), C = pair(in.h + 4);
-  const half a = A.x, b = B.x, c = C.x;
+  const Two A = pair(in.h), B = pair(in.h + 2), C = pair(in.h + 4);
+  const One a = A.x, b = B.x, c = C.x;
   const float s = emu::bits<float>(in.s[0]), t = emu::bits<float>(in.s[1]);
   const double d = emu::bits<double>(in.d);
   const uint64_t p = in.p;
@@ -41,9 +50,9 @@ void device_answers(const Input* in, uint64_t* out, uint32_t n, int f);
 static int operators(const std::vector<Input>& in) {
   int wrong = 0;
   for (const Input& i : in) {
-    const half2 A = pair(i.h), B = pair(i.h + 2);
-    const half a = A.x, b = B.x, one = {0x3C00};
-    const half2 ones = {one, one};
+    const Two A = pair(i.h), B = pair(i.h + 2);
+    const One a = A.x, b = B.x, one = {uint16_t(ONE)};
+    const Two ones = {one, one};
 #define SAME(x, y) wrong += word(x) != word(y);
 #define BOTH(T, n, a, b, one, q)                                                                                                 \
   {                                                                                                                              \
@@ -54,8 +63,8 @@ static int operators(const std::vector<Input>& in) {
     v = a; SAME(++v, a + one) SAME(v, a + one) v = a; SAME(--v, a - one) SAME(v, a - one)                                         \
     v = a; SAME(v++, a) SAME(v, a + one) v = a; SAME(v--, a) SAME(v, a - one)                                                    \
   }
-    BOTH(half, , a, b, one, )
-    BOTH(half2, 2, A, B, ones, b)
+    BOTH(One, , a, b, one, )
+    BOTH(Two, 2, A, B, ones, b)
   }
   return wrong;
 }
@@ -73,7 +82,7 @@ int main(int argc, char** argv) {
   for (int f = 0; f < kFunctions; ++f) {
     for (uint64_t i = 0; i < count; ++i) out[i] = answer(f, in[i]);
     fesetround(modes[1 + f % 3]);
-    if (!strstr(kNames[f], "float2half_rn") && !strstr(kNames[f], "half2_rn") && strcmp(kNames[f], "__float2half"))  // these are API 1's, which rounds as the host does
+    if (M == 7 || (!strstr(kNames[f], "float2half_rn") && !strstr(kNames[f], "half2_rn") && strcmp(kNames[f], "__float2half")))  // these are API 1's, which rounds as the host does
       for (uint64_t i = 0; i < count; i += 7) host += answer(f, in[i]) != out[i];
     fesetround(FE_TONEAREST);
 #ifdef WITH_DEVICE
