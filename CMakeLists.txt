@@ -6,7 +6,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL 
 endif()
 
 # cuda_emulator::sim is the library. cuda_emulator::cuda_emulator is the one to link, here and from the installed package.
-add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp)
+add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp emu/surface.cpp)
 add_library(cuda_emulator::sim ALIAS cuda_emulator_sim)
 add_library(cuda_emulator INTERFACE)
 target_link_libraries(cuda_emulator INTERFACE cuda_emulator_sim)
@@ -138,6 +138,12 @@ if(BUILD_TESTING)
   add_test(NAME mxf4_running_lane COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_context/check.py" "$<TARGET_FILE:mxf4_context>" context)
   set_tests_properties(mxf4_mode_lifetime mxf4_running_lane PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED vote_lane)
+
+  add_executable(surface_replay tests/surface/run.cpp)
+  target_link_libraries(surface_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME surface_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface/check.py" "$<TARGET_FILE:surface_replay>")
+  set_tests_properties(surface_gb10 PROPERTIES TIMEOUT 60)
 
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
@@ -744,6 +750,18 @@ if(BUILD_TESTING)
   target_link_libraries(blocks_together_races PRIVATE cuda_emulator::races)
   add_test(NAME blocks_together_races COMMAND blocks_together_races)
   set_tests_properties(blocks_together blocks_together_races PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED launch_inside)
+
+  # Clusters of blocks: the words of a GB10, all orders of small launches with the refusals, and the race check.
+  add_executable(cluster_replay tests/cluster/replay.cpp)
+  add_executable(cluster_check tests/cluster/check.cpp)
+  add_executable(cluster_races tests/cluster/races.cpp)
+  target_link_libraries(cluster_replay PRIVATE cuda_emulator::cuda_emulator)
+  target_link_libraries(cluster_check PRIVATE cuda_emulator::cuda_emulator)
+  target_link_libraries(cluster_races PRIVATE cuda_emulator::races)
+  add_test(NAME cluster_gb10 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/check.py" "$<TARGET_FILE:cluster_replay>")
+  add_test(NAME cluster_check COMMAND cluster_check)
+  add_test(NAME cluster_races COMMAND cluster_races)
+  set_tests_properties(cluster_gb10 cluster_check cluster_races PROPERTIES TIMEOUT 120)
 
   # Atomic XOR, the add of 64 bits and the memory fences.
   add_executable(atomics_fence tests/atomics_fence/check.cpp)

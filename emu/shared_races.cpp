@@ -107,13 +107,15 @@ using Clock = std::shared_ptr<const Known>;
 struct Fences {
   Clock past;                 // what is before the lane now, of the blocks before this one, and the atomics it has seen
   std::vector<std::pair<uintptr_t, uint64_t>> recent;  // atomics seen that are not in `past` yet, each word once: a copy for each would be slow
-  Clock block, grid;          // what is before a fence that is before the lane now: any fence, and only those that other blocks take part in
-  Clock got_block, got_grid;  // the same of the writes that the lane has seen, for its next fence
+  // What is before a fence that is before the lane now: any fence, those that other blocks of the cluster take part in, and those that all blocks do.
+  Clock block, cluster, grid;
+  Clock got_block, got_cluster, got_grid;  // the same of the writes that the lane has seen, for its next fence
 };
 /* What a write of this word brings to its reader. */
 struct Word {
   size_t size;
-  std::vector<std::pair<uint64_t, Clock>> block;  // for each block that still runs and has updated it
+  std::vector<std::pair<uint64_t, Clock>> block;    // for each block that still runs and has updated it
+  std::vector<std::pair<uint64_t, Clock>> cluster;  // for each cluster with a block that has
   Clock grid;
   uint64_t turns = 0;
 };
@@ -126,7 +128,8 @@ struct Launch {
   bool words_used = false;  // there was a fence or an atomic. Before that what the lanes know through fences is not looked at
   std::unordered_map<uintptr_t, Word> words;  // by address
   std::unordered_set<uint64_t> running;       // the blocks that have not ended, and perhaps some that have
-  std::unordered_set<uint64_t> fenced;        // blocks with a fence: only their events can be known in another block
+  std::map<std::pair<uint64_t, uint64_t>, Clock> barriers;  // by cluster and generation of its barrier: what is before the arrivals
+  std::unordered_set<uint64_t> fenced;        // blocks with a fence or a cluster barrier: only their events can be known in another block
 };
 /* What a block has. */
 struct State {
@@ -151,6 +154,9 @@ struct State {
   bool in_check = false;
   bool own_block = false;  // the next atomic is one of a block
   std::vector<Fences> lanes;
+  uint64_t cluster = 0;       // which one, and no other of the launch has this number
+  const std::vector<void*>* peers = nullptr;  // the State of each block of the cluster, by rank, if it has more than one
+  uintptr_t shared_base = 0;  // of the block's shared memory, for the others of the cluster
   // mbarriers, by address: what is before the arrivals of the phase that goes on, and before those of the last one that ended.
   struct Known {
     std::vector<uint64_t> clock;
@@ -338,7 +344,7 @@ void conflict(const char* space, size_t at, const Access& n, const Record& r, si
 }
 
 void byte_access(Byte& b, const char* space, size_t at, const Record& n, size_t region = SIZE_MAX) {
-  if (region != SIZE_MAX || b.phase == uint32_t(S.phase)) {
+  if (region != SIZE_MAX || S.peers || b.phase == uint32_t(S.phase)) {  // a barrier of this block says nothing of another one's access
     conflict(space, at, *n, b.write, region);
     const bool strong_all = strong(n->kind) && !n->own_block && !b.mixed && b.first && same_atomic_object(*n, *b.first);
     if (!strong_all && (b.updated || writes(n->kind))) {
@@ -525,12 +531,14 @@ void pass_word(uint32_t thread, uintptr_t at, size_t n, Kind kind) {
   if (found != S.all->words.end() && found->second.size == n) {
     for (const auto& [block, known] : found->second.block)
       if (block == S.block) mine.got_block = both(mine.got_block, known);
+    for (const auto& [cluster, known] : found->second.cluster)
+      if (cluster == S.cluster) mine.got_cluster = both(mine.got_cluster, known);
     mine.got_grid = both(mine.got_grid, found->second.grid);
     turns = found->second.turns;
   }
   if (kind == ATOMIC_WRITE) {
     Word& w = S.all->words[at];
-    if (w.size != n) w = Word{n, {}, nullptr, w.turns};
+    if (w.size != n) w = Word{n, {}, {}, nullptr, w.turns};
     if (mine.block) {
       auto own = std::find_if(w.block.begin(), w.block.end(), [](const auto& b) { return b.first == S.block; });
       if (own == w.block.end()) {
@@ -538,6 +546,14 @@ void pass_word(uint32_t thread, uintptr_t at, size_t n, Kind kind) {
         own = w.block.insert(w.block.end(), {S.block, nullptr});
       }
       own->second = both(own->second, mine.block);
+    }
+    if (mine.cluster && S.peers) {
+      auto own = std::find_if(w.cluster.begin(), w.cluster.end(), [](const auto& c) { return c.first == S.cluster; });
+      if (own == w.cluster.end()) {
+        if (w.cluster.size() >= 256u) w.cluster.erase(w.cluster.begin());  // at most 128 clusters run at once, and the first ones have ended
+        own = w.cluster.insert(w.cluster.end(), {S.cluster, nullptr});
+      }
+      own->second = both(own->second, mine.cluster);
     }
     w.grid = both(w.grid, mine.grid);
     turns = ++w.turns;
@@ -565,14 +581,21 @@ void check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
       stop("a memory access crosses a registered global memory boundary");
     global = &r;
   }
-  if (!shared && !global) return;
+  State* owner = &S;  // of the shared memory
+  if (!shared && !global && S.peers)
+    for (void* const p : *S.peers) {
+      State* const other = static_cast<State*>(p);
+      if (other != &S && intersects(other->shared_base, other->bytes.size(), from, n)) owner = other;
+    }
+  const bool remote = owner != &S;
+  if (!shared && !global && !remote) return;
   if (n > UINTPTR_MAX - from) stop("race check address overflow");
   if (atomic(kind) && ((n & (n - 1)) || from % n)) stop("race check requires a naturally aligned atomic object");
   if (atomic(kind) && order != __ATOMIC_RELAXED) stop("race check supports only relaxed atomics in device memory");
   if (thread >= S.threads || !S.block) stop("race check access outside a block");
   // The interposed libc routines also service shadow allocations, which are not device accesses.
   struct Guard { Guard() { S.in_check = true; } ~Guard() { S.in_check = false; } } guard;
-  if (instrumented && shared && from - sm < B.sm_size) ++S.all->checked; // preserve the original metric
+  if (instrumented && ((shared && from - sm < B.sm_size) || remote)) ++S.all->checked; // preserve the original metric
   if (global) ++S.all->global_checked;
   uint64_t& event = S.local[thread];
   if (event == UINT64_MAX) stop("race check logical clock overflow");
@@ -591,6 +614,10 @@ void check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
     const Early e = kind == WRITE ? read_in_flight(first, end) : Early{};
     for (size_t i = first; i < end; i++) byte_access(S.bytes[i], "shared", i, now);
     if (e.copy) early(e); // a race of this store with any access goes first
+  } else if (remote) {
+    const size_t first = from < owner->shared_base ? 0 : from - owner->shared_base;
+    const size_t end = std::min<size_t>(from + n - owner->shared_base, owner->bytes.size());
+    for (size_t i = first; i < end; i++) byte_access(owner->bytes[i], "shared", i, now);
   } else {
     if (writes(kind)) check_sources(*now, *global);
     const size_t first = from - global->base;
@@ -648,20 +675,22 @@ void join(uint32_t begin, uint32_t end, uint32_t mask) {
 void join_fences(uint32_t begin, uint32_t end, uint32_t mask) {
   if (!S.all->words_used) return;
   const auto included = [&](uint32_t t) { return end - begin > 32u || mask & (1u << (t - begin)); };
-  Sum past, block, grid, got_block, got_grid;
+  Sum past, block, cluster, grid, got_block, got_cluster, got_grid;
   for (uint32_t t = begin; t < end; ++t) {
     if (!included(t)) continue;
     const Fences& f = S.lanes[t];
     past.take(f.past);
     block.take(f.block);
+    cluster.take(f.cluster);
     grid.take(f.grid);
     got_block.take(f.got_block);
+    got_cluster.take(f.got_cluster);
     got_grid.take(f.got_grid);
   }
   for (uint32_t t = begin; t < end; ++t)
     if (included(t))
       for (const auto& [word, turns] : S.lanes[t].recent) see(past.own(), word, turns);
-  const Fences all{past.all(), {}, block.all(), grid.all(), got_block.all(), got_grid.all()};
+  const Fences all{past.all(), {}, block.all(), cluster.all(), grid.all(), got_block.all(), got_cluster.all(), got_grid.all()};
   for (uint32_t t = begin; t < end; ++t)
     if (included(t)) S.lanes[t] = all;
 }
@@ -702,6 +731,7 @@ void races_launch() {
   all.blocks = all.checked = all.global_checked = 0;
   all.fences = all.words_used = false;
   all.words.clear();
+  all.barriers.clear();
   all.running.clear();
   all.fenced.clear();
   S.block = 0;
@@ -722,47 +752,100 @@ void races_host(void* launch) {
   S.issuing = nullptr;
   S.waited = false;
   S.bytes.assign(B.sm_size, Byte{});
+  S.peers = nullptr;
+  S.shared_base = reinterpret_cast<uintptr_t>(B.sm);
   for (const auto& r : S.all->regions)
     if (intersects(r.base, r.size, reinterpret_cast<uintptr_t>(B.sm), B.sm_cap))
       stop("global memory registration overlaps the shared memory region");
 }
-/* What the lane has seen by reads is before it from here on, and what is before it now goes with the writes behind the fence. A fence of the block alone takes no part
- * in what other blocks do. */
-void races_fence(bool other_blocks) {
+void* races_state() { return &S; }
+void races_cluster(const std::vector<void*>* blocks, uint64_t instance) {
+  S.peers = blocks;
+  S.cluster = instance;
+}
+
+namespace {
+/* What the lane knew of its own block at this moment. */
+uint64_t knows(uint32_t t, uint32_t i) {
+  return S.dense ? clock(t)[i] : i == t ? S.local[t] : i / 32u == t / 32u ? std::max(S.block_clock[i], S.warp_clock[i]) : S.block_clock[i];
+}
+/* All of this is before these lanes of a warp from here on. */
+void learn(uint32_t warp, uint32_t lanes, const Clock& seen) {
+  const uint32_t begin = 32u * warp;
+  check_issued(begin, begin + 32u, lanes); // as at a barrier
+  auto past = std::make_shared<Known>(*seen);
+  const auto here = past->blocks.find(S.block);
+  const Times own = here == past->blocks.end() ? nullptr : here->second;
+  if (own) {
+    activate_dense();
+    past->blocks.erase(here);
+  }
+  for (uint32_t t = begin; t < begin + 32u; ++t) {
+    if (!(lanes & (1u << (t % 32u)))) continue;
+    if (own) {
+      uint64_t* const c = clock(t);
+      for (uint32_t i = 0; i < S.threads; ++i) c[i] = std::max(c[i], (*own)[i]);
+    }
+    settle(S.lanes[t]);
+    S.lanes[t].past = both(S.lanes[t].past, past);
+  }
+}
+}  // namespace
+
+/* What the lane has seen by reads is before it from here on, and what is before it now goes with the writes behind the fence. A fence takes part only in what the blocks
+ * of its scope do: 0 the block, 1 the cluster, 2 all. */
+void races_fence(uint32_t scope) {
   const uint32_t t = B.cur->tid.x;
   S.all->words_used = true;
   S.all->fences = true;
   S.all->fenced.insert(S.block);
   Fences& mine = S.lanes[t];
   settle(mine);
-  const Clock seen = other_blocks ? both(mine.got_block, mine.got_grid) : mine.got_block;
+  Clock seen = mine.got_block;
   mine.got_block = nullptr;
-  if (other_blocks) mine.got_grid = nullptr;
-  if (seen) {
-    check_issued(t & ~31u, (t & ~31u) + 32u, 1u << (t % 32u)); // as at a barrier
-    auto past = std::make_shared<Known>(*seen);
-    const auto here = past->blocks.find(S.block);
-    if (here != past->blocks.end()) {
-      activate_dense();
-      uint64_t* const c = clock(t);
-      for (uint32_t i = 0; i < S.threads; ++i) c[i] = std::max(c[i], (*here->second)[i]);
-      past->blocks.erase(here);
-    }
-    mine.past = both(mine.past, past);
-  }
+  if (scope >= 1u) seen = both(seen, std::exchange(mine.got_cluster, nullptr));
+  if (scope >= 2u) seen = both(seen, std::exchange(mine.got_grid, nullptr));
+  if (seen) learn(t / 32u, 1u << (t % 32u), seen);
   auto known = std::make_shared<std::vector<uint64_t>>(S.threads);
-  for (uint32_t i = 0; i < S.threads; ++i)
-    (*known)[i] = S.dense ? clock(t)[i] : i == t ? S.local[t] : i / 32u == t / 32u ? std::max(S.block_clock[i], S.warp_clock[i]) : S.block_clock[i];
+  for (uint32_t i = 0; i < S.threads; ++i) (*known)[i] = knows(t, i);
   auto now = mine.past ? std::make_shared<Known>(*mine.past) : std::make_shared<Known>();
   now->blocks[S.block] = std::move(known);
   mine.block = both(mine.block, now);
-  if (other_blocks) mine.grid = both(mine.grid, now);
+  if (scope >= 1u) mine.cluster = both(mine.cluster, now);
+  if (scope >= 2u) mine.grid = both(mine.grid, now);
+}
+/* The cluster barrier: what is before the arrival of a lane is before every lane behind its wait. Of a relaxed one only what is before a fence
+ * of the lane that the cluster takes part in, as a write behind a fence brings it. */
+void races_cluster_arrive(uint32_t warp, uint32_t lanes, uint32_t relaxed, uint64_t generation) {
+  S.all->words_used = true;
+  S.all->fenced.insert(S.block);
+  Sum sum;
+  auto known = std::make_shared<std::vector<uint64_t>>(S.threads);
+  for (uint32_t t = 32u * warp; t < 32u * warp + 32u; ++t) {
+    if (relaxed & (1u << (t % 32u))) sum.take(S.lanes[t].cluster);
+    if (!(lanes & (1u << (t % 32u)))) continue;
+    settle(S.lanes[t]);
+    sum.take(S.lanes[t].past);
+    for (uint32_t i = 0; i < S.threads; ++i) (*known)[i] = std::max((*known)[i], knows(t, i));
+  }
+  Known here;
+  if (lanes) here.blocks[S.block] = std::move(known), add(sum.own(), here);
+  if (generation > 2u) S.all->barriers.erase({S.cluster, generation - 2u});  // every warp has waited for it
+  const Clock known_here = sum.all();
+  if (!known_here) return;  // relaxed arrivals without a fence before them
+  Clock& all = S.all->barriers[{S.cluster, generation}];
+  all = both(all, known_here);
+}
+void races_cluster_wait(uint32_t warp, uint32_t lanes, uint64_t generation) {
+  const auto found = S.all->barriers.find({S.cluster, generation});
+  if (found != S.all->barriers.end()) learn(warp, lanes, found->second);
 }
 void races_block_atomic() { S.own_block = true; }
 void races_block_start() {
   if (S.all->blocks + 1u == kSeveral) stop("race check block counter overflow");
   S.all->running.erase(S.block);
   S.block = ++S.all->blocks;
+  if (!S.cluster) S.cluster = S.block | 1ull << 63;  // a block alone
   S.all->running.insert(S.block);
   S.dense = false;
   S.copying.clear(); // every lane of the block before waited for its copies
