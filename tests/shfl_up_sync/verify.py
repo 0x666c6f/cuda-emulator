@@ -34,7 +34,7 @@ RULE = "(i >= o ? i - o : i)"
 LOW = "in[1] = KIND == 1 ? o & 31u : o;"
 AGREE = 'if (o != l[0]->in[1]) stop("a shuffle\'s lanes disagree on the offset");'
 VALUE = "memcpy(in, &v, 4);\n  " + LOW
-# {fault: (text of cuda_emu.h, instead, first wrong word as (type, offset, thread), refusals lost, what "own" does)}
+# {fault: (text of cuda_emu.h or cuda_emu.cpp, instead, first wrong word as (type, offset, thread), refusals lost, what "own" does)}
 FAULTS = {
     "before the start wraps": (RULE, "((i - o) & 31u)", ("int", 1, 0), [], "wrong"),
     "before the start takes lane 0": (RULE, "(i >= o ? i - o : 0u)", ("int", 2, 1), [], "right"),
@@ -103,8 +103,9 @@ def verify(folder):
         return ["g++", *FLAGS, f"-I{core}", f"-I{CORE}", f"-I{CORE / 'include'}"]
 
     def program(name, core=CORE):
-        # The kernels are templates and inline functions of this file: the two library files stay the real ones.
-        subprocess.run([*compiler(core), HERE / "check.cpp", *library, "-o", folder / name], check=True)
+        # A faulty core has its own cuda_emu.cpp, where the exchange is.
+        objects = library if core == CORE else [library[0], core / "cuda_emu.cpp"]
+        subprocess.run([*compiler(core), HERE / "check.cpp", *objects, "-o", folder / name], check=True)
 
     def run(name, *arguments):
         return subprocess.run([folder / name, *arguments], capture_output=True, timeout=60)
@@ -140,16 +141,18 @@ def verify(folder):
         print("UP SHUFFLE CHANGED; no faults tried")
         return 1
 
-    header = (CORE / "cuda_emu.h").read_text()
+    texts = {file: (CORE / file).read_text() for file in ("cuda_emu.h", "cuda_emu.cpp")}
     for i, (name, (old, new, *predicted)) in enumerate(FAULTS.items()):
-        if header.count(old) != 1:
-            sys.exit(f"INVALID_CASE: '{old}' is in cuda_emu.h {header.count(old)} times")
+        found = sum(text.count(old) for text in texts.values())
+        if found != 1:
+            sys.exit(f"INVALID_CASE: '{old}' is in cuda_emu.h and cuda_emu.cpp {found} times")
         core = folder / f"fault{i}.core"
         core.mkdir()
         # All headers of the core: an #include "..." looks next to its own file first.
         for file in CORE.glob("*.h"):
             (core / file.name).write_text(file.read_text())
-        (core / "cuda_emu.h").write_text(header.replace(old, new))
+        for file, text in texts.items():
+            (core / file).write_text(text.replace(old, new))
         program(f"fault{i}", core)
         ran = run(f"fault{i}", "values", SEEDS[0])
         place = first_wrong(want, ran.stdout) if ran.returncode == 0 else f"exit {ran.returncode}"

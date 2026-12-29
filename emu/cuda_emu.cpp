@@ -268,6 +268,49 @@ void shared_region(void* base, size_t capacity) {
   B.sm_cap = capacity;
 }
 
+/* ---- what happens when a warp meets: each function is one instruction ---- */
+
+template <int KIND> /* 0 xor, 1 up */
+void shuffle_warp(Lane* const l[32]) {
+  for (uint32_t i = 0; i < 32; i++) {
+    const uint32_t o = l[i]->in[1];
+    if (o != l[0]->in[1]) stop("a shuffle's lanes disagree on the offset");
+    const uint32_t from = KIND == 0 ? i ^ o : (i >= o ? i - o : i);
+    if (from > 31u) stop("a shuffle reads past the warp");
+    l[i]->out[0] = l[from]->in[0];
+  }
+}
+template void shuffle_warp<0>(Lane* const l[32]);
+template void shuffle_warp<1>(Lane* const l[32]);
+
+void shuffle_index_warp(Lane* const l[32]) {
+  for (uint32_t i = 0; i < 32; i++) l[i]->out[0] = l[l[i]->in[1]]->in[0];
+}
+
+void shuffle_down_warp(Lane* const l[32]) {
+  for (uint32_t i = 0; i < 32; i++) {
+    const uint32_t o = l[i]->in[1];
+    if (o != l[0]->in[1]) stop("a down shuffle's lanes disagree on the offset");
+    l[i]->out[0] = l[i + o <= 31u ? i + o : i]->in[0];
+  }
+}
+
+void ballot_warp(Lane* const l[32]) {
+  uint32_t m = 0;
+  for (uint32_t i = 0; i < 32; i++) m |= (l[i]->in[0] ? 1u : 0u) << i;
+  for (uint32_t i = 0; i < 32; i++) l[i]->out[0] = m;
+}
+
+template <bool ALL>
+void vote_warp(Lane* const l[32]) {
+  uint32_t yes = 0;
+  for (uint32_t i = 0; i < 32; i++) yes += l[i]->in[0];
+  const uint32_t answer = ALL ? yes == 32u : yes != 0u;
+  for (uint32_t i = 0; i < 32; i++) l[i]->out[0] = answer;
+}
+template void vote_warp<false>(Lane* const l[32]);
+template void vote_warp<true>(Lane* const l[32]);
+
 void weights(const void* base, size_t bytes) {
   B.weights = (const uint8_t*)base;
   B.weight_bytes = bytes;

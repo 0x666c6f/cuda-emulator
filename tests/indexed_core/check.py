@@ -80,10 +80,10 @@ def main():
         need(result.returncode != 0 and "32-bit shuffles" in result.stderr, "a 64-bit value does not compile")
 
         shutil.copytree(ROOT / "emu", out / "fault")
-        header = out / "fault/cuda_emu.h"
-        text = header.read_text()
+        source = out / "fault/cuda_emu.cpp"
+        text = source.read_text()
         need(text.count(GOOD) == 1, "the core has one place for the fault")
-        header.write_text(text.replace(GOOD, UNIFORM))
+        source.write_text(text.replace(GOOD, UNIFORM))
         build(out / "fault", out / "uniform")
         result = run(out / "uniform", "values")
         want = lines({

@@ -32,6 +32,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Blocks | One after the other, in configurable order | Blocks never overlap in time, so a kernel whose blocks wait for each other is not supported. |
 | Threads | Fibers on one host thread. The default warp order is drawn anew at block barriers; opt-in fixed, seeded and interleaved orders are available. | A wrong order can be found, but one run does not show that there is no race. See [adversarial scheduling](#adversarial-scheduling-and-byte-comparison) and the [shared/registered-global race check](#opt-in-race-check-for-shared-memory). |
 | Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
+| Block count and all-true vote | Opt-in `__syncthreads_count(int)` returns how many threads of the block have a nonzero predicate. Opt-in `__syncthreads_and(int)` returns 1 if all have one and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_COUNT` or `CUDA_EMU_ENABLE_SYNCTHREADS_AND` before `cuda_builtins.h`. Outside API 1. All threads must take part: a kernel in which a thread ends before the vote stops. Same site limits as block barriers. They are macros of one argument, as `__syncthreads_or` is: put a predicate with a comma outside round brackets, such as `pick<1, 2>(x)`, in brackets of its own, or it does not compile. See [tests](../tests/block_votes/README.md). |
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Copy alignment and shared bounds are checked. Bounds of global memory are not. |
@@ -123,6 +124,34 @@ Define `CUDA_EMU_SHFL_SYNC` before the first include of any emulator header to e
 Each lane selects its own source lane (0–31) in the same warp. All 32 lanes must participate with the full mask
 (`0xffffffff`) and width 32. The emulator aborts on any other mask or width or an out-of-range source. It does
 not wrap the source. Only 32-bit values compile.
+
+## Opt-in warp votes
+
+Define `CUDA_EMU_ENABLE_ANY_SYNC` for `__any_sync` or `CUDA_EMU_ENABLE_ALL_SYNC` for `__all_sync` before the first include of
+`cuda_builtins.h`. The switches are independent of each other, and the names are outside API 1.
+
+Each gives every lane 1 or 0: whether any lane, or every lane, has a nonzero predicate. **All 32 lanes must take part with the full
+mask.** CUDA also takes a mask of some lanes, and leaves out threads that have ended; here both stop. A call on the host or in a callback of
+the scheduler stops before it looks at the mask. Lanes at different votes stop, also where the answers agree. Two calls of the
+same vote at different places in the source are not told apart, as with the ballot. A vote orders no memory: see
+[the race check](#opt-in-race-check-for-shared-memory) and the [tests](../tests/warp_votes/README.md).
+
+The predicate is an `int`, as in CUDA, so 0.5f and `1LL << 32` are converted to 0 and vote no. `__ballot_sync` of API 1 is older and takes a
+`bool`: there both vote yes, and CUDA, which takes an `int` there too, gives no bit. Write `p != 0` for a predicate that is no `int`.
+
+Or define `CUDA_EMU_ENABLE_BALLOT_INT` before the first include of `cuda_builtins.h`, best for the whole program: then the ballot takes an
+`int` as in CUDA, outside API 1. Without it nothing changes. See its [limits and tests](../tests/ballot_int/README.md).
+
+A warp can meet at the same vote or shuffle of a program and of its shared library, also one with hidden names. `ldmatrix` and `mma` stop there.
+See [how to build one](../tests/ballot_library/README.md).
+
+## Warp instructions where no lane runs
+
+Every shuffle, ballot, `ldmatrix` and `mma` goes through `emu::warp_op`. It stops with `a warp instruction outside a running lane` on the host, and in a callback of the scheduler, where the
+current lane is suspended, before it copies an input or changes that lane. A wrong mask, width or offset of a shuffle or ballot is told first. See the [tests](../tests/vote_lane/README.md).
+
+That is no promise for what an instruction does before it: `p1::mma_mxf4_fragments` and the functions of `mma_exact.h` and `mma_s8.h` read their operands first.
+A pointer that is wrong there can still end the process in another way.
 
 ## Opt-in down shuffle
 

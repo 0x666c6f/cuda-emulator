@@ -26,7 +26,7 @@ warps have different source tables, with repeats and both end lanes.
 The table and the frozen words are those of map 2 in
 [indexed_shuffle](../indexed_shuffle/README.md). The compiler's dependency
 list must name only the `cuda_emu.h` under test, and the last row changes only
-that header.
+`cuda_emu.cpp`, where the exchange is.
 
 ## Limits
 

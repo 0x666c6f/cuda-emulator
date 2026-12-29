@@ -23,7 +23,7 @@ before selecting a lane. The test samples 32, 33 and -1 converted to UINT32_MAX.
   code with the header.
 - **Scope:** without the switch the name does not exist. `double`, `long long`, `short` and `uint2` do not compile. Nine
   calls outside the scope each stop with the expected message.
-- **Faults:** twelve, each in a copy of `cuda_emu.h`. Seven change the lane or the value and must give their predicted
+- **Faults:** twelve, each in a copy of `cuda_emu.h` or, for the exchange itself, of `cuda_emu.cpp`. Seven change the lane or the value and must give their predicted
   first wrong word. Four remove a check and one rejects only the two previously tested
   high offsets. Each must lose exactly its predicted set of refusals.
 
