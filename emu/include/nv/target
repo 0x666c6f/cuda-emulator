@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+// In front of <nv/target> in libcu++. Behind nvcc.h (CUDA_EMU_NVCC), __NVCC__ and __CUDACC__
+// are defined for unchanged .cu source, so <nv/target> would otherwise select device-only PTX
+// branches for host compilers. Scoped strictly to CUDA_EMU_NVCC.
+#ifndef CUDA_EMU_NV_TARGET_H
+#define CUDA_EMU_NV_TARGET_H
+
+#if !__has_include_next(<nv/target>)
+#error "libcu++ is not on the include path: add the toolkit's include/cccl behind the emulator's include"
+#endif
+
+#ifdef CUDA_EMU_NVCC
+#pragma push_macro("__NVCC__")
+#pragma push_macro("__CUDACC__")
+#undef __NVCC__
+#undef __CUDACC__
+#endif
+
+#include_next <nv/target>
+
+#ifdef CUDA_EMU_NVCC
+#pragma pop_macro("__CUDACC__")
+#pragma pop_macro("__NVCC__")
+#endif
+
+#endif

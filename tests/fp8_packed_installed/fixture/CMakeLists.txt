@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.16)
+project(installed_fp8_packed_replay LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+include(CTest)
+
+if(BUILD_TESTING)
+  foreach(arm nominal swap)
+    foreach(format fp8 scales)
+      add_executable(${format}_${arm} ${format}.cpp)
+      target_link_libraries(${format}_${arm} PRIVATE cuda_emulator::cuda_emulator)
+      if(arm STREQUAL "swap")
+        target_compile_definitions(${format}_${arm} PRIVATE SWAP_OUTPUT)
+      endif()
+    endforeach()
+    add_test(NAME packed_${arm} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/check.py" "$<TARGET_FILE:fp8_${arm}>"
+      "$<TARGET_FILE:scales_${arm}>" "${arm}")
+    set_tests_properties(packed_${arm} PROPERTIES TIMEOUT 40)
+  endforeach()
+endif()
