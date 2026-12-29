@@ -18,7 +18,7 @@ inline float rcp_approx_ftz(float x) {
 }
 
 inline float rsqrt_approx_ftz(float x) {
-  return bits<float>(approx_unit::rsqrt(bits<uint32_t>(x)));
+  return bits<float>(approx_unit::inverse_root(bits<uint32_t>(x)));
 }
 
 // Keep the original error-bounded arithmetic as a separate reference.

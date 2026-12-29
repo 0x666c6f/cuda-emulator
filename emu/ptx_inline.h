@@ -52,7 +52,7 @@ inline float measured(float x) {
   const uint32_t v = bits<uint32_t>(x);
   if constexpr (Op == 0) return bits<float>(approx_unit::ex2(v));
   if constexpr (Op == 1) return bits<float>(approx_unit::rcp(v));
-  return bits<float>(approx_unit::rsqrt(v));
+  return bits<float>(approx_unit::inverse_root(v));
 }
 
 // Opaque b64 values captured on GB10 for createpolicy.fractional with 1.0.
