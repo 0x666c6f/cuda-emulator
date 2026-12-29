@@ -1028,6 +1028,20 @@ if(BUILD_TESTING)
     add_test(NAME libcudacxx_pcg_installed COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_pcg/check.py" --installed "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}")
     set_tests_properties(libcudacxx_pcg libcudacxx_pcg_refused libcudacxx_pcg_changed_seed libcudacxx_pcg_installed PROPERTIES TIMEOUT 120)
+
+    add_executable(libcudacxx_linalg tests/libcudacxx_linalg/check.cpp)
+    target_link_libraries(libcudacxx_linalg PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_definitions(libcudacxx_linalg PRIVATE CCCL_DISABLE_FP16_SUPPORT CUDA_EMU_ENABLE_VECTORS)
+    target_include_directories(libcudacxx_linalg SYSTEM PRIVATE "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_linalg COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_linalg/check.py" "$<TARGET_FILE:libcudacxx_linalg>" legacy ascending descending interleaved:3)
+    add_test(NAME libcudacxx_linalg_refused COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_linalg/check.py" --refused "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_linalg_fault COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_linalg/check.py" --fault "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_linalg_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_linalg/check.py" --installed "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    set_tests_properties(libcudacxx_linalg libcudacxx_linalg_refused libcudacxx_linalg_fault libcudacxx_linalg_installed PROPERTIES TIMEOUT 120)
   endif()
 
   add_executable(vector_types tests/vector_types/check.cpp)
