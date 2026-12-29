@@ -8,6 +8,7 @@ from pathlib import Path
 
 SYSTEM = set('algorithm array bitset chrono condition_variable float.h functional link.h map math.h memory mutex setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h system_error thread type_traits ucontext.h unordered_map unordered_set utility vector'.split())
 CORE = set("""
+    emu/surface.cpp emu/surface.h emu/include/surface_types.h emu/include/surface_indirect_functions.h
     emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/e2m1x2.h
     emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
     emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
