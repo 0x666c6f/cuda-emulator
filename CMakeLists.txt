@@ -62,6 +62,7 @@ install(FILES cmake/cuda_emulator-config.cmake
   "${CMAKE_CURRENT_BINARY_DIR}/cuda_emulator-config-version.cmake" DESTINATION "${package_cmake}")
 install(DIRECTORY emu/ DESTINATION "${package_include}" FILES_MATCHING PATTERN "*.h")
 install(FILES emu/include/nv/target DESTINATION "${package_include}/include/nv")
+install(FILES emu/include/cuda/ptx DESTINATION "${package_include}/include/cuda")
 install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
   DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/cuda-emulator")
 
@@ -217,6 +218,11 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp8x4_ue5m3_packed PROPERTIES TIMEOUT 90)
 
+  add_test(NAME fp8_classes_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(fp8_classes_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_executable(fp6_e3m2_scalar tests/fp6_e3m2_scalar/scalar.cpp)
   target_link_libraries(fp6_e3m2_scalar PRIVATE cuda_emulator::cuda_emulator)
   add_executable(fp6_e3m2_scalar_specials tests/fp6_e3m2_scalar/specials.cpp)
@@ -240,6 +246,11 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp6x4_packed/check.py" "$<TARGET_FILE:fp6x4_packed>"
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp6x4_packed PROPERTIES TIMEOUT 90)
+
+  add_test(NAME fp6_classes_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp6_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(fp6_classes_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
   add_executable(e2m1x2_f32 tests/e2m1x2/f32.cpp)
   target_link_libraries(e2m1x2_f32 PRIVATE cuda_emulator::cuda_emulator)
@@ -440,6 +451,11 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/small_float/installed.py" "${CMAKE_CXX_COMPILER}"
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(small_includes_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
+  add_test(NAME fp4_classes_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(fp4_classes_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
 
   add_executable(ldg_vectors tests/ldg_vectors/check.cpp)
   target_link_libraries(ldg_vectors PRIVATE cuda_emulator::cuda_emulator -pthread)
@@ -1129,6 +1145,11 @@ if(BUILD_TESTING)
       "${CMAKE_CXX_COMPILER}" 1 ${libraries})
     set_tests_properties(inline_ptx_bulk_${part} PROPERTIES TIMEOUT 420)
   endforeach()
+  foreach(part plain clusters layouts faults statements) # the statements of <cuda/ptx>, without that header
+    add_test(NAME cuda_ptx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda_ptx/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(cuda_ptx_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
   foreach(part products rows pipeline races operands names) # matrix products, row instructions and copies as nvcc's source has them
     set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
     if(part STREQUAL "races")
@@ -1317,6 +1338,19 @@ if(BUILD_TESTING)
 
   set(CUDA_EMULATOR_LIBCUDACXX "" CACHE PATH "Path to CCCL / libcu++ include directory (e.g. /usr/local/cuda-13.5/include/cccl)")
   if(CUDA_EMULATOR_LIBCUDACXX)
+    set(libcudacxx_pcg_discard_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_pcg_discard/check.py")
+    foreach(target libcudacxx_pcg_discard libcudacxx_pcg_discard_wrong_state)
+      add_executable(${target} tests/libcudacxx_pcg_discard/check.cpp)
+      target_link_libraries(${target} PRIVATE cuda_emulator::cuda_emulator)
+      target_compile_definitions(${target} PRIVATE CCCL_DISABLE_FP16_SUPPORT)
+      target_include_directories(${target} SYSTEM PRIVATE "${CUDA_EMULATOR_LIBCUDACXX}")
+    endforeach()
+    target_compile_definitions(libcudacxx_pcg_discard_wrong_state PRIVATE CUDA_EMU_PCG_DISCARD_FAULT_WRONG_STATE)
+    add_test(NAME libcudacxx_pcg_discard_replay COMMAND ${libcudacxx_pcg_discard_check} "$<TARGET_FILE:libcudacxx_pcg_discard>")
+    add_test(NAME libcudacxx_pcg_discard_wrong_state COMMAND ${libcudacxx_pcg_discard_check} --wrong-state "$<TARGET_FILE:libcudacxx_pcg_discard_wrong_state>")
+    add_test(NAME libcudacxx_pcg_discard_installed COMMAND ${libcudacxx_pcg_discard_check} --installed "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    set_tests_properties(libcudacxx_pcg_discard_replay libcudacxx_pcg_discard_wrong_state libcudacxx_pcg_discard_installed PROPERTIES TIMEOUT 180)
+
     add_executable(libcudacxx_pcg tests/libcudacxx_pcg/check.cpp)
     target_link_libraries(libcudacxx_pcg PRIVATE cuda_emulator::cuda_emulator)
     target_compile_definitions(libcudacxx_pcg PRIVATE CCCL_DISABLE_FP16_SUPPORT)
@@ -1329,6 +1363,9 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_pcg/check.py" --changed-seed "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
     add_test(NAME libcudacxx_pcg_installed COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_pcg/check.py" --installed "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME cuda_ptx_header COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda_ptx/check.py" header
+      "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}") # the functions of the header itself
+    set_tests_properties(cuda_ptx_header PROPERTIES TIMEOUT 420)
     add_test(NAME nvcc_libcu_matrix COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_libcu_matrix/check.py" "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}" "${CMAKE_CXX_COMPILER}")
     set_tests_properties(libcudacxx_pcg libcudacxx_pcg_refused libcudacxx_pcg_changed_seed libcudacxx_pcg_installed nvcc_libcu_matrix PROPERTIES TIMEOUT 120)
@@ -1588,6 +1625,13 @@ if(BUILD_TESTING)
   add_test(NAME texture_side_limits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_side_limits>" side_limits)
   add_test(NAME texture_long_filter COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_long_filter>" long_filter)
   set_tests_properties(texture_long_reads texture_side_limits texture_long_filter PROPERTIES TIMEOUT 120)
+  # Filtered reads at the longest sides of a GB10, and its refusals one texel over them: a reference without the emulator.
+  add_executable(texture_limit_filter tests/texture/limit_filter.cpp)
+  target_compile_options(texture_limit_filter PRIVATE -ffp-contract=off)
+  add_test(NAME texture_limit_filter COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/limit_filter.py" "$<TARGET_FILE:texture_limit_filter>")
+  set_tests_properties(texture_limit_filter PROPERTIES TIMEOUT 60)
+  add_test(NAME texture_limit_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_limit_installed/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_limit_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
   add_abort_test(dead "a read of a texture object that does not live" texture_refuse)
   add_abort_test(shape "a texture read with another number of dimensions than its array" texture_refuse)
   add_abort_test(layers "a texture read with another number of dimensions than its array" texture_refuse)
@@ -1879,6 +1923,16 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_test(NAME job210_portable_occupancy_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/job210_portable_occupancy/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(job210_portable_occupancy_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    add_test(NAME call_configuration_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/call_configuration/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(call_configuration_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_test(NAME installed_device_runtime_version COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_device_runtime_version/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -1914,6 +1968,8 @@ if(BUILD_TESTING)
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME norm_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm_edges/check.py")
     set_tests_properties(norm_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+    add_test(NAME jn_rescale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_rescale/check.py")
+    set_tests_properties(jn_rescale PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
     add_test(NAME bf16_activation_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/bf16_activation_installed/check-package.sh"
@@ -1976,6 +2032,18 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_1x3x2_zpeer/gb10.txt"
       "$<CONFIG>")
     set_tests_properties(cluster_dsmem_1x3x2_zpeer cluster_dsmem_1x3x2_zpeer_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    add_executable(cluster_dsmem_1x2x3_z3peer tests/cluster_dsmem_1x2x3_z3peer/check.cpp)
+    target_link_libraries(cluster_dsmem_1x2x3_z3peer PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_1x2x3_z3peer COMMAND cluster_dsmem_1x2x3_z3peer
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_1x2x3_z3peer/gb10.txt")
+    add_test(NAME cluster_dsmem_1x2x3_z3peer_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_1x2x3_z3peer/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_1x2x3_z3peer/gb10.txt"
+      "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_1x2x3_z3peer cluster_dsmem_1x2x3_z3peer_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
     add_executable(cluster_multicast_2x2x1_probe tests/cluster_multicast_2x2x1_probe/check.cpp)
