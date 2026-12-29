@@ -154,12 +154,12 @@ SCALAR = {
 }
 MMA = {
     'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': ('f', 'mma_fp16'),
-    'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': ('f', 'ptx::float_mma<false>'),
+    'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': ('f', 'mma_k16<8, 7>'),
     'mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32': ('r', 'mma_s8'),
     'mma.sync.aligned.m16n8k32.row.col.s32.u8.s8.s32': ('r', 'mma_u8s8'),
     'mma.sync.aligned.m16n8k64.row.col.s32.u4.s4.s32': ('r', 'mma_u4s4'),
     'mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0':
-        ('f', 'ptx::float_mma<true>'),
+        ('f', 'mma_gb10::e4m3<>'),
 }
 MATRIX = {'ldmatrix.sync.aligned.m8n8.x2.shared.b16': 2, 'ldmatrix.sync.aligned.m8n8.x4.shared.b16': 4}
 LOADS = {'ld.global.u32': ('r', 1),
@@ -238,7 +238,7 @@ class Program:
 
     def mma(self, args):
         kind, fn = MMA[self.op]
-        scaled = fn == 'ptx::float_mma<true>'
+        scaled = fn == 'mma_gb10::e4m3<>'
         require(len(args) == (8 if scaled else 4), 'wrong MMA operand count')
         dst = self.vector(args[0], 4)
         require(len(set(dst)) == 4, 'duplicate MMA destination')

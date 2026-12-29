@@ -77,8 +77,8 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `cvt.rn.satfinite.e4m3x2.f32` | `cvt_rn_satfinite_e4m3x2_f32` on the raw input bits | S5 and production quantization |
 | `cvt.u32.u16` | Zero extend a halfword | S5 and S6, all 65,536 codes |
 | `mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32` | `mma_fp16` | T0–3, in-place accumulator |
-| `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32` | `mma_k16_warp<8, 7>` with the PTX underflow rule | T4–7, repeated zero input, also accumulated in production |
-| `mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0` | `mma_gb10::e4m3_warp` with the PTX underflow rule, selectors `{0,0}` only | T8–11 |
+| `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32` | `mma_k16<8, 7>` | T4–7, repeated zero input, also accumulated in production |
+| `mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0` | `mma_gb10::e4m3<>`, selectors `{0,0}` only | T8–11 |
 | `mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32` | `mma_s8` | T12–15 |
 | `mma.sync.aligned.m16n8k32.row.col.s32.u8.s8.s32` | `mma_u8s8` | T16–19 |
 | `mma.sync.aligned.m16n8k64.row.col.s32.u4.s4.s32` | `mma_u4s4` | T20–23 |
@@ -116,9 +116,9 @@ Cut the magnitude of each addend at 2^`max(top - 25, -158)` before addition.
 Cut the sum toward zero to FP32 and return positive zero whenever no bits remain.
 A nonzero accumulator already has exponent at least -126 and can only need the
 zero-sign rule. For zero C and all product exponents below -133, even 32 products
-sum to less than `32 * 4 * 2^-134`, below the smallest normal FP32. That is why
-the dispatcher can reuse the normal warp operation and limit the extra work to
-its subnormal and zero results. No other warp operation changes.
+sum to less than `32 * 4 * 2^-134`, below the smallest normal FP32. The translated
+instructions delegate directly to the warp operations, which implement this
+rule in [the tensor sum](../emu/tensor_sum.h).
 
 The [holdout](../tests/inline_ptx/tiny.cu) has 16,384 tiles with 4,194,304
 raw output words. It includes a single power of two, a second signed power near

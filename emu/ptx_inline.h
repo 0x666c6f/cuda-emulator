@@ -37,67 +37,6 @@ template <class T>
 inline void consume(T x) { __asm__ volatile("" : : "g"(x)); }
 inline void clobber() { __asm__ volatile("" ::: "memory"); }
 
-// PTX replay of two FP32-destination instructions at the underflow boundary.
-// Their smallest alignment grid is 2^-158 on GB10. Reuse the tensor operation
-// for the full warp. Only a zero C and *all* nonzero products below exponent
-// -133 can see the grid floor. There are at most 32 products, each strictly
-// below 4 * 2^-134, so this path cannot affect a normal result. A negative
-// sum truncated to magnitude zero is +0, even when C was nonzero.
-template <bool Scaled>
-inline uint32_t tiny_product(Lane* const lanes[32], unsigned lane, unsigned j, uint32_t original) {
-  constexpr unsigned pack = Scaled ? 4 : 2;
-  const unsigned group = lane / 4, half = j / 2, col = 2 * (lane % 4) + j % 2;
-  int scale = 0;
-  if constexpr (Scaled) {
-    const int a = int(lanes[4 * group + half]->in[10] & 255);
-    const int b = int(lanes[4 * col]->in[11] & 255);
-    scale = a + b - 254;
-  }
-  int64_t sum = 0;
-  for (unsigned k = 0; k < 8 * pack; ++k) {
-    const unsigned slot = k / pack % 4, word = k / (4 * pack);
-    const auto decode = [k](uint32_t reg) {
-      if constexpr (Scaled) return tensor::factor_e4m3((reg >> (8 * (k % 4))) & 255);
-      else return tensor::factor<8, 7>((reg >> (16 * (k % 2))) & 65535);
-    };
-    const auto a = decode(lanes[4 * group + slot]->in[4 + 2 * word + half]);
-    const auto b = decode(lanes[4 * col + slot]->in[8 + word]);
-    const int product = a.mantissa * b.mantissa;
-    if (!product) continue;
-    const int e = a.exponent + b.exponent + scale;
-    if (e >= -133) return original;
-    sum += tensor::aligned<Scaled ? 6 : 14>(product, e, -133);
-  }
-  return bits<uint32_t>(tensor::cut(sum, -133));
-}
-
-template <bool Scaled>
-inline void float_warp(Lane* const lanes[32]) {
-  if constexpr (Scaled) mma_gb10::e4m3_warp<0, 0, 0, 0>(lanes);
-  else mma_k16_warp<8, 7>(lanes);
-  for (unsigned i = 0; i < 32; ++i) {
-    for (unsigned j = 0; j < 4; ++j) {
-      auto& raw = lanes[i]->out[j];
-      if ((raw & 0x7f800000u) != 0) continue;
-      if ((lanes[i]->in[j] & 0x7fffffffu) == 0) raw = tiny_product<Scaled>(lanes, i, j, raw);
-      if (!(raw & 0x7fffffffu)) raw = 0;
-    }
-  }
-}
-
-template <bool Scaled>
-inline void float_mma(float c[4], const uint32_t a[4], const uint32_t b[2],
-                      uint32_t sa = 0, uint32_t sb = 0) {
-  running_lane();
-  uint32_t in[12];
-  memcpy(in, c, 16);
-  memcpy(in + 4, a, 16);
-  memcpy(in + 8, b, 8);
-  in[10] = sa;
-  in[11] = sb;
-  memcpy(c, warp_op(float_warp<Scaled>, in, Scaled ? 12 : 10).out, 16);
-}
-
 inline uint32_t half_pair(float hi, float lo) {
   return uint32_t(half_rn(hi)) << 16 | half_rn(lo);
 }
