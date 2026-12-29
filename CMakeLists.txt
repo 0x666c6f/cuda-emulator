@@ -884,7 +884,11 @@ if(BUILD_TESTING)
     add_test(NAME mxfp8_group_reduce COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxfp8_group_reduce/check.py" "$<TARGET_FILE:mxfp8_group_reduce>")
 
-    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce
+    add_executable(cluster_dsmem_range tests/cluster_dsmem_range/check.cpp)
+    target_link_libraries(cluster_dsmem_range PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_range COMMAND cluster_dsmem_range)
+
+    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
   endif()
 
