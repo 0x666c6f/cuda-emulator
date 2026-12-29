@@ -117,7 +117,8 @@ def main():
     need(args in ([], ['--every']), 'use --every to run all ordered short pairs')
     flags = [cxx, *FLAGS, '-O' + opt]
     library = Path(lib).resolve()
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-add-') as tmp:
         work = Path(tmp)
         runpy.run_path(str(HERE / 'generate.py'))['generate'](work)

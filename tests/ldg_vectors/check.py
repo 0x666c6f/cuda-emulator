@@ -243,7 +243,8 @@ def installed(cxx, build, config):
 
 
 if __name__ == "__main__":
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     for key in ("CPATH", "CPLUS_INCLUDE_PATH", "CXXFLAGS"):
         os.environ.pop(key, None)
     model()

@@ -209,6 +209,7 @@ if __name__ == '__main__':
     if sys.argv[1] == 'digests':
         print('\n'.join(digests(Path(sys.argv[2]).read_bytes())))
     else:
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+        resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
         with tempfile.TemporaryDirectory(prefix='ptx-tensor-') as folder:
             {'products': products, 'rows': rows, 'pipeline': pipeline, 'races': races, 'operands': operands, 'names': names}[sys.argv[1]](Path(folder))

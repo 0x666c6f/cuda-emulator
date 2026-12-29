@@ -99,7 +99,8 @@ def rejects(work):
 
 def main():
     cxx, lib, opt = sys.argv[1:]
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         for name, value in json.loads((HERE / 'gb10.json').read_text())['source'].items():
