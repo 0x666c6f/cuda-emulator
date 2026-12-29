@@ -1048,6 +1048,33 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_ext.json")
   set_tests_properties(runtime_driver_gb10_parity_ext PROPERTIES TIMEOUT 60)
 
+  # CUDA Graphs, Stream Capture, Batch Memcpy, Atomic Capabilities, and Context Affinity (PR 3).
+  add_executable(runtime_api_graphs_check tests/runtime_api/check_runtime_graphs.cpp)
+  target_link_libraries(runtime_api_graphs_check PRIVATE cuda_emulator::cuda_emulator -pthread)
+  add_test(NAME runtime_api_graphs_check COMMAND runtime_api_graphs_check)
+  set_tests_properties(runtime_api_graphs_check PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_api_graphs_check_races tests/runtime_api/check_runtime_graphs.cpp)
+  target_link_libraries(runtime_api_graphs_check_races PRIVATE cuda_emulator::races -pthread)
+  add_test(NAME runtime_api_graphs_check_races COMMAND runtime_api_graphs_check_races)
+  set_tests_properties(runtime_api_graphs_check_races PROPERTIES TIMEOUT 60)
+
+  add_executable(driver_api_graphs_check tests/runtime_api/check_driver_graphs.cpp)
+  target_link_libraries(driver_api_graphs_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME driver_api_graphs_check COMMAND driver_api_graphs_check)
+  set_tests_properties(driver_api_graphs_check PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_graphs.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++;-include;launch_ex.h;-include;cuda_builtins.h")
+  add_executable(runtime_gb10_parity_graphs tests/runtime_api/gb10_parity_graphs.cu tests/runtime_api/cpu_shared_init.cpp)
+  target_link_libraries(runtime_gb10_parity_graphs PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_graphs COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_graphs.py"
+    "$<TARGET_FILE:runtime_gb10_parity_graphs>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_graphs.json")
+  set_tests_properties(runtime_driver_gb10_parity_graphs PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(layout_prefix tests/layout_prefix/check.cpp)

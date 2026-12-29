@@ -164,6 +164,66 @@ static inline cudaError_t cudaMemcpyFromSymbolAsync(void* dst, const T& symbol, 
   }
   return ::cudaMemcpyFromSymbolAsync(dst, static_cast<const void*>(&symbol), count, offset, kind, stream);
 }
+
+template <class T>
+static inline cudaError_t cudaGraphAddMemcpyNodeToSymbol(cudaGraphNode_t* pGraphNode, cudaGraph_t graph,
+                                                         const cudaGraphNode_t* pDependencies, size_t numDependencies,
+                                                         const T& symbol, const void* src, size_t count, size_t offset,
+                                                         enum cudaMemcpyKind kind) {
+  if (offset > sizeof(T) || count > sizeof(T) - offset) {
+    return ::cudaGraphAddMemcpyNodeToSymbol(pGraphNode, graph, pDependencies, numDependencies, static_cast<const void*>(nullptr), src, count, offset, kind);
+  }
+  return ::cudaGraphAddMemcpyNodeToSymbol(pGraphNode, graph, pDependencies, numDependencies, static_cast<const void*>(&symbol), src, count, offset, kind);
+}
+
+template <class T>
+static inline cudaError_t cudaGraphAddMemcpyNodeFromSymbol(cudaGraphNode_t* pGraphNode, cudaGraph_t graph,
+                                                           const cudaGraphNode_t* pDependencies, size_t numDependencies,
+                                                           void* dst, const T& symbol, size_t count, size_t offset,
+                                                           enum cudaMemcpyKind kind) {
+  if (offset > sizeof(T) || count > sizeof(T) - offset) {
+    return ::cudaGraphAddMemcpyNodeFromSymbol(pGraphNode, graph, pDependencies, numDependencies, dst, static_cast<const void*>(nullptr), count, offset, kind);
+  }
+  return ::cudaGraphAddMemcpyNodeFromSymbol(pGraphNode, graph, pDependencies, numDependencies, dst, static_cast<const void*>(&symbol), count, offset, kind);
+}
+
+template <class T>
+static inline cudaError_t cudaGraphMemcpyNodeSetParamsToSymbol(cudaGraphNode_t node, const T& symbol, const void* src,
+                                                               size_t count, size_t offset, enum cudaMemcpyKind kind) {
+  if (offset > sizeof(T) || count > sizeof(T) - offset) {
+    return ::cudaGraphMemcpyNodeSetParamsToSymbol(node, static_cast<const void*>(nullptr), src, count, offset, kind);
+  }
+  return ::cudaGraphMemcpyNodeSetParamsToSymbol(node, static_cast<const void*>(&symbol), src, count, offset, kind);
+}
+
+template <class T>
+static inline cudaError_t cudaGraphMemcpyNodeSetParamsFromSymbol(cudaGraphNode_t node, void* dst, const T& symbol,
+                                                                 size_t count, size_t offset, enum cudaMemcpyKind kind) {
+  if (offset > sizeof(T) || count > sizeof(T) - offset) {
+    return ::cudaGraphMemcpyNodeSetParamsFromSymbol(node, dst, static_cast<const void*>(nullptr), count, offset, kind);
+  }
+  return ::cudaGraphMemcpyNodeSetParamsFromSymbol(node, dst, static_cast<const void*>(&symbol), count, offset, kind);
+}
+
+template <class T>
+static inline cudaError_t cudaGraphExecMemcpyNodeSetParamsToSymbol(cudaGraphExec_t hGraphExec, cudaGraphNode_t node,
+                                                                   const T& symbol, const void* src, size_t count,
+                                                                   size_t offset, enum cudaMemcpyKind kind) {
+  if (offset > sizeof(T) || count > sizeof(T) - offset) {
+    return ::cudaGraphExecMemcpyNodeSetParamsToSymbol(hGraphExec, node, static_cast<const void*>(nullptr), src, count, offset, kind);
+  }
+  return ::cudaGraphExecMemcpyNodeSetParamsToSymbol(hGraphExec, node, static_cast<const void*>(&symbol), src, count, offset, kind);
+}
+
+template <class T>
+static inline cudaError_t cudaGraphExecMemcpyNodeSetParamsFromSymbol(cudaGraphExec_t hGraphExec, cudaGraphNode_t node,
+                                                                     void* dst, const T& symbol, size_t count,
+                                                                     size_t offset, enum cudaMemcpyKind kind) {
+  if (offset > sizeof(T) || count > sizeof(T) - offset) {
+    return ::cudaGraphExecMemcpyNodeSetParamsFromSymbol(hGraphExec, node, dst, static_cast<const void*>(nullptr), count, offset, kind);
+  }
+  return ::cudaGraphExecMemcpyNodeSetParamsFromSymbol(hGraphExec, node, dst, static_cast<const void*>(&symbol), count, offset, kind);
+}
 #endif
 
 // Arrays, texture objects and the functions that read them (texture_types.h, texture_indirect_functions.h).
