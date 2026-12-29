@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.16)
+project(installed_e4m3_composition LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+include(CTest)
+
+if(BUILD_TESTING)
+  add_executable(composition_replay warp.cpp)
+  target_link_libraries(composition_replay PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(composition_replay PRIVATE -ffp-contract=off)
+  foreach(arm nominal common-k)
+    add_test(NAME composition_${arm} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/check.py" "$<TARGET_FILE:composition_replay>" "${arm}")
+    set_tests_properties(composition_${arm} PROPERTIES TIMEOUT 20)
+  endforeach()
+endif()
