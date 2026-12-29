@@ -8,7 +8,7 @@
 // before the include for `nvcc -ftz=true`. -use_fast_math makes other sequences of sinf and its like: see fast_math.h for those.
 //
 // The names become macros, since the library declares functions of the same names and the host compiler knows their values. An overload for double goes to
-// the C library as before; where it has none, as for sinpi(double), the call does not compile. Not here: the Bessel functions, normf, rnormf, powif, lroundf and
+// the C library as before; where it has none, as for sinpi(double), the call does not compile. Not here: jnf, ynf, normf, rnormf, powif, lroundf and
 // its like, and ilogbf.
 #ifndef CUDA_EMULATOR_DEVICE_MATH_H
 #define CUDA_EMULATOR_DEVICE_MATH_H
@@ -536,6 +536,128 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   static void sincos(float x, float* s, float* c) { const Quarter q = quarter(x); *s = wave(q, q.k); *c = wave(q, q.k + 1u); }
   static void sincospi(float x, float* s, float* c) { *s = sinpi(x); *c = cospi(x); }
 
+  // Bessel functions. Up to some x a polynomial about each zero, whose value is in two parts, and beyond that a cosine whose phase and height are polynomials in 1 / x.
+  // Toolkit is the CUDART_VERSION whose sequence it is, 13000 or 13050.
+  static float about(float x, float zero, float low) { return add(add(x, zero), low); }
+  static float swing(float x, float height, float phase, float shift) {
+    const Quarter q = quarter(phase);
+    const float t = add(q.rest, fma(from_int(q.k & 3u), 0x1.921fb6p+0f, shift));
+    const uint32_t k = O::to_int_near(mul(t, 0x1.45f306p-1f));
+    const float n = from_int(k);
+    return mul(mul(height, mul(rsqrt(x), 0x1.988454p-1f)), wave({fma(n, -0x1.4442dp-24f, fma(n, -0x1.921fb4p+0f, t)), k}, k + 1u));
+  }
+  template <int Toolkit = 13000> static float j0(float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    const float a = abs(x);
+    if (Toolkit == 13050 && le(a, 0x1.6a09e6p-12f)) return 1.0f;
+    if (le(a, 8.0f)) {
+      const float t = about(a, -0x1.33d152p+1f, -0x1.d2e366p-24f);
+      const float p = mul(t, poly(t, {-0x1.6771cep-50f, -0x1.595366p-44f, 0x1.7e1c3p-39f, -0x1.a82f02p-38f, -0x1.d21e7p-32f, 0x1.4060b6p-31f, 0x1.f2e286p-25f, 0x1.eedf0ap-30f, -0x1.6dbf8cp-18f, -0x1.eccb92p-18f, 0x1.3c5bd6p-12f, 0x1.95c668p-11f, -0x1.dd5436p-8f, -0x1.b4ee8ep-6f}));
+      return mul(about(a, -0x1.14eb56p+3f, -0x1.999bdap-22f), mul(about(a, -0x1.6148f6p+2f, 0x1.34f46ep-24f), p));
+    }
+    if (eq(a, kInf)) return 0.0f;
+    const float r = unit_rcp(a), s = mul(r, r);
+    return swing(a, poly(s, {0x1.adfd26p+1f, -0x1.076f84p-1f, 0x1.a767e6p-4f, -0x1.ffff6cp-5f, 1.0f}),
+                 fma(poly(s, {0x1.23c012p+0f, -0x1.a4825ap-3f, 0x1.0a9da2p-4f, -0x1.fffffep-4f}), r, a), -0x1.921fb6p-1f);
+  }
+  static float j1_positive(float a) {
+    if (le(a, 8.0f)) {
+      const float t = about(a, -0x1.ea7558p+1f, 0x1.4a121ep-24f);
+      const float p = poly(t, {0x1.5e68c6p-44f, 0x1.037e84p-40f, -0x1.c43d82p-36f, -0x1.bbbdfep-33f, 0x1.36193ap-28f, 0x1.d022e6p-26f, -0x1.1f1b9p-21f, -0x1.3cca7ap-19f, 0x1.59b38ap-15f, 0x1.f3d62p-14f, -0x1.d9d738p-10f, -0x1.4edffap-9f, 0x1.0e7326p-5f});
+      return mul(a, mul(t, mul(about(a, -0x1.c0ff6p+2f, 0x1.8971b6p-23f), p)));
+    }
+    if (eq(a, kInf)) return 0.0f;
+    const float r = unit_rcp(a), s = mul(r, r);
+    return swing(a, poly(s, {-0x1.05966ep+2f, 0x1.7fefd2p-1f, -0x1.8b175cp-3f, 0x1.7fff16p-3f, 1.0f}),
+                 fma(poly(s, {-0x1.947744p+0f, 0x1.72295ap-2f, -0x1.4fe5d8p-3f, 0x1.7ffffap-2f}), r, a), -0x1.2d97c8p+1f);
+  }
+  template <int Toolkit = 13000> static float j1(float x) {  // the same in both
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    const float a = abs(x), v = j1_positive(a), r = lt(x, 0.0f) ? neg(v) : v;
+    return lt(a, 0x1.4484cp-100f) ? signed_as(x, r) : r;
+  }
+  template <int Toolkit = 13000> static float y0(float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    const float a = abs(x);
+    if (lt(x, 0.0f)) return word(0x7FFFFFFFu);
+    if (le(a, 0x1.c982ecp-2f)) return fma(eq(a, 0.0f) ? -kInf : mul(log(a), 0x1.45f306p-1f), j0<Toolkit>(a), poly(mul(a, a), {0x1.b7cb58p-24f, -0x1.3e936cp-17f, 0x1.1a62p-11f, -0x1.075b1cp-6f, 0x1.6bbcb4p-3f, -0x1.2e4d6ap-4f}));
+    if (le(a, 0x1.ecf5fp+0f)) {
+      const float t = about(a, -0x1.c982ecp-1f, 0x1.cafa06p-27f);
+      return mul(t, poly(t, {0x1.bb9166p-6f, -0x1.04ae98p-3f, 0x1.fe5992p-3f, -0x1.17e536p-2f, 0x1.b79d26p-3f, -0x1.7189fep-3f, 0x1.84ee9ap-3f, -0x1.a4b964p-3f, 0x1.c1e87ap-3f, -0x1.cf228ap-3f, 0x1.c3a494p-3f, -0x1.f7e35ap-2f, 0x1.c24376p-1f}));
+    }
+    if (le(a, 0x1.61663cp+2f)) {
+      const float t = about(a, -0x1.fa9534p+1f, -0x1.b30ad4p-24f);
+      return mul(t, poly(t, {-0x1.93ba7ep-23f, -0x1.bc4c0ep-23f, -0x1.0ae0c8p-18f, 0x1.aa8c2p-15f, 0x1.959daep-13f, -0x1.1e3418p-9f, -0x1.c0fe5cp-8f, 0x1.df6d6ap-5f, 0x1.a09be2p-5f, -0x1.9c3426p-2f}));
+    }
+    if (le(a, 0x1.14ef3p+3f)) {
+      const float t = about(a, -0x1.c581dcp+2f, -0x1.39c84p-24f);
+      return mul(t, poly(t, {0x1.219d7cp-21f, 0x1.53b4d8p-19f, -0x1.80a98p-15f, -0x1.263156p-13f, 0x1.1d3242p-9f, 0x1.b2e9aap-9f, -0x1.8969aep-5f, -0x1.5aef32p-6f, 0x1.334ccap-2f}));
+    }
+    if (eq(a, kInf)) return 0.0f;
+    const float r = unit_rcp(a), s = mul(r, r);
+    return swing(a, poly(s, {-0x1.98d3e6p-2f, 0x1.a1abep-4f, -0x1.fff0aap-5f, 1.0f}), fma(poly(s, {0x1.199ac2p+0f, -0x1.a1a638p-3f, 0x1.0a8f06p-4f, -0x1.fffff6p-4f}), r, a), -0x1.2d97c8p+1f);
+  }
+  template <int Toolkit = 13000> static float y1(float x) {  // the same in both
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    const float a = abs(x);
+    if (lt(x, 0.0f)) return word(0x7FFFFFFFu);
+    if (lt(a, 0x1p-126f)) return div_rn(-0x1.45f306p-1f, a);
+    if (le(a, 0x1.b2d588p+0f)) {
+      const float v = fma(lt(a, 0x1.4484cp-100f) ? abs(j1_positive(a)) : j1_positive(a), log(a), div_rn(-1.0f, a));
+      return fma(poly(mul(a, a), {0x1.28c598p-27f, -0x1.0a4fb4p-20f, 0x1.2c7d2ap-14f, -0x1.835b96p-9f, 0x1.bd3976p-5f, -0x1.918662p-3f}), a, mul(v, 0x1.45f306p-1f));
+    }
+    if (le(a, 0x1.e81ddcp+1f)) {
+      const float t = about(a, -0x1.193beep+1f, 0x1.6401b8p-24f);
+      return mul(t, poly(t, {-0x1.13c53ap-16f, 0x1.0c951p-13f, -0x1.e1561ap-12f, 0x1.1ec204p-10f, -0x1.58e08ap-9f, 0x1.e6bbeep-8f, -0x1.3a12f8p-8f, -0x1.0d2d14p-5f, -0x1.e56fbep-4f, 0x1.0aa484p-1f}));
+    }
+    if (le(a, 0x1.c0d26ep+2f)) {
+      const float t = about(a, -0x1.5b7fe4p+2f, -0x1.d0f606p-23f);
+      return mul(t, poly(t, {0x1.7cafap-26f, -0x1.11482cp-21f, -0x1.7f1428p-19f, 0x1.84fc04p-15f, 0x1.337638p-13f, -0x1.1be3fap-9f, -0x1.10a312p-8f, 0x1.a15d82p-5f, 0x1.00b9f8p-5f, -0x1.5c7c56p-2f}));
+    }
+    if (le(a, 0x1.4585c6p+3f)) {
+      const float t = about(a, -0x1.13127ap+3f, -0x1.cc2d36p-22f);
+      return mul(t, poly(t, {0x1.19e706p-21f, 0x1.05205cp-19f, -0x1.6ebee2p-15f, -0x1.b3f55p-14f, 0x1.07a334p-9f, 0x1.3ce6dap-9f, -0x1.6395cap-5f, -0x1.02b36cp-6f, 0x1.15f994p-2f}));
+    }
+    if (eq(a, kInf)) return 0.0f;
+    const float r = unit_rcp(a), s = mul(r, r);
+    return swing(a, poly(s, {0x1.4cfecp-1f, -0x1.89572p-3f, 0x1.7ffd7ep-3f, 1.0f}), fma(poly(s, {-0x1.c9c356p+0f, 0x1.76e756p-2f, -0x1.4ff6dcp-3f, 0x1.7ffffep-2f}), r, a), -0x1.f6a7a2p+1f);
+  }
+  // expm1f as CUDA 13.5 has it. The function of that name is 13.0's.
+  static float expm1_of_13_5(float x) {
+    const float t = gt(abs(x), 88.72284f) ? signed_as(x, 88.72284f) : x;
+    const float n = fma(t, 0x1.715476p+0f, 0x1.8000fep+23f), k = add(n, -0x1.8000fep+23f);
+    const float r = fma(k, -0x1.efa39ep-25f, fma(k, -0x1.62e42ep-1f, t));
+    const bool big = ge(k, 25.0f);
+    const float scale = eq(k, -128.0f) ? 0.0f : word((code(n) << 23) - (big ? 0x00800000u : 0u));
+    const float p = fma(poly(r, {0x1.6b658cp-10f, 0x1.1226acp-7f, 0x1.55535ep-5f, 0x1.5554b2p-3f, 0x1.000006p-1f, 0.0f}), r, r);
+    const float v = fma(p, scale, neg(sub(1.0f, scale)));
+    return big ? add(v, v) : v;
+  }
+  // p * e^a, with e^(a / 2) - 1 so that nothing overflows early
+  template <int Toolkit> static float grown(float a, float p) {
+    const float h = mul(a, 0.5f), e = Toolkit == 13050 ? expm1_of_13_5(h) : expm1(h);
+    return add(mul(mul(p, e), add(e, 2.0f)), p);
+  }
+  template <int Toolkit = 13000> static float cyl_bessel_i0(float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    const float a = abs(x);
+    if (ge(a, 9.0f) && !eq(a, kInf)) {
+      const float r = unit_rcp(a);
+      return grown<Toolkit>(a, mul(poly(r, {0x1.65174cp-2f, -0x1.65961ap-8f, 0x1.112e0ep-5f, 0x1.c8efc4p-6f, 0x1.988a4ap-5f, 0x1.988452p-2f}), unit_rsqrt(a)));
+    }
+    return poly(mul(a, a), {0x1.6e5202p-63f, 0x1.0b56ecp-56f, 0x1.811024p-47f, 0x1.489db6p-39f, 0x1.041228p-31f, 0x1.231ab4p-24f, 0x1.c72338p-18f, 0x1.c71becp-12f, 0x1.000004p-6f, 0.25f, 1.0f});
+  }
+  template <int Toolkit = 13000> static float cyl_bessel_i1(float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    const float a = abs(x), s = mul(x, x);
+    if (ge(a, 0x1.02b852p+3f) && !eq(a, kInf)) {
+      const float r = unit_rcp(a);
+      return signed_as(x, grown<Toolkit>(a, mul(poly(r, {-0x1.0179a8p-1f, 0x1.d27a5cp-6f, -0x1.8f404ap-5f, -0x1.7c3d52p-5f, -0x1.326696p-3f, 0x1.988456p-2f}), unit_rsqrt(a))));
+    }
+    const float p = poly(s, {0x1.9af7bap-59f, 0x1.8a9582p-52f, 0x1.6e19p-43f, 0x1.23858ap-35f, 0x1.852d5cp-28f, 0x1.6bfffcp-21f, 0x1.c71f2ap-15f, 0x1.55552ep-9f, 0x1.000002p-4f});
+    return fma(x, mul(s, p), mul(x, 0.5f));
+  }
+
   // Gamma functions
   static float lgamma(float x) {
     const float a = abs(x);
@@ -721,13 +843,30 @@ static inline float cuda_emu_rnorm3df(float x, float y, float z) { return emu::d
 static inline float cuda_emu_norm4df(float x, float y, float z, float w) { return emu::device_math::Functions::norm4d(x, y, z, w); }
 static inline float cuda_emu_rnorm4df(float x, float y, float z, float w) { return emu::device_math::Functions::rnorm4d(x, y, z, w); }
 
-// The functions of rounding.h that have two of these names, for the emulator's headers that a file includes after this one.
+// The functions of rounding.h and approx_unit.h that have three of these names, for the emulator's headers that a file includes after this one.
 namespace emu {
+namespace approx_unit {
+inline uint32_t cuda_emu_rsqrt(uint32_t x) { return rsqrt(x); }
+}  // namespace approx_unit
 namespace rounding {
 template <class F, Mode mode, class T> inline T cuda_emu_fma(T a, T b, T c) { return fma<F, mode>(a, b, c); }
 template <class F, Mode mode, class T> inline T cuda_emu_sqrt(T a) { return sqrt<F, mode>(a); }
 }  // namespace rounding
 }  // namespace emu
+
+// The Bessel functions. As in CUDA j0(float) stands beside the C library's j0(double), so these names, which are also those of many a variable, are no macros.
+#define CUDA_EMU_BESSEL(name)                                                                                \
+  static inline float cuda_emu_##name##f(float x) { return emu::device_math::Functions::name(x); }           \
+  static inline float name(float x) { return emu::device_math::Functions::name(x); }
+CUDA_EMU_BESSEL(j0)
+CUDA_EMU_BESSEL(j1)
+CUDA_EMU_BESSEL(y0)
+CUDA_EMU_BESSEL(y1)
+CUDA_EMU_BESSEL(cyl_bessel_i0)
+CUDA_EMU_BESSEL(cyl_bessel_i1)
+#undef CUDA_EMU_BESSEL
+template <class T> float cyl_bessel_i0(T) = delete;  // CUDA has them for double, the C library does not
+template <class T> float cyl_bessel_i1(T) = delete;
 
 #undef sin
 #define sin cuda_emu_sin
@@ -983,5 +1122,17 @@ template <class F, Mode mode, class T> inline T cuda_emu_sqrt(T a) { return sqrt
 #define norm4df cuda_emu_norm4df
 #undef rnorm4df
 #define rnorm4df cuda_emu_rnorm4df
+#undef j0f
+#define j0f cuda_emu_j0f
+#undef j1f
+#define j1f cuda_emu_j1f
+#undef y0f
+#define y0f cuda_emu_y0f
+#undef y1f
+#define y1f cuda_emu_y1f
+#undef cyl_bessel_i0f
+#define cyl_bessel_i0f cuda_emu_cyl_bessel_i0f
+#undef cyl_bessel_i1f
+#define cyl_bessel_i1f cuda_emu_cyl_bessel_i1f
 
 #endif

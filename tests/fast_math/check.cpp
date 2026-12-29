@@ -4,6 +4,7 @@
 // fast_math host                   as sample, with the C library's functions in their place: check.py has to refuse it
 // With device.cu (see README.md) the answers are the GPU's.
 #include <math.h>
+#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,6 +73,27 @@ static float host(int f, float x, float y) {
   return __builtin_nanf("");  // the others have one right answer, or are not there
 }
 #include "device_math.h"
+#elif defined(BESSEL)
+static float host(int f, float x, float) {
+  if (f > 3 && !(x >= 0)) return __builtin_nanf("");  // the C++ library's are for these
+  const auto v = f == 0 ? j0f(x) : f == 1 ? j1f(x) : f == 2 ? y0f(x) : f == 3 ? y1f(x) : x > 100.0f ? __builtin_inff() : f == 4 ? std::cyl_bessel_if(0.0f, x) : std::cyl_bessel_if(1.0f, x);
+  return v;
+}
+#include "device_math.h"
+#if BESSEL == 13050  // the header's names are the functions of 13.0; those of 13.5 have none yet
+#undef j0f
+#undef j1f
+#undef y0f
+#undef y1f
+#undef cyl_bessel_i0f
+#undef cyl_bessel_i1f
+#define j0f emu::device_math::Functions::j0<BESSEL>
+#define j1f emu::device_math::Functions::j1<BESSEL>
+#define y0f emu::device_math::Functions::y0<BESSEL>
+#define y1f emu::device_math::Functions::y1<BESSEL>
+#define cyl_bessel_i0f emu::device_math::Functions::cyl_bessel_i0<BESSEL>
+#define cyl_bessel_i1f emu::device_math::Functions::cyl_bessel_i1<BESSEL>
+#endif
 #else
 static float host(int f, float x, float y) {
   const float v[] = {sinf(x), cosf(x), tanf(x), sinf(x), cosf(x), expf(x), exp10f(x), logf(x), log2f(x), log10f(x), tanhf(x), powf(x, y)};
@@ -116,6 +138,14 @@ float (*const kPower[])(float, int) = {ldexpf, scalbnf};
 float (*const kPowerLong)(float, long) = scalblnf;
 void (*const kBoth[])(float, float*, float*) = {sincosf, sincospif};
 static_assert(std::is_same<decltype(pow(1.0f, 1.0f)), float>::value && std::is_same<decltype(std::pow(1.0f, 1.0)), double>::value, "pow(float, float) and pow(float, double)");
+#elif defined(BESSEL)
+#define X(name, e) name,
+float (*const kTypes[])(float) = {FUNCTIONS(X)};
+#undef X
+// The overloads: CUDA's for float, the C library's for double. The names stay free for variables.
+static_assert(std::is_same<decltype(j0(1.0f)), float>::value && std::is_same<decltype(y1(1.0f)), float>::value && std::is_same<decltype(cyl_bessel_i0(1.0f)), float>::value, "j0(float)");
+static_assert(std::is_same<decltype(j0(1.0)), double>::value && std::is_same<decltype(y1(1.0)), double>::value, "j0(double)");
+struct Box { float x0, y0, x1, y1; };
 #elif defined(ACCURATE)
 #define X(name, e) name,
 float (*const kTypes[])(float) = {FUNCTIONS(X)};

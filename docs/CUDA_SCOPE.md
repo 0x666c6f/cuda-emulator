@@ -399,18 +399,21 @@ header these names are the host's C library, which gives other last bits than a 
 | Roots | `sqrtf`, `rsqrtf`, `cbrtf`, `rcbrtf` |
 | Statistics and gamma | `erff`, `erfcf`, `erfcxf`, `erfinvf`, `erfcinvf`, `normcdff`, `normcdfinvf`, `lgammaf`, `tgammaf` |
 | Whole numbers | `floorf`, `ceilf`, `truncf`, `rintf`, `nearbyintf`, `roundf` |
+| Bessel | `j0f`, `j1f`, `y0f`, `y1f`, `cyl_bessel_i0f`, `cyl_bessel_i1f` |
 | Two or more operands | `powf`, `atan2f`, `fmodf`, `remainderf`, `remquof`, `hypotf`, `rhypotf`, `norm3df`, `rnorm3df`, `norm4df`, `rnorm4df`, `fmaf`, `fdimf`, `fmaxf`, `fminf` |
 | Two results | `sincosf`, `sincospif`, `frexpf`, `modff` |
 | Parts of a number | `ldexpf`, `scalbnf`, `scalblnf`, `copysignf`, `nextafterf` |
 
 `sin(float)`, `std::sin(float)` and the other overloads are the same functions. For a `double` or a whole number they go to the C library as before, and where that has
-none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on.
+none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on, but for `j0`, `j1`, `y0`, `y1`,
+`cyl_bessel_i0` and `cyl_bessel_i1`, which are overloads for `float`. The last two do not compile for a `double`.
 
 A function of one operand has a GB10's bits for all 2^32 inputs. The others have them for 2^32 sets of operands, chosen near each other, near 1, at the edges of the
 format and at random. Both hold with subnormals kept and, with `CUDA_EMU_FTZ`, as under `nvcc -ftz=true`. See the [tests](../tests/fast_math/README.md).
-The answers are those of CUDA 13.0. CUDA 13.5 has the same but for `expm1f` and `erff`, which it computes in another way.
-`-use_fast_math`, `-prec-sqrt=false` and `-prec-div=false` make other sequences, which are not here. Not here either, and still the host's where it has them: the Bessel
-functions, `normf`, `rnormf`, `powif`, `ilogbf`, `lroundf`, `lrintf` and their `long long` forms. A plain `/`, `+` or `*` is not changed by the header.
+The answers are those of CUDA 13.0. CUDA 13.5 has the same but for `expm1f` and `erff`, which it computes in another way,
+and for `j0f`, `y0f`, `cyl_bessel_i0f` and `cyl_bessel_i1f`. Those of 13.5 are there as `emu::device_math::Device<false>::j0<13050>(x)` and so on, `true` for `-ftz=true`.
+`-use_fast_math`, `-prec-sqrt=false` and `-prec-div=false` make other sequences, which are not here. Not here either, and still the host's where it has them:
+`jnf`, `ynf`, `normf`, `rnormf`, `powif`, `ilogbf`, `lroundf`, `lrintf` and their `long long` forms. A plain `/`, `+` or `*` is not changed by the header.
 The host has to round to nearest.
 
 ## Opt-in vector constructors

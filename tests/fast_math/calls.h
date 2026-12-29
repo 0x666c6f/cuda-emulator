@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The FP32 functions, called once each, and their inputs: the fast ones, with ACCURATE those of <math.h> for one number,
-// and with SEVERAL those with more operands or results. The same text is compiled against the emulator and, in device.cu, by nvcc for the GPU.
+// with SEVERAL those with more operands or results, and with BESSEL the Bessel functions. The same text is compiled against the emulator and, in device.cu, by nvcc for the GPU.
 #pragma once
 #include <stdint.h>
 #include <string.h>
@@ -20,6 +20,10 @@
   X(erfcf, erfcf(x)) X(erfcxf, erfcxf(x)) X(normcdff, normcdff(x)) X(erfinvf, erfinvf(x)) X(erfcinvf, erfcinvf(x)) \
   X(normcdfinvf, normcdfinvf(x)) X(lgammaf, lgammaf(x)) X(tgammaf, tgammaf(x)) X(sqrtf, sqrtf(x)) X(floorf, floorf(x)) X(ceilf, ceilf(x)) \
   X(truncf, truncf(x)) X(rintf, rintf(x)) X(nearbyintf, nearbyintf(x)) X(roundf, roundf(x))
+constexpr int kPair = -1;
+#elif defined(BESSEL)
+#define FUNCTIONS(X) \
+  X(j0f, j0f(x)) X(j1f, j1f(x)) X(y0f, y0f(x)) X(y1f, y1f(x)) X(cyl_bessel_i0f, cyl_bessel_i0f(x)) X(cyl_bessel_i1f, cyl_bessel_i1f(x))
 constexpr int kPair = -1;
 #elif defined(SEVERAL)
 #define FUNCTIONS(X) \
