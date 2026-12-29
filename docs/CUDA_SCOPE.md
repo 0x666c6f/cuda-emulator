@@ -834,3 +834,22 @@ The `sqrt_bf16_rn_values` test uses exact integer distances on a grid with step 
 
 The emulator does not model time, caches, occupancy or the memory order of a device. Equal bytes here show what the
 kernel computed on the CPU. They do not show what a GPU computes.
+
+## Surface object access
+
+`cuda_builtins.h` includes the seven surface read and write pairs, outside API 1. Both pointer and value reads use
+byte offsets in x. A [GB10 replay](../tests/surface/README.md) checks 1D, 2D, 3D, layered 1D and 2D, cubemaps and
+layered cubemaps. The last coordinate of a layered cubemap is the combined face index, six faces per cube.
+Zero mode discards out-of-range stores and returns zero bits on loads. Clamp selects the closest valid coordinate
+on each axis. The GB10 treats layer and face indices as unsigned 16-bit values before this check. Ordinary 3D depth
+is signed. Trap (the default) stops the emulator with a diagnostic.
+
+The CPU launcher binds caller-owned packed storage with `emu::Surface` from `surface.h` and passes its `object()`
+to the kernel. Keep both alive through the launch. The constructor takes a cudaSurfaceType constant, storage pointer,
+capacity in bytes, bytes per element, width, height and depth. Omitted dimensions are one. Array allocation and
+CUDA runtime creation and destruction of objects are separate from this binding.
+
+Payloads are char, signed and unsigned char, signed and unsigned short, int and long long (both signs), float,
+uint2, uint4, float2, float4 and short2 with CUDA_EMU_SHORT2. Other vector types are unavailable in this build.
+Access must be aligned to the element size and transfer one full element. Use separate launches for writing and
+reading. Cache visibility within a launch, conflicting writes, sparse arrays and format conversion are outside this test.
