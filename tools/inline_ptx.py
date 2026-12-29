@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Translate marked inline PTX in GNU C++ -E -P output. See docs/INLINE_PTX.md.
+
+The C++ preprocessor selects the active architecture, expands macros (including
+constraints), and marks asm after ptx_traps.h. Only parse the asm interface,
+never the C++ inside an operand. Each template is one transaction: check *all*
+instructions before emitting any expression, memory access or output store.
+"""
+import argparse
+import collections
+import dataclasses
+import json
+import pathlib
+import re
+import sys
+
+
+class Refuse(ValueError):
+    """The statement has no translation in the supported grammar."""
+
+
+def require(ok, message):
+    if not ok:
+        raise Refuse(message)
+
+
+# Group C++ literals and identifiers so that even a raw literal containing a
+# marker or a right parenthesis cannot start or finish an asm. Input is already
+# preprocessed, with comments removed and line continuations spliced by GCC.
+MARKER = 'cuda_emu_ptx_asm'
+START = 'cuda_emu_ptx_translation_required'
+ASM = {'asm', '__asm', '__asm__'}
+TOKEN = re.compile(
+    r'(?:u8|[uUL])?R"(?P<tag>[^ ()\\\t\r\n]{0,16})\(.*?\)(?P=tag)"'
+    r'|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\''
+    r'|[a-zA-Z_$]\w*|\d[\w\']*|\S', re.S)
+
+
+class Asm:
+    """Cursor over the outer syntax, starting just after the asm marker."""
+
+    def __init__(self, source, tokens):
+        self.source = source
+        self.tokens = tokens
+        self.advance()
+        self.volatile = self.text in ('volatile', '__volatile__', '__volatile')
+        if self.volatile:
+            self.advance()
+        self.expect('(')
+        parts = []
+        while self.text.startswith(('"', 'R"')):
+            literal = self.text
+            if literal.startswith('R"'):
+                start = literal.index('(')
+                parts.append(literal[start+1:-start])
+            else:
+                # Reject escapes such as octal or hex instead of guessing at
+                # C++ literal semantics. These three become PTX whitespace.
+                require(not re.search(r'\\(?![nrt])', literal), 'unsupported escape in ' + literal)
+                parts.append(re.sub(r'\\[nrt]', lambda m: dict(n='\n', r='\r', t='\t')[m[0][1]], literal[1:-1]))
+            self.advance()
+        require(parts, 'expected a literal PTX template')
+        self.template = ''.join(parts)
+        self.operands = []
+        self.memory = False
+
+    def advance(self):
+        self.token = next(self.tokens, None)
+        require(self.token is not None, 'incomplete inline asm')
+        self.text = self.token[0]
+
+    def expect(self, token):
+        require(self.text == token, 'expected ' + token + ', got ' + self.text)
+        self.advance()
+
+    def expression(self):
+        start = self.token.end()
+        self.expect('(')
+        depth = 1
+        while True:
+            require(self.text != MARKER and self.text not in ASM, 'nested asm in an operand')
+            depth += (self.text == '(') - (self.text == ')')
+            if not depth:
+                value = self.source[start:self.token.start()].strip()
+                require(value, 'empty C++ operand')
+                self.advance()
+                return value
+            self.advance()
+
+    def parse_operands(self):
+        for field in ('out', 'in', 'clobber'):
+            if self.text != ':':
+                break
+            self.advance()
+            if self.text in (')', ':'):
+                continue
+            while True:
+                spec = self.text
+                self.advance()
+                if field == 'clobber':
+                    require(spec == '"memory"' and not self.memory, 'unexpected clobber ' + spec)
+                    self.memory = True
+                else:
+                    require(re.fullmatch(r'"[=+][hrlf]"' if field == 'out' else r'"[hrlfn]"', spec),
+                            'unsupported ' + field + ' constraint ' + spec)
+                    self.operands.append((spec[1:-1], self.expression()))
+                if self.text != ',':
+                    break
+                self.advance()
+        require(self.text == ')', 'expected end of asm, got ' + self.text)
+        return self.token.end()
+
+
+OPERAND = re.compile(r'\s*(\{[^{}]*\}|\[[^\[\]]*\]|[^\s,{}\[\]]+)\s*(,|$)')
+
+
+def operands(text):
+    """Top-level PTX operands. Braces and brackets are significant."""
+    result = []
+    pos = 0
+    while pos < len(text):
+        m = OPERAND.match(text, pos)
+        require(m and not (m[2] and m.end() == len(text)), 'malformed operand list')
+        result.append(m[1])
+        pos = m.end()
+    return result
+
+
+@dataclasses.dataclass
+class Register:
+    kind: str
+    name: str
+    readable: bool
+    writable: bool
+    written: bool = False
+
+
+TYPES = dict(b='::uint8_t', h='::uint16_t', r='::uint32_t', l='::uint64_t', f='float')
+LOCAL = {'.b8': 'b', '.b16': 'h', '.b32': 'r', '.b64': 'l', '.f32': 'f'}
+# Output register, then source registers. Arguments stay in PTX order.
+SCALAR = {
+    'ex2.approx.ftz.f32': ('ff', '::emu::ptx::measured<0>'),
+    'rcp.approx.ftz.f32': ('ff', '::emu::ptx::measured<1>'),
+    'rsqrt.approx.ftz.f32': ('ff', '::emu::ptx::measured<2>'),
+    'cvt.rn.f16x2.f32': ('rff', '::emu::ptx::half_pair'),
+    'cvt.rn.bf16x2.f32': ('rff', '::emu::bf16x2_rn'),
+    'add.rn.bf16x2': ('rrr', '::emu::add_rn_bf16x2'),
+    'cvt.rn.satfinite.e4m3x2.f32': ('hff', '::emu::ptx::e4m3_pair'),
+    'cvt.rn.f16x2.e4m3x2': ('rh', '::emu::cvt_rn_f16x2_e4m3x2'),
+    'cvt.rn.f16x2.e2m1x2': ('rb', '::emu::cvt_rn_f16x2_e2m1x2'),
+    'cvt.u8.u32': ('br', '::uint8_t'),
+    'cvt.u32.u16': ('rh', '::uint32_t'),
+}
+MMA = {
+    'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': ('f', 'mma_fp16'),
+    'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': ('f', 'mma_k16<8, 7>'),
+    'mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32': ('r', 'mma_s8'),
+    'mma.sync.aligned.m16n8k32.row.col.s32.u8.s8.s32': ('r', 'mma_u8s8'),
+    'mma.sync.aligned.m16n8k64.row.col.s32.u4.s4.s32': ('r', 'mma_u4s4'),
+    'mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0':
+        ('f', 'mma_gb10::e4m3<>'),
+}
+MATRIX = {'ldmatrix.sync.aligned.m8n8.x2.shared.b16': 2, 'ldmatrix.sync.aligned.m8n8.x4.shared.b16': 4}
+LOADS = {'ld.global.u32': ('r', 1),
+         'ld.global.nc.L1::no_allocate.L2::evict_first.L2::256B.v8.b32': ('r', 8),
+         'ld.global.L1::no_allocate.L2::cache_hint.v4.u32': ('r', 4)}
+for hint in ('', '.L2::cache_hint'):
+    for suffix, shape in (('b32', ('r', 1)), ('b64', ('l', 1)), ('v4.u32', ('r', 4))):
+        LOADS[f'ld.global.nc.L1::no_allocate{hint}.L2::256B.{suffix}'] = shape
+    LOADS[f'ld.global.L1::no_allocate{hint}.L2::256B.v4.u32'] = ('r', 4)
+POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
+            'createpolicy.fractional.L2::evict_last.b64': 'evict_last'}
+COPIES = {'cp.async.ca.shared.global': ('4', '8', '16'),
+          'cp.async.cg.shared.global': ('16',),
+          'cp.async.cg.shared.global.L2::cache_hint': ('16',)}
+
+
+class Program:
+    def __init__(self, asm):
+        self.asm = asm
+        self.regs = {}
+        self.code = []
+        self.outputs = []
+        self.opcodes = []
+        self.op = asm.template
+        # A local declaration must not shadow a name in a C++ expression.
+        self.prefix = 'cuda_emu_ptx_'
+        while any(self.prefix in expr for _, expr in asm.operands):
+            self.prefix += 'x'
+        for i, (constraint, expr) in enumerate(asm.operands):
+            kind = constraint[-1]
+            name = self.prefix + str(i)
+            output = len(constraint) == 2
+            initial = constraint[0] != '='
+            self.regs['%' + str(i)] = Register(kind, name, initial, output)
+            if output:
+                self.code.append(f'auto& {name}_out = ({expr});')
+                expr = name + '_out'
+                self.outputs.append(name)
+            if kind == 'n':
+                self.code.append(f'constexpr auto {name} = ({expr});')
+            else:
+                ty = TYPES[kind]
+                value = f' = ::emu::ptx::input<{ty}>(({expr}))' if initial else ''
+                self.code.append(f'{ty} {name}{value};')
+
+    def read(self, token, kind):
+        reg = self.regs.get(token)
+        require(reg and reg.kind == kind and reg.readable, f'expected initialized {kind} register, got {token}')
+        return reg.name
+
+    def write(self, dest, kind, value):
+        reg = self.regs.get(dest)
+        require(reg and reg.kind == kind and reg.writable, f'expected writable {kind} register, got {dest}')
+        self.code.append(f'{reg.name} = {value};')
+        reg.readable = True
+        reg.written = True
+
+    def address(self, token, kind):
+        require(token.startswith('[') and token.endswith(']'), 'expected [address]')
+        return self.read(token[1:-1].strip(), kind)
+
+    @staticmethod
+    def vector(token, size):
+        require(token.startswith('{') and token.endswith('}'), 'expected register vector')
+        items = [t.strip() for t in token[1:-1].split(',')]
+        require(len(items) == size, f'expected {size} vector elements')
+        return items
+
+    def result(self, dest, kind, size, call):
+        items = [dest] if size == 1 else self.vector(dest, size)
+        require(len(set(items)) == size, 'duplicate vector destination')
+        self.code.append('{ const auto value = ' + call + ';')
+        for i, item in enumerate(items):
+            self.write(item, kind, f'value.v[{i}]')
+        self.code.append('}')
+
+    def mma(self, args):
+        kind, fn = MMA[self.op]
+        scaled = fn == 'mma_gb10::e4m3<>'
+        require(len(args) == (8 if scaled else 4), 'wrong MMA operand count')
+        dst = self.vector(args[0], 4)
+        require(len(set(dst)) == 4, 'duplicate MMA destination')
+        self.code.append('{')
+        for i, (label, n) in enumerate((('a', 4), ('b', 2), ('c', 4)), 1):
+            values = [self.read(x, kind if i == 3 else 'r') for x in self.vector(args[i], n)]
+            ty = '::uint32_t'
+            if i == 3:
+                ty = 'float' if kind == 'f' else 'int'
+                if kind == 'r':
+                    values = [f'::emu::bits<int>({x})' for x in values]
+            self.code.append(f'{ty} {label}[{n}] = {{' + ', '.join(values) + '};')
+        if scaled:
+            require(self.vector(args[5], 2) == self.vector(args[7], 2) == ['0', '0'],
+                    'only scale selectors {0,0} are supported')
+            self.code.append(f'::emu::{fn}(c, a, b, {self.read(args[4], "r")}, {self.read(args[6], "r")});')
+        elif kind == 'f':
+            self.code.append(f'::emu::{fn}(c, a, b);')
+        else:
+            self.code.append(f'::emu::{fn}(c, a, b, c);')
+        for i, target in enumerate(dst):
+            self.write(target, kind, f'c[{i}]' if kind == 'f' else f'::uint32_t(c[{i}])')
+        self.code.append('}')
+
+    def instruction(self, args):
+        op = self.op
+        if op in SCALAR:
+            kinds, fn = SCALAR[op]
+            require(len(args) == len(kinds), 'wrong scalar operand count')
+            src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            self.write(args[0], kinds[0], f'{fn}({src})')
+        elif op in MMA:
+            self.mma(args)
+        elif op in MATRIX:
+            require(len(args) == 2, 'expected destination and address')
+            n = MATRIX[op]
+            ptr = self.address(args[1], 'r')
+            self.result(args[0], 'r', n, f'::emu::ptx::matrix_load<{n}>({ptr})')
+        elif op in POLICIES:
+            require(len(args) == 2 and args[1] == '1.0', 'expected fraction 1.0')
+            self.write(args[0], 'l', '::emu::ptx::' + POLICIES[op])
+        elif op in LOADS or op in COPIES:
+            if '.L2::cache_hint' in op:
+                require(args, 'expected a cache policy')
+                self.code.append(f'::emu::ptx::policy({self.read(args.pop(), "l")});')
+            if op in LOADS:
+                require(len(args) == 2, 'expected destination and address')
+                kind, n = LOADS[op]
+                weights = 'true' if '.nc.' in op else 'false'
+                ptr = self.address(args[1], 'l')
+                self.result(args[0], kind, n, f'::emu::ptx::load<{TYPES[kind]}, {n}, {weights}>({ptr})')
+            else:
+                require(len(args) in (3, 4) and args[2] in COPIES[op], 'unsupported copy size or arity')
+                dst, src = self.address(args[0], 'r'), self.address(args[1], 'l')
+                count = ', ' + self.read(args[3], 'r') if len(args) == 4 else ''
+                self.code.append(f'::emu::ptx::copy<{args[2]}>({dst}, {src}{count});')
+        elif op == 'cp.async.wait_group':
+            require(len(args) == 1, 'expected an immediate')
+            n = args[0] if re.fullmatch('[0-7]', args[0]) else self.read(args[0], 'n')
+            self.code.append(f'::emu::ptx::wait<{n}>();')
+        elif op == 'cp.async.commit_group':
+            require(not args, 'unexpected operands')
+            self.code.append('::emu::ptx::commit();')
+        elif op == 'prefetch.global.L2':
+            require(len(args) == 1, 'expected address')
+            self.code.append(f'::emu::ptx::prefetch({self.address(args[0], "l")});')
+        elif op in ('griddepcontrol.wait', 'griddepcontrol.launch_dependents'):
+            require(not args, 'unexpected operands')
+            self.code.append('::emu::ptx::grid_dependency();')
+        else:
+            raise Refuse('unsupported opcode')
+
+    def compile(self):
+        text = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', self.asm.template, flags=re.S).strip()
+        scoped = text.startswith('{') and text.endswith('}')
+        if scoped:
+            text = text[1:-1].strip()
+        require(text.endswith(';'), 'expected a semicolon')
+        for line in text[:-1].split(';'):
+            fields = line.split(None, 1)
+            require(fields, 'empty instruction')
+            self.op = fields[0]
+            args = fields[1].strip() if len(fields) > 1 else ''
+            if self.op.startswith('@') or self.op.endswith(':'):
+                self.op = line.strip()
+                raise Refuse('predicates and labels are not supported')
+            if self.op == '.reg':
+                pair = args.split()
+                require(scoped and not self.opcodes and len(pair) == 2 and pair[0] in LOCAL and
+                        re.fullmatch(r'[a-zA-Z_]\w*', pair[1]) and pair[1] not in self.regs,
+                        'invalid or duplicate local register')
+                name, kind = self.prefix + str(len(self.regs)), LOCAL[pair[0]]
+                self.regs[pair[1]] = Register(kind, name, False, True)
+                self.code.append(f'{TYPES[kind]} {name};')
+            else:
+                self.opcodes.append(self.op)
+                self.instruction(operands(args))
+        require(self.opcodes, 'asm without instructions')
+        for i, name in enumerate(self.outputs):
+            require(self.regs['%' + str(i)].written, f'output %{i} never written')
+            if self.asm.volatile:
+                self.code.append(f'::emu::ptx::consume({name});')
+            self.code.append(f'::emu::ptx::output({name}_out, {name});')
+        fence = '::emu::ptx::clobber();' if self.asm.memory else ''
+        return 'do { ' + fence + ' '.join(self.code) + fence + ' } while (false)'
+
+
+def translate(source, strict=False):
+    """Return GNU C++ preprocessed source and counts of lowered or refused opcodes."""
+    # Search lexically: a raw string can contain the marker on its own line.
+    tokens = TOKEN.finditer(source)
+    start = next((t for t in tokens if t[0] == START), None)
+    require(start, 'expected ptx_traps.h translation marker (use -E -P -DCUDA_EMULATOR_TRANSLATE_PTX)')
+    out = [source[:start.start()]]
+    report = {key: collections.Counter() for key in ('lowered', 'refused')}
+    pos = start.end()
+    for token in tokens:
+        require(token[0] != START, 'duplicate ptx_traps.h translation marker')
+        require(token[0] not in ASM, 'unmarked asm after ptx_traps.h')
+        if token[0] != MARKER:
+            continue
+        out.append(source[pos:token.start()])
+        statement = Asm(source, tokens)
+        try:
+            pos = statement.parse_operands()
+        except Refuse as error:
+            raise Refuse(f'{statement.template}: {error}') from error
+        program = Program(statement)
+        try:
+            code = program.compile()
+        except Refuse as error:
+            message = f'unsupported PTX {program.op}: {error}'
+            if strict:
+                raise Refuse(message) from error
+            report['refused'][program.op] += 1
+            code = '::emu::stop(' + json.dumps(message) + ')'
+        else:
+            report['lowered'].update(program.opcodes)
+        out.append(code)
+        out.append('\n' * max(0, source.count('\n', token.start(), pos) - code.count('\n')))
+    out.append(source[pos:])
+    return ''.join(out), report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('input', type=pathlib.Path, help='marked g++ -E -P output')
+    parser.add_argument('-o', '--output', type=pathlib.Path, required=True, help='translated .ii file')
+    parser.add_argument('--strict', action='store_true', help='fail translation instead of trapping an unsupported opcode at use')
+    parser.add_argument('--report', type=pathlib.Path, help='write JSON instruction counts')
+    args = parser.parse_args()
+    try:
+        paths = [args.input, args.output] + ([args.report] if args.report else [])
+        require(len({p.resolve() for p in paths}) == len(paths), 'use separate input, output and report files')
+        result, report = translate(args.input.read_text(), args.strict)
+        args.output.write_text(result)
+        if args.report:
+            args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
+    except (OSError, Refuse) as error:
+        parser.exit(1, f'{args.input}: {error}\n')
+
+
+if __name__ == '__main__':
+    main()

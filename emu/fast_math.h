@@ -23,7 +23,16 @@ inline uint32_t w(float v) { return bits<uint32_t>(v); }
 inline bool small(float v) { return (w(v) & 0x7FFFFFFFu) < 0x00800000u; }
 inline float flush(float v) { return small(v) ? f(w(v) & 0x80000000u) : v; }
 
-template <bool FTZ> inline float mul(float a, float b) { return FTZ ? flush(mul_rn(flush(a), flush(b))) : mul_rn(a, b); }
+// A GB10 decides with an unbounded exponent whether a result is subnormal. One that rounds up to 2^-126 from far enough below is therefore 0 as well:
+// `again` gives the same result times 2^24.
+template <class Again> inline float flush_result(float v, Again again) {
+  return (w(v) & 0x7FFFFFFFu) == 0x00800000u && ::fabsf(again()) < 0x1p-102f ? f(w(v) & 0x80000000u) : flush(v);
+}
+template <bool FTZ> inline float mul(float a, float b) {
+  if (!FTZ) return mul_rn(a, b);
+  a = flush(a), b = flush(b);
+  return flush_result(mul_rn(a, b), [=] { return ::fabsf(a) < ::fabsf(b) ? mul_rn(a * 0x1p24f, b) : mul_rn(a, b * 0x1p24f); });
+}
 // ex2.approx.f32 and lg2.approx.f32
 template <bool FTZ> inline float ex2(float x) {
   if (FTZ || !(x < -126.0f)) return f(approx_unit::ex2(w(x)));

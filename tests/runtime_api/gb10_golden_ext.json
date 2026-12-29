@@ -1,0 +1,32 @@
+{
+  "provenance": {
+    "device": "NVIDIA GB10",
+    "arch": "sm_121a",
+    "cuda_runtime_version": 13050,
+    "cuda_driver_version": 13000,
+    "source": "tests/runtime_api/gb10_parity_ext.cu",
+    "compile_cmd": "nvcc -std=c++17 -O2 -arch=sm_121a tests/runtime_api/gb10_parity_ext.cu -lcuda"
+  },
+  "digests": {
+    "vmm_aliased_pool_sym_kernel": "ce69bef45765f6d022fd50f56df1d19787bbac1fc90dc741d2566bc1b341b972",
+    "symbol_roundtrip": "53377d51f17acc4aa540b9c3db3ba94554f957a7e6f8591fcded0c7e504f4d72",
+    "stream_memop_buffer": "dd3479376865b7bf7f508c35ee3a00fe0f582603a51e5fefc8ecaea97c66feb2"
+  },
+  "mempool_vmm": {
+    "dp": 0, "dp_bad": 101, "gp": 0, "same_def": 1, "ldp": 0, "ldp_same": 1,
+    "reuse": [1, 1, 1], "thresh": 0, "des_def": 1, "gacc": 0, "acc0": 3,
+    "pcr": 0, "pmal": 0, "np_used_ok": 1, "hi_nz": 1, "hi_z": 0, "trim": 0, "pdes": 0,
+    "gmin": [0, 2097152], "grec": [0, 2097152], "vcr_bad": 1, "vcr": 0, "vres": 0,
+    "vmap": [0, 0], "fl": [0, 3], "vsacc": 0, "vprop": [1, 0],
+    "vret": [0, 1], "vunmap": [0, 0], "vrel": 0, "vfree": 0, "launch": 0
+  },
+  "ext_states": {
+    "sym": [0, 0, 128, 0, 0, 1],
+    "range0": [0, -2, -2, -2], "range1": [1, 0, 0], "attach": 0,
+    "stream_attr": [0, -1, 0, 0, 3], "sdev": [0, 0], "sctx2": [0, 1, 1],
+    "memops": [0, 0, 0, 0, 0],
+    "ctx_dev": [0, 12, 1, 0, 1024, 32, 2418000, 0, 0, 1, 1],
+    "proc_addr": [[0, 0, 1], [0, 1, 1], [0, 2, 1], [0, 0, 1], [0, 1, 1]],
+    "peer": [101, 101, 217, 101, 705, 217, 705]
+  }
+}
