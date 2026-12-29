@@ -6,7 +6,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL 
 endif()
 
 # cuda_emulator::sim is the library. cuda_emulator::cuda_emulator is the one to link, here and from the installed package.
-add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp emu/surface.cpp emu/runtime_core.cpp)
+add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp emu/mma_sync.cpp emu/surface.cpp emu/runtime_core.cpp)
 add_library(cuda_emulator::sim ALIAS cuda_emulator_sim)
 add_library(cuda_emulator INTERFACE)
 target_link_libraries(cuda_emulator INTERFACE cuda_emulator_sim)
@@ -331,6 +331,14 @@ if(BUILD_TESTING)
   add_test(NAME mma_gb10_device COMMAND mma_gb10 device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_gb10/gb10.txt")
   foreach(part rule places kept underflow)
     add_test(NAME mma_gb10_${part} COMMAND mma_gb10 ${part})
+  endforeach()
+
+  add_executable(mma_forms tests/mma_forms/check.cpp)
+  target_link_libraries(mma_forms PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(mma_forms PRIVATE -O2) # the operands are most of the work in Debug builds
+  foreach(part names device oracle stops)
+    add_test(NAME mma_forms_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_forms/check.py" "$<TARGET_FILE:mma_forms>" ${part})
+    set_tests_properties(mma_forms_${part} PROPERTIES TIMEOUT 180)
   endforeach()
 
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.

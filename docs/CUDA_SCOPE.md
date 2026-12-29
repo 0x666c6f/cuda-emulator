@@ -46,7 +46,7 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Checks copy alignment, shared bounds and the full registered range for `__ldg`. Ordinary global loads have no general bounds check. |
-| Tensor | `ldmatrix` x4 and x2 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). |
+| Tensor | `ldmatrix` x4 and x2 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). Opt-in: [every matrix product of a GB10 by its PTX name](#every-matrix-product-by-its-ptx-name). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
@@ -772,6 +772,46 @@ to nearest. It is held to the words of a real GB10, and so is the block-scaled E
 [mma_gb10.h](../emu/mma_gb10.h). The BF16 and scaled E4M3 instructions there also match a GB10 underflow sweep.
 For these two shapes the smallest alignment unit is 2^−158 and a result truncated to zero is +0. Both are outside API 1.
 [What is measured and what is not](../tests/mma_gb10/README.md). Another device may add in another way.
+
+## Every matrix product by its PTX name
+
+Include [mma_sync.h](../emu/mma_sync.h) explicitly, outside API 1. A wrapper around inline PTX names the instruction and gives its operands in the order of PTX.
+Each of d, a, b and c points to the registers of the running lane:
+
+```cpp
+CUDA_EMU_MMA("mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32", d, a, b, c);
+CUDA_EMU_MMA("mma.sp::ordered_metadata.sync.aligned.m16n8k32.row.col.s32.u8.s8.s32", d, a, b, c, metadata, 1);
+CUDA_EMU_MMA("mma.sync.aligned.m16n8k32.row.col.kind::mxf8f6f4.block_scale.scale_vec::1X.f32.e4m3.e2m1.f32.ue8m0", d, a, b, c, scale_a, {0, 1}, scale_b, {2, 3});
+```
+
+A name that a GB10 (`sm_121a`) has not does not compile. `emu::mma::form(name)` with `emu::mma::sync` does the same at run time, where it stops with the reason.
+All 360 instructions below give [the bits of a GB10](../tests/mma_forms/README.md), with NaNs, infinities, subnormal numbers and overflow.
+
+| Element types | Dense | `mma.sp::ordered_metadata` | `mma.sp` |
+|---|---|---|---|
+| `f16`, D and C `f16` or `f32` | m16n8k8, m16n8k16; m8n8k4 with all four layouts, also C `f16` with D `f32` | m16n8k16, m16n8k32 | the same |
+| `bf16` | m16n8k8, m16n8k16 | m16n8k16, m16n8k32 | the same |
+| `tf32` | m16n8k4, m16n8k8 | m16n8k8, m16n8k16 | the same |
+| `e4m3`, `e5m2`, D and C `f16` or `f32` | m16n8k16, m16n8k32 | m16n8k64 | m16n8k64 with D `f32` |
+| `e4m3`, `e5m2`, `e3m2`, `e2m3`, `e2m1` in any pair, `.kind::f8f6f4`, D and C `f16` or `f32` | m16n8k32 | m16n8k64 | |
+| The same pairs, `.kind::mxf8f6f4.block_scale` with one `ue8m0` scale | m16n8k32 | m16n8k64 | |
+| `e2m1` of 4 bits, `.kind::mxf4` with 2 `ue8m0` scales, `.kind::mxf4nvf4` with 2 or 4, or with 4 of `ue4m3` | m16n8k64 | m16n8k128 | |
+| `f64`, with `.rn`, `.rz`, `.rm`, `.rp` or none | m8n8k4, m16n8k4, m16n8k8, m16n8k16 | | |
+| `u8`, `s8` in any pair, with and without `.satfinite` | m8n8k16, m16n8k16, m16n8k32 | m16n8k32, m16n8k64 | the same |
+| `u4`, `s4` in any pair, with and without `.satfinite` | m8n8k32, m16n8k32, m16n8k64 | m16n8k64, m16n8k128 | the same |
+| `b1` with `.xor.popc` or `.and.popc` | m8n8k128, m16n8k128, m16n8k256 | | |
+
+These are in the [PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html) and a GB10 does not have them. They are refused:
+
+| Refused | Why |
+|---|---|
+| 83 names of `mma.sp.sync` with `.kind::f8f6f4`, `.kind::mxf8f6f4`, `.kind::mxf4` or `.kind::mxf4nvf4`, or with `e4m3`, `e5m2` and an `f16` D | `ptxas` 13.5 for `sm_121a` wants `mma.sp::ordered_metadata` (sections 9.7.16.5.14 and 9.7.16.6.3 list both) |
+| 4 names of m8n8k4 with D `f16` and C `f32`, 3 of `.kind::mxf4nvf4.block_scale.scale_vec::2X` with `ue4m3` scales | `ptxas` 13.5 refuses them, and the ISA's own table 45 has no such scales |
+| `wgmma.mma_async` | An instruction of `sm_90a` alone (section 9.7.17) |
+| `tcgen05.mma` and the other `tcgen05` instructions | They need tensor memory, which `sm_100a`, `sm_103a` and `sm_110a` have (section 9.7.18) |
+
+Metadata and selectors that the ISA leaves undefined stop, and so do lanes that disagree on the instruction or a selector. The older wrappers `emu::mma_fp16`,
+`p1::mma_mxf4_fragments` and `emu::mma_mxf4_grouped` stay as they are. The last one has the same rule as `.kind::mxf4` here.
 
 ## Finite tensor reference
 
