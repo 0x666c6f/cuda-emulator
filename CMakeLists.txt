@@ -95,6 +95,9 @@ if(BUILD_TESTING)
   add_test(NAME mxf4_rounding COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/rounding.py" "$<TARGET_FILE:mxf4_selectors>")
   set_tests_properties(mxf4_rounding PROPERTIES TIMEOUT 60)
+  add_test(NAME mxf4_cut25 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/cut25.py" "$<TARGET_FILE:mxf4_selectors>")
+  set_tests_properties(mxf4_cut25 PROPERTIES TIMEOUT 60)
   add_test(NAME mxf4_boundaries COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/boundary.py" finite "$<TARGET_FILE:mxf4_selectors>")
   set_tests_properties(mxf4_boundaries PROPERTIES TIMEOUT 60)
@@ -106,7 +109,7 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_context/check.py" "$<TARGET_FILE:mxf4_context>" modes)
   add_test(NAME mxf4_running_lane COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_context/check.py" "$<TARGET_FILE:mxf4_context>" context)
-  set_tests_properties(mxf4_mode_lifetime mxf4_running_lane PROPERTIES TIMEOUT 60)
+  set_tests_properties(mxf4_mode_lifetime mxf4_running_lane PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED vote_lane)
 
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)

@@ -6,7 +6,7 @@ These tests use synthetic register words and a full warp. Build the
 
 * `check.py` constructs row-major operands independently of the CUTLASS
   strides in the emulator. Each of the 32 selector combinations has
-  112 inputs per mode. Every comparison includes all 128 output words.
+  112 inputs for each legacy mode and for the separate cut25 call. Every comparison includes all 128 output words.
   The marker uses K=0 and K=63. Changing one selected scale must change
   exactly its row or column. Padding bytes cannot contribute.
 * `boundary.py` represents each exact product as an integer times
@@ -15,7 +15,14 @@ These tests use synthetic register words and a full warp. Build the
   include subnormals, cancellation, both halves, negative results,
   selected and ignored NaN scales and the largest finite result.
   The optional overflow profile is outside the finite contract.
-* `rounding.py` checks both modes on twelve more inputs. The oracle uses
+* `cut25.py` checks all 65,536 pairs of raw scale bytes in each half
+  of K over 512 tiles. Each half uses a different permutation of the
+  scale table. It also checks 32 boundary cases at each selector
+  extreme, including overflow and cancellation. The reference forms
+  exact products in units of 2^-256, discards low bits of each
+  magnitude, adds signed integers and truncates once to FP32.
+  All 73,728 results are compared as words, including NaNs and zeros.
+* `rounding.py` checks all three sums on twelve more inputs. The oracle uses
   multiples of 2^-96 for this smaller exponent range. Only zero and
   normal finite FP32 results are admitted. It checks every word
   against each candidate before combining the results.
@@ -32,7 +39,11 @@ uses two possible A scale orders. The direct order takes the lower
 supplier lane for rows 0 through 7. The swapped order exchanges the
 two suppliers within each group. Each order has thirteen numerical
 predictions. Only `direct.halves` and `direct.serial` describe the two
-emulator modes.
+legacy modes. The separate `emu::mma_mxf4_cut25` call must match
+`direct.cut25` even with the legacy mode set to 2. The same value
+still stops a legacy call. Mixing the two operations in a warp or
+changing just one lane's cut25 selector must stop before any results
+are written. These checks are independent of any device capture.
 
 Let H and K be the exact dot products for the first and second 32
 elements. RN rounds to FP32 with ties to even. RZ rounds toward zero.

@@ -809,17 +809,62 @@ template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B
 void mxf4_exchange(emu::Lane* const l[32]) {
   mxf4_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
 }
-#define MXF4_THREAD_B(...) \
-  template void mxf4_exchange<__VA_ARGS__, 0>(emu::Lane* const l[32]); \
-  template void mxf4_exchange<__VA_ARGS__, 1>(emu::Lane* const l[32]); \
-  template void mxf4_exchange<__VA_ARGS__, 2>(emu::Lane* const l[32]); \
-  template void mxf4_exchange<__VA_ARGS__, 3>(emu::Lane* const l[32]);
+}  // namespace p1
+
+namespace emu {
+
+/* Keep the exponent of an E2M1 factor even when the product has a carry. Both
+ * 0.5 and 1 have exponent zero before scaling. A NaN scale poisons even a zero. */
+static tensor::Factor scaled_e2m1(uint32_t code, uint32_t scale) {
+  const uint32_t e = code >> 1 & 3u;
+  const int32_t m = (int32_t)((code & 1u) + (e ? 2u : 0u));
+  return {code & 8u ? -m : m, (int32_t)scale - 127 + (e ? (int32_t)e - 1 : 0),
+          scale == 255 ? tensor::Factor::nan : tensor::Factor::finite};
+}
+
+[[gnu::noinline, gnu::noclone]] static void mxf4_cut25_sum(Lane* const l[32], uint32_t ba, uint32_t ta, uint32_t bb, uint32_t tb) {
+  tensor::Factor a[16][64], b[8][64];
+  for (uint32_t g = 0; g < 8; ++g) {
+    for (uint32_t h = 0; h < 2; ++h) {
+      // The two scale bytes belong to K=0..31 and K=32..63 respectively.
+      const uint32_t sa0 = l[4 * g + 2 * ta]->in[10] >> (8 * (ba + h)) & 255u;
+      const uint32_t sa1 = l[4 * g + 2 * ta + 1]->in[10] >> (8 * (ba + h)) & 255u;
+      const uint32_t sb = l[4 * g + tb]->in[11] >> (8 * (bb + h)) & 255u;
+      for (uint32_t t = 0; t < 4; ++t) {
+        const uint32_t* in = l[4 * g + t]->in;
+        for (uint32_t j = 0; j < 8; ++j) {
+          const uint32_t k = 32 * h + 8 * t + j;
+          a[g][k] = scaled_e2m1(in[4 + 2 * h] >> (4 * j), sa0);
+          a[g + 8][k] = scaled_e2m1(in[5 + 2 * h] >> (4 * j), sa1);
+          b[g][k] = scaled_e2m1(in[8 + h] >> (4 * j), sb);
+        }
+      }
+    }
+  }
+  for (uint32_t i = 0; i < 32; ++i)
+    for (uint32_t r = 0; r < 4; ++r) {
+      const uint32_t row = i / 4 + 8 * (r / 2), col = 2 * (i % 4) + r % 2;
+      const float c = bits<float>(l[i]->in[r]);
+      l[i]->out[r] = bits<uint32_t>(tensor::add_any<1, 64>(c, a[row], b[col], 0));
+    }
+}
+
+template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
+void mxf4_cut25_warp(Lane* const l[32]) {
+  mxf4_cut25_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
+}
+}  // namespace emu
+
+#define MXF4_SELECTOR(...) \
+  template void p1::mxf4_exchange<__VA_ARGS__>(emu::Lane* const l[32]); \
+  template void emu::mxf4_cut25_warp<__VA_ARGS__>(emu::Lane* const l[32]);
+#define MXF4_THREAD_B(...) MXF4_SELECTOR(__VA_ARGS__, 0) MXF4_SELECTOR(__VA_ARGS__, 1) MXF4_SELECTOR(__VA_ARGS__, 2) MXF4_SELECTOR(__VA_ARGS__, 3)
 #define MXF4_BYTE_B(...) MXF4_THREAD_B(__VA_ARGS__, 0) MXF4_THREAD_B(__VA_ARGS__, 2)
 MXF4_BYTE_B(0, 0) MXF4_BYTE_B(0, 1)
 MXF4_BYTE_B(2, 0) MXF4_BYTE_B(2, 1)
 #undef MXF4_THREAD_B
 #undef MXF4_BYTE_B
-}  // namespace p1
+#undef MXF4_SELECTOR
 
 /* The scalar instructions by the names the kernels call them by, FP32 as its bits. */
 extern "C" {

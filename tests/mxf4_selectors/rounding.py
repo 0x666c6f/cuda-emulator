@@ -379,7 +379,7 @@ def main(exe):
     data, gold = frozen
     payload = b''.join(struct.pack('<I', check.SELECT.index(SELECT[entry])) + data[key]
                        for key,(entry,_) in KEYS.items())
-    for mode, label in enumerate(('direct.halves','direct.serial')):
+    for mode, label in ((0, 'direct.halves'), (1, 'direct.serial'), ('cut25', 'direct.cut25')):
         child = check.run(exe, mode, payload)
         require(not child.returncode and not child.stderr and len(child.stdout) == 512*len(KEYS),
                 (child.returncode, child.stderr, len(child.stdout)))
