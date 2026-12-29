@@ -111,6 +111,16 @@ with and without the switch that share such a struct. As with CUDA, `long4`, `ul
 `__NV_NO_VECTOR_DEPRECATION_DIAG` is defined. The switch gives types and functions alone.
 `__ldg` checks the alignment of `uint2`, `float2`, `uint4` and `float4` only. Outside API 1.
 
+## Opt-in FP16 and BF16 classes
+
+Define `CUDA_EMU_ENABLE_HALF_CLASSES` for the whole build, and `half`, `half2`, `__nv_bfloat16` and `__nv_bfloat162`
+have all constructors, conversions and assignments that CUDA 13.5 gives them, with
+[the answers of a GB10](../tests/half_classes/README.md). `cuda_fp16.h` then has all functions of `half.h` too.
+
+Without the switch both types stay plain structs, and `half{0x3C00}` is the number with that word. With it,
+`half{0x3C00}` is the number 15360, as with CUDA: use `__ushort_as_half`. The member `code` stays public, where CUDA has none.
+By default nvcc rounds `a * b + c` once, also for these types. The emulator rounds twice, which is nvcc's `-fmad=false`. Outside API 1.
+
 ## Packed FP8 capture
 
 [Six raw conversions on one GB10](../tests/fp8_gb10/README.md) match

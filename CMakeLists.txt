@@ -167,6 +167,27 @@ if(BUILD_TESTING)
   endforeach()
   target_compile_definitions(bf16_functions PRIVATE TEST_BF16)
 
+  # The same functions behind CUDA's classes, and the members of those classes.
+  foreach(type half bf16)
+    add_executable(${type}_functions_classes tests/half/check.cpp)
+    add_test(NAME ${type}_functions_classes COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/half/check.py" "$<TARGET_FILE:${type}_functions_classes>" ${type})
+    add_executable(${type}_classes tests/half_classes/check.cpp)
+    add_test(NAME ${type}_classes COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/half_classes/check.py" "$<TARGET_FILE:${type}_classes>" ${type})
+    foreach(target ${type}_functions_classes ${type}_classes)
+      target_link_libraries(${target} PRIVATE cuda_emulator::cuda_emulator)
+      target_compile_definitions(${target} PRIVATE CUDA_EMU_ENABLE_HALF_CLASSES)
+      if(type STREQUAL "bf16")
+        target_compile_definitions(${target} PRIVATE TEST_BF16)
+      endif()
+      set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+    endforeach()
+  endforeach()
+  add_test(NAME half_classes_switches COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/half_classes/check.py" --switches "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(half_classes_switches PROPERTIES TIMEOUT 150)
+
   # The fast FP32 functions as nvcc compiles them by default, and as with -ftz=true.
   foreach(mode keep ftz)
     add_executable(fast_math_${mode} tests/fast_math/check.cpp)

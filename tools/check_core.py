@@ -12,6 +12,7 @@ CORE = set("""
     emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/e2m1x2.h
     emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
     emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
+    emu/fp16_class.h emu/fp16_raw.h
     emu/include/vector_functions.h emu/include/vector_types.h
     emu/cluster.h
     emu/include/cuda_fp16.h emu/include/cuda_runtime.h emu/integer.h emu/launch_ex.h emu/mma_exact.h emu/mma_gb10.h emu/mma_int.h emu/mma_s8.h
