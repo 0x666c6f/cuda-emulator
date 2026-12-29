@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <condition_variable>
 #include <link.h>
+#include <map>
 #include <mutex>
 #include <system_error>
 #include <thread>
@@ -48,13 +49,14 @@ constexpr size_t kGuard = 4096;
   abort();
 }
 
+static bool untied_copies();
 static void cluster_exit();
 
 /* A fiber's stack is reused by the next block: it runs a body, says so, and waits for the next one. */
 static void fiber_main() {
   for (;;) {
     kernel();
-    if (!B.cur->copies.empty()) stop("a thread ends with a cp.async it never waited for");
+    if (untied_copies()) stop("a thread ends with a cp.async it never waited for");
     cluster_exit();
     yield(DONE);
   }
@@ -83,6 +85,11 @@ static void resume(Fiber* f) {
   B.cur = nullptr;
 }
 
+bool in_local(const void* p) {
+  if (!B.cur || B.cur->state != RUN) stop("a question about local memory outside a running lane");
+  return uintptr_t(p) - uintptr_t(B.cur->stack.get()) < kStack;
+}
+
 /* In shared_races.cpp, and null in a program that does not link cuda_emulator::races. */
 __attribute__((weak)) void races_launch();
 __attribute__((weak)) void* races_shared();
@@ -98,6 +105,12 @@ __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
 __attribute__((weak)) void races_rows(Fiber* const lanes[32], uint32_t rows);
+__attribute__((weak)) void races_barrier(const void* word, Touch how, const void* code);
+__attribute__((weak)) void races_arrive(const void* word);
+__attribute__((weak)) void races_phase(const void* word);
+__attribute__((weak)) void races_waited(const void* word);
+__attribute__((weak)) void races_tie(const void* word, const Copy* copies, size_t n, const void* code);
+__attribute__((weak)) void races_landed(const Copy& copy);
 
 /* Blocks side by side. Each worker is a host thread with one block, and only the one whose turn it is runs. The others wait here, also from inside a lane. */
 namespace {
@@ -217,7 +230,26 @@ void record_generation(Fiber& f, uint64_t gen) {
   f.lane.in[2] = uint32_t(gen >> 32);
 }
 
+/* An mbarrier of the block, by its address. The word holds what the instructions work on. This has what the rules of PTX ask besides. */
+struct Meeting {
+  uint64_t word;
+  bool unseen = false;  // a phase has ended, and no wait has seen it yet
+};
+thread_local std::map<uint64_t*, Meeting> meetings;
+/* cp.async.mbarrier.arrive: the copies of a lane that must be there before the arrival. They stay in the lane's queue until they are. */
+struct Tied {
+  uint64_t* word;
+  Fiber* lane;
+  std::vector<Copy> copies;
+};
+thread_local std::vector<Tied> tied;
+thread_local uint64_t cycles = 0, looks = 0;  // looks since something else was done
+constexpr uint64_t kMostLooks = 1u << 17;
+
 void reset_barriers(uint32_t warps) {
+  meetings.clear();
+  tied.clear();
+  looks = 0;
   warp_barriers.resize(warps);
   for (auto& groups : warp_barriers) groups.clear();
   block_generation = 1;
@@ -280,6 +312,168 @@ void warp_barrier(const void* site, uint32_t mask) {
   record_generation(*f, group.generation);
   f->fn = sync_warp_site;
   yield(WARP);
+}
+
+void look_again() {
+  if (!B.cur || B.cur->state != RUN) stop("a wait outside a running lane");
+  cycles += 16 + looks++;  // faster and faster, so that a wait with a time of its own comes to its end before the limit here
+  // Blocks side by side have a limit of their own: one of them may look for as long as another one works.
+  if (!turns && looks > kMostLooks) stop("the lanes that still run only wait and look again, and nothing changes: what they wait for never comes");
+  yield(LOOK);
+}
+uint64_t clock_cycles() {
+  if (!B.cur || B.cur->state != RUN) stop("a look at the clock outside a running lane");
+  return cycles += 8;
+}
+void sleep_lane(uint32_t nanoseconds) {
+  if (!B.cur || B.cur->state != RUN) stop("__nanosleep outside a running lane");
+  cycles += nanoseconds;
+  look_again();
+}
+
+/* The word of an mbarrier, as on a GB10: bit 63 is the parity of the phase, bits 43 to 62 are 2^20 less the arrivals that are missing in it, and bits 1 to 20
+ * the same for the arrivals that each phase expects. A phase ends when bits 43 to 62 come to 2^20, which carries into the parity. */
+namespace {
+constexpr uint64_t kPhase = 1ull << 63, kMissing = 0xFFFFFull << 43, kOne = 1ull << 43;
+uint64_t missing_of(uint64_t word) { return 0x100000ull - (word >> 1 & 0xFFFFFull); }
+
+void lane_at(const uint64_t* word) {
+  if (!B.cur || B.cur->state != RUN) stop("an mbarrier instruction outside a running lane");
+  check_shared(word, 8, 8, "an mbarrier outside shared memory or not aligned");
+}
+Meeting& meeting(uint64_t* word) {
+  const auto found = meetings.find(word);
+  if (found == meetings.end()) stop("an mbarrier instruction on a word that __mbarrier_init has not set up, or that is invalid again");
+  if (*word != found->second.word) stop("something else has written over an mbarrier");
+  return found->second;
+}
+/* One arrival. It can end the phase. */
+void arrival(uint64_t* word, Meeting& m) {
+  const uint64_t was = m.word;
+  m.word = (was & ~(kPhase | kMissing)) | ((was + kOne) & (kPhase | kMissing));
+  if ((m.word ^ was) & kPhase) {
+    const uint64_t next = missing_of(was) & 0xFFFFFull;  // 0 when all have dropped out
+    m.word = (m.word & ~kMissing) | ((0x100000ull - next) & 0xFFFFFull) << 43;
+    m.unseen = true;
+    looks = 0;
+    if (races_phase) races_phase(word);
+  }
+  *word = m.word;
+}
+/* What PTX asks before an arrival. */
+void may_arrive(const Meeting& m) {
+  if (m.unseen) stop("an arrival at an mbarrier before a wait has seen that the phase before it ended");
+  if (!(m.word & kMissing)) stop("an arrival at an mbarrier that expects none");
+}
+/* The copies are there, and then the arrival that waited for them. */
+void land(size_t i) {
+  Tied t = std::move(tied[i]);
+  tied.erase(tied.begin() + ptrdiff_t(i));
+  Fiber* const running = B.cur;
+  auto& queue = t.lane->copies;
+  for (const Copy& c : t.copies) {
+    const auto here = std::find_if(queue.begin(), queue.end(), [&](const Copy& q) { return q.dst == c.dst && q.src == c.src && q.bytes == c.bytes && q.group == c.group; });
+    if (here == queue.end()) continue;  // a wait for its group was first
+    B.cur = t.lane;  // for the message
+    if (races_landed) races_landed(c);
+    B.cur = nullptr;  // no access of a lane that runs
+    memcpy(c.dst, c.src, c.bytes);
+    queue.erase(here);
+  }
+  B.cur = t.lane;
+  arrival(t.word, meeting(t.word));
+  B.cur = running;
+  looks = 0;
+}
+}  // namespace
+
+/* Whether the lane has a copy in flight that no mbarrier tracks. */
+static bool untied_copies() {
+  size_t n = 0;
+  for (const Tied& t : tied)
+    if (t.lane == B.cur)
+      for (const Copy& c : t.copies)
+        for (const Copy& q : B.cur->copies) n += q.dst == c.dst && q.src == c.src && q.bytes == c.bytes && q.group == c.group;
+  return B.cur->copies.size() > n;
+}
+
+void mbarrier_init(uint64_t* word, uint32_t count) {
+  lane_at(word);
+  if (!count || count > 0xFFFFFu) stop("__mbarrier_init needs a count from 1 to 1048575");
+  if (meetings.count(word)) stop("__mbarrier_init of an mbarrier that __mbarrier_inval has not made invalid");
+  if (races_barrier) races_barrier(word, Touch::all, __builtin_return_address(0));
+  const uint64_t field = 0x100000u - count;
+  meetings[word] = {*word = field << 43 | field << 1};
+}
+void mbarrier_inval(uint64_t* word) {
+  lane_at(word);
+  meeting(word);
+  for (const Tied& t : tied)
+    if (t.word == word) stop("__mbarrier_inval while the mbarrier still tracks a cp.async");
+  if (races_barrier) races_barrier(word, Touch::all, __builtin_return_address(0));
+  meetings.erase(word);
+}
+uint64_t mbarrier_arrive(uint64_t* word, bool drop) {
+  lane_at(word);
+  Meeting& m = meeting(word);
+  may_arrive(m);
+  if (races_barrier) races_barrier(word, Touch::arrival, __builtin_return_address(0));
+  if (races_arrive) races_arrive(word);
+  const uint64_t state = m.word & (kPhase | kMissing);
+  if (drop) {
+    if (!(m.word >> 1 & 0xFFFFFull)) stop("__mbarrier_arrive_and_drop when no thread is left to drop out");
+    const uint64_t left = missing_of(m.word) - 1u;
+    m.word = (m.word & ~(0xFFFFFull << 1)) | ((0x100000ull - left) & 0xFFFFFull) << 1;
+  }
+  arrival(word, m);
+  return state;
+}
+bool mbarrier_wait(uint64_t* word, bool parity, bool sleep) {
+  const auto ended = [&] {
+    lane_at(word);
+    Meeting& m = meeting(word);
+    if (races_barrier) races_barrier(word, Touch::wait, __builtin_return_address(0));
+    if (bool(m.word & kPhase) == parity) return false;  // that is the phase that goes on
+    m.unseen = false;
+    if (races_waited) races_waited(word);
+    return true;
+  };
+  const auto one_lands = [&] {
+    std::vector<size_t> here;
+    for (size_t i = 0; i < tied.size(); ++i)
+      if (tied[i].word == word) here.push_back(i);
+    if (!here.empty() && draw(2)) land(here[draw(uint32_t(here.size()))]);
+  };
+  if (ended()) return true;
+  one_lands();
+  look_again();
+  return sleep && ended();
+}
+void copies_arrive_on(uint64_t* word) {
+  lane_at(word);
+  Meeting& m = meeting(word);
+  may_arrive(m);
+  if ((m.word & kMissing) == kOne) stop("cp.async.mbarrier.arrive makes an mbarrier expect more than 1048575 arrivals");
+  if (races_barrier) races_barrier(word, Touch::arrival, __builtin_return_address(0));
+  const auto& queue = B.cur->copies;
+  if (races_tie) races_tie(word, queue.data(), queue.size(), __builtin_return_address(0));
+  *word = m.word -= kOne;
+  tied.push_back({word, B.cur, queue});
+}
+void copy_async_filled(void* dst, const void* src, uint32_t bytes, uint32_t from_source) {
+  if (!B.cur || B.cur->state != RUN) stop("a cp.async outside a running lane");
+  if (from_source > bytes) stop("cp.async: more bytes of the source than of the copy");
+  check_shared(dst, bytes, bytes, "cp.async: the destination is outside shared memory or not aligned");
+  if ((uintptr_t)src & (bytes - 1)) stop("cp.async: the source is not aligned");
+  static const uint8_t zeros[16] = {};
+  const auto issue = [](void* to, const void* from, uint32_t n) {
+    if (!n) return;
+    if (races_store) races_store(to, n);
+    memset(to, 0xA5, n);
+    B.cur->copies.push_back({to, from, n, B.cur->group});
+  };
+  issue((uint8_t*)dst + from_source, zeros, bytes - from_source);
+  issue(dst, src, from_source);
 }
 
 void scratch_access(const void* address, size_t width, bool store) {
@@ -667,13 +861,15 @@ static bool active_groups(Fiber* const f[32]) {
   return released;
 }
 
-static bool step_warp(uint32_t w) {
+/* ENDS: all lanes are at a block barrier or have left. LOOKS: some wait and look again, and nothing else can go on. MEETS: all are at a barrier of the cluster, which waits for other warps. */
+enum Step { ENDS, GOES, LOOKS, MEETS };
+static Step step_warp(uint32_t w) {
   Fiber* f[32];
   for (uint32_t i = 0; i < 32; i++) f[i] = fibers[w * 32 + i].get();
   const uint32_t first = draw(32), step = 2u * draw(16) + 1u;
   for (uint32_t i = 0; i < 32; i++) {
     Fiber* g = f[(first + i * step) & 31u];
-    if (g->state == RUN) resume(g);
+    if (g->state == RUN || g->state == LOOK) resume(g);
   }
 
   /* Finish every complete masked group. Distinct groups can be disjoint;
@@ -711,15 +907,24 @@ static bool step_warp(uint32_t w) {
   B.cur = nullptr;
   released |= reduce_groups(f);
   const Met met = released ? Met::no : cluster_step(w, f);
-  if (met != Met::no) return met == Met::on;
-  if (released || active_groups(f)) return true;
+  if (met == Met::waits) return MEETS;
+  if (met == Met::on || released || active_groups(f)) {
+    looks = 0;
+    return GOES;
+  }
 
   /* No complete masked group: either all lanes finished/wait at a block
    * barrier, or a full-warp operand exchange can proceed, or there is
    * no remaining executable lane that can satisfy a pending rendezvous. */
   uint32_t at = 0;
   for (uint32_t i = 0; i < 32; i++) at += f[i]->state == WARP;
-  if (at == 0) return false;
+  uint32_t looking = 0;
+  for (uint32_t i = 0; i < 32; i++) looking += f[i]->state == LOOK;
+  if (looking) return LOOKS;  // a lane that looks can still come to where the others are
+  if (at == 0) {
+    looks = 0;
+    return ENDS;
+  }
   for (uint32_t i = 0; i < 32; ++i) {
     if (f[i]->state != WARP) continue;
     B.cur = f[i];
@@ -759,7 +964,8 @@ static bool step_warp(uint32_t w) {
   // Operand exchange (including MMA) is not a shared-memory fence.
   for (uint32_t i = 0; i < 32; i++) f[i]->state = RUN;
   B.cur = nullptr;
-  return true;
+  looks = 0;
+  return GOES;
 }
 
 void shared_region(void* base, size_t capacity) {
@@ -1040,7 +1246,28 @@ struct WarpOrder {
       if (mode == seeded) shuffle(order);
     }
     if (mode != interleaved) {
-      for (uint32_t w : order) while (step_warp(w)) may_pass();
+      const auto until_it_waits = [](uint32_t w) {
+        Step s;
+        while ((s = step_warp(w)) == GOES) may_pass();
+        return s;
+      };
+      // A warp whose lanes only look again lets the others go on, and gets another turn when they have had theirs. So does one at a barrier of the cluster while others look:
+      // what they look for can be behind that barrier. When none looks, the launch sees to the cluster.
+      std::vector<uint32_t> waiting;
+      bool some_look = false;
+      const auto stays = [&](uint32_t w) {
+        const Step s = until_it_waits(w);
+        some_look |= s == LOOKS;
+        return s != ENDS;
+      };
+      for (uint32_t w : order)
+        if (stays(w)) waiting.push_back(w);
+      while (some_look) {
+        if (turns) turns->pass(worker);
+        if (mode == legacy || mode == seeded) shuffle(waiting);
+        some_look = false;
+        waiting.erase(std::remove_if(waiting.begin(), waiting.end(), [&](uint32_t w) { return !stays(w); }), waiting.end());
+      }
       return;
     }
     // Shuffle one round of runnable warps, giving every warp a turn before the next round.
@@ -1049,12 +1276,18 @@ struct WarpOrder {
     while (!live.empty()) {
       shuffle(live);
       size_t next_size = 0;
+      bool goes = false, some_look = false;
       for (uint32_t w : live)
-        if (step_warp(w)) {
+        if (const Step s = step_warp(w)) {
           live[next_size++] = w;
+          goes |= s == GOES;
+          some_look |= s == LOOKS;
           may_pass();
         }
       live.resize(next_size);
+      if (goes) continue;
+      if (!some_look) return;  // the others wait for the cluster, and the launch sees to it
+      if (turns) turns->pass(worker);
     }
   }
 };
@@ -1117,6 +1350,7 @@ void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<u
     if (races_block) races_block();
     if (turns) turns->pass(worker);
   }
+  while (!tied.empty()) land(0);  // copies that no lane waited for
   for (size_t i = 0; i < kGuard; i++)
     if (B.sm[smem + i] != 0x5A) stop("a write past the block's shared memory");
 }

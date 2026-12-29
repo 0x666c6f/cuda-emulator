@@ -26,7 +26,7 @@ add_library(cuda_emulator::races ALIAS cuda_emulator_races)
 target_link_libraries(cuda_emulator_races PUBLIC cuda_emulator_sim)
 target_compile_options(cuda_emulator_races
   PUBLIC -fno-lto # with it the compiler leaves its calls to the link, which makes none
-  PRIVATE -fno-sanitize=thread
+  PRIVATE -fno-sanitize=thread $<$<CONFIG:Debug>:-O1> # it runs at each access of a kernel, and without this most of the time of a Debug test is spent there
   INTERFACE -fsanitize=thread --param=tsan-distinguish-volatile=1 -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
 target_compile_definitions(cuda_emulator_races INTERFACE CUDA_EMU_SHARED_RACES)
 
@@ -519,7 +519,21 @@ if(BUILD_TESTING)
     target_link_libraries(atomic_functions_races_O${level} PRIVATE cuda_emulator::races)
     target_compile_options(atomic_functions_races_O${level} PRIVATE -O${level})
     add_test(NAME atomic_functions_races_O${level} COMMAND atomic_functions_races_O${level})
+    add_executable(async_pipeline_races_O${level} tests/async_pipeline/races.cpp)
+    target_link_libraries(async_pipeline_races_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(async_pipeline_races_O${level} PRIVATE -O${level})
+    add_test(NAME async_pipeline_races_O${level} COMMAND async_pipeline_races_O${level})
+    set_tests_properties(async_pipeline_races_O${level} PROPERTIES TIMEOUT 120)
   endforeach()
+  # cuda_pipeline.h and cuda_awbarrier.h, with the race check and without it.
+  set(without_checked states)
+  foreach(kind plain checked)
+    add_executable(async_pipeline_${kind} tests/async_pipeline/check.cpp)
+    add_test(NAME async_pipeline_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/async_pipeline/check.py" "$<TARGET_FILE:async_pipeline_${kind}>" ${without_${kind}})
+    set_tests_properties(async_pipeline_${kind} PROPERTIES TIMEOUT 120)
+  endforeach()
+  target_link_libraries(async_pipeline_plain PRIVATE cuda_emulator::cuda_emulator)
+  target_link_libraries(async_pipeline_checked PRIVATE cuda_emulator::races)
   # The block votes and the plain barrier as an order of memory. Without the race check nothing stops.
   foreach(kind O0 O3 off)
     add_executable(block_vote_races_${kind} tests/block_votes/races.cpp)
