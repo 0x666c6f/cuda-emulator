@@ -267,7 +267,7 @@ static inline unsigned long long atomicAdd(unsigned long long* word, unsigned lo
 #endif
 
 #ifdef CUDA_EMU_THREADFENCE
-static inline void __threadfence_block() { emu::fence(); }
+static inline void __threadfence_block() { emu::fence(false); }
 static inline void __threadfence() { emu::fence(); }
 static inline void __threadfence_system() { emu::fence(); }
 #endif

@@ -21,8 +21,8 @@ A value of another type must not compile. `static_assert` looks at that.
 ## `races.cpp`: 23 cases with three seeds
 
 It links the race check, at `-O0` and `-O3`. Atomics on the same object do not race. An atomic races with a load or a store of any byte of its word, and with an atomic on a half of it, unless a barrier orders the two.
-An atomic does not order other words. Every fence that a lane reaches stops the launch.
+An atomic does not order other words, and neither does a fence alone. What the two order together is in [race_fence](../race_fence/README.md).
 
 ## `falsify.py`
 
-`python3 -IB tests/atomics_fence/falsify.py` builds the tests with the emulator as it is, and with 18 copies that have one fault each. Each copy must have its own number of wrong cases. CTest does not run it.
+`python3 -IB tests/atomics_fence/falsify.py` builds the tests with the emulator as it is, and with 17 copies that have one fault each. Each copy must have its own number of wrong cases. CTest does not run it.

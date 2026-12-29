@@ -12,13 +12,13 @@ CORE = ROOT / "emu"
 FLAGS = ["-std=c++17", "-O2", "-ffp-contract=off", "-fno-strict-aliasing", "-fno-extern-tls-init",
          "-U_FORTIFY_SOURCE", "-fno-lto"]
 # What cuda_emulator::races gives the files of a program.
-CHECKED = ["-fsanitize=thread", "-fno-builtin-memcpy", "-fno-builtin-memmove", "-fno-builtin-memset", "-DCUDA_EMU_SHARED_RACES"]
+CHECKED = ["-fsanitize=thread", "--param=tsan-distinguish-volatile=1", "-fno-builtin-memcpy", "-fno-builtin-memmove", "-fno-builtin-memset", "-DCUDA_EMU_SHARED_RACES"]
 CASES = 151
 VOTE = "#define CUDA_EMU_BLOCK_VOTE("
 # Name: the file, the text (behind a mark, if there is one), its replacement, and how many cases are wrong then.
 FAULTS = {
     "the race check is not told of a block barrier": (
-        "cuda_emu.cpp", "", "          B.cur = nullptr;\n          if (races_block) races_block();\n", "          B.cur = nullptr;\n", 87),
+        "cuda_emu.cpp", "", "    B.cur = nullptr;\n    if (races_block) races_block();\n", "    B.cur = nullptr;\n", 87),
     "count and AND wait for the warp alone": (
         "cuda_builtins.h", VOTE, "emu::block_sync(&result);", "emu::warp_barrier(&result, 0xFFFFFFFFu);", 41),
     "a block starts with the order of the one before": (
