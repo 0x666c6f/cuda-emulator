@@ -1,8 +1,7 @@
 # CTA barriers in inline PTX
 
-A GB10 arrival token is **opaque**. The emulator exposes the documented
-count and wait results. It rejects code that would let an ordinary register
-or C++ variable observe an implementation-dependent representation.
+A GB10 arrival token is **opaque**. For a local token the emulator exposes the documented count and wait results.
+It rejects code that would let an ordinary register observe that token.
 The existing scheduler owns the live eight-byte object and the arrival,
 wait and asynchronous-copy bookkeeping.
 
@@ -19,7 +18,7 @@ The only layout is the implicit v0 layout.
 | PTX spelling | Scheduler operation | GB10 observations |
 | --- | --- | --- |
 | `mbarrier.init` S `.b64` and `mbarrier.inval` S `.b64` | Set up and retire the word | Each positive initial count through 1,048,575. Each word belongs to one CTA. |
-| `mbarrier.arrive` R S `.b64` and `mbarrier.arrive_drop` R S `.b64` | Unit arrivals without switching fibers, retaining the pre-arrival state | Completion predicate, single and counted arrivals, expected counts across three phases |
+| `mbarrier.arrive` R S `.b64` and `mbarrier.arrive_drop` R S `.b64` | One counted scheduler update, retaining the pre-arrival state | Completion predicate, single and counted arrivals, expected counts across three phases |
 | `mbarrier.arrive.noComplete` R S `.b64` and `mbarrier.arrive_drop.noComplete` R S `.b64` | Check a counted arrival cannot finish the current phase | Both choices on all counts greater than one across the two input orders, then counted drops |
 | `mbarrier.pending_count.b64` | Read the prior count of a private noComplete state | The initial count and the count after dropping part of the next generation |
 | `mbarrier.test_wait` A S `.b64` and `mbarrier.try_wait` A S `.b64` | Check the phase with the private state and its owning pointer | Current and previous phase, with and without a try-wait hint |
@@ -28,9 +27,9 @@ The only layout is the implicit v0 layout.
 | `selp.b32` | Select a word with an initialized local predicate | Distinct non-Boolean sentinels and the escaped `%%p` spelling used in CUDA headers |
 
 The 58 barrier spellings cover three address choices and two ordering
-choices where defined. A counted arrival acts as one instruction. Its
-unit updates do not yield and only the last may end the phase. The code
-inspects the scheduler's v0 count encoding after the first validated drop
+choices where defined. A counted arrival acts as one instruction. The scheduler
+can track outstanding transactions at the same time. The code
+inspects the scheduler's v0 count encoding after a validated drop
 to reject a zero expected count. Initialization and invalidation still
 require an aligned address and the normal object lifetime rules.
 
@@ -62,7 +61,7 @@ the original bytes. This is a counterexample to zero-filling unspecified
 bits, not a portable mapping of the token format. The experiment does
 not read a live barrier word as an ordinary integer.
 
-The translator allows a sink `_` or a fresh `.reg .b64` inside one
+The private path allows a sink `_` or a fresh `.reg .b64` inside one
 asm template. Ordinary reads, output bindings and overwrites of this
 token are rejected. Only the matching object may consume it in a wait.
 Any further barrier mutation in the template conservatively retires
@@ -72,6 +71,38 @@ A time hint is advisory. No elapsed time, unsuccessful poll count or
 specific progress order is promised. No support here for explicit
 layouts, relaxed or cluster operations, transaction counting, `.noinc`,
 token passing across asm statements or arbitrary predication.
+
+### Interaction with bulk transactions
+
+[Transaction barriers](PTX_BULK.md) have a separate path. A CUDA input
+or output binding for an ordinary state belongs to that path, as do
+extended addresses, cluster operations and transactions. Keep external
+states opaque too. The representation measured by the bulk fixture
+cannot predict arbitrary low register bits in other compiled kernels.
+Do not rely on them. A local state of the private subset cannot be
+exported, queried after a transaction changes the barrier, or reused
+through an external state operation. The tests exercise both paths in
+one translator, including instructions they spell identically.
+
+[The combined replay](../tests/ptx_mbarrier/interleave.cu) has 1,048,576
+rows with two phases each. It covers every positive transaction byte
+count through 1,048,575 and every initial arrival count from 3 to
+1,048,575. The first phase drops a subset of arrivals and then takes
+all remaining arrivals with `.noComplete`. With bytes still outstanding
+the phase stays open. Completing those bytes ends it. The next phase
+has the reduced arrival count. Each of the six observed words per row
+is checked independently, then the input and output digests must match
+the GB10. A control reverses the observation just after the bytes land.
+An immediate count of zero in an arrival is rejected by `ptxas` 13.5.
+The private path requires a positive count.
+
+To regenerate the two mixed files from a CUDA 13.5 checkout, run on GB10
+
+```sh
+nvcc -std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a -lineinfo -Xptxas=-v tests/ptx_mbarrier/interleave.cu -o mix
+./mix
+sha256sum tests/ptx_mbarrier/interleave.cu interleave.in interleave.out
+```
 
 These limits follow the
 [PTX mbarrier object and instruction rules](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-mbarrier).

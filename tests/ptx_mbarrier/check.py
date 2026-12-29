@@ -53,6 +53,31 @@ def build(cu, work):
     return exe, report['lowered']
 
 
+def dispatch():
+    # The overlapping spellings belong to two paths. A public state
+    # crosses assembly boundaries. Local states carry an object identity.
+    bind = 'cuda_emu_ptx_translation_required cuda_emu_ptx_asm volatile('
+    outside = [
+        ('mbarrier.arrive.shared.b64 %0, [%1];', '"=l"(z)', '"r"(a)', 'bulk::arrive'),
+        ('mbarrier.pending_count.b64 %0, %1;', '"=r"(z)', '"l"(s)', 'mbarrier_pending('),
+        ('{ .reg .pred p; mbarrier.test_wait.shared.b64 p, [%1], %2; selp.b32 %0,1,0,p; }',
+         '"=r"(z)', '"r"(a), "l"(s)', 'bulk::wait_state'),
+        ('mbarrier.init.shared.b64 [%0+8], 1;', '', '"r"(a)', 'bulk::init'),
+        ('mbarrier.init.shared.b64 [%0], 1;', '', '"l"(a)', 'bulk::init'),
+        ('mbarrier.arrive.shared::cluster.b64 _, [%0];', '', '"r"(a)', 'bulk::arrive'),
+        ('mbarrier.arrive.expect_tx.shared.b64 %0, [%1], 16;', '"=l"(z)', '"r"(a)', 'bulk::arrive'),
+        ('mbarrier.arrive.relaxed.cta.shared.b64 %0, [%1];', '"=l"(z)', '"r"(a)', 'bulk::arrive'),
+    ]
+    for body, out, inp, expected in outside:
+        result, rep = ptx.translate(bind + f'"{body}" : {out} : {inp});', strict=True)
+        need(expected in result and not rep['refused'], (body, result))
+    body = ('{ .reg .pred p; .reg .b64 s; mbarrier.arrive.shared.b64 s,[%1]; '
+            'mbarrier.try_wait.shared.b64 p,[%1],s; selp.b32 %0,1,0,p; }')
+    result, _ = ptx.translate(bind + f'"{body}" : "=r"(z) : "r"(a));', strict=True)
+    need('mbar_check(' in result and 'mbar_arrive(' in result, result)
+    print('private state kept local and', len(outside), 'transaction forms reached')
+
+
 def syntax():
     # An unhandled template must not leave the first operation executable.
     normal = 'mbarrier.arrive.shared.b64 s, [%1];'
@@ -60,24 +85,24 @@ def syntax():
     wait = 'mbarrier.test_wait.shared.b64 p, [%1], s;'
     query = 'mbarrier.pending_count.b64 %0, s;'
     rows = [
-        ('mbarrier.arrive.shared.b64 %0, [%1];', 'mbarrier.arrive.shared.b64', 'l'),
+        ('mbarrier.arrive.noComplete.shared.b64 %0, [%1], 1;', 'mbarrier.arrive.noComplete.shared.b64', 'l'),
         ('mbarrier.arrive.shared.b64 %0, [%1];', 'mbarrier.arrive.shared.b64', 'r'),
-        ('mbarrier.pending_count.b64 %0, %2;', 'mbarrier.pending_count.b64', 'r'),
-        ('mbarrier.test_wait.shared.b64 p, [%1], %2;', 'mbarrier.test_wait.shared.b64', 'r'),
+        ('mbarrier.pending_count.b64 %0, %1;', 'mbarrier.pending_count.b64', 'r'),
+        ('mbarrier.test_wait.shared.b64 p, [%1], %1;', 'mbarrier.test_wait.shared.b64', 'r'),
         (normal + query, 'mbarrier.pending_count.b64', 'r'),
         (partial + 'mbarrier.inval.shared.b64 [%1];' + wait, 'mbarrier.test_wait.shared.b64', 'r'),
         (partial + 'mbarrier.arrive.shared.b64 _, [%1];' + query, 'mbarrier.pending_count.b64', 'r'),
         (normal + 'prefetch.global.L2 [s];', 'prefetch.global.L2', 'r'),
         (normal + normal, 'mbarrier.arrive.shared.b64', 'r'),
         ('mbarrier.arrive.noComplete.shared.b64 s, [%1];', 'mbarrier.arrive.noComplete.shared.b64', 'r'),
-        ('mbarrier.arrive.relaxed.cta.shared.b64 s, [%1];', 'mbarrier.arrive.relaxed.cta.shared.b64', 'r'),
+        (partial + 'mbarrier.arrive.relaxed.cta.shared.b64 _, [%1];' + query, 'mbarrier.pending_count.b64', 'r'),
         ('mbarrier.init.layout::v1.shared.b64 [%1], 1;', 'mbarrier.init.layout::v1.shared.b64', 'r'),
-        ('mbarrier.arrive.shared::cluster.b64 _, [%1];', 'mbarrier.arrive.shared::cluster.b64', 'r'),
+        ('mbarrier.arrive.shared::cluster.b64 s, [%1];', 'mbarrier.arrive.shared::cluster.b64', 'r'),
         ('mbarrier.test_wait.parity.shared.b64 p, [%1], 1, 200;', 'mbarrier.test_wait.parity.shared.b64', 'r'),
         ('cp.async.mbarrier.arrive.noinc.shared.b64 [%1];', 'cp.async.mbarrier.arrive.noinc.shared.b64', 'r'),
-        ('mbarrier.arrive.expect_tx.shared.b64 s, [%1], 16;', 'mbarrier.arrive.expect_tx.shared.b64', 'r'),
+        (partial + 'mbarrier.arrive.expect_tx.shared.b64 _, [%1], 16;' + query, 'mbarrier.pending_count.b64', 'r'),
         ('mbarrier.init.b64 [%1], 1;', 'mbarrier.init.b64', 'r'),
-        ('mbarrier.init.shared.b64 [%2], 1;', 'mbarrier.init.shared.b64', 'r'),
+        ('mbarrier.init.shared.b64 [%0], 1;', 'mbarrier.init.shared.b64', 'r'),
         ('mbarrier.init.shared.b64 [%1], 1;' + normal + 'unsupported.u32 %0;', 'unsupported.u32', 'r'),
     ]
     for body, op, kind in rows:
@@ -97,7 +122,7 @@ def syntax():
 
 def runtime(work):
     why = ['__mbarrier_init needs'] * 2 + ['mbarrier.init.shared.b64'] * 2 + [
-        'mbarrier.init.b64', 'has not set up', 'mbarrier.arrive.shared.b64',
+        'mbarrier.init.b64', 'has not set up', 'more arrivals at an mbarrier',
         'mbarrier.arrive.noComplete.shared.b64', 'mbarrier.arrive_drop.b64', 'mbarrier.arrive.b64',
         'mbarrier.test_wait.parity.b64', 'mbarrier.try_wait.b64', 'has not set up',
         'mbarrier.arrive_drop.b64', 'before a wait', 'has not made invalid']
@@ -133,6 +158,31 @@ def positive(work):
     print(len(ptx.MB_OPS), 'barrier instruction spellings matched', total, 'GB10 bytes including inputs')
 
 
+def interleaved(work):
+    # PTX 9.5, sm_121a, using exactly this CUDA source with nvcc 13.5.
+    path = HERE / 'interleave.cu'
+    reference = {
+        'interleave.cu': '434c6e1243df4aca62a4cd6ced59f87294a959f721c46fca338be28ef56b0284',
+        'interleave.in': '5db6715e063a4f33724dc3b1aa68a322d9ca84221bae4ea3ff28f4299735cdfc',
+        'interleave.out': '267e3343ad7df4e85014ceb16a0f95de40080da2ffd66def9c5873b9e0b4a086',
+    }
+    need(digest(path) == reference[path.name], path)
+    for wrong in (False, True):
+        if wrong:
+            raw = path.read_text()
+            old = 'selp.b32 %0, 7, 0, p'
+            need(raw.count(old) == 1, old)
+            path = work / 'wrong.cu'
+            path.write_text(raw.replace(old, 'selp.b32 %0, 0, 7, p'))
+        program, _ = build(path, work)
+        status = subprocess.run([program], cwd=work, timeout=180)
+        need(status.returncode == (9 if wrong else 0), status)
+        for name in ('interleave.in', 'interleave.out'):
+            changed = digest(work / name) != reference[name]
+            need(changed == (wrong and name == 'interleave.out'), (name, wrong))
+    print('both transaction phases matched the GB10 and the inverted observation was detected')
+
+
 def mutations(work):
     # Both mutations stay well-defined. One reverses the observation,
     # one takes the transferred data from a different completed lane.
@@ -154,6 +204,8 @@ if __name__ == '__main__':
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory() as d:
         syntax()
+        dispatch()
         runtime(Path(d))
         positive(Path(d))
+        interleaved(Path(d))
         mutations(Path(d))
