@@ -951,6 +951,12 @@ inline uint64_t mbar_arrive(uint64_t* p, uint32_t count, bool drop, bool partial
   // One scheduler update even when the count exceeds one. A transaction
   // can delay a phase transition after the last ordinary arrival.
   if (!count || count > 0xfffffu) stop(op);
+  // The scheduler returns the validated old state without mutating it
+  // when both increments are zero. No fiber switch or transaction can
+  // intervene. Report an excess with the full instruction spelling, also
+  // when the pending field has wrapped to zero with bytes outstanding.
+  const auto before = ::emu::bulk::arrive(p, 0, 0, false);
+  if (count > (mbarrier_pending(before) & 0xfffffu)) stop(op);
   const auto state = ::emu::bulk::arrive(p, count, 0, drop);
   if (partial && ((*p ^ state) >> 63)) stop(op);
   // A drop must leave at least one expected arrival in the next phase.

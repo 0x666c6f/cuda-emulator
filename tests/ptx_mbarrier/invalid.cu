@@ -59,6 +59,15 @@ void bad(int n) {
       asm volatile("mbarrier.arrive.b64 _, [%0];" :: "l"(p) : "memory");
     } else if (n == 15) {
       asm volatile("mbarrier.init.shared.b64 [%0], 2;" :: "r"(addr) : "memory");
+    } else if (n == 16 || n == 17) {
+      // No more ordinary arrivals are allowed until the bytes land.
+      asm volatile("mbarrier.expect_tx.shared::cta.b64 [%0], 16;" :: "r"(addr) : "memory");
+      asm volatile("mbarrier.arrive.noComplete.shared.b64 _, [%0], 2;" :: "r"(addr) : "memory");
+      if (n == 16) {
+        asm volatile("mbarrier.arrive.shared::cta.b64 _, [%0];" :: "r"(addr) : "memory");
+      } else {
+        asm volatile("mbarrier.arrive_drop.noComplete.shared.b64 _, [%0], 1;" :: "r"(addr) : "memory");
+      }
     }
   }
   (void)out;

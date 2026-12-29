@@ -136,10 +136,11 @@ def syntax():
 
 def runtime(work):
     why = ['__mbarrier_init needs'] * 2 + ['mbarrier.init.shared.b64'] * 2 + [
-        'mbarrier.init.b64', 'has not set up', 'more arrivals at an mbarrier',
+        'mbarrier.init.b64', 'has not set up', 'mbarrier.arrive.shared.b64',
         'mbarrier.arrive.noComplete.shared.b64', 'mbarrier.arrive_drop.b64', 'mbarrier.arrive.b64',
         'mbarrier.test_wait.parity.b64', 'mbarrier.try_wait.b64', 'has not set up',
-        'mbarrier.arrive_drop.b64', 'before a wait', 'has not made invalid']
+        'mbarrier.arrive_drop.b64', 'before a wait', 'has not made invalid',
+        'mbarrier.arrive.shared::cta.b64', 'mbarrier.arrive_drop.noComplete.shared.b64']
     exe, _ = build(HERE / 'invalid.cu', work)
     for n, reason in enumerate(why):
         p = subprocess.run([exe, str(n)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,

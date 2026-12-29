@@ -31,7 +31,10 @@ The only layout is the implicit v0 layout.
 
 The 58 barrier spellings cover three address choices and two ordering
 choices where defined. A counted arrival acts as one instruction. The scheduler
-can track outstanding transactions at the same time. The code
+can track outstanding transactions at the same time. A validated
+snapshot before the update distinguishes zero outstanding arrivals
+from a completed phase. An extra arrival names the instruction even
+if the last valid arrival left pending bytes. The code
 inspects the scheduler's v0 count encoding after a validated drop
 to reject a zero expected count. Initialization and invalidation still
 require an aligned address and the normal object lifetime rules.
@@ -47,7 +50,7 @@ echoes. It is not that many independent trials.
 [CTest](../tests/ptx_mbarrier/check.py) pins each generated source
 and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 19
 translation failures in both modes, the six positive cases for visible
-states and other scopes, and 16 execution failures in child
+states and other scopes, and 18 execution failures in child
 processes. Reversing the predicate arms changes 65,536 rows. Reading
 the wrong completed lane changes 98,304 copied words. Each control
 leaves the other outputs and inputs unchanged.
