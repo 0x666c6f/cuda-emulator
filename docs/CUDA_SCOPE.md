@@ -573,10 +573,12 @@ It does not find a missing wait for the kernel before, a missing dependency betw
 `__launch_bounds__`, shared memory over 48 KiB without `cudaFuncSetAttribute`, or parameters over the device's size limit.
 [Its check](../tests/launch_ex/README.md) has the details.
 
-## Finite tensor inputs
+## Tensor inputs
 
-[tensor_inputs.h](../emu/tensor_inputs.h) provides opt-in finite E4M3 pair
-conversion and a bounds-checked 16-byte load from a caller-supplied allocation.
+[tensor_inputs.h](../emu/tensor_inputs.h) provides opt-in E4M3 pair conversion
+and a bounds-checked 16-byte load from a caller-supplied allocation.
+The FP16 path uses the packed conversion measured on GB10, including
+`0x7fff` for both NaN codes. The direct BF16 helper remains finite-only.
 [Its tests](../tests/tensor_inputs/README.md) list the mappings and
 limits. These helpers are outside API 1 and do not redirect inline PTX.
 
