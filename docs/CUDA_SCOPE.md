@@ -62,8 +62,8 @@ and are outside API 1. Include the relevant header explicitly.
 
 A kernel can include `cuda/std/...` and `cuda/...` with the libcu++ of a toolkit or of CCCL on the include path behind the emulator's
 headers. All public headers of CUDA 13.5 compile, and 65 cases over containers, views, algorithms, bits, integers, random numbers,
-atomics, text and time have the answers of a GB10. Waiting in `cuda::std::barrier`, `latch` or `counting_semaphore` is not supported and
-does not end. See the [tests and the differences](../tests/libcudacxx/README.md). Outside API 1.
+atomics, text and time have the answers of a GB10. A lane that waits for another one in a
+`barrier`, `latch`, `counting_semaphore` or `atomic` of libcu++ stops with a message: that is not supported. See the [tests and the differences](../tests/libcudacxx/README.md). Outside API 1.
 
 ## Registered vector loads
 
