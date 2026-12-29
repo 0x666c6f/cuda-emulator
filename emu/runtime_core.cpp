@@ -2415,11 +2415,27 @@ cudaError_t CUDARTAPI cudaMemcpy2DAsync(void* dst, size_t dpitch, const void* sr
   return rt_ret(do_memcpy_2d_locked(s, dst, dpitch, src, spitch, width, height, true));
 }
 
+static bool is_device_mem_ptr_locked(const RuntimeState& s, const void* ptr) {
+  if (!ptr) return false;
+  const uintptr_t addr = reinterpret_cast<uintptr_t>(ptr);
+  if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
+    return rec->kind == AllocKind::Device;
+  }
+  return s.find_vmm_mapping_locked(addr) != nullptr;
+}
+
 static cudaError_t do_memcpy_3d_rt_locked(const RuntimeState& s, const struct cudaMemcpy3DParms* p) {
   if (!p) return cudaErrorInvalidValue;
   if (!valid_memcpy_kind(p->kind)) return cudaErrorInvalidMemcpyDirection;
   if (p->srcArray != nullptr || p->dstArray != nullptr) {
-    return emu::copy_with_arrays(p);
+    struct cudaMemcpy3DParms adj = *p;
+    if ((p->srcArray != nullptr) != (p->dstArray != nullptr)) {
+      const void* mem_ptr = p->srcArray ? p->dstPtr.ptr : p->srcPtr.ptr;
+      const bool dev_side = is_device_mem_ptr_locked(s, mem_ptr);
+      adj.kind = dev_side ? cudaMemcpyDeviceToDevice
+                          : (p->srcArray ? cudaMemcpyDeviceToHost : cudaMemcpyHostToDevice);
+    }
+    return emu::copy_with_arrays(&adj);
   }
   if (p->extent.width == 0 || p->extent.height == 0 || p->extent.depth == 0) return cudaSuccess;
   if (!p->srcPtr.ptr || !p->dstPtr.ptr) return cudaErrorInvalidValue;
