@@ -59,7 +59,7 @@ def copy(folder, fault):
 def texts(folder):
     for name, fault, wrong in [("as it is", None, 0)] + [(n, f, 1) for n, f in UNSAFE.items()]:
         r = subprocess.run([sys.executable, "-IB", HERE / "source.py", copy(folder, fault)], capture_output=True, text=True, timeout=60)
-        last = f"18 functions, {wrong} without the check at the start"
+        last = f"19 functions, {wrong} without the check at the start"
         if (r.returncode, r.stdout.splitlines()[-1:], r.stderr) != (wrong, [last], ""):
             raise SystemExit(f"{name}: {r}")
         print("ok, read only:", name + ":", last, flush=True)

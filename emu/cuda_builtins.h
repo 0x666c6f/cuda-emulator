@@ -13,7 +13,7 @@
 #define __syncthreads()        \
   ([] {                        \
     static char here;          \
-    emu::block_sync(&here);    \
+    emu::block_barrier(&here); \
   }())
 #ifdef CUDA_EMU_ENABLE_SYNCTHREADS_OR
 // One site per expansion, one block at a time per host thread. Only the last

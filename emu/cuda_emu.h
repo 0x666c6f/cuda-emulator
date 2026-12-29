@@ -187,7 +187,11 @@ void yield(State s);
  * other blocks too, or in the block alone. Outside API 1. */
 void fence(bool other_blocks = true);
 /* The scheduler owns generation/participant state outside the public ABI layout. */
-void block_sync(const void* barrier);
+void block_sync(const void* barrier);    // of a block vote: every thread at the same place in the source
+void block_barrier(const void* barrier); // of __syncthreads(): the same, but for one_block_barrier()
+/* Opt-in, outside API 1, for the later launches of this host thread: warps that wait at different __syncthreads() of the source meet, as a device has one barrier for a block.
+ * The lanes of a warp must still be at the same one, and a block vote meets only itself. */
+void one_block_barrier(bool on);
 void warp_barrier(const void* site, uint32_t mask);
 
 /* p … p + n lies in the launch's shared memory, at a multiple of `align`. */

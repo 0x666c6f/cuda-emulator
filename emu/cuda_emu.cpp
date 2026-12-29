@@ -202,14 +202,38 @@ void advance_generation(uint64_t& gen) {
 }
 }  // namespace
 
-void block_sync(const void* site) {
-  Fiber* f = B.cur;
-  if (!f || f->state != RUN) stop("__syncthreads outside a running block");
+namespace {
+thread_local bool one_barrier = false;
+void arrive(Fiber* f, const void* site, bool plain) {
   if (!site || block_arrived >= B.dims.x) stop("invalid block barrier arrival");
   f->barrier = site;
+  f->lane.in[0] = plain;
   record_generation(*f, block_generation);
   ++block_arrived;
   yield(BLOCK);
+}
+/* B.cur waits at another place in the source than thread 0. */
+void meet_elsewhere() {
+  if (!one_barrier) stop("threads of a block are at different barriers");
+  if (!B.cur->lane.in[0] || !fibers[0]->lane.in[0]) stop("threads of a block are at different barriers, and not all of them at a __syncthreads()");
+}
+}  // namespace
+
+void block_sync(const void* site) {
+  Fiber* f = B.cur;
+  if (!f || f->state != RUN) stop("__syncthreads outside a running block");
+  arrive(f, site, false);
+}
+
+void block_barrier(const void* site) {
+  Fiber* f = B.cur;
+  if (!f || f->state != RUN) stop("__syncthreads outside a running block");
+  arrive(f, site, true);
+}
+
+void one_block_barrier(bool on) {
+  if (in_grid) stop("emu::one_block_barrier inside a kernel");
+  one_barrier = on;
 }
 
 void warp_barrier(const void* site, uint32_t mask) {
@@ -618,7 +642,8 @@ void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<u
     if (block_arrived != threads) stop("block barrier rendezvous missing arrivals; rebuild with the current emulator headers");
     for (uint32_t t = 0; t < threads; t++) {
       B.cur = fibers[t].get();
-      if (B.cur->barrier != fibers[0]->barrier) stop("threads of a block are at different barriers");
+      if (B.cur->barrier != fibers[0]->barrier) meet_elsewhere();
+      if (B.cur->barrier != fibers[t & ~31u]->barrier) stop("lanes of a warp are at different barriers");
       if (generation(*B.cur) != block_generation) stop("block barrier rendezvous generation mismatch");
     }
     block_arrived = 0;
@@ -664,9 +689,11 @@ void run_together(uint32_t workers, BlockOrder& blocks, const std::function<void
     at = blocks.index(launch.grid, pos);
     more = advance(pos, launch.grid);
   }
+  const bool sites = one_barrier;
   std::vector<std::pair<uintptr_t, size_t>> regions(workers);
   const auto work = [&, ready = &together.ready](uint32_t me) {
     in_grid = true;
+    one_barrier = sites;
     launches = count;
     B.grid = launch.grid;
     B.dims = launch.dims;

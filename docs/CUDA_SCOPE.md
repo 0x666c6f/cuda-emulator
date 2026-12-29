@@ -344,6 +344,19 @@ A caller of `emu::run_grid` that can have nothing to do must leave out the launc
 the other limits of `emu::run_grid`, and `emu::run_grid` by itself tells them last. In a program with the race check, these sizes are told before anything that the race check says at the start of a launch.
 See the [tests](../tests/launch_limits/README.md).
 
+## One barrier for a block
+
+A block whose warps wait at different `__syncthreads()` of the source stops with `threads of a block are at different barriers`. CUDA's guide advises against such code, and most often it is a mistake. A device has one barrier for the block, though,
+so a kernel with producer and consumer warps can rely on it. For such a kernel, `emu::one_block_barrier(true)` is an opt-in outside API 1. It holds for the later launches of the calling host thread until `emu::one_block_barrier(false)`.
+
+- **Warps** then meet wherever they are in the source, and go on when all threads of the block have arrived.
+- **The lanes of a warp** must still be at the same `__syncthreads()`: `lanes of a warp are at different barriers`. The device's instruction is `bar.sync`, whose behavior is undefined otherwise.
+- **A block vote** such as `__syncthreads_or` still meets only itself.
+- **A thread that does not arrive** still stops the launch: `some threads left the kernel, others wait at a barrier`.
+- **Not found:** warps that meet at the wrong pair of places. If each arrives as often as the others, the launch goes on, as on a device.
+
+See the [tests](../tests/barrier_sites/README.md).
+
 ## Blocks side by side
 
 `emu::blocks_together(blocks, ready, limit)` is opt-in and outside API 1. It holds for the later launches of the calling host thread, by `emu::run_grid` or `cudaLaunchKernelEx`, until it is called again. Up to `blocks` blocks, 256 at most,
