@@ -1668,6 +1668,29 @@ if(BUILD_TESTING)
   add_test(NAME runtime_copy_side_check_races COMMAND runtime_copy_side_check_races)
   set_tests_properties(runtime_copy_side_check_races PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_gb10_parity_module_lifetime tests/runtime_api/gb10_parity_module_lifetime.cpp)
+  target_link_libraries(runtime_gb10_parity_module_lifetime PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_module_lifetime COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_module_lifetime.py"
+    "$<TARGET_FILE:runtime_gb10_parity_module_lifetime>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_module_lifetime.txt")
+  set_tests_properties(runtime_driver_gb10_parity_module_lifetime PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_library_context tests/runtime_api/gb10_parity_library_context.cpp)
+  target_link_libraries(runtime_gb10_parity_library_context PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_library_context COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_library_context.py"
+    "$<TARGET_FILE:runtime_gb10_parity_library_context>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_library_context.txt")
+  set_tests_properties(runtime_driver_gb10_parity_library_context PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_library_managed tests/runtime_api/gb10_parity_library_managed.cpp)
+  target_link_libraries(runtime_gb10_parity_library_managed PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_library_managed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_library_managed.py"
+    "$<TARGET_FILE:runtime_gb10_parity_library_managed>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_library_managed.txt")
+  set_tests_properties(runtime_driver_gb10_parity_library_managed PROPERTIES TIMEOUT 60)
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
