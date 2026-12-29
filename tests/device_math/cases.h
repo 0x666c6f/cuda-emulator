@@ -471,15 +471,15 @@ BOTH inline uint32_t word(uint32_t i) {
 }  // namespace whole_cases
 
 // The sets. Each case gives kWords[set] words. Of the first three the sample is the first 2^20 cases, and all are kAll[set]. Of the others it is a list, and all are the 2^32 words.
-enum Set { NORM, ORDER, POWER, EXPONENT, ROUND, RINT, FABS, kSets };
-#define SET_NAMES "norm", "order", "power", "ilogb", "lround", "lrint", "fabs"
-constexpr int kWords[] = {2, 2, 1, 1, 2, 2, 1};
-constexpr uint64_t kAll[] = {norm_cases::kCount, order_cases::kCount, power_cases::kCount, 1ull << 32, 1ull << 32, 1ull << 32, 1ull << 32};
-constexpr uint32_t kSample[] = {1u << 20, 1u << 20, 1u << 20, exponent_cases::kCases, whole_cases::kCases, whole_cases::kCases, exponent_cases::kCases};
+enum Set { NORM, ORDER, POWER, EXPONENT, ROUND, RINT, FABS, ABS, kSets };
+#define SET_NAMES "norm", "order", "power", "ilogb", "lround", "lrint", "fabs", "abs"
+constexpr int kWords[] = {2, 2, 1, 1, 2, 2, 1, 1};
+constexpr uint64_t kAll[] = {norm_cases::kCount, order_cases::kCount, power_cases::kCount, 1ull << 32, 1ull << 32, 1ull << 32, 1ull << 32, 1ull << 32};
+constexpr uint32_t kSample[] = {1u << 20, 1u << 20, 1u << 20, exponent_cases::kCases, whole_cases::kCases, whole_cases::kCases, exponent_cases::kCases, exponent_cases::kCases};
 BOTH inline float number(uint32_t w) { float v; memcpy(&v, &w, 4); return v; }
 BOTH inline uint32_t input(int set, uint32_t i, bool all) { return all ? i : set == ROUND || set == RINT ? whole_cases::word(i) : exponent_cases::word(i); }
 BOTH inline void halves(uint32_t* out, long long v) { out[0] = uint32_t(v), out[1] = uint32_t(uint64_t(v) >> 32); }
-// The answers for case i, by the names of CUDA. False if a long function and its long long one differ.
+// The answers for case i, by the names of CUDA. False if a long function and its long long one differ, or two names of abs.
 #define ANSWER(set, i, all, out, vector_on_stack)                                                                                      \
   bool same = true;                                                                                                                    \
   if (set == NORM) {                                                                                                                   \
@@ -499,4 +499,5 @@ BOTH inline void halves(uint32_t* out, long long v) { out[0] = uint32_t(v), out[
     if (set == ROUND) halves(out, lroundf(x)), same = lroundf(x) == llroundf(x);                                                       \
     if (set == RINT) halves(out, lrintf(x)), same = lrintf(x) == llrintf(x);                                                           \
     if (set == FABS) out[0] = code(fabsf(x));                                                                                          \
+    if (set == ABS) out[0] = code(abs(x)), same = out[0] == code(::abs(x)) && out[0] == code(std::abs(x));                             \
   }

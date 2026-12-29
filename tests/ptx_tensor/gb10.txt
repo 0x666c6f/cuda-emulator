@@ -1,0 +1,121 @@
+# One GB10 (sm_121a), nvcc and CUDA 13.5: the first 16 digits of the SHA-256 of what each kernel of pipeline.cu writes, 262144 bytes. README.md has the commands.
+47d54646f18e849c ca 4, 0 ahead, f16
+e718802746b118af ca 4, 0 ahead, bf16
+05ac0427235b96c8 ca 4, 0 ahead, tf32
+d8d6c36f3061906b ca 4, 0 ahead, s8 and s4
+5c214c0c4933c392 ca 4, 0 ahead, sparse
+0e11facc71991a92 ca 4, 0 ahead, small floats
+6ecf2f68dbdc9bd2 ca 4, 0 ahead, f64
+f8d37573c031799e ca 4, 0 ahead, b1
+47d54646f18e849c ca 4, 1 ahead, f16
+e718802746b118af ca 4, 1 ahead, bf16
+05ac0427235b96c8 ca 4, 1 ahead, tf32
+d8d6c36f3061906b ca 4, 1 ahead, s8 and s4
+5c214c0c4933c392 ca 4, 1 ahead, sparse
+0e11facc71991a92 ca 4, 1 ahead, small floats
+6ecf2f68dbdc9bd2 ca 4, 1 ahead, f64
+f8d37573c031799e ca 4, 1 ahead, b1
+47d54646f18e849c ca 4, 2 ahead, f16
+e718802746b118af ca 4, 2 ahead, bf16
+05ac0427235b96c8 ca 4, 2 ahead, tf32
+d8d6c36f3061906b ca 4, 2 ahead, s8 and s4
+5c214c0c4933c392 ca 4, 2 ahead, sparse
+0e11facc71991a92 ca 4, 2 ahead, small floats
+6ecf2f68dbdc9bd2 ca 4, 2 ahead, f64
+f8d37573c031799e ca 4, 2 ahead, b1
+47d54646f18e849c ca 8, 0 ahead, f16
+e718802746b118af ca 8, 0 ahead, bf16
+05ac0427235b96c8 ca 8, 0 ahead, tf32
+d8d6c36f3061906b ca 8, 0 ahead, s8 and s4
+5c214c0c4933c392 ca 8, 0 ahead, sparse
+0e11facc71991a92 ca 8, 0 ahead, small floats
+6ecf2f68dbdc9bd2 ca 8, 0 ahead, f64
+f8d37573c031799e ca 8, 0 ahead, b1
+47d54646f18e849c ca 8, 1 ahead, f16
+e718802746b118af ca 8, 1 ahead, bf16
+05ac0427235b96c8 ca 8, 1 ahead, tf32
+d8d6c36f3061906b ca 8, 1 ahead, s8 and s4
+5c214c0c4933c392 ca 8, 1 ahead, sparse
+0e11facc71991a92 ca 8, 1 ahead, small floats
+6ecf2f68dbdc9bd2 ca 8, 1 ahead, f64
+f8d37573c031799e ca 8, 1 ahead, b1
+47d54646f18e849c ca 8, 2 ahead, f16
+e718802746b118af ca 8, 2 ahead, bf16
+05ac0427235b96c8 ca 8, 2 ahead, tf32
+d8d6c36f3061906b ca 8, 2 ahead, s8 and s4
+5c214c0c4933c392 ca 8, 2 ahead, sparse
+0e11facc71991a92 ca 8, 2 ahead, small floats
+6ecf2f68dbdc9bd2 ca 8, 2 ahead, f64
+f8d37573c031799e ca 8, 2 ahead, b1
+47d54646f18e849c ca 16, 0 ahead, f16
+e718802746b118af ca 16, 0 ahead, bf16
+05ac0427235b96c8 ca 16, 0 ahead, tf32
+d8d6c36f3061906b ca 16, 0 ahead, s8 and s4
+5c214c0c4933c392 ca 16, 0 ahead, sparse
+0e11facc71991a92 ca 16, 0 ahead, small floats
+6ecf2f68dbdc9bd2 ca 16, 0 ahead, f64
+f8d37573c031799e ca 16, 0 ahead, b1
+47d54646f18e849c ca 16, 1 ahead, f16
+e718802746b118af ca 16, 1 ahead, bf16
+05ac0427235b96c8 ca 16, 1 ahead, tf32
+d8d6c36f3061906b ca 16, 1 ahead, s8 and s4
+5c214c0c4933c392 ca 16, 1 ahead, sparse
+0e11facc71991a92 ca 16, 1 ahead, small floats
+6ecf2f68dbdc9bd2 ca 16, 1 ahead, f64
+f8d37573c031799e ca 16, 1 ahead, b1
+47d54646f18e849c ca 16, 2 ahead, f16
+e718802746b118af ca 16, 2 ahead, bf16
+05ac0427235b96c8 ca 16, 2 ahead, tf32
+d8d6c36f3061906b ca 16, 2 ahead, s8 and s4
+5c214c0c4933c392 ca 16, 2 ahead, sparse
+0e11facc71991a92 ca 16, 2 ahead, small floats
+6ecf2f68dbdc9bd2 ca 16, 2 ahead, f64
+f8d37573c031799e ca 16, 2 ahead, b1
+47d54646f18e849c cg 16, 0 ahead, f16
+e718802746b118af cg 16, 0 ahead, bf16
+05ac0427235b96c8 cg 16, 0 ahead, tf32
+d8d6c36f3061906b cg 16, 0 ahead, s8 and s4
+5c214c0c4933c392 cg 16, 0 ahead, sparse
+0e11facc71991a92 cg 16, 0 ahead, small floats
+6ecf2f68dbdc9bd2 cg 16, 0 ahead, f64
+f8d37573c031799e cg 16, 0 ahead, b1
+47d54646f18e849c cg 16, 1 ahead, f16
+e718802746b118af cg 16, 1 ahead, bf16
+05ac0427235b96c8 cg 16, 1 ahead, tf32
+d8d6c36f3061906b cg 16, 1 ahead, s8 and s4
+5c214c0c4933c392 cg 16, 1 ahead, sparse
+0e11facc71991a92 cg 16, 1 ahead, small floats
+6ecf2f68dbdc9bd2 cg 16, 1 ahead, f64
+f8d37573c031799e cg 16, 1 ahead, b1
+47d54646f18e849c cg 16, 2 ahead, f16
+e718802746b118af cg 16, 2 ahead, bf16
+05ac0427235b96c8 cg 16, 2 ahead, tf32
+d8d6c36f3061906b cg 16, 2 ahead, s8 and s4
+5c214c0c4933c392 cg 16, 2 ahead, sparse
+0e11facc71991a92 cg 16, 2 ahead, small floats
+6ecf2f68dbdc9bd2 cg 16, 2 ahead, f64
+f8d37573c031799e cg 16, 2 ahead, b1
+57a7209970ace7f6 cg partial, 0 ahead, f16
+c06c8d5432081a9b cg partial, 0 ahead, bf16
+2a3ff2deb26215fe cg partial, 0 ahead, tf32
+887927480eb13f21 cg partial, 0 ahead, s8 and s4
+385b3b40709de6ba cg partial, 0 ahead, sparse
+4f9395805f56aa5e cg partial, 0 ahead, small floats
+8e18553505e4242f cg partial, 0 ahead, f64
+652c754b4fdb4f79 cg partial, 0 ahead, b1
+57a7209970ace7f6 cg partial, 1 ahead, f16
+c06c8d5432081a9b cg partial, 1 ahead, bf16
+2a3ff2deb26215fe cg partial, 1 ahead, tf32
+887927480eb13f21 cg partial, 1 ahead, s8 and s4
+385b3b40709de6ba cg partial, 1 ahead, sparse
+4f9395805f56aa5e cg partial, 1 ahead, small floats
+8e18553505e4242f cg partial, 1 ahead, f64
+652c754b4fdb4f79 cg partial, 1 ahead, b1
+57a7209970ace7f6 cg partial, 2 ahead, f16
+c06c8d5432081a9b cg partial, 2 ahead, bf16
+2a3ff2deb26215fe cg partial, 2 ahead, tf32
+887927480eb13f21 cg partial, 2 ahead, s8 and s4
+385b3b40709de6ba cg partial, 2 ahead, sparse
+4f9395805f56aa5e cg partial, 2 ahead, small floats
+8e18553505e4242f cg partial, 2 ahead, f64
+652c754b4fdb4f79 cg partial, 2 ahead, b1

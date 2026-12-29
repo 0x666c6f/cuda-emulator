@@ -6,9 +6,9 @@ A line of golden.txt has the toolkit, the mode, the set, the SHA-256 of a GB10's
 of its parts, 16 for the first three sets and 256 for the others. The words are little-endian."""
 import hashlib, os, pathlib, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
-SETS = "norm order power ilogb lround lrint fabs".split()
-WORDS = dict(zip(SETS, (2, 2, 1, 1, 2, 2, 1)))
-ALL = dict(zip(SETS, (1 << 24, 1 << 23, 1 << 24, 1 << 32, 1 << 32, 1 << 32, 1 << 32)))
+SETS = "norm order power ilogb lround lrint fabs abs".split()
+WORDS = dict(zip(SETS, (2, 2, 1, 1, 2, 2, 1, 1)))
+ALL = dict(zip(SETS, (1 << 24, 1 << 23, 1 << 24, 1 << 32, 1 << 32, 1 << 32, 1 << 32, 1 << 32)))
 
 
 def sha(data): return hashlib.sha256(data).hexdigest()

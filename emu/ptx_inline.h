@@ -208,6 +208,222 @@ inline Dest convert(Reg reg) {
   return result;
 }
 
+// GB10 approximate operations. The underlying integer unit consumes raw
+// register words. Keep public CUDA math macro names out of this scope.
+#pragma push_macro("tanh")
+#pragma push_macro("fma")
+#pragma push_macro("rsqrt")
+#undef tanh
+#undef fma
+#undef rsqrt
+
+namespace approx {
+
+using U = uint32_t;
+using L = uint64_t;
+using F = rounding::F32;
+using D = rounding::F64;
+namespace unit = ::emu::approx_unit;
+
+// Units of 2^-40. The coefficient intervals and the square's discarded
+// columns are derived in tests/ptx_approx/fit.cpp. A full square is wrong
+// on 165,998 of the 16,777,216 mantissa and exponent-parity combinations.
+constexpr unit::Segment kRoot[128] = {
+    {1099511660543, 65535, -1012}, {1108068302847, 65029, -988}, {1116559376383, 64534, -964}, {1124986355711, 64051, -944},
+    {1133350682623, 63578, -922}, {1141653733375, 63116, -904}, {1149896818687, 62664, -886}, {1158081249279, 62221, -868},
+    {1166208237567, 61787, -848}, {1174278963199, 61363, -834}, {1182294605823, 60947, -816}, {1190256279551, 60539, -798},
+    {1198165065727, 60139, -782}, {1206021947391, 59748, -770}, {1213828005887, 59363, -752}, {1221584158719, 58987, -740},
+    {1229291388927, 58617, -726}, {1236950614015, 58254, -714}, {1244562685951, 57898, -702}, {1252128489471, 57548, -688},
+    {1259648843775, 57204, -674}, {1267124568063, 56867, -664}, {1274556448767, 56535, -650}, {1281945239551, 56209, -638},
+    {1289291694079, 55889, -630}, {1296596533247, 55574, -618}, {1303860445183, 55264, -608}, {1311084085247, 54960, -598},
+    {1318268174335, 54660, -588}, {1325413302271, 54366, -580}, {1332520124415, 54076, -570}, {1339589263359, 53790, -560},
+    {1346621243391, 53510, -554}, {1353616752639, 53233, -544}, {1360576249855, 52961, -536}, {1367500357631, 52693, -530},
+    {1374389567487, 52429, -522}, {1381244436479, 52168, -510}, {1388065423359, 51912, -504}, {1394853052415, 51660, -498},
+    {1401607847935, 51410, -488}, {1408330235903, 51165, -484}, {1415020675071, 50923, -476}, {1421679624191, 50685, -472},
+    {1428307542015, 50449, -462}, {1434904821759, 50218, -458}, {1441471922175, 49989, -452}, {1448009269247, 49763, -444},
+    {1454517190655, 49541, -442}, {1460996145151, 49321, -434}, {1467446493183, 49104, -428}, {1473868595199, 48890, -422},
+    {1480262877183, 48678, -414}, {1486629601279, 48471, -414}, {1492969226239, 48264, -404}, {1499282014207, 48061, -400},
+    {1505568325631, 47861, -398}, {1511828520959, 47662, -388}, {1518062895103, 47467, -388}, {1524271775743, 47273, -380},
+    {1530455457791, 47082, -376}, {1536614236159, 46894, -374}, {1542748471295, 46707, -368}, {1548858392575, 46523, -364},
+    {1554944294911, 92680, -1428}, {1567045222399, 91964, -1394}, {1579053383679, 91266, -1368}, {1590970941439, 90582, -1336},
+    {1602799894527, 89914, -1310}, {1614542176255, 89260, -1282}, {1626199654399, 88620, -1252}, {1637774163967, 87994, -1226},
+    {1649267474431, 87380, -1198}, {1660681224191, 86780, -1176}, {1672017051647, 86192, -1154}, {1683276562431, 85616, -1134},
+    {1694461263871, 85050, -1108}, {1705572597759, 84496, -1088}, {1716612005887, 83952, -1062}, {1727580897279, 83420, -1048},
+    {1738480582655, 82896, -1024}, {1749312307199, 82384, -1010}, {1760077414399, 81880, -992}, {1770777083903, 81384, -968},
+    {1781412495359, 80898, -952}, {1791984730111, 80422, -940}, {1802495033343, 79952, -918}, {1812944355327, 79492, -906},
+    {1823333810175, 79038, -886}, {1833664380927, 78594, -878}, {1843937083391, 78156, -862}, {1854152867839, 77726, -850},
+    {1864312684543, 77302, -834}, {1874417451007, 76884, -816}, {1884468019199, 76474, -802}, {1894465273855, 76072, -798},
+    {1904410034175, 75674, -782}, {1914303152127, 75282, -766}, {1924145381375, 74898, -758}, {1933937541119, 74518, -744},
+    {1943680352255, 74146, -740}, {1953374568447, 73778, -728}, {1963020943359, 73414, -712}, {1972620099583, 73058, -706},
+    {1982172790783, 72706, -696}, {1991679705087, 72358, -682}, {2001141399551, 72016, -672}, {2010558595071, 71678, -660},
+    {2019931881471, 71346, -654}, {2029261881343, 71018, -646}, {2038549151743, 70694, -634}, {2047794315263, 70376, -632},
+    {2056997928959, 70060, -618}, {2066160549887, 69750, -612}, {2075282702335, 69444, -606}, {2084364976127, 69140, -594},
+    {2093407797247, 68842, -588}, {2102411755519, 68548, -586}, {2111377309695, 68256, -574}, {2120304951295, 67968, -564},
+    {2129195139071, 67686, -564}, {2138048397311, 67404, -550}, {2146865119231, 67128, -546}, {2155645796351, 66854, -538},
+    {2164390854655, 66584, -532}, {2173100687359, 66318, -528}, {2181775785983, 66054, -522}, {2190416510975, 65794, -518},
+};
+
+template <bool Flush>
+inline float root(float x) {
+  const U v = bits<U>(x), a = v & 0x7fffffffu;
+  if (a == 0 || (Flush && a < 0x800000u)) return bits<float>(v & 0x80000000u);
+  if (v > 0x7f800000u) return bits<float>(kNan);
+  if (v == 0x7f800000u) return x;
+  int e = int(v >> 23) - 127;
+  U m = v & 0x7fffffu;
+  if (e == -127) {
+    const int n = __builtin_clz(m) - 8;
+    e = -126 - n;
+    m = (m << n) & 0x7fffffu;
+  }
+  const int odd = e & 1;
+  const auto& segment = kRoot[odd * 64 + (m >> 17)];
+  const U mantissa = U(unit::value(segment, m & 0x1ffffu) >> 17);
+  return bits<float>(U((e - odd) / 2 + 126) * 0x800000u + mantissa);
+}
+
+template <bool Cosine, bool Turns>
+inline float wave(float x) {
+  const U v = bits<U>(x);
+  return bits<float>(unit::wave(Turns ? v : unit::turns(v), Cosine ? 1 : 0));
+}
+
+inline float hyperbolic(float x) { return bits<float>(unit::tanh(bits<U>(x))); }
+
+inline float times(float x, float y) { return rounding::mul<F, rounding::rn>(x, y); }
+
+inline float power(float x) {
+  const U v = bits<U>(x);
+  if (v <= 0xc2fc0000u || v > 0xff800000u) return bits<float>(unit::ex2(v));
+  // For x below -126 the compiler squares a half exponent.
+  const float a = bits<float>(unit::ex2(bits<U>(times(x, 0.5f))));
+  return times(a, a);
+}
+
+template <bool Flush>
+inline float logarithm(float x) {
+  const U v = bits<U>(x);
+  if (Flush || (v & 0x7f800000u)) return bits<float>(unit::lg2(v));
+  const float a = bits<float>(unit::lg2(bits<U>(times(x, 0x1p24f))));
+  return rounding::add<F, rounding::rn>(a, -24.0f);
+}
+
+inline float reciprocal(float x) {
+  const U v = bits<U>(x), a = v & 0x7fffffffu;
+  if (a >= 0x00800000u && a <= 0x7e800000u) return bits<float>(unit::rcp(v));
+  const float scale = a < 0x00800000u ? 0x1p24f : 0.25f;
+  return times(scale, bits<float>(unit::rcp(bits<U>(times(x, scale)))));
+}
+
+inline float inverse(float x) {
+  const U v = bits<U>(x);
+  if (v & 0x7f800000u) return bits<float>(unit::rsqrt(v));
+  return times(0x1p12f, bits<float>(unit::rsqrt(bits<U>(times(x, 0x1p24f)))));
+}
+
+inline float flush(float x) {
+  const U v = bits<U>(x);
+  return (v & 0x7f800000u) ? x : bits<float>(v & 0x80000000u);
+}
+
+template <bool Flush>
+inline float product(float x, float y) {
+  if constexpr (!Flush) return times(x, y);
+  // Round to the normal significand first. Flushing a previously rounded
+  // gradual result would retain an extra interval at the smallest normal.
+  const float v = times(x, y);
+  const U raw = bits<U>(v);
+  if ((raw & 0x7fffffffu) != 0x00800000u) return flush(v);
+  auto p = rounding::product(rounding::number<F>(x), rounding::number<F>(y));
+  const float twice = rounding::rounded<F, rounding::rn>(p.negative, p.m, p.e + 1);
+  return (bits<U>(twice) & 0x7fffffffu) >= 0x01000000u ? v : bits<float>(raw & 0x80000000u);
+}
+
+template <bool Full, bool Flush>
+inline float quotient(float x, float y) {
+  const U a = bits<U>(y) & 0x7fffffffu;
+  if constexpr (Flush) {
+    x = flush(x);
+    y = flush(y);
+  }
+  if (Full && a > 0x7e800000u && a <= 0x7f800000u) {
+    x = product<Flush>(x, 0.25f);
+    y = product<Flush>(y, 0.25f);
+  } else if (!Flush && a < 0x00800000u) {
+    x = times(x, 0x1p24f);
+    y = times(y, 0x1p24f);
+  }
+  return product<Flush>(x, bits<float>(unit::rcp(bits<U>(y))));
+}
+
+// RCP64H and RSQ64H take only the high word. Rebase the exponent, use the
+// existing FP32 polynomial and cut three more bits. There is no rounding.
+template <bool InverseRoot>
+inline U upper(U hi) {
+  const U a = hi & 0x7fffffffu, sign = hi & 0x80000000u;
+  if (a > 0x7ff00000u) return 0x7fffffffu;
+  if (a < 0x00100000u) return sign | 0x7ff00000u;
+  if (InverseRoot && sign) return 0x7fffffffu;
+  if (a == 0x7ff00000u) return sign;
+  const int e = int(a >> 20) - 1023;
+  const int odd = InverseRoot ? (e & 1) : 0;
+  const U norm = ((a & 0xfffffu) << 3) | (U(127 + odd) << 23);
+  const U val = InverseRoot ? unit::rsqrt(norm) : unit::rcp(norm);
+  const int adjust = InverseRoot ? (e - odd) / 2 : e;
+  const U result = (val >> 3) + (U(1023 - 127 - adjust) << 20);
+  return (result < 0x100000u || result >= 0x80000000u) ? sign : result | sign;
+}
+
+template <bool InverseRoot>
+inline double coarse(double x) {
+  return bits<double>(L(upper<InverseRoot>(U(bits<L>(x) >> 32))) << 32);
+}
+
+inline double refined(double x) {
+  const L raw = bits<L>(x), a = raw & 0x7fffffffffffffffull;
+  if (!a) return bits<double>(raw | 0x7ff0000000000000ull);
+  if (a > 0x7ff0000000000000ull) return bits<double>(raw | 0x0008000000000000ull);
+  if (a != raw) return bits<double>(uint64_t(0xfff8000000000000ull));
+  if (a == 0x7ff0000000000000ull) return 0.0;
+  // CUDA 13.5 refines the high-word seed in this exact order. The first
+  // multiplication rounds separately, as does r times the residual.
+  const bool small = a < 0x0010000000000000ull;
+  if (small) x = rounding::mul<D, rounding::rn>(x, 0x1p54);
+  const double r = coarse<true>(x);
+  const double sq = rounding::mul<D, rounding::rn>(r, r);
+  const double err = rounding::fma<D, rounding::rn>(-sq, x, 1.0);
+  const double poly = rounding::fma<D, rounding::rn>(err, 0.375, 0.5);
+  const double correction = rounding::mul<D, rounding::rn>(r, err);
+  const double y = rounding::fma<D, rounding::rn>(poly, correction, r);
+  return small ? rounding::mul<D, rounding::rn>(y, 0x1p27) : y;
+}
+
+// Both functions truncate the measured FP32 unit, including a subnormal
+// FP16 answer. Overflow of the exponential returns positive infinity.
+template <bool Bfloat, bool Tanh>
+inline uint16_t half(uint16_t h) {
+  const U x = Bfloat ? U(h) << 16 : bits<U>(float_of_half(h));
+  const U v = Tanh ? unit::tanh(x) : unit::ex2(x);
+  if constexpr (Bfloat) return uint16_t(v >> 16);
+  const U sign = (v >> 16) & 0x8000u, e = (v >> 23) & 255u;
+  if ((v & 0x7fffffffu) > 0x7f800000u) return 0x7fffu;
+  if (e < 103) return uint16_t(sign);
+  if (e < 113) return uint16_t(sign | (((v & 0x7fffffu) | 0x800000u) >> (126 - e)));
+  if (e >= 143) return uint16_t(sign | 0x7c00u);
+  return uint16_t(sign | ((e - 112) << 10) | ((v >> 13) & 1023u));
+}
+
+template <bool Bfloat, bool Tanh>
+inline U pair(U x) {
+  return U(half<Bfloat, Tanh>(uint16_t(x))) | (U(half<Bfloat, Tanh>(uint16_t(x >> 16))) << 16);
+}
+
+}  // namespace approx
+
+#pragma pop_macro("rsqrt")
+#pragma pop_macro("fma")
+#pragma pop_macro("tanh")
+
 // Opaque b64 values captured on GB10 for createpolicy.fractional with 1.0.
 // No model of L2 residency or of load latency.
 constexpr uint64_t evict_first = 0x12f0000000000000ull;
@@ -588,6 +804,85 @@ inline Register128 update128(const char* opcode, uint64_t addr, Register128 valu
   (void)next;
 #ifdef CUDA_EMU_SHARED_RACES
   reject("128-bit atomics unavailable with race instrumentation");
+#else
+  reject("requires CUDA_EMU_ATOMICS");
+#endif
+  __builtin_unreachable();
+#endif
+}
+
+// Scalar and packed atom.add operations are linearized per component. The
+// scheduler may coalesce them, but no wider compare/exchange is promised.
+enum class AddKind { f16, bf16, f32 };
+
+template <AddKind Kind>
+struct ShortRegister {
+  using Bits = uint16_t;
+  using Value = uint16_t;
+  static constexpr int M = Kind == AddKind::f16 ? 10 : 7, E = 15 - M;
+  static constexpr Bits kNan = 0x7fff;
+};
+
+template <AddKind Kind>
+inline auto atomic_sum(uint32_t a, uint32_t b, bool flush) {
+  if constexpr (Kind == AddKind::f32) {
+    auto ftz = [flush](uint32_t x) {
+      return flush && !(x & 0x7f800000u) ? x & 0x80000000u : x;
+    };
+    float x = bits<float>(ftz(a)), y = bits<float>(ftz(b));
+    return ftz(bits<uint32_t>(rounding::add<rounding::F32, rounding::rn>(x, y)));
+  } else {
+    return rounding::add<ShortRegister<Kind>, rounding::rn>(uint16_t(a), uint16_t(b));
+  }
+}
+
+template <AtomicSpace Space, unsigned Scope, AddKind Kind, bool NoFtz, unsigned N, class Reg>
+static inline Vector<Reg, N> add_components(const char* opcode, uint64_t addr, Vector<Reg, N> input) {
+  using T = std::conditional_t<Kind == AddKind::f32, uint32_t, uint16_t>;
+  constexpr unsigned bytes = sizeof(Reg) * N;
+  static_assert(Kind == AddKind::f32 || NoFtz);
+  static_assert(Scope <= 2 && sizeof(Reg) >= sizeof(T) && bytes <= 16);
+  auto reject = [opcode](const char* reason) {
+    char text[144];
+    snprintf(text, sizeof(text), "%s: %s", opcode, reason);
+    stop(text);
+  };
+#if defined(CUDA_EMU_ATOMICS) && !defined(CUDA_EMU_SHARED_RACES)
+  if (!B.cur || B.cur->state != RUN) reject("outside a running lane");
+  if constexpr (Space == AtomicSpace::shared) {
+    addr = uintptr_t(shared(uint32_t(addr), bytes, opcode));
+  }
+  if (!addr || addr % bytes || bytes - 1 > UINT64_MAX - addr) reject("unaligned or invalid address");
+  if (!Region::can_access(addr, bytes, true)) reject("address binding");
+  if (touches(addr, bytes, B.weights, B.weight_bytes)) reject("read-only weights");
+  const bool in_block = touches(addr, bytes, B.sm, B.sm_cap);
+  if (in_local(reinterpret_cast<const void*>(addr))) reject("local memory");
+#ifdef CUDA_EMU_CLUSTER_H
+  if (!in_block && cluster_shared(reinterpret_cast<const void*>(addr), false))
+    reject("outside this block's registered shared window");
+#endif
+  if (in_block) {
+    if (Space == AtomicSpace::global || N > 1) reject("needs global memory");
+    if (B.sm_size < bytes || addr - uintptr_t(B.sm) > B.sm_size - bytes)
+      reject("outside the launch shared region");
+  }
+  // Resolve the complete range before the first update. In particular a
+  // vector cannot have a writable first element and a read-only last one.
+  constexpr auto scope = Scope == 0 ? atomics::BLOCK : Scope == 1 ? atomics::DEVICE : atomics::SYSTEM;
+  Vector<Reg, N> result;
+  for (unsigned i = 0; i < bytes; i += sizeof(T)) {
+    T arg;
+    memcpy(&arg, reinterpret_cast<const uint8_t*>(input.v) + i, sizeof(T));
+    auto next = [=](T old) { return atomic_sum<Kind>(old, arg, !in_block && !NoFtz); };
+    const T old = atomics::update<scope>(opcode, reinterpret_cast<T*>(addr + i), next);
+    memcpy(reinterpret_cast<uint8_t*>(result.v) + i, &old, sizeof(T));
+  }
+  return result;
+#else
+  (void)addr;
+  (void)input;
+#ifdef CUDA_EMU_SHARED_RACES
+  reject("floating atomics unavailable with race instrumentation");
 #else
   reject("requires CUDA_EMU_ATOMICS");
 #endif

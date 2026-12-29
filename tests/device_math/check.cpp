@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <cmath>
+#include <complex>
 #include <vector>
 #include "cases.h"
 
@@ -30,6 +31,16 @@ static bool answer(int set, uint32_t i, uint32_t* out) {
   return same || true;
 }
 }  // namespace host
+struct Before { int v; };
+struct Members {  // a program's own class, from before the header
+  float v;
+  float abs() const { return v * 3; }
+  float abs(float by) const { return v * by; }
+  static int abs(int k) { return k + 1; }
+};
+struct Data { int abs; };
+template <class T> static auto member(const T& x) { return x.abs(); }
+constexpr Before abs(Before x) { return {x.v < 0 ? -x.v : x.v}; }
 #include "device_math.h"
 #ifndef TOOLKIT
 #define TOOLKIT 13000
@@ -43,13 +54,22 @@ static bool answer(int set, uint32_t i, uint32_t* out) {
 static void answers(int set, uint32_t* out, uint32_t from, uint32_t count, bool every) {
   for (uint32_t k = 0; k < count; ++k, out += kWords[set]) {
     ANSWER(set, from + k, every, out, float f[norm_cases::kMax]; memcpy(f, p, sizeof f))
-    if (!same) fprintf(stderr, "a long function and its long long one differ\n"), exit(4);
+    if (!same) fprintf(stderr, "a long function and its long long one differ, or two names of abs\n"), exit(4);
   }
 }
 #define SAME(e, T) std::is_same<decltype(e), T>::value
 static_assert(SAME(&normf, float (*)(int, const float*)) && SAME(&jnf, float (*)(int, float)) && SAME(&powif, float (*)(float, int)) && SAME(&ilogbf, int (*)(float)) && SAME(&fabsf, float (*)(float)), "the types");
 static_assert(SAME(&lroundf, long (*)(float)) && SAME(&llroundf, long long (*)(float)) && SAME(&lrintf, long (*)(float)) && SAME(&llrintf, long long (*)(float)), "the types");
 static_assert(SAME(ilogb(1.0f), int) && SAME(std::lround(1.0f), long) && SAME(llrint(1.0), long long) && SAME(std::fabs(1.0f), float) && SAME(fabs(1), double) && SAME(jn(2, 1.0f), float) && SAME(yn(2, 1.0), double), "the overloads");
+struct Own { int v; };
+constexpr Own abs(Own x) { return {x.v < 0 ? -x.v : x.v}; }
+static_assert(SAME(abs(1.0f), float) && SAME(std::abs(1.0f), float) && SAME(::abs(1.0), double) && SAME(abs(1.0l), long double) && SAME(abs(-1), int) && SAME(std::abs(-1l), long) && SAME(abs(-1ll), long long) && SAME(abs(short(1)), int) && SAME(std::abs(std::complex<float>()), float), "abs");
+static_assert(noexcept(abs(1.0f)) && abs(-2.5f) == 2.5f && std::abs(-3) == 3 && abs(-0.5) == 0.5 && abs(Own{-5}).v == 5 && abs(Before{-6}).v == 6, "abs in constant expressions, and of a program's own types");
+static float (*const kAbs)(float) = std::abs;
+struct After : Members { double abs() const { return Members::abs() + 1; } };  // and one from behind it
+#ifdef abs
+#error "abs is a macro"
+#endif
 static int named() {
   const float inf = __builtin_inff(), nan = number(0x7F800001), low = number(1);
   const float a[] = {3, -4}, b[] = {nan, inf}, c[] = {-0.0f, 0}, d[] = {nan, 1}, e[] = {0x1.fffffep127f, 0x1.fffffep127f};
@@ -69,6 +89,11 @@ static int named() {
   IS(ilogbf(0.0f), -2147483647 - 1); IS(ilogbf(nan), -2147483647 - 1); IS(ilogbf(-inf), 2147483647); IS(ilogbf(low), (ftz ? -2147483647 - 1 : -149)); IS(ilogbf(0.99f), -1);
   IS(lroundf(2.5f), 3); IS(lroundf(-0.5f), -1); IS(lroundf(0x1.fffffep-2f), 0); IS(lrintf(2.5f), 2); IS(lrintf(3.5f), 4); IS(lrintf(-0.5f), 0); IS(llroundf(nan), least); IS(llrintf(-nan), least); IS(lrintf(inf), 9223372036854775807ll); IS(lroundf(-0x1p63f), least);
   NAN_IS(fabsf(-nan)); IS(code(fabsf(-0.0f)), 0u); IS(code(fabsf(-low)), (ftz ? 0u : 1u)); IS(fabsf(-inf), inf);
+  NAN_IS(abs(-nan)); NAN_IS(std::abs(number(0xFFC12345))); NAN_IS(kAbs(nan)); IS(code(abs(-0.0f)), 0u); IS(code(::abs(-low)), (ftz ? 0u : 1u)); IS(abs(-inf), inf); IS(abs(-2147483647), 2147483647); IS(std::abs(-2147483649l), 2147483649l); IS(std::abs(std::complex<float>(3, -4)), 5);
+  const Members m{-2};
+  const Members* const p = &m;
+  float (Members::*const f)() const = &Members::abs;
+  IS(m.abs(), -6); IS(p->abs(), -6); IS(m.abs(-4.0f), 8); IS(Members::abs(4), 5); IS((m.*f)(), -6); IS(member(m), -6); IS(After{{-2}}.abs(), -5); IS(Data{7}.abs, 7);
   printf("%d named values, %d wrong\n", n, bad);
   return bad != 0;
 }

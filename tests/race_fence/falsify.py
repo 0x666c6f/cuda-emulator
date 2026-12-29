@@ -25,7 +25,7 @@ FAULTS = {
         "if (scope >= 2u) seen = both(", "seen = both(",
         ["a block fence of the reader", "all lanes: block fences of the readers"]),
     "a barrier passes no fence on": (
-        "  if (!S.all->words_used) return;\n  const auto included", "  return;\n  const auto included",
+        "  if (!S.all->words_used) return;\n  Sum past", "  return;\n  Sum past",
         ["passed on in the block by a barrier", "all lanes: fence, barrier, count", "all lanes: the one that counts has the fence, behind the barrier",
          "a warp barrier passes the fence on", "a warp barrier of some lanes",
          "seen by one lane, cleared by another behind a barrier"]),

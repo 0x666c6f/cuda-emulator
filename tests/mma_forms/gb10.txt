@@ -85,6 +85,14 @@ b51ed3087b9596b2 mma.sync.aligned.m16n8k32.row.col.kind::f8f6f4.f32.e2m3.e2m3.f3
 36c1959ce8656842 mma.sync.aligned.m16n8k32.row.col.kind::f8f6f4.f32.e2m1.e3m2.f32 0 0 144
 9e7076b5da20da61 mma.sync.aligned.m16n8k32.row.col.kind::f8f6f4.f32.e2m1.e2m3.f32 0 0 144
 828e6a5948a4605f mma.sync.aligned.m16n8k32.row.col.kind::f8f6f4.f32.e2m1.e2m1.f32 0 0 144
+a7fa0c98085733ea mma.sync.aligned.m16n8k16.row.col.kind::f8f6f4.f16.e4m3.e4m3.f16 0 0 144
+e1f2fcac01cd8b58 mma.sync.aligned.m16n8k16.row.col.kind::f8f6f4.f16.e4m3.e5m2.f16 0 0 144
+9934f4b308fa848d mma.sync.aligned.m16n8k16.row.col.kind::f8f6f4.f16.e5m2.e4m3.f16 0 0 144
+9f87f983087e0c55 mma.sync.aligned.m16n8k16.row.col.kind::f8f6f4.f16.e5m2.e5m2.f16 0 0 144
+56c0eff809c5b458 mma.sync.aligned.m16n8k16.row.col.kind::f8f6f4.f32.e4m3.e4m3.f32 0 0 144
+70f174a6924d4bb2 mma.sync.aligned.m16n8k16.row.col.kind::f8f6f4.f32.e4m3.e5m2.f32 0 0 144
+37a473677c5f0152 mma.sync.aligned.m16n8k16.row.col.kind::f8f6f4.f32.e5m2.e4m3.f32 0 0 144
+006ed206bd98b24d mma.sync.aligned.m16n8k16.row.col.kind::f8f6f4.f32.e5m2.e5m2.f32 0 0 144
 6dcbd90cbea5b118 mma.sync.aligned.m8n8k4.row.col.f64.f64.f64.f64 0 0 144
 7a08d310b1857bbe mma.sync.aligned.m8n8k4.row.col.f64.f64.f64.f64.rn 0 0 144
 350a674b2e43f96d mma.sync.aligned.m8n8k4.row.col.f64.f64.f64.f64.rz 0 0 144

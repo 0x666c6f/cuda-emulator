@@ -101,9 +101,11 @@ __attribute__((weak)) void races_cluster(const std::vector<void*>* blocks, uint6
 __attribute__((weak)) void* races_state();
 __attribute__((weak)) void races_cluster_arrive(uint32_t warp, uint32_t lanes, uint32_t relaxed, uint64_t generation);
 __attribute__((weak)) void races_cluster_wait(uint32_t warp, uint32_t lanes, uint64_t generation);
+__attribute__((weak)) void races_atomic(const void* word, size_t n, bool writes, const void* code);
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
+__attribute__((weak)) void races_met(const std::vector<uint32_t>& lanes);
 __attribute__((weak)) void races_rows(Fiber* const lanes[32], uint32_t rows);
 __attribute__((weak)) void races_barrier(const void* word, Touch how, const void* code);
 __attribute__((weak)) void races_arrive(const void* word);
@@ -640,7 +642,7 @@ bool cluster_waits(uint32_t warps) {
     for (uint32_t i = 0; i < 32; ++i) {
       Fiber* const f = fibers[32 * w + i].get();
       if (f->state == DONE) continue;
-      if (f->state != WARP) break;
+      if (f->state != WARP || (f->fn != arrive_warp && f->fn != wait_warp)) break;
       if (arrivals[w].generation != c.generation) return true;  // a later warp of the block was the last one
       waits = f;
       break;
@@ -685,7 +687,7 @@ bool in(const Window& w, const void* p, size_t& offset) {
 Spot spot(const void* p) {
   if (!B.cur || B.cur->state != RUN) stop("a cluster function outside a running lane");
   size_t at;
-  if (in({B.sm, B.sm_cap}, p, at)) return {place.rank, 0, at};
+  if (in({B.sm, B.sm_cap}, p, at)) return at < B.sm_size ? Spot{place.rank, 0, at} : Spot{kNobody, 0, 0};
   const auto variables = [&](const std::vector<Window>& all, uint32_t rank) {
     for (uint32_t i = 0; i < all.size(); ++i)
       if (in(all[i], p, at)) return Spot{rank, i + 1, at};
@@ -693,7 +695,7 @@ Spot spot(const void* p) {
   };
   const std::vector<Member>& members = cluster().members;
   for (uint32_t r = 0; r < members.size(); ++r) {
-    if (in(members[r].region, p, at)) return {r, 0, at};
+    if (in(members[r].region, p, at)) return at < members[r].used ? Spot{r, 0, at} : Spot{kNobody, 0, 0};
     const Spot s = variables(members[r].variables, r);
     if (s.rank != kNobody) return s;
   }
@@ -798,6 +800,226 @@ void choose_turns(std::function<uint32_t(uint32_t)> choose) {
   chooser = std::move(choose);
 }
 
+namespace {
+struct ClusterDimRange {
+  uintptr_t lo = 0, hi = 0;
+  dim3 dims = {0, 0, 0};
+  bool valid = false;
+};
+struct ClusterDimCache {
+  std::mutex lock;
+  std::vector<uintptr_t> loaded_bases;
+  std::vector<ClusterDimRange> ranges;
+};
+bool parse_u32_part(const char* begin, const char* end, uint32_t& out) {
+  while (begin < end && (*begin == ' ' || *begin == '\t')) ++begin;
+  while (end > begin && (end[-1] == ' ' || end[-1] == '\t')) --end;
+  if (begin == end) return false;
+  uint64_t val = 0;
+  for (const char* p = begin; p < end; ++p) {
+    if (*p < '0' || *p > '9') return false;
+    val = val * 10u + uint64_t(*p - '0');
+    if (val > UINT32_MAX) return false;
+  }
+  out = uint32_t(val);
+  return true;
+}
+bool parse_cdim_section_name(const char* name, dim3& dims) {
+  constexpr char kPrefix[] = ".cuda_emu_cdim.";
+  constexpr size_t kPrefixLen = sizeof(kPrefix) - 1;
+  if (strncmp(name, kPrefix, kPrefixLen) != 0) return false;
+  const char* p = name + kPrefixLen;
+  const char* dot1 = strchr(p, '.');
+  if (!dot1) return false;
+  const char* dot2 = strchr(dot1 + 1, '.');
+  if (!dot2 || strchr(dot2 + 1, '.')) return false;
+  return parse_u32_part(p, dot1, dims.x) && parse_u32_part(dot1 + 1, dot2, dims.y) && parse_u32_part(dot2 + 1, dot2 + 1 + strlen(dot2 + 1), dims.z);
+}
+void load_cdim_sections(uintptr_t base, const char* path, std::vector<ClusterDimRange>& out) {
+  FILE* f = fopen(path, "rb");
+  if (!f) return;
+  Elf64_Ehdr ehdr{};
+  const bool header_ok = fread(&ehdr, sizeof ehdr, 1, f) == 1 && memcmp(ehdr.e_ident, ELFMAG, SELFMAG) == 0 && ehdr.e_ident[EI_CLASS] == ELFCLASS64 &&
+                         ehdr.e_shentsize == sizeof(Elf64_Shdr) && ehdr.e_shnum > 0 && ehdr.e_shstrndx < ehdr.e_shnum;
+  if (!header_ok) {
+    fclose(f);
+    return;
+  }
+  std::vector<Elf64_Shdr> shdrs(ehdr.e_shnum);
+  if (fseek(f, long(ehdr.e_shoff), SEEK_SET) != 0 || fread(shdrs.data(), sizeof(Elf64_Shdr), ehdr.e_shnum, f) != ehdr.e_shnum) {
+    fclose(f);
+    return;
+  }
+  const Elf64_Shdr& shstr = shdrs[ehdr.e_shstrndx];
+  std::vector<char> strtab(shstr.sh_size + 1, '\0');
+  if (shstr.sh_size == 0 || fseek(f, long(shstr.sh_offset), SEEK_SET) != 0 || fread(strtab.data(), 1, shstr.sh_size, f) != shstr.sh_size) {
+    fclose(f);
+    return;
+  }
+  fclose(f);
+  const uintptr_t bias = ehdr.e_type == ET_DYN ? base : uintptr_t(0);
+  for (const Elf64_Shdr& s : shdrs) {
+    if (s.sh_type != SHT_PROGBITS || !(s.sh_flags & SHF_ALLOC) || s.sh_size == 0 || s.sh_name >= shstr.sh_size) continue;
+    const char* name = strtab.data() + s.sh_name;
+    if (strncmp(name, ".cuda_emu_cdim.", 15) != 0) continue;
+    ClusterDimRange entry{};
+    entry.lo = bias + uintptr_t(s.sh_addr);
+    entry.hi = entry.lo + uintptr_t(s.sh_size);
+    entry.valid = parse_cdim_section_name(name, entry.dims);
+    out.push_back(entry);
+  }
+}
+}  // namespace
+
+bool declared_cluster_dims(const void* kernel, dim3& dims) {
+  if (!kernel) return false;
+  const uintptr_t addr = reinterpret_cast<uintptr_t>(kernel);
+  struct Owner {
+    uintptr_t addr, base = 0;
+    const char* name = nullptr;
+    bool found = false;
+  } owner{addr};
+  dl_iterate_phdr(
+      [](dl_phdr_info* info, size_t, void* data) {
+        Owner* o = static_cast<Owner*>(data);
+        for (int i = 0; i < info->dlpi_phnum; ++i) {
+          const Elf64_Phdr& ph = info->dlpi_phdr[i];
+          if (ph.p_type != PT_LOAD) continue;
+          const uintptr_t lo = uintptr_t(info->dlpi_addr) + uintptr_t(ph.p_vaddr);
+          const uintptr_t hi = lo + uintptr_t(ph.p_memsz);
+          if (o->addr >= lo && o->addr < hi) {
+            o->base = uintptr_t(info->dlpi_addr);
+            o->name = (info->dlpi_name && info->dlpi_name[0]) ? info->dlpi_name : "/proc/self/exe";
+            o->found = true;
+            return 1;
+          }
+        }
+        return 0;
+      },
+      &owner);
+  if (!owner.found) return false;
+  static ClusterDimCache cache;
+  std::lock_guard<std::mutex> held(cache.lock);
+  if (std::find(cache.loaded_bases.begin(), cache.loaded_bases.end(), owner.base) == cache.loaded_bases.end()) {
+    cache.loaded_bases.push_back(owner.base);
+    load_cdim_sections(owner.base, owner.name, cache.ranges);
+  }
+  for (const ClusterDimRange& r : cache.ranges) {
+    if (addr >= r.lo && addr < r.hi) {
+      if (!r.valid) stop("__cluster_dims__ requires integer literal dimensions");
+      if (!r.dims.x || !r.dims.y || !r.dims.z) stop("a cluster without blocks in one dimension");
+      dims = r.dims;
+      return true;
+    }
+  }
+  return false;
+}
+
+/* ---- the barriers with a number ---- */
+namespace {
+constexpr uint32_t kNoCount = UINT32_MAX;
+thread_local bool named = false;    // this block has been at one
+thread_local bool revived = false;  // warps go on that were at a __syncthreads()
+void named_warp(Lane* const[32]) { stop("a named barrier requires the scheduler"); }
+void arrive_named(uint32_t id, uint32_t count) {
+  if (!B.cur || B.cur->state != RUN) stop("a named barrier outside a running lane");
+  if (id > 15u) stop("a named barrier has a number from 0 to 15");
+  if (count != kNoCount && (!count || count % 32u)) stop("the count of a named barrier is no multiple of 32 threads");
+  if (count != kNoCount && count > B.dims.x) stop("the count of a named barrier is more than the block has");
+  named = true;
+  const uint32_t in[2] = {id, count};
+  warp_op(named_warp, in, 2);
+}
+bool at_syncthreads(const Fiber& f) { return f.state == BLOCK && f.lane.in[0]; }
+bool at_named(const Fiber& f) { return f.state == WARP && f.fn == named_warp; }
+/* The lanes of a warp that have not ended, if all of them wait at a named barrier, or at a __syncthreads(), which is barrier 0 for all. */
+struct Here {
+  uint32_t live = 0, id = 0, count = 0;
+  bool waits = false, by_number = false;
+};
+Here look_at(uint32_t w) {
+  Here h;
+  h.waits = true;
+  for (uint32_t i = 0; i < 32; ++i) {
+    Fiber& f = *fibers[32 * w + i];
+    if (f.state == DONE) continue;
+    const bool number = at_named(f);
+    if (!number && !at_syncthreads(f)) h.waits = false;
+    if (!h.live) h.id = number ? f.lane.in[0] : 0u, h.count = number ? f.lane.in[1] : kNoCount;
+    h.live |= 1u << i;
+    h.by_number |= number;
+  }
+  if (!h.live || !h.waits || !h.by_number) return h;
+  for (uint32_t i = 0; i < 32; ++i) {
+    Fiber& f = *fibers[32 * w + i];
+    if (f.state == DONE) continue;
+    B.cur = &f;
+    if ((at_named(f) ? f.lane.in[0] : 0u) != h.id) stop("the lanes of a warp are at different named barriers");
+    if ((at_named(f) ? f.lane.in[1] : kNoCount) != h.count) stop("the lanes of a warp give different counts at a named barrier");
+  }
+  B.cur = nullptr;
+  return h;
+}
+/* Lets those go on whose barrier has all it waits for. */
+bool named_go() {
+  const uint32_t warps = B.dims.x / 32u;
+  std::vector<Here> here(warps);
+  uint32_t live = 0;
+  for (uint32_t w = 0; w < warps; ++w) here[w] = look_at(w), live += here[w].live != 0;
+  bool on = false;
+  for (uint32_t id = 0; id < 16; ++id) {
+    uint32_t at = 0, count = 0;
+    bool by_number = false;
+    for (uint32_t w = 0; w < warps; ++w) {
+      const Here& h = here[w];
+      if (!h.live || !h.waits || h.id != id) continue;
+      if (at++ && h.count != count) {
+        for (uint32_t i = 0; i < 32; ++i)
+          if (h.live >> i & 1u) { B.cur = fibers[32 * w + i].get(); break; }
+        stop("warps at one named barrier give different counts, or only some of them one");
+      }
+      count = h.count;
+      by_number |= h.by_number;
+    }
+    // Where all are at a __syncthreads(), the block barrier sees to them.
+    if (!by_number || at < (count == kNoCount ? live : count / 32u)) continue;
+    std::vector<uint32_t> lanes(warps);
+    uint32_t left = count == kNoCount ? live : count / 32u;
+    for (uint32_t w = 0; w < warps && left; ++w) {
+      const Here& h = here[w];
+      if (!h.live || !h.waits || h.id != id) continue;
+      --left;
+      lanes[w] = h.live;
+      if (!scratch.empty()) ++phases[w];
+      for (uint32_t i = 0; i < 32; ++i) {
+        if (!(h.live >> i & 1u)) continue;
+        Fiber& f = *fibers[32 * w + i];
+        if (f.state == BLOCK) --block_arrived, revived = true;
+        f.state = RUN;
+      }
+    }
+    if (races_met) races_met(lanes);
+    on = true;
+  }
+  if (on) looks = 0;
+  return on;
+}
+/* When no warp has a turn: true if one can go on. */
+bool named_goes_on(uint32_t threads) {
+  if (!named) return false;
+  if (named_go()) return true;
+  for (uint32_t t = 0; t < threads; ++t)
+    if (fibers[t]->state == RUN) return true;
+  return false;
+}
+void named_stuck(uint32_t threads) {
+  for (uint32_t t = 0; named && t < threads; ++t)
+    if (at_named(*fibers[t])) B.cur = fibers[t].get(), stop("a named barrier waits for threads that never come");
+}
+}  // namespace
+void named_barrier(uint32_t id) { arrive_named(id, kNoCount); }
+void named_barrier_count(uint32_t id, uint32_t threads) { arrive_named(id, threads == kNoCount ? 1u : threads); }
+
 /* One scheduling step. Execute each runnable lane once, then release
  * complete rendezvous. A true return means some lanes can make further
  * progress; false means the warp's lanes are all BLOCK/DONE. */
@@ -861,7 +1083,7 @@ static bool active_groups(Fiber* const f[32]) {
   return released;
 }
 
-/* ENDS: all lanes are at a block barrier or have left. LOOKS: some wait and look again, and nothing else can go on. MEETS: all are at a barrier of the cluster, which waits for other warps. */
+/* ENDS: all lanes are at a block barrier or have left. LOOKS: some wait and look again, and nothing else can go on. MEETS: all are at a barrier of the cluster or one with a number, which waits for other warps. */
 enum Step { ENDS, GOES, LOOKS, MEETS };
 static Step step_warp(uint32_t w) {
   Fiber* f[32];
@@ -908,6 +1130,10 @@ static Step step_warp(uint32_t w) {
   released |= reduce_groups(f);
   const Met met = released ? Met::no : cluster_step(w, f);
   if (met == Met::waits) return MEETS;
+  if (named && !released && met == Met::no) {
+    const Here here = look_at(w);
+    if (here.waits && here.by_number) return named_go() ? GOES : MEETS;
+  }
   if (met == Met::on || released || active_groups(f)) {
     looks = 0;
     return GOES;
@@ -1263,6 +1489,7 @@ struct WarpOrder {
       for (uint32_t w : order)
         if (stays(w)) waiting.push_back(w);
       while (some_look) {
+        if (revived) waiting = order, revived = false;
         if (turns) turns->pass(worker);
         if (mode == legacy || mode == seeded) shuffle(waiting);
         some_look = false;
@@ -1285,6 +1512,7 @@ struct WarpOrder {
           may_pass();
         }
       live.resize(next_size);
+      if (revived) live = order, revived = false;
       if (goes) continue;
       if (!some_look) return;  // the others wait for the cluster, and the launch sees to it
       if (turns) turns->pass(worker);
@@ -1306,6 +1534,26 @@ void fence_cluster() { fence_of(1u); }
 void block_atomic() {
   if (races_block_atomic) races_block_atomic();
 }
+namespace {
+/* What is copied while one of these is there is no access of the lane. */
+struct Unseen {
+  Fiber* const lane = B.cur;
+  Unseen() { B.cur = nullptr; }
+  ~Unseen() { B.cur = lane; }
+};
+}  // namespace
+void atomic_old(const void* word, void* old, size_t bytes) {
+  const Unseen now;
+  memcpy(old, word, bytes);
+}
+void atomic_new(void* word, const void* value, size_t element, size_t n, bool in_block) {
+  for (size_t i = 0; races_atomic && i < n; ++i) {
+    if (in_block) races_block_atomic();
+    races_atomic((char*)word + i * element, element, value != nullptr, __builtin_return_address(0));
+  }
+  const Unseen now;
+  if (value) memcpy(word, value, element * n);
+}
 
 namespace {
 /* One block from its start to its end, on this host thread. */
@@ -1316,6 +1564,7 @@ void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<u
   cluster_block(idx, threads);
   scratch.clear();
   reset_barriers(warps);
+  named = false;
   memset(B.sm, 0xCD, smem);
   memset(B.sm + smem, 0x5A, kGuard);
   for (uint32_t t = 0; t < threads; t++) {
@@ -1328,8 +1577,10 @@ void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<u
   if (races_block_start) races_block_start();
   else if (races_block) races_block();
   for (;;) {
+    revived = false;
     warp_order.run(order);
-    if (cluster_waits(warps)) continue;
+    if (named_goes_on(threads) || cluster_waits(warps)) continue;
+    named_stuck(threads);
     uint32_t waiting = 0, done = 0;
     for (uint32_t t = 0; t < threads; t++) (fibers[t]->state == BLOCK ? waiting : done)++;
     if (waiting == 0) break;
