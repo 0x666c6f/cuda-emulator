@@ -1847,6 +1847,8 @@ if(BUILD_TESTING)
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME norm_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm_edges/check.py")
     set_tests_properties(norm_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+    add_test(NAME jn_rescale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_rescale/check.py")
+    set_tests_properties(jn_rescale PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
     add_test(NAME bf16_activation_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/bf16_activation_installed/check-package.sh"
