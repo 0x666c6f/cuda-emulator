@@ -1,0 +1,14 @@
+{
+  "cuda": "Cuda compilation tools, release 13.5, V13.5.79",
+  "compiler": "13.3.0",
+  "cuda_header_sha256": "bf2f50b85555f9ecd93fec76453f512e9daa21481d9e000238299a9527d514f0",
+  "candidate_header_sha256": "d630641999398800b1eab799763f92a582793db3206982532ffbba7f660af8ef",
+  "supported_source_sha256": "554dc57d056a12df5f47c18a064c4a0f67d3d9f491eeddbb91e35731fd4430db",
+  "forms": 21,
+  "payloads": 35,
+  "exact_matches": 735,
+  "unsupported_pairs": 84,
+  "mutation": "surfCubemapLayeredwrite layerface int to unsigned int",
+  "detected": 35,
+  "unaffected": 700
+}
