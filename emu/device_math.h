@@ -3,7 +3,7 @@
 // sin(float), std::sin(float) and so on. A file has them when it includes this header, after those of the C++ library. half.h and cuda_bf16.h have to stand on
 // the same side of it. Outside API 1.
 //
-// nvcc compiles each into a sequence of operations that round once, some with a start from the approximate unit (approx_unit.h). Here is the same sequence, so
+// nvcc of CUDA 13.0 compiles each into a sequence of operations that round once, some with a start from the approximate unit (approx_unit.h). Here is the same sequence, so
 // a host's C library, which is often nearer to the exact answer, has no part in the values. Subnormals stay, as nvcc has it by default. Define CUDA_EMU_FTZ
 // before the include for `nvcc -ftz=true`. -use_fast_math makes other sequences of sinf and its like: see fast_math.h for those.
 //

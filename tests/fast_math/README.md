@@ -30,9 +30,21 @@ name for `fast`.
 
 ## Where the coefficients come from
 
-The sequences and constants of the accurate functions are those in the PTX that nvcc 13.5 makes of a call.
+The sequences and constants of the accurate functions are those in the PTX that nvcc of CUDA 13.0 (V13.0.88) makes of a call.
 
 The unit's answers over one period of each function were fitted, segment by segment, with a parabola in integers. With the plain square, 1 to 4 answers in 100 miss
 by one place. With the square whose low columns are left out, integers exist that give all of them, and least squares finds them. Then every input was compared on the GPU.
 
-The digests are of one GPU and one toolkit, CUDA 13.5, and say nothing about speed.
+The digests are of one GPU and one toolkit, CUDA 13.0 (V13.0.88), and say nothing about speed.
+
+## Other toolkits
+
+The answers of the accurate functions belong to a toolkit, since its library has the sequences. The same comparison on the GPU with CUDA 13.5 (V13.5.79), over the
+same inputs, gave the answers of 13.0 for all of `fast` and for all others but two:
+
+| Function | Inputs of 2^32 with another answer in 13.5 |
+|---|---:|
+| `expm1f` | 22,758,778 |
+| `erff` | 353,987,744, and 352,939,182 with `-ftz=true` |
+
+The emulator has these two as 13.0 does. Versions between the two were not compared.

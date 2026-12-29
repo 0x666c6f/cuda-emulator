@@ -356,6 +356,7 @@ none, as for `sinpi(double)`, the call does not compile. The names are macros fr
 
 A function of one operand has a GB10's bits for all 2^32 inputs. The others have them for 2^32 sets of operands, chosen near each other, near 1, at the edges of the
 format and at random. Both hold with subnormals kept and, with `CUDA_EMU_FTZ`, as under `nvcc -ftz=true`. See the [tests](../tests/fast_math/README.md).
+The answers are those of CUDA 13.0. CUDA 13.5 has the same but for `expm1f` and `erff`, which it computes in another way.
 `-use_fast_math`, `-prec-sqrt=false` and `-prec-div=false` make other sequences, which are not here. Not here either, and still the host's where it has them: the Bessel
 functions, `normf`, `rnormf`, `powif`, `ilogbf`, `lroundf`, `lrintf` and their `long long` forms. A plain `/`, `+` or `*` is not changed by the header.
 The host has to round to nearest.
