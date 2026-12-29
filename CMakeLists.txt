@@ -253,6 +253,10 @@ if(BUILD_TESTING)
   add_test(NAME surface_array_flags_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_array_flags/check.py"
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  add_test(NAME surface_array_readback_invalid_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_array_readback_invalid/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_array_readback_invalid_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   set_tests_properties(surface_gb10 surface_vectors_gb10 PROPERTIES TIMEOUT 60)
   set_tests_properties(surface_array_interop_installed surface_array_flags_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
