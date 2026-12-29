@@ -271,7 +271,7 @@ Define `CUDA_EMU_NOINLINE` before including `cuda_builtins.h` to enable the qual
 It is a macro, and headers of the C++ library write `__attribute__((__noinline__))`. One that is read after the macro, such as `<string>`, does not compile.
 **Include the headers of the C++ library first.** See the [tests](../tests/kernel_names/README.md).
 
-## Opt-in bit casts and trap
+## Opt-in bit casts, saturation and trap
 
 Define the desired switches before including `cuda_builtins.h`. They are independent and outside API 1. Leave a switch off if the
 caller has its own definition.
@@ -280,6 +280,8 @@ caller has its own definition.
 |---|---|---|
 | `CUDA_EMU_INT_AS_FLOAT` | `float __int_as_float(int)` | Returns the 32 bits unchanged, also those of a NaN, a subnormal or a negative zero. |
 | `CUDA_EMU_LONGLONG_AS_DOUBLE` | `double __longlong_as_double(long long)` | Copies all 64 bits, including the sign and NaN payload. [CPU checks](../tests/longlong_as_double/verify.py) |
+| `CUDA_EMU_FLOAT_BITS` | `__float_as_int`, `__double_as_longlong`, `__double2hiint`, `__double2loint`, `__hiloint2double` | Preserve all bits, including signaling NaNs. The first argument to the join is the high word. |
+| `CUDA_EMU_SATURATEF` | `__saturatef` | Clamp FP32 to [0, 1]. Both zeros, negative values and all NaNs give positive zero. Positive subnormals stay. [CPU and device probes](../tests/float_bits/README.md) |
 | `CUDA_EMU_TRAP` | `void __trap()` | Stops the process and names the thread. A device ends the kernel and reports an error to the host later. |
 
 A kernel that ends the branch for an unsupported device in `__trap` compiles and links here, and stops when it runs. See the
