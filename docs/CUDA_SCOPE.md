@@ -355,6 +355,7 @@ Define `CUDA_EMU_ATOMICS` before including `cuda_builtins.h` for all of these, o
 | `atomicCAS` | `int`, `unsigned`, `unsigned long long`, `unsigned short` |
 | `atomicAdd` | `float2`, `float4`. With `half.h` or `cuda_bf16.h` also `half`, `half2`, `__nv_bfloat16` and `__nv_bfloat162`, without the two endings |
 | `atomicExch`, `atomicCAS` | any type of 16 bytes that is aligned to 16 and copied bit by bit, such as `uint4` |
+| `__u128AtomicExch`, `__u128AtomicCAS` | what the line above calls, on `void*`. Of 128 bits there is nothing with `__NV_DISABLE_128_ATOMICS` |
 
 - **Arguments** convert as in CUDA, so `atomicAdd(&word, 1)` compiles for a word of any of the types.
 - **Values:** they are held to the answers of a GB10, in global and in shared memory. **The two add differently:** in global memory `atomicAdd` on `float` takes subnormal numbers as zeros and gives none, and on `double` it keeps a NaN as it is, the added one before the one
@@ -368,7 +369,7 @@ Define `CUDA_EMU_ATOMICS` before including `cuda_builtins.h` for all of these, o
 - **The shared memory of another block** of the cluster has the rules of the own one. A GB10 gave the same answers there for 120 functions on 16,384 inputs each. **Not so `half2` and `__nv_bfloat162`:** there a GB10 adds the two words as 32-bit integers, without a warning. Neither CUDA's guide nor that of
   PTX says so. The emulator stops at such a call. One `half` or `__nv_bfloat16` is added as it should be.
 
-See the [tests](../tests/atomics/README.md) and [those of the wider and narrower types](../tests/atomics_wide/README.md).
+See the [tests](../tests/atomics/README.md) [those of the wider and narrower types](../tests/atomics_wide/README.md) and [of 128 bits](../tests/atomics_128/README.md).
 
 ## Loads and stores with a cache hint
 
