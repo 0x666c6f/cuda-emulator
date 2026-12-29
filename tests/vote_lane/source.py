@@ -27,6 +27,7 @@ VOTES = (
     ("emu/cuda_builtins.h", "uint32_t __ballot_sync(uint32_t mask, bool p)", MASK + "const uint32_t in = p; return emu::warp_op("),
     ("emu/cuda_builtins.h", "uint32_t __ballot_sync(uint32_t mask, int p)", MASK + "const uint32_t in = p != 0; return emu::warp_op("),
     ("emu/cuda_builtins.h", "inline int warp_vote(", NO_LANE),
+    ("emu/cuda_builtins.h", "inline uint32_t reduce(", NO_LANE),
     ("emu/cuda_builtins.h", "#define __syncthreads_or(", "static thread_local uint32_t arrived = 0; static thread_local int pending = 0, result = 0; " + MACRO),
     ("emu/cuda_builtins.h", "#define CUDA_EMU_BLOCK_VOTE(", "static thread_local uint32_t arrived = 0; static thread_local int pending = 0, result = 0; " + MACRO),
     ("emu/cuda_emu.h", "inline void running_lane()", NO_LANE),

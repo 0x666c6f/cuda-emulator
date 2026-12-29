@@ -317,6 +317,22 @@ A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::mma_fp16`, 
 program and of its shared library, also one with hidden names. An `emu::mma_k16` with an E and M of your own still stops there.
 See [how to build one](../tests/ballot_library/README.md).
 
+## Opt-in warp reductions
+
+Define `CUDA_EMU_ENABLE_REDUCE_SYNC` before the first include of `cuda_builtins.h` for the nine declarations of `sm_80_rt.h`, outside API 1. Each lane of the mask gets the result over all lanes of the mask.
+
+| Function | Types |
+|---|---|
+| `__reduce_add_sync`, `__reduce_min_sync`, `__reduce_max_sync` | `unsigned`, `int` |
+| `__reduce_and_sync`, `__reduce_or_sync`, `__reduce_xor_sync` | `unsigned` |
+
+- **Any mask that has the caller** is taken, unlike in the votes and shuffles above. The groups of a warp can each have their own operation and number of calls, and the other lanes can be anywhere. A sum is modulo 2³², also for `int`.
+- **Memory:** a reduction orders none, as with the other exchanges.
+- **Stops:** a mask without the caller, a call outside a running lane, and lanes of a mask that are at another instruction, have another mask, or are at another type of the same operation. CUDA leaves the last three undefined.
+- **Not supported:** a lane of the mask that has ended. CUDA leaves it out; here the launch stops with `a lane in the mask of a reduction does not take part in it`, as `__syncwarp` does. Two calls of one operation at different places in the source are not told apart.
+
+See the [tests](../tests/warp_reductions/README.md).
+
 ## Warp instructions where no lane runs
 
 Every shuffle, ballot, `ldmatrix` and `mma` goes through `emu::warp_op`. It stops with `a warp instruction outside a running lane` on the host, and in a callback of the scheduler, where the

@@ -105,6 +105,28 @@ static inline int __any_sync(uint32_t mask, int predicate) { return emu::warp_vo
 static inline int __all_sync(uint32_t mask, int predicate) { return emu::warp_vote<true>(mask, predicate); }
 #endif
 
+#ifdef CUDA_EMU_ENABLE_REDUCE_SYNC
+namespace emu {
+/* Over the lanes of the mask alone, unlike the exchanges above, so the groups of a warp can each have one. No order of memory. */
+template <Reduce OP>
+inline uint32_t reduce(uint32_t mask, uint32_t value) {
+  if (!B.cur || B.cur->state != RUN) stop("a reduction outside a running lane");
+  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a reduction does not have the calling lane");
+  const uint32_t in[2] = {mask, value};
+  return warp_op(reduce_warp<OP>, in, 2).out[0];
+}
+}  // namespace emu
+static inline unsigned __reduce_add_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::add_u32>(mask, value); }
+static inline unsigned __reduce_min_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::min_u32>(mask, value); }
+static inline unsigned __reduce_max_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::max_u32>(mask, value); }
+static inline int __reduce_add_sync(unsigned mask, int value) { return int(emu::reduce<emu::Reduce::add_s32>(mask, uint32_t(value))); }
+static inline int __reduce_min_sync(unsigned mask, int value) { return int(emu::reduce<emu::Reduce::min_s32>(mask, uint32_t(value))); }
+static inline int __reduce_max_sync(unsigned mask, int value) { return int(emu::reduce<emu::Reduce::max_s32>(mask, uint32_t(value))); }
+static inline unsigned __reduce_and_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::and_b32>(mask, value); }
+static inline unsigned __reduce_or_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::or_b32>(mask, value); }
+static inline unsigned __reduce_xor_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::xor_b32>(mask, value); }
+#endif
+
 namespace emu {
 
 /* 32-bit leading-zero count (`clz.b32`); 0 gives 32 without UB.
