@@ -79,11 +79,14 @@ struct Level {
 struct Texture {
   cudaResourceDesc resource;
   cudaTextureDesc desc;
+  cudaResourceViewDesc view = {}; // zeros without one
   Format format;
   unsigned flags = 0;
   bool line = false, volume = false; // an array without a height, an array with a depth that is no layers
   bool plain = false;                // a line or a plane without layers, levels and gather: only these may have a side over 32,768
   std::vector<Level> levels;
+  Level whole = {};    // the first level of the array, also where a view starts at a later one: derivatives count in its texels
+  int32_t skipped = 0; // the levels before the first one of the view, in 1/256
   uint32_t border[4]; // in the bits of the format
 };
 std::mutex lock;
@@ -666,7 +669,7 @@ bool there(const Texture& t, const TextureRead& r) {
   for (int i = 0; i < (cube ? 3 : 0); i++)
     if (t.desc.addressMode[i] != cudaAddressModeClamp) return false;
   if (t.format.channels != 4 || whole_number(t) || (t.desc.sRGB && !srgb(t, 0))) return false;
-  if (t.levels[0].width > 8192 || t.levels[0].height > 8192) return false;
+  if (t.whole.width > 8192 || t.whole.height > 8192) return false; // the array, not the view
   if (t.desc.mipmapLevelBias != 0 || t.desc.minMipmapLevelClamp != 0 || !(t.desc.maxMipmapLevelClamp >= float(t.levels.size() - 1))) return false;
   for (int i = 0; i < (cube ? 3 : 2); i++)
     for (const float d : {r.dx[i], r.dy[i]})
@@ -784,11 +787,11 @@ Footprint footprint_on_cube(const Level& l, const TextureRead& r, unsigned most)
 /* All samples of a read, a group each: those of its level, then those of the next one, which have a row of their own in its larger texels. A row on
  * a cube stays at the edges of its face, or with a seamless filter goes on over the next face. */
 void groups_of(const Texture& t, const TextureRead& r, std::vector<Group>* out) {
-  const Level& l = t.levels[0];
+  const Level &l = t.levels[0], &whole = t.whole;
   const bool cube = r.shape == Shape::Cube || r.shape == Shape::LayeredCube;
-  const Footprint f = cube ? footprint_on_cube(l, r, t.desc.maxAnisotropy)
-                           : footprint_of({{scaled10(r.dx[0], l.width), scaled10(r.dx[1], l.height), 0}}, {{scaled10(r.dy[0], l.width), scaled10(r.dy[1], l.height), 0}}, t.desc.maxAnisotropy);
-  const int32_t at = std::min(std::max(biased(t.desc, f.level), 0), int32_t(t.levels.size() - 1) * 256);
+  const Footprint f = cube ? footprint_on_cube(whole, r, t.desc.maxAnisotropy)
+                           : footprint_of({{scaled10(r.dx[0], whole.width), scaled10(r.dx[1], whole.height), 0}}, {{scaled10(r.dy[0], whole.width), scaled10(r.dy[1], whole.height), 0}}, t.desc.maxAnisotropy);
+  const int32_t at = std::min(std::max(biased(t.desc, f.level) - t.skipped, 0), int32_t(t.levels.size() - 1) * 256);
   const bool between = t.desc.mipmapFilterMode == cudaFilterModeLinear, linear = t.desc.filterMode == cudaFilterModeLinear;
   const uint32_t next = between ? uint32_t(at) & 255u : 0;
   const OnCube c = cube ? on_cube(r.at) : OnCube{};
@@ -860,13 +863,14 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     int32_t at = 0;
     if (r.detail == Detail::Level) at = in_256ths(r.level);
     if (r.detail == Detail::Gradient) {
-      const Level& l = t.levels[0];
+      const Level& l = t.whole;
       if (cube && l.width > 16384) stop("a gradient read of a cubemap with a side over 16,384 is not there");
       if (r.shape == Shape::D3) at = level_in_volume(l, r);
       else if (cube) at = level_on_cube(l, r);
       else at = level_of({{scaled10(r.dx[0], l.width), scaled10(r.dx[1], l.height), 0}}, {{scaled10(r.dy[0], l.width), scaled10(r.dy[1], l.height), 0}});
     }
     if (r.detail != Detail::Base) at = biased(t.desc, at);
+    if (r.detail == Detail::Gradient) at -= t.skipped;
     at = std::max(std::min(at, in_256ths(t.desc.maxMipmapLevelClamp)), in_256ths(t.desc.minMipmapLevelClamp));
     at = std::min(std::max(at, 0), int32_t(t.levels.size() - 1) * 256);
     if (t.desc.mipmapFilterMode == cudaFilterModeLinear) level = uint32_t(at) >> 8, next = uint32_t(at) & 255u, filter = next || !whole_number(t);
@@ -918,6 +922,33 @@ cudaError_t make_array(std::unique_ptr<cudaArray>* out, const cudaChannelFormatD
   a->desc = *desc, a->extent = e, a->flags = flags;
   if (!a->bytes.reserve(a->texel() * a->width() * a->height() * a->depth())) return cudaErrorMemoryAllocation;
   *out = std::move(a);
+  return cudaSuccess;
+}
+/* A resource view: another format of the same size, and a part of the levels and layers. CUDA wants the size of the whole array and first
+ * before last. It also takes levels and layers that are not there: such a level is the last one of the array, and such a layer is other memory, so
+ * it stops here. The first layer of a layered cubemap is counted in faces, and the number of layers in cubes. */
+cudaError_t narrow(Texture* t, const cudaResourceViewDesc& v, bool* number, bool* sign) {
+  const cudaArray& a = t->resource.resType == cudaResourceTypeArray ? *t->resource.res.array.array : *t->resource.res.mipmap.mipmap->levels[0];
+  const bool layered = t->flags & cudaArrayLayered, cube = t->flags & cudaArrayCubemap;
+  const uint32_t code = uint32_t(v.format);
+  if (code >= cudaResViewFormatUnsignedBlockCompressed1 && code <= cudaResViewFormatUnsignedBlockCompressed7) stop("a resource view of compressed blocks is not there");
+  if (!code || code > cudaResViewFormatFloat4) return cudaErrorInvalidValue;
+  if (v.width != a.extent.width || v.height != a.extent.height || v.depth != a.extent.depth) return cudaErrorInvalidValue;
+  if (v.firstMipmapLevel > v.lastMipmapLevel || (t->resource.resType == cudaResourceTypeArray && v.lastMipmapLevel)) return cudaErrorInvalidValue;
+  if (v.firstLayer > v.lastLayer || (!layered && v.lastLayer)) return cudaErrorInvalidValue;
+  const uint32_t type = (code - 1) / 3, channels = 1u << (code - 1) % 3; // u8 s8 u16 s16 u32 s32 f16 f32
+  const uint32_t bits = type == 6 ? 16 : type == 7 ? 32 : 8u << type / 2;
+  if (channels * bits != t->format.channels * t->format.bits) return cudaErrorInvalidValue;
+  const uint32_t faces = cube ? 6 : 1;
+  if (layered && uint64_t(v.firstLayer) + (uint64_t(v.lastLayer) - v.firstLayer + 1) * faces > a.depth()) stop("a resource view of layers that the array does not have");
+  t->format.channels = channels, t->format.bits = bits, *number = type >= 6, *sign = type < 6 && type % 2;
+  const size_t end = t->levels.size() - 1, first = std::min<size_t>(v.firstMipmapLevel, end), last = std::min<size_t>(v.lastMipmapLevel, end);
+  t->skipped = int32_t(first) * 256;
+  t->levels = std::vector<Level>(t->levels.begin() + first, t->levels.begin() + last + 1);
+  if (layered)
+    for (Level& l : t->levels) l.bytes += v.firstLayer * l.slice, l.depth = (v.lastLayer - v.firstLayer + 1) * faces;
+  t->view = v;
+  memset(t->view.reserved, 0, sizeof t->view.reserved); // as CUDA gives it back
   return cudaSuccess;
 }
 } // namespace
@@ -1019,7 +1050,6 @@ cudaError_t cudaArrayGetInfo(cudaChannelFormatDesc* desc, cudaExtent* extent, un
 
 cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResourceDesc* resource, const cudaTextureDesc* d,
                                     const cudaResourceViewDesc* view) {
-  if (view) stop("cudaCreateTextureObject: resource views are not there");
   if (!object || !resource || !d || resource->flags) return fail(cudaErrorInvalidValue);
   auto t = std::make_shared<Texture>();
   t->resource = *resource, t->desc = *d;
@@ -1067,10 +1097,18 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
     t->levels.push_back({static_cast<const unsigned char*>(l.devPtr), uint32_t(l.width), uint32_t(l.height), 1, l.pitchInBytes, l.pitchInBytes * l.height});
   }
   const bool number = f.f == cudaChannelFormatKindFloat;
-  if (d->readMode == cudaReadModeNormalizedFloat && (number || m.bits == 32)) return fail(cudaErrorInvalidNormSetting);
-  if (d->filterMode == cudaFilterModeLinear && !number && d->readMode == cudaReadModeElementType) return fail(cudaErrorInvalidFilterSetting);
+  const bool words = !number && m.bits == 32, elements = d->readMode == cudaReadModeElementType;
+  if (d->filterMode == cudaFilterModeLinear && !number && (elements || words)) return fail(cudaErrorInvalidFilterSetting);
+  if (!elements && (number || words)) return fail(cudaErrorInvalidNormSetting);
   const bool sign = f.f == cudaChannelFormatKindSigned;
-  m.kind = number ? (m.bits == 16 ? Class::F16 : Class::F32) : d->readMode == cudaReadModeNormalizedFloat ? (sign ? Class::Snorm : Class::Unorm) : sign ? Class::RawSigned : Class::Raw;
+  bool as_number = number, as_sign = sign;
+  t->whole = t->levels[0];
+  if (view && resource->resType != cudaResourceTypeLinear && resource->resType != cudaResourceTypePitch2D) { // CUDA does not look at a view of plain memory
+    const cudaError_t e = narrow(t.get(), *view, &as_number, &as_sign);
+    if (e) return fail(e);
+  }
+  /* Through a view, words of 32 bits are whole numbers in every read mode, and smaller ones are fractions unless the array has whole numbers that small. */
+  m.kind = as_number ? (m.bits == 16 ? Class::F16 : Class::F32) : m.bits < 32 && (!elements || number || words) ? (as_sign ? Class::Snorm : Class::Unorm) : as_sign ? Class::RawSigned : Class::Raw;
   for (Level& l : t->levels) set_digits(&l, t->volume, t->plain);
   for (int c = 0; c < 4; c++) t->border[c] = srgb(*t, uint32_t(c)) ? srgb_code(d->borderColor[c]) : border_bits(m, d->borderColor[c]);
   const std::lock_guard<std::mutex> hold(lock);
@@ -1086,6 +1124,12 @@ cudaError_t cudaGetTextureObjectResourceDesc(cudaResourceDesc* resource, cudaTex
   const auto t = find(object);
   if (!t || !resource) return fail(cudaErrorInvalidValue);
   *resource = t->resource;
+  return cudaSuccess;
+}
+cudaError_t cudaGetTextureObjectResourceViewDesc(cudaResourceViewDesc* view, cudaTextureObject_t object) {
+  const auto t = find(object);
+  if (!t || !view) return fail(cudaErrorInvalidValue);
+  *view = t->view;
   return cudaSuccess;
 }
 cudaError_t cudaGetTextureObjectTextureDesc(cudaTextureDesc* texture, cudaTextureObject_t object) {

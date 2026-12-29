@@ -1,0 +1,5 @@
+ptsz_stream_get_ctx 0 0 same_ctx=1 gctx_null=1
+ptsz_host_func 0 counter=22
+ptsz_get_proc 0 0 diff_sctx=1 0 0 diff_hf=1
+jit_mod_load ok=0 ok_err_len=0 wall_ok=0 bad=200 bad_has_err=1
+jit_bad_opt 1
