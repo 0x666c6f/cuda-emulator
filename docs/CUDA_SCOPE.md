@@ -956,14 +956,14 @@ CUDA_EMU_MMA("mma.sync.aligned.m16n8k32.row.col.kind::mxf8f6f4.block_scale.scale
 ```
 
 A name that a GB10 (`sm_121a`) has not does not compile. `emu::mma::form(name)` with `emu::mma::sync` does the same at run time, where it stops with the reason.
-All 360 instructions below give [the bits of a GB10](../tests/mma_forms/README.md), with NaNs, infinities, subnormal numbers and overflow.
+All 368 instructions below give [the bits of a GB10](../tests/mma_forms/README.md), with NaNs, infinities, subnormal numbers and overflow.
 
 | Element types | Dense | `mma.sp::ordered_metadata` | `mma.sp` |
 |---|---|---|---|
 | `f16`, D and C `f16` or `f32` | m16n8k8, m16n8k16; m8n8k4 with all four layouts, also C `f16` with D `f32` | m16n8k16, m16n8k32 | the same |
 | `bf16` | m16n8k8, m16n8k16 | m16n8k16, m16n8k32 | the same |
 | `tf32` | m16n8k4, m16n8k8 | m16n8k8, m16n8k16 | the same |
-| `e4m3`, `e5m2`, D and C `f16` or `f32` | m16n8k16, m16n8k32 | m16n8k64 | m16n8k64 with D `f32` |
+| `e4m3`, `e5m2`, D and C `f16` or `f32` | m16n8k16, also as `.kind::f8f6f4`, and m16n8k32 | m16n8k64 | m16n8k64 with D `f32` |
 | `e4m3`, `e5m2`, `e3m2`, `e2m3`, `e2m1` in any pair, `.kind::f8f6f4`, D and C `f16` or `f32` | m16n8k32 | m16n8k64 | |
 | The same pairs, `.kind::mxf8f6f4.block_scale` with one `ue8m0` scale | m16n8k32 | m16n8k64 | |
 | `e2m1` of 4 bits, `.kind::mxf4` with 2 `ue8m0` scales, `.kind::mxf4nvf4` with 2 or 4, or with 4 of `ue4m3` | m16n8k64 | m16n8k128 | |

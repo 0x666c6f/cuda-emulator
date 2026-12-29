@@ -5,6 +5,7 @@ products   the 424 asm statements that a GB10 ran for tests/mma_forms, against i
 rows       the 91 of tests/mma_rows, the same way
 pipeline   tiles by cp.async, ldmatrix, products, movmatrix and stmatrix: 120 kernels against gb10.txt, and what must not match
 races      the pipeline under the race check: clean, and stopped where it waits too late
+operands   the kernel of operands.cu, with what few kernels have as operands
 names      which spellings the translator takes, and what it refuses
 
 check.py digests CAPTURE writes the lines of gb10.txt."""
@@ -130,6 +131,14 @@ def pipeline(work):
         print(f'{what}: {len(differ)} of {len(KERNELS)} kernels differ')
 
 
+def operands(work):
+    run(build(work, 'operands', HERE / 'operands.cu'), work / 'operands.bin')
+    words = (work / 'operands.bin').read_bytes()
+    have, want = hashlib.sha256(words).hexdigest(), lines(HERE / 'operands.txt')[0]
+    print(f'{len(words)} bytes', 'as on a GB10' if have == want else f'have {have}, a GB10 has {want}')
+    assert have == want
+
+
 def races(work):
     program = build(work, 'races', HERE / 'pipeline.cu', *RACES)
     run(program, work / 'races.bin')
@@ -169,8 +178,10 @@ def names(work):
              'one operand short': (asm(f'{wide} {four}, {{%4,%5,%6,%7}}, {{%8,%9}}', *r * 6, out=d), 'wrong operand count'),
              'a destination twice': (asm(f'{wide} {{%0,%1,%2,%2}}, {{%4,%5,%6,%7}}, {{%8,%9}}, {{%4,%5,%6,%7}}', *r * 6, out=d), 'duplicate destination'),
              'a selector in a register': (asm(f'{sparse} {four}, {{%4,%5,%6,%7}}, {{%8,%9,%10,%11}}, {{%4,%5,%6,%7}}, %12, %13', *r * 10, out=d), 'expected an immediate'),
-             'an address of 64 bits': (asm(f'{load} {{%0,%1}}, [%2]', ('l', 'x'), out=d[:2]), 'expected initialized r register'),
-             'an address by a name': (asm(f'{load} {{%0,%1}}, [tiles]', out=d[:2]), 'expected initialized r register'),
+             'a scaled factor in floats': (asm(f'mma.sync.aligned.m16n8k32.row.col.kind::mxf8f6f4.block_scale.scale_vec::1X.f32.e4m3.e4m3.f32.ue8m0 {four}, {{%4,%5,%6,%7}}, {{%8,%9}}, {{%4,%5,%6,%7}}, '
+                                               '%8, {0,0}, %9, {0,0}', *[('f', 'x')] * 4, *r * 2, out=d), 'expected a register of r'),
+             'an address of 32 bits for all memory': (asm('ldmatrix.sync.aligned.m8n8.x1.b16 {%0}, [%1]', *r, out=d[:1]), 'expected initialized l register'),
+             'an address by a name': (asm(f'{load} {{%0,%1}}, [tiles]', out=d[:2]), 'expected a register of r or l'),
              'an instruction of others': (asm('wgmma.mma_async.sync.aligned.m64n8k16.f32.f16.f16 %0', *r), 'unsupported opcode'),
              'a shape that sm_121a has not': (asm('mma.sp.sync.aligned.m16n8k64.row.col.f16.e4m3.e4m3.f16 %0', *r), 'unsupported opcode')}
     for what, (text, why) in cases.items():
@@ -200,4 +211,4 @@ if __name__ == '__main__':
     else:
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         with tempfile.TemporaryDirectory(prefix='ptx-tensor-') as folder:
-            {'products': products, 'rows': rows, 'pipeline': pipeline, 'races': races, 'names': names}[sys.argv[1]](Path(folder))
+            {'products': products, 'rows': rows, 'pipeline': pipeline, 'races': races, 'operands': operands, 'names': names}[sys.argv[1]](Path(folder))

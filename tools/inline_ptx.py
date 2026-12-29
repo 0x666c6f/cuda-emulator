@@ -257,7 +257,7 @@ def tensor_names():
     for t in halves:
         yield from (name(k, f'{t}.f16.f16.{t}') for k in (8, 16))
         yield from (name(k, f'{t}.{a}.{b}.{t}') for k in (16, 32) for a, b in pairs(f8))
-        yield from (name(32, f'{t}.{a}.{b}.{t}', more='.kind::f8f6f4') for a, b in pairs(f4))
+        yield from (name(k, f'{t}.{a}.{b}.{t}', more='.kind::f8f6f4') for k, few in ((16, f8), (32, f4)) for a, b in pairs(few))
     for m, k in [(8, 4), (16, 4), (16, 8), (16, 16)]:
         yield from (name(k, 'f64.f64.f64.f64', end=end, m=m) for end in ('', '.rn', '.rz', '.rm', '.rp'))
     for m, k in [(8, 128), (16, 128), (16, 256)]:
@@ -663,10 +663,10 @@ class Program:
         name = TENSOR.get(spelling(op))
         if name is None:
             return False
-        kinds = [getattr(self.regs.get(x), 'kind', '') for x in re.findall(r'%\w+', args[0])] if args else []
-        if op in MMA and set(kinds) == {MMA[op][0]} and (len(args) != 8 or args[5::2] == ['{0,0}'] * 2):
+        kinds = [{getattr(self.regs.get(x.strip()), 'kind', '') for x in arg.strip('{}').split(',')} for arg in args[:4]]
+        if op in MMA and kinds == [{MMA[op][0]}, {'r'}, {'r'}, {MMA[op][0]}] and (len(args) != 8 or args[5::2] == ['{0,0}'] * 2):
             return False
-        if op in MATRIX and set(kinds) == {'r'} and '+' not in args[-1]:
+        if op in MATRIX and kinds[:1] == [{'r'}] and self.regs.get(args[-1].strip('[] ')) and self.regs[args[-1].strip('[] ')].kind == 'r':
             return False
         self.code.append(f'{{ static constexpr auto form = ::emu::mma::{"form" if name.startswith("mma") else "rows"}("{name}");')
         (self.product if name.startswith('mma') else self.rows)(name, args)
@@ -674,7 +674,9 @@ class Program:
         return True
 
     def raw(self, token, allowed):
-        """The bits of a register."""
+        """The bits of a register, or of a constant 0f… where a register may be FP32."""
+        if 'f' in allowed and re.fullmatch('0f[0-9a-fA-F]{8}', token):
+            return f'0x{token[2:]}u'
         reg = self.regs.get(token)
         require(reg and reg.kind in allowed, f'expected a register of {" or ".join(allowed)}, got {token}')
         value = self.read(token, reg.kind)
@@ -709,7 +711,10 @@ class Program:
         wide = types[0] == 'f64'
         floats = lambda t: 'ld' if wide else 'rf' if t == 'f32' else 'r'
         d, a, b, c = map(self.group, args[:4])
-        for label, items, allowed in (('a', a, floats('')), ('b', b, floats('')), ('c', c, floats(types[3]))):
+        # What ptxas has: FP32 registers for factors without scales, but not for FP16, dense BF16 and TF32, and A of m8n8k16
+        plain = not scaled and types[1] != 'f16' and (sparse or types[1] not in ('bf16', 'tf32'))
+        kinds = [floats('f32' if plain and '.m8n8k16.' not in name else ''), floats('f32' if plain else ''), floats(types[3])]
+        for label, items, allowed in zip('abc', (a, b, c), kinds):
             self.code.append(f'const ::uint{64 if wide else 32}_t {label}[] = {{' + ', '.join(self.raw(x, allowed) for x in items) + '};')
         self.code.append(f'::uint{64 if wide else 32}_t d[{len(d)}];')
         self.code.append(f'static_assert(::emu::ptx::fits(form, d, a, b, c), "{name}: wrong number of registers");')
@@ -728,8 +733,8 @@ class Program:
         require(len(args) == 2, 'expected two operands')
         if name.startswith('mov'):
             self.code.append('::uint32_t d[1];')
-            self.code.append(f'::emu::mma::movmatrix(form, d[0], {self.read(args[1], "r")});')
-            self.write_raw([args[0]], 'r', 'd')
+            self.code.append(f'::emu::mma::movmatrix(form, d[0], {self.raw(args[1], "rf")});')
+            self.write_raw([args[0]], 'rf', 'd')
             return
         load = name.startswith('ld')
         registers, address = args if load else args[::-1]
@@ -737,7 +742,9 @@ class Program:
         self.code.append(f'static_assert(form.registers() == {len(items)}, "{name}: wrong number of registers");')
         m = re.fullmatch(r'\[\s*(%?\w+)\s*(?:\+\s*([0-9]{1,6})\s*)?\]', address)
         require(m, 'expected [register] or [register+offset]')
-        pointer = f'::emu::ptx::row(form, {self.read(m[1], "r" if ".shared" in name else "l")} + {m[2] or 0}u)'
+        # In shared memory a GB10 looks at the lower half of an address alone.
+        value = f'::uint32_t({self.raw(m[1], "rl")})' if '.shared' in name else self.read(m[1], 'l')
+        pointer = f'::emu::ptx::row(form, {value} + {m[2] or 0}u)'
         if load:
             self.code.append(f'::uint32_t d[{len(items)}]; ::emu::mma::ldmatrix(form, d, {pointer});')
             self.write_raw(items, 'rf', 'd')
