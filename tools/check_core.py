@@ -28,6 +28,10 @@ CORE = set("""
     emu/texture.cpp emu/texture.h emu/texture_tables.inc emu/include/texture_types.h emu/include/channel_descriptor.h emu/include/texture_indirect_functions.h
 """.split())  # a new file of the core is added here
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
+SYSTEM.add('string_view')
+CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
+CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
+CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 
 
 def includes(root):

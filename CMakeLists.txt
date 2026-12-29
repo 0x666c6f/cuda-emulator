@@ -19,6 +19,7 @@ target_compile_options(cuda_emulator_sim PUBLIC
   -fno-extern-tls-init
   -ffp-contract=off
 )
+target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)
@@ -365,6 +366,40 @@ if(BUILD_TESTING)
   add_test(NAME mma_gb10_device COMMAND mma_gb10 device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_gb10/gb10.txt")
   foreach(part rule places kept underflow)
     add_test(NAME mma_gb10_${part} COMMAND mma_gb10 ${part})
+  endforeach()
+
+  add_executable(mma_forms tests/mma_forms/check.cpp)
+  target_link_libraries(mma_forms PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(mma_forms PRIVATE -O2) # the operands are most of the work in Debug builds
+  foreach(part names device oracle stops)
+    add_test(NAME mma_forms_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_forms/check.py" "$<TARGET_FILE:mma_forms>" ${part})
+    set_tests_properties(mma_forms_${part} PROPERTIES TIMEOUT 180)
+  endforeach()
+
+  add_executable(wmma tests/wmma/check.cpp)
+  target_link_libraries(wmma PRIVATE cuda_emulator::cuda_emulator)
+  foreach(part device stops)
+    add_test(NAME wmma_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/wmma/check.py" "$<TARGET_FILE:wmma>" ${part})
+    set_tests_properties(wmma_${part} PROPERTIES TIMEOUT 120)
+  endforeach()
+  foreach(level 0 3)
+    add_executable(wmma_races_O${level} tests/wmma/races.cpp)
+    target_link_libraries(wmma_races_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(wmma_races_O${level} PRIVATE -O${level})
+    add_test(NAME wmma_races_O${level} COMMAND wmma_races_O${level})
+  endforeach()
+
+  add_executable(mma_rows tests/mma_rows/check.cpp)
+  target_link_libraries(mma_rows PRIVATE cuda_emulator::cuda_emulator)
+  foreach(part names device model stops)
+    add_test(NAME mma_rows_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_rows/check.py" "$<TARGET_FILE:mma_rows>" ${part})
+    set_tests_properties(mma_rows_${part} PROPERTIES TIMEOUT 120)
+  endforeach()
+  foreach(level 0 3)
+    add_executable(mma_rows_races_O${level} tests/mma_rows/races.cpp)
+    target_link_libraries(mma_rows_races_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(mma_rows_races_O${level} PRIVATE -O${level})
+    add_test(NAME mma_rows_races_O${level} COMMAND mma_rows_races_O${level})
   endforeach()
 
   # Runs hosttest_smoke in this mode, or the program given behind the diagnostic.
