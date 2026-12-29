@@ -52,8 +52,8 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 
 Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits.
 For host-side memory allocation and copies, streams, events, contexts, devices, error strings, and Driver API entry points
-(outside API 1), see [Runtime and Driver API](RUNTIME_DRIVER_API.md). Textures, surfaces, CUDA arrays, and `<<<>>>`
-launch lowering remain unsupported here (array copy paths fail closed with `cudaErrorNotSupported` / `CUDA_ERROR_NOT_SUPPORTED`).
+(outside API 1), see [Runtime and Driver API](RUNTIME_DRIVER_API.md). CUDA arrays and textures are [behind a switch](#opt-in-texture-objects). `<<<>>>` launch lowering and
+the Driver API's `CUarray` remain unsupported here (its copy paths fail closed with `CUDA_ERROR_NOT_SUPPORTED`).
 
 ## FP32 contraction in W25 expert sums
 
@@ -112,6 +112,44 @@ with and without the switch that share such a struct. As with CUDA, `long4`, `ul
 `longlong4`, `ulonglong4` and `double4` warn that they are deprecated, unless
 `__NV_NO_VECTOR_DEPRECATION_DIAG` is defined. The switch gives types and functions alone.
 `__ldg` checks the alignment of `uint2`, `float2`, `uint4` and `float4` only. Outside API 1.
+
+## Opt-in texture objects
+
+Define `CUDA_EMU_ENABLE_TEXTURES` for the whole build. `cuda_runtime.h` then has CUDA arrays, texture objects and
+[all 23 functions of CUDA 13.5](../tests/texture/README.md) that read them, and turns on the [vector types](#opt-in-vector-types).
+Outside API 1.
+
+| Part | There |
+|---|---|
+| Reads | `tex1Dfetch`; `tex1D`, `tex2D`, `tex3D`, `texCubemap`, `tex1DLayered`, `tex2DLayered`, `texCubemapLayered`, each also with `Lod` and `Grad`; `tex2Dgather`. Also the forms that return through a pointer, and those with `isResident`, which is always true. |
+| Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32. |
+| Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the two calls that give the descriptions back |
+| Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; seamless cubemaps |
+
+Results are the bits of a GB10, also where that is not what the CUDA guide's formula gives:
+
+- **Weights** have 8 bits. A coordinate that is not normalized is taken as floor(256x - 127.5). A normalized one is first cut to 21 bits,
+  or 22 for a side over 8,192.
+- **Floats** are blended in groups of four texels, cut four bits below the last bit of the largest. Groups are added in digits of base 16
+  and rounded down there, then the result is rounded once with ties away from zero. FP32 subnormals count as zero, FP16 keeps them. Every
+  NaN comes out as `7fffffff`, or `7fffe000` from FP16.
+- **sRGB** codes become floats of 8 digits, and a filtered result has 11.
+- **Normalized integers** are blended as integers and divided once.
+- **NaN** coordinates are 0. So are infinite ones with wrap or mirror. Without normalized coordinates, wrap and mirror act as clamp.
+- **`tex1D`** reads a plane at height 0. If `addressMode[1]` is border, half of the border color is in every linear read.
+- **`tex1Dfetch`** gives 0 out of range. Other functions give 0 on linear memory, and `tex1Dfetch` gives 0 on an array.
+
+- **Cubemaps** divide a direction by its largest part with the GB10's approximate reciprocal. Where three faces meet, the weight of the
+  missing texel goes to the other three.
+- **Derivatives** give a level by the unit's own arithmetic of ten digits. For volumes and cubemaps they are first added to the coordinate,
+  so they lose what that float cannot hold.
+- **`maxAnisotropy`** may have any value, and is cut to 16. From 2 on it makes the step between two mipmap levels steeper, unless
+  `disableTrilinearOptimization` is set.
+
+Texture references do not compile: CUDA 12 removed them. These stop with their name: derivatives with `maxAnisotropy` over 1
+other than of `tex3DGrad` and `tex1DLayeredGrad`, resource
+views, a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
 
@@ -329,12 +367,12 @@ and a file that does not include the header keeps its own definitions.
 |---|---|
 | Bits | `__ffs`, `__ffsll`, `__popcll`, `__clzll`, `__brev`, `__brevll`, `__fns`, `__nv_bswap16`, `__nv_bswap32`, `__nv_bswap64` |
 | Products | `__mulhi`, `__umulhi`, `__mul64hi`, `__umul64hi`, `__mul24`, `__umul24` |
-| Sums | `__sad`, `__usad`, `__hadd`, `__rhadd`, `__uhadd`, `__urhadd`, and `__dp4a`, `__dp2a_lo`, `__dp2a_hi` with packed `int` or `unsigned` |
+| Sums | `__sad`, `__usad`, `__hadd`, `__rhadd`, `__uhadd`, `__urhadd`, and `__dp4a`, `__dp2a_lo`, `__dp2a_hi` with packed `int` or `unsigned`. The [vector overloads](../tests/vector_dot/README.md) are available with the opt-in CUDA vector types |
 | Shifts | `__funnelshift_l`, `__funnelshift_lc`, `__funnelshift_r`, `__funnelshift_rc` |
 | Two parts of 16 bits, four of 8 | `__vadd2` and `__vadd4`, and all others of that form: absolute values, sums, differences, averages, minimum, maximum, `__vcmp…`, `__vset…`, `__vsad…` |
 | Two or three operands | `__vimax3_…`, `__vimin3_…`, `__viaddmax_…`, `__viaddmin_…`, `__vibmax_…`, `__vibmin_…`, and the `_relu` forms |
 
-`__fns` stops for a base above 31, which CUDA does not define. The dot products with `char4`, `uchar4`, `short2` or `ushort2` are not there.
+`__fns` stops for a base above 31, which CUDA does not define.
 The answers are those of a GB10 for the inputs of the [tests](../tests/integer/README.md).
 
 ## Fast FP32 functions
@@ -567,9 +605,21 @@ at[0].val.clusterDim.x = 8, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
 The refusal comes before a look at the size, and also without a cluster dimension. The names are there, so that a launcher compiles. A newer driver may take the attribute; no such machine was at hand, so nothing here claims to know what it does then.
 See the [launches](../tests/cluster/README.md#which-launches-run-launchescpp).
 
+### A preferred cluster dimension
+
+`cudaLaunchAttributePreferredClusterDimension` names larger clusters that a device may have in place of the regular ones. Every index and size that a block reads is then as if the whole grid had only clusters of its own kind.
+
+- **Which blocks have which:** CUDA leaves that open. A GB10 gives every part of the grid the preferred cluster while there is room, and regular clusters to some parts when the device is full. The emulator always gives the preferred one. With `emu::choose_clusters(f)` a test
+  decides for each part, so **try a kernel with both, and mixed**: one that counts on the preferred size runs here and can fail on a device. `emu::blocks_together` must have room for the preferred cluster.
+- **Up to 12 blocks** a GB10 takes the preferred cluster, also without the size being allowed for the kernel. With 13 to 32 all clusters are regular. The emulator does the same.
+- **Refused**, as `cudaErrorInvalidClusterSize` on a GB10: no cluster dimension beside it, a size that is no multiple of the regular one in x or y, another z, one that does not divide the grid, and one zero. Three zeros are no preferred dimension.
+- **More than 32 blocks stop.** CUDA's header permits any size. But with driver 580.196.07 a GB10 returned success though many blocks had left no result, in five launches with 48, 64 and 128 blocks, and ended the context with `cudaErrorLaunchFailure` with 64 in another one. Sizes from 33 to 47 were not measured.
+
+See the [tests](../tests/cluster/README.md#a-preferred-cluster-dimension-preferredh).
+
 ### What clusters do not have
 
-`cudaLaunchAttributePreferredClusterDimension`, which stops; `__cluster_dims__`, which does not compile; `cudaFuncSetAttribute`; the occupancy queries; and barrier objects (`mbarrier`).
+`__cluster_dims__`, which does not compile; `cudaFuncSetAttribute`; the occupancy queries; and barrier objects (`mbarrier`).
 
 ## A launch inside a launch
 

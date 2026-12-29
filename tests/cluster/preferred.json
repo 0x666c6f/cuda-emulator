@@ -1,0 +1,157 @@
+{
+"grid 12x1x1, cluster 2x1x1, preferred 4x1x1": {
+"status": 0,
+"forms": "PPP",
+"sha256": "40ac408899119df458c6e7611efcb252fa5ce3959e248647714fdb147be490fa"
+},
+"grid 16x1x1, cluster 2x1x1, preferred 4x1x1": {
+"status": 0,
+"forms": "PPPP",
+"sha256": "9bb4563ef4a8e44a1281aa445bc80b02ca3921e80b5053b7f60ae518383230f5"
+},
+"grid 16x1x1, cluster 4x1x1, preferred 4x1x1": {
+"status": 0,
+"forms": "PPPP",
+"sha256": "9bb4563ef4a8e44a1281aa445bc80b02ca3921e80b5053b7f60ae518383230f5"
+},
+"grid 16x1x1, cluster 2x1x1, preferred 8x1x1": {
+"status": 0,
+"forms": "PP",
+"sha256": "6bc0b776f78cf006a65f1a410672b26635414a25663af70ca77d33744f607521"
+},
+"grid 20x1x1, cluster 2x1x1, preferred 10x1x1": {
+"status": 0,
+"forms": "PP",
+"sha256": "aa33c7860af762fe76b78437fd84266f56dacf7e52d507d7fa95c38d842255e6"
+},
+"grid 24x1x1, cluster 2x1x1, preferred 12x1x1": {
+"status": 0,
+"forms": "PP",
+"sha256": "f91a43509f4d7f21e63a99c90582025b8d6517b221694e11a7f29577cde9cc84"
+},
+"grid 4x4x2, cluster 2x1x1, preferred 2x2x1": {
+"status": 0,
+"forms": "PPPPPPPP",
+"sha256": "583ba37aef95aa927f7c58fdd2de10df96459bb7bee501d0fa8798a2cb3755d9"
+},
+"grid 4x4x2, cluster 1x2x1, preferred 4x2x1": {
+"status": 0,
+"forms": "PPPP",
+"sha256": "5d5732a75bf8a103db7b53af50541966735dca14fb3b9dd22d11a7a6fca341bf"
+},
+"grid 4x4x2, cluster 1x1x2, preferred 2x2x2": {
+"status": 0,
+"forms": "PPPP",
+"sha256": "34ea7776477328a0dc7e876662c29447809019c4ee8d41e57d67c6c3a78df07b"
+},
+"grid 4x4x2, cluster 1x1x1, preferred 4x1x1": {
+"status": 0,
+"forms": "PPPPPPPP",
+"sha256": "f12101c74f52f80a9deea625432c995f065b9d88e6482d55f4d653783a85e465"
+},
+"grid 6x8x2, cluster 1x2x1, preferred 3x4x1": {
+"status": 0,
+"forms": "PPPPPPPP",
+"sha256": "f4af9ffb57c6208dfe363e76297c7a05ddb3705bff89476c3f4d1b707c16e2ef"
+},
+"grid 26x1x1, cluster 1x1x1, preferred 13x1x1": {
+"status": 0,
+"forms": "rr",
+"sha256": "f50d7d1cfa426f30b54a7057d270b1b592992f4fd97e49aa39fae302e55f65cd"
+},
+"grid 28x1x1, cluster 2x1x1, preferred 14x1x1": {
+"status": 0,
+"forms": "rr",
+"sha256": "658888143c487c5e6f50ee10f51881dc6747badef4f5dffc954972e73712722d"
+},
+"grid 32x1x1, cluster 2x1x1, preferred 16x1x1": {
+"status": 0,
+"forms": "rr",
+"sha256": "1f192857b050605e183baa5087396ff2c05510e7267f66cff7b7205e2cad481e"
+},
+"grid 48x1x1, cluster 2x1x1, preferred 24x1x1": {
+"status": 0,
+"forms": "rr",
+"sha256": "e1cc2b284e57cfa20827f752773011f3867e56abfa4ab33c1225aa87773eb03e"
+},
+"grid 64x1x1, cluster 2x1x1, preferred 32x1x1": {
+"status": 0,
+"forms": "rr",
+"sha256": "b179249623bdb350f56dba31f381a146e5868c66addf0b5fe9691b8a56e1a9fe"
+},
+"grid 16x8x1, cluster 2x1x1, preferred 8x4x1": {
+"status": 0,
+"forms": "rrrr",
+"sha256": "15036522fa38c3f756b2b33c22fa60a106a516477f74f4cd7de0707bad08ace3"
+},
+"grid 8x1x1, cluster 2x1x1, preferred 0x0x0": {
+"status": 0,
+"forms": "rrrr",
+"sha256": "081e03f75d137eda4af8f4a500d8ac1e20d49fb7892cdec6f66cde4c7eaa558f"
+},
+"grid 8x1x1, cluster none, preferred 0x0x0": {
+"status": 0,
+"forms": "rrrrrrrr",
+"sha256": "e9cf0530188dc6855dc9a59361f3a3df8b9b2c9d6908ab6cffa56827b678b083"
+},
+"grid 8x1x1, cluster 0x0x0, preferred 0x0x0": {
+"status": 0,
+"forms": "rrrrrrrr",
+"sha256": "e9cf0530188dc6855dc9a59361f3a3df8b9b2c9d6908ab6cffa56827b678b083"
+},
+"grid 16x1x1, cluster 2x1x1, preferred 3x1x1": {
+"status": 912
+},
+"grid 6x1x1, cluster 2x1x1, preferred 4x1x1": {
+"status": 912
+},
+"grid 8x1x1, cluster none, preferred 4x1x1": {
+"status": 912
+},
+"grid 8x1x1, cluster 0x0x0, preferred 4x1x1": {
+"status": 912
+},
+"grid 8x1x1, cluster 4x1x1, preferred 2x1x1": {
+"status": 912
+},
+"grid 8x1x1, cluster 2x1x1, preferred 4x0x1": {
+"status": 912
+},
+"grid 4x4x2, cluster 2x1x1, preferred 2x1x2": {
+"status": 912
+},
+"grid 4x4x1, cluster 1x1x1, preferred 1x3x1": {
+"status": 912
+},
+"grid 4x4x1, cluster 1x2x1, preferred 1x3x1": {
+"status": 912
+},
+"grid 192x1x1, cluster 2x1x1, preferred 8x1x1, 1024 threads": {
+"status": 0,
+"forms": "PPPPrrrrPPPPrrPPPPrrPPPP",
+"sha256": "0b382d278c7324df9c345d64c479d7a2cfc26951f29503efea74deff2d30b6d4"
+},
+"grid 240x1x1, cluster 2x1x1, preferred 10x1x1, 1024 threads": {
+"status": 0,
+"forms": "PPPPrrPPPPrPPPPrPPPPPPPP",
+"sha256": "9c25d5f46dcd28e975ee515cf972b0229640a7f79e00a012efc60a491a3611b0"
+},
+"grid 16x24x1, cluster 2x1x1, preferred 4x2x1, 1024 threads": {
+"status": 0,
+"forms": "PPPPrrrrPPPPrrPPPPrrPPPPrrPPPPrrPPPPrrPPPPrrPPPP",
+"sha256": "98ab40542897fe550edaf32d29a97ba837842b049e2bb9db99633edd3ad377e9"
+},
+"grid 16x1x1, cluster 2x1x1, preferred 4x1x1, named first": {
+"status": 0,
+"forms": "PPPP",
+"sha256": "9bb4563ef4a8e44a1281aa445bc80b02ca3921e80b5053b7f60ae518383230f5"
+},
+"grid 24x1x1, cluster 12x1x1, preferred 24x1x1, allowed": {
+"status": 0,
+"forms": "r",
+"sha256": "f91a43509f4d7f21e63a99c90582025b8d6517b221694e11a7f29577cde9cc84"
+},
+"grid 32x1x1, cluster 16x1x1, preferred 16x1x1, allowed": {
+"status": 912
+}
+}

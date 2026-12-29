@@ -20,7 +20,13 @@
 #define __align__(n) __attribute__((aligned(n)))
 #define __global__ static
 #define __shared__ thread_local /* one block at a time per host thread, all its fibers on that thread */
+#ifndef __constant__
+#define __constant__
+#endif
 
+#if defined(CUDA_EMU_ENABLE_TEXTURES) && !defined(CUDA_EMU_ENABLE_VECTORS) /* a texture read gives any of them */
+#define CUDA_EMU_ENABLE_VECTORS
+#endif
 #ifdef CUDA_EMU_ENABLE_VECTORS /* all vector types and make_ functions of CUDA, aligned as CUDA has them */
 #include "vector_types.h"
 #include "vector_functions.h"
@@ -47,6 +53,7 @@ enum {
   cudaLaunchAttributeClusterSchedulingPolicyPreference = 5,
   cudaLaunchAttributeProgrammaticStreamSerialization = 6,
   cudaLaunchAttributePriority = 8,
+  cudaLaunchAttributePreferredClusterDimension = 11,
   cudaLaunchAttributePortableClusterSizeMode = 17
 };
 enum cudaClusterSchedulingPolicy { cudaClusterSchedulingPolicyDefault, cudaClusterSchedulingPolicySpread, cudaClusterSchedulingPolicyLoadBalancing };
@@ -60,7 +67,7 @@ struct cudaLaunchAttribute {
   union {
     char pad[64];
     int programmaticStreamSerializationAllowed, priority;
-    struct { unsigned int x, y, z; } clusterDim;
+    struct { unsigned int x, y, z; } clusterDim, preferredClusterDim;
     enum cudaClusterSchedulingPolicy clusterSchedulingPolicyPreference;
     cudaLaunchAttributePortableClusterMode portableClusterSizeMode;
   } val;
@@ -103,6 +110,70 @@ template <class T>
 static inline cudaError_t cudaMallocAsync(T** ptr, size_t size, cudaStream_t stream) {
   return ::cudaMallocAsync((void**)(void*)ptr, size, stream);
 }
+
+template <class T>
+static inline cudaError_t cudaMallocAsync(T** ptr, size_t size, cudaMemPool_t memPool, cudaStream_t stream) {
+  return ::cudaMallocFromPoolAsync((void**)(void*)ptr, size, memPool, stream);
+}
+
+template <class T>
+static inline cudaError_t cudaMallocFromPoolAsync(T** ptr, size_t size, cudaMemPool_t memPool, cudaStream_t stream) {
+  return ::cudaMallocFromPoolAsync((void**)(void*)ptr, size, memPool, stream);
+}
+
+template <class T>
+static inline cudaError_t cudaGetSymbolAddress(void** devPtr, const T& symbol) {
+  return ::cudaGetSymbolAddress(devPtr, (const void*)&symbol);
+}
+
+template <class T>
+static inline cudaError_t cudaGetSymbolSize(size_t* size, const T& symbol) {
+  if (!size) return ::cudaGetSymbolSize(size, (const void*)&symbol);
+  *size = sizeof(T);
+  return cudaSuccess;
+}
+
+template <class T>
+static inline cudaError_t cudaMemcpyToSymbol(const T& symbol, const void* src, size_t count, size_t offset = 0,
+                                             enum cudaMemcpyKind kind = cudaMemcpyHostToDevice) {
+  if (offset > sizeof(T) || count > sizeof(T) - offset) {
+    return ::cudaMemcpyToSymbol(static_cast<const void*>(nullptr), src, count, offset, kind);
+  }
+  return ::cudaMemcpyToSymbol(static_cast<const void*>(&symbol), src, count, offset, kind);
+}
+
+template <class T>
+static inline cudaError_t cudaMemcpyToSymbolAsync(const T& symbol, const void* src, size_t count, size_t offset = 0,
+                                                  enum cudaMemcpyKind kind = cudaMemcpyHostToDevice, cudaStream_t stream = 0) {
+  if (offset > sizeof(T) || count > sizeof(T) - offset) {
+    return ::cudaMemcpyToSymbolAsync(static_cast<const void*>(nullptr), src, count, offset, kind, stream);
+  }
+  return ::cudaMemcpyToSymbolAsync(static_cast<const void*>(&symbol), src, count, offset, kind, stream);
+}
+
+template <class T>
+static inline cudaError_t cudaMemcpyFromSymbol(void* dst, const T& symbol, size_t count, size_t offset = 0,
+                                               enum cudaMemcpyKind kind = cudaMemcpyDeviceToHost) {
+  if (offset > sizeof(T) || count > sizeof(T) - offset) {
+    return ::cudaMemcpyFromSymbol(dst, static_cast<const void*>(nullptr), count, offset, kind);
+  }
+  return ::cudaMemcpyFromSymbol(dst, static_cast<const void*>(&symbol), count, offset, kind);
+}
+
+template <class T>
+static inline cudaError_t cudaMemcpyFromSymbolAsync(void* dst, const T& symbol, size_t count, size_t offset = 0,
+                                                    enum cudaMemcpyKind kind = cudaMemcpyDeviceToHost, cudaStream_t stream = 0) {
+  if (offset > sizeof(T) || count > sizeof(T) - offset) {
+    return ::cudaMemcpyFromSymbolAsync(dst, static_cast<const void*>(nullptr), count, offset, kind, stream);
+  }
+  return ::cudaMemcpyFromSymbolAsync(dst, static_cast<const void*>(&symbol), count, offset, kind, stream);
+}
+#endif
+
+// Arrays, texture objects and the functions that read them (texture_types.h, texture_indirect_functions.h).
+#ifdef CUDA_EMU_ENABLE_TEXTURES
+#include "channel_descriptor.h"
+#include "texture_indirect_functions.h"
 #endif
 
 #endif
