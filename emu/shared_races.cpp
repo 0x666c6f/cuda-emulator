@@ -846,6 +846,23 @@ void races_cluster_wait(uint32_t warp, uint32_t lanes, uint64_t generation) {
   const auto found = S.all->barriers.find({S.cluster, generation});
   if (found != S.all->barriers.end()) learn(warp, lanes, found->second);
 }
+/* The barrier of a cooperative grid: the running lane arrives and waits for its block, which has met before the one and meets behind the other. */
+namespace {
+constexpr uint64_t kGrid = 1ull << 62;  // no cluster and no block alone has this number
+struct AsGrid {
+  const uint64_t cluster = S.cluster;
+  AsGrid() { S.cluster = kGrid; }
+  ~AsGrid() { S.cluster = cluster; }
+};
+}  // namespace
+void races_grid_arrive(uint64_t generation) {
+  const AsGrid here;
+  races_cluster_arrive(B.cur->tid.x / 32u, 1u << (B.cur->tid.x % 32u), 0, generation);
+}
+void races_grid_wait(uint64_t generation) {
+  const AsGrid here;
+  races_cluster_wait(B.cur->tid.x / 32u, 1u << (B.cur->tid.x % 32u), generation);
+}
 void races_block_atomic() { S.own_block = true; }
 void races_atomic(const void* word, size_t n, bool writes, const void* code) { access(word, n, writes ? ATOMIC_WRITE : ATOMIC_READ, code); }
 void races_block_start() {

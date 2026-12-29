@@ -1,0 +1,5 @@
+no_ctx_managed 0 4 500
+ctx1_managed 0 4 12345 12345 g_of_m=0 same_g_m=1 attr=0,1,0,2
+ctx2_managed 0 4 same_ptr=1 val=77777
+after_destroy_c1 0 same_ptr=1 val=77777
+rt_managed 0 4 same_ptr=1 g_as_m=500

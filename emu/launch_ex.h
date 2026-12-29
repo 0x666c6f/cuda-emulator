@@ -20,6 +20,7 @@
 
 #include <type_traits>
 
+#include "cuda_runtime.h"
 #include "cuda_emu.h"
 
 namespace emu {
