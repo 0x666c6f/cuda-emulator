@@ -209,6 +209,11 @@ if(BUILD_TESTING)
   target_link_libraries(api PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME api_and_abi COMMAND api)
 
+  add_test(NAME small_includes_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/small_float/installed.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(small_includes_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
   add_executable(ldg_vectors tests/ldg_vectors/check.cpp)
   target_link_libraries(ldg_vectors PRIVATE cuda_emulator::cuda_emulator -pthread)
   add_executable(ldg_caller tests/ldg_vectors/caller.cpp)  # with the race check, which counts the reads
