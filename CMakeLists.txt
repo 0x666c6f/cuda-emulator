@@ -191,6 +191,12 @@ if(BUILD_TESTING)
   add_test(NAME generator_default COMMAND generator default)
   add_test(NAME generator_seed COMMAND generator seed)
 
+  add_executable(block_occupancy_probe tests/block_occupancy/probe.cpp)
+  target_compile_features(block_occupancy_probe PRIVATE cxx_std_17)
+  add_test(NAME block_occupancy_replay COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/block_occupancy/check.py" "$<TARGET_FILE:block_occupancy_probe>")
+  set_tests_properties(block_occupancy_replay PROPERTIES TIMEOUT 30)
+
   add_executable(async_groups tests/async_groups/check.cpp)
   target_link_libraries(async_groups PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME async_groups COMMAND async_groups)
