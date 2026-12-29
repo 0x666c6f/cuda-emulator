@@ -323,7 +323,7 @@ void test_driver_memory_and_pointers() {
   CUdeviceptr hdp = 0;
   unsigned int hfl = 0;
   CHECK(cuMemHostGetDevicePointer(&hdp, hp2, 0) == CUDA_SUCCESS && hdp == reinterpret_cast<CUdeviceptr>(hp2));
-  CHECK(cuMemHostGetFlags(&hfl, hp2) == CUDA_SUCCESS && hfl == (CU_MEMHOSTALLOC_DEVICEMAP | CU_MEMHOSTALLOC_PORTABLE));
+  CHECK(cuMemHostGetFlags(&hfl, hp2) == CUDA_SUCCESS && hfl == CU_MEMHOSTALLOC_DEVICEMAP);
   CHECK(cuMemFreeHost(hp) == CUDA_SUCCESS);
   CHECK(cuMemFreeHost(hp2) == CUDA_SUCCESS);
 

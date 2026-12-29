@@ -282,6 +282,73 @@ struct __nv_fp8_e8m0 {
 #endif
 };
 
+// One UE5M3 unsigned value occupies all eight bits (5 exponent, 3 mantissa,
+// no sign bit, no infinity, 0x00 = +0.0, 0xFE = 114688.0, 0xFF = NaN).
+// A default-initialized object leaves its storage untouched, while value
+// initialization zeroes the byte.
+struct alignas(1) __nv_fp8_ue5m3 {
+  __nv_fp8_storage_t __x;
+  __nv_fp8_ue5m3() = default;
+
+#ifndef __CUDA_NO_FP8_CONVERSIONS__
+  explicit __nv_fp8_ue5m3(__half x)
+      : __x(__nv_cvt_halfraw_to_ue5m3({__half_as_ushort(x)}, __NV_SATFINITE, cudaRoundNearest)) {}
+  explicit __nv_fp8_ue5m3(__nv_bfloat16 x)
+      : __x(__nv_cvt_bfloat16raw_to_ue5m3({__bfloat16_as_ushort(x)}, __NV_SATFINITE, cudaRoundNearest)) {}
+  explicit __nv_fp8_ue5m3(float x) : __x(__nv_cvt_float_to_ue5m3(x, __NV_SATFINITE, cudaRoundNearest)) {}
+  explicit __nv_fp8_ue5m3(double x) : __x(__nv_cvt_double_to_ue5m3(x, __NV_SATFINITE, cudaRoundNearest)) {}
+
+  explicit __nv_fp8_ue5m3(unsigned short x) : __nv_fp8_ue5m3(static_cast<float>(x)) {}
+  explicit __nv_fp8_ue5m3(unsigned x) : __nv_fp8_ue5m3(static_cast<float>(x)) {}
+  explicit __nv_fp8_ue5m3(unsigned long x) : __nv_fp8_ue5m3(static_cast<float>(x)) {}
+  explicit __nv_fp8_ue5m3(unsigned long long x) : __nv_fp8_ue5m3(static_cast<float>(x)) {}
+  explicit __nv_fp8_ue5m3(short x) : __nv_fp8_ue5m3(static_cast<float>(x)) {}
+  explicit __nv_fp8_ue5m3(int x) : __nv_fp8_ue5m3(static_cast<float>(x)) {}
+  explicit __nv_fp8_ue5m3(long x) : __nv_fp8_ue5m3(static_cast<float>(x)) {}
+  explicit __nv_fp8_ue5m3(long long x) : __nv_fp8_ue5m3(static_cast<float>(x)) {}
+
+#ifndef __CUDA_NO_FP8_CONVERSION_OPERATORS__
+  explicit operator float() const { return __bfloat162float(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator __nv_bfloat16() const { return __ushort_as_bfloat16(__nv_cvt_ue5m3_to_bf16raw(__x).x); }
+  explicit operator double() const { return static_cast<float>(*this); }
+  explicit operator __half() const { return __ushort_as_half(__nv_cvt_ue5m3_to_halfraw(__x).x); }
+  explicit operator bool() const { return __x != 0u; }
+
+  explicit operator unsigned char() const {
+    if (__x == 0xFFu) return 0u;
+    const float f = static_cast<float>(*this);
+    if (f > 255.0f) return 255u;
+    return static_cast<unsigned char>(f);
+  }
+  explicit operator signed char() const {
+    if (__x == 0xFFu) return 0;
+    const float f = static_cast<float>(*this);
+    if (f > 127.0f) return 127;
+    return static_cast<signed char>(f);
+  }
+  explicit operator char() const {
+    return char(-1) < 0 ? static_cast<char>(static_cast<signed char>(*this))
+                        : static_cast<char>(static_cast<unsigned char>(*this));
+  }
+  explicit operator unsigned short() const { return __bfloat162ushort_rz(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator unsigned() const { return __bfloat162uint_rz(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator unsigned long() const {
+    return sizeof(unsigned long) == sizeof(unsigned long long)
+               ? static_cast<unsigned long>(__bfloat162ull_rz(static_cast<__nv_bfloat16>(*this)))
+               : static_cast<unsigned long>(__bfloat162uint_rz(static_cast<__nv_bfloat16>(*this)));
+  }
+  explicit operator unsigned long long() const { return __bfloat162ull_rz(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator short() const { return __bfloat162short_rz(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator int() const { return __bfloat162int_rz(static_cast<__nv_bfloat16>(*this)); }
+  explicit operator long() const {
+    return sizeof(long) == sizeof(long long) ? static_cast<long>(__bfloat162ll_rz(static_cast<__nv_bfloat16>(*this)))
+                                             : static_cast<long>(__bfloat162int_rz(static_cast<__nv_bfloat16>(*this)));
+  }
+  explicit operator long long() const { return __bfloat162ll_rz(static_cast<__nv_bfloat16>(*this)); }
+#endif
+#endif
+};
+
 // One E4M3 value occupies all eight bits (0x7F and 0xFF are NaN; no Inf).
 // A default-initialized object leaves its storage untouched, while value
 // initialization zeroes the byte.

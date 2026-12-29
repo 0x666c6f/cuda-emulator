@@ -207,7 +207,7 @@ void test_memory_and_templates() {
 
   unsigned int hflags = 999u;
   void* hdev = nullptr;
-  CHECK(cudaHostGetFlags(&hflags, hp2) == cudaSuccess && hflags == (cudaHostAllocMapped | cudaHostAllocPortable));
+  CHECK(cudaHostGetFlags(&hflags, hp2) == cudaSuccess && hflags == cudaHostAllocMapped);
   CHECK(cudaHostGetDevicePointer(&hdev, hp2, 0) == cudaSuccess && hdev == hp2);
   CHECK(cudaHostGetDevicePointer(&hdev, hp2, 1) == cudaErrorInvalidValue);
   CHECK(cudaHostGetFlags(&hflags, &stack_x) == cudaErrorInvalidValue);

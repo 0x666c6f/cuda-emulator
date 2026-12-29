@@ -1,8 +1,10 @@
 # CTA barriers in inline PTX
 
-A GB10 arrival token is **opaque**. The emulator exposes the documented
-count and wait results. It rejects code that would let an ordinary register
-or C++ variable observe an implementation-dependent representation.
+A GB10 arrival token is **opaque**. This page is about statements that keep
+it in a register of their own: they see the documented count and wait results
+and never its bits. A statement that gives the token to C++, as CUDA's own
+functions do, and the other scopes and transactions are in
+[bulk copies](PTX_BULK.md#the-word-of-an-mbarrier).
 The existing scheduler owns the live eight-byte object and the arrival,
 wait and asynchronous-copy bookkeeping.
 
@@ -43,8 +45,8 @@ The complete comparison covers 764,411,904 bytes including the input
 echoes. It is not that many independent trials.
 
 [CTest](../tests/ptx_mbarrier/check.py) pins each generated source
-and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 19
-translation failures in both modes and 16 execution failures in child
+and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 13
+translation failures in both modes, six statements beside them that are taken, and 16 execution failures in child
 processes. Reversing the predicate arms changes 65,536 rows. Reading
 the wrong completed lane changes 98,304 copied words. Each control
 leaves the other outputs and inputs unchanged.
@@ -62,16 +64,15 @@ the original bytes. This is a counterexample to zero-filling unspecified
 bits, not a portable mapping of the token format. The experiment does
 not read a live barrier word as an ordinary integer.
 
-The translator allows a sink `_` or a fresh `.reg .b64` inside one
-asm template. Ordinary reads, output bindings and overwrites of this
+For these forms the translator allows a sink `_` or a fresh `.reg .b64`
+inside one asm template. Ordinary reads and overwrites of this
 token are rejected. Only the matching object may consume it in a wait.
 Any further barrier mutation in the template conservatively retires
 the token, even if a different object was intended. A pending-count
 query requires `.noComplete`. Parity waits accept only 0 and 1.
 A time hint is advisory. No elapsed time, unsuccessful poll count or
-specific progress order is promised. No support here for explicit
-layouts, relaxed or cluster operations, transaction counting, `.noinc`,
-token passing across asm statements or arbitrary predication.
+specific progress order is promised. No support for explicit layouts,
+`.noinc` or arbitrary predication.
 
 These limits follow the
 [PTX mbarrier object and instruction rules](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-mbarrier).
