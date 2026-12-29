@@ -51,6 +51,12 @@ struct cudaLaunchConfig_t {
 };
 
 #ifdef __cplusplus
+// Host entry points used by compiler-generated launch stubs.
+extern "C" unsigned CUDARTAPI __cudaPushCallConfiguration(
+    dim3 grid, dim3 block = 1, size_t shared = 0, CUstream_st* stream = nullptr);
+extern "C" cudaError_t CUDARTAPI __cudaPopCallConfiguration(
+    dim3* grid, dim3* block, size_t* shared, void* stream);
+
 static inline cudaError_t cudaEventCreate(cudaEvent_t* event, unsigned int flags) {
   return ::cudaEventCreateWithFlags(event, flags);
 }

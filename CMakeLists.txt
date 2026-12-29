@@ -1898,6 +1898,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(job210_portable_occupancy_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_test(NAME call_configuration_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/call_configuration/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(call_configuration_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_test(NAME installed_device_runtime_version COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_device_runtime_version/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
