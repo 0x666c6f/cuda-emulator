@@ -17,36 +17,11 @@
 
 #include "cuda_runtime_api.h"
 
-/* The numbers are CUDA's. */
-enum {
-  cudaLaunchAttributeClusterDimension = 4,
-  cudaLaunchAttributeClusterSchedulingPolicyPreference = 5,
-  cudaLaunchAttributeProgrammaticStreamSerialization = 6,
-  cudaLaunchAttributePriority = 8,
-  cudaLaunchAttributePreferredClusterDimension = 11,
-  cudaLaunchAttributePortableClusterSizeMode = 17
-};
-enum cudaClusterSchedulingPolicy { cudaClusterSchedulingPolicyDefault, cudaClusterSchedulingPolicySpread, cudaClusterSchedulingPolicyLoadBalancing };
-typedef enum cudaLaunchAttributePortableClusterMode {
-  cudaLaunchPortableClusterModeDefault,
-  cudaLaunchPortableClusterModeRequirePortable,
-  cudaLaunchPortableClusterModeAllowNonPortable
-} cudaLaunchAttributePortableClusterMode;
-struct cudaLaunchAttribute {
-  int id;
-  union {
-    char pad[64];
-    int programmaticStreamSerializationAllowed, priority;
-    struct { unsigned int x, y, z; } clusterDim, preferredClusterDim;
-    enum cudaClusterSchedulingPolicy clusterSchedulingPolicyPreference;
-    cudaLaunchAttributePortableClusterMode portableClusterSizeMode;
-  } val;
-};
 struct cudaLaunchConfig_t {
   struct dim3 gridDim, blockDim;
   size_t dynamicSmemBytes;
   cudaStream_t stream;
-  struct cudaLaunchAttribute* attrs;
+  cudaLaunchAttribute* attrs;
   unsigned numAttrs;
 };
 
