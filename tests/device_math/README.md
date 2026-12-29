@@ -11,7 +11,8 @@ functions. `golden.txt` has digests for CUDA 13.0 (V13.0.88) and 13.5 (V13.5.79)
 | `ilogb`, `fabs` | `ilogbf`, `fabsf` | 5,038 words around each power of two, with the special ones | all 2^32 words |
 | `lround`, `lrint` | `lroundf`, `llroundf`, `lrintf`, `llrintf` | 29,208 words: ties and their neighbors, powers of two, the ends of the range | all 2^32 words |
 
-CTest also has 45 values that CUDA's description or arithmetic gives, and requires that the C library's functions, and a length without scaling, miss every digest.
+CTest also has 45 values that CUDA's description or arithmetic gives, and requires that the C library's functions, a length without scaling, and for `ilogbf` the bare exponent field miss every digest.
+The C library's `ilogbf` is no control: on x86 it gives what a GB10 does.
 
 The two toolkits differ in the set `order` alone. For orders of 2 and more `jnf` is NaN at 0 and near it in 13.0, and 0 or the small value in 13.5. The names of the header are 13.0's, and
 `emu::device_math::Device<false>::jn<13050>(n, x)` is that of 13.5.

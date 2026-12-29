@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // device_math sample           each set in turn: its name, the number of bytes, and the answers of its sample
 // device_math all SET PART     of the 16 equal parts of all inputs of a set the answers of one
-// device_math host             as sample, with the C library or plain arithmetic in the functions' place: check.py has to refuse each set
+// device_math host             as sample, with the C library, plain arithmetic or the bare exponent field in the functions' place: check.py has to refuse each set
 // device_math named            values that CUDA's description or arithmetic gives, by name
 // With device.cu (see README.md) the answers are the GPU's.
 #include <math.h>
@@ -17,11 +17,13 @@ static const char* const kNames[] = {SET_NAMES};
 void answers(int set, uint32_t* out, uint32_t from, uint32_t count, bool all);
 #else
 static float naive(int n, const float* p) { float s = 0; for (int i = 0; i < n; ++i) s += p[i] * p[i]; return sqrtf(s); }
+static uint32_t number_bits(float x) { uint32_t w; memcpy(&w, &x, 4); return w; }
 namespace host {
 static float normf(int n, const float* p) { return naive(n, p); }
 static float rnormf(int n, const float* p) { return 1.0f / naive(n, p); }
 static float powif(float x, int n) { return powf(x, float(n)); }
 static float jnf(int n, float x) { return ::jnf(n < -1000 ? -1000 : n, x); }  // the C library's takes time in proportion to |n|
+static int ilogbf(float x) { return int(number_bits(x) >> 23 & 255) - 127; }  // on x86 the C library's gives what a GB10 does
 static float ynf(int n, float x) { return ::ynf(n < -1000 ? -1000 : n, x); }
 static bool answer(int set, uint32_t i, uint32_t* out) {
   ANSWER(set, i, false, out, float f[norm_cases::kMax]; memcpy(f, p, sizeof f))
