@@ -36,17 +36,17 @@
 #include "fdiv_rn.h"
 #include "tensor_sum.h"
 
-// Opt in per translation unit. Some callers already supply the CUDA spelling.
-#ifdef CUDA_EMU_MAKE_UINT4
+// Opt in per translation unit. Some callers already supply the CUDA spelling. CUDA_EMU_ENABLE_VECTORS has these three and all others.
+#if defined(CUDA_EMU_MAKE_UINT4) && !defined(CUDA_EMU_ENABLE_VECTORS)
 static inline uint4 make_uint4(uint32_t x, uint32_t y, uint32_t z, uint32_t w) { return {x, y, z, w}; }
 #endif
-#ifdef CUDA_EMU_MAKE_FLOAT4
+#if defined(CUDA_EMU_MAKE_FLOAT4) && !defined(CUDA_EMU_ENABLE_VECTORS)
 static inline float4 make_float4(float x, float y, float z, float w) { return {x, y, z, w}; }
 #endif
 
 // Define CUDA_EMU_SHORT2 before the first include. In the packed word
 // x occupies bits 0..15 and y bits 16..31, both signed two's-complement.
-#ifdef CUDA_EMU_SHORT2
+#if defined(CUDA_EMU_SHORT2) && !defined(CUDA_EMU_ENABLE_VECTORS)
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && sizeof(short) == 2 && __SHRT_MAX__ == 32767,
               "short2 requires little-endian 16-bit shorts");
 struct alignas(4) short2 { short x, y; };
