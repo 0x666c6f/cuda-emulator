@@ -1,0 +1,101 @@
+{
+  "direct": {
+    "gb10": "f8abdccbdfded89dc8799721cf775bb65568b6a50f220b35d76f69e758a0c13c",
+    "source": "50d2c2e045ae210a9a648818284922ce4c91a4e52576fcc62f1596de5151dcfc"
+  },
+  "first": {
+    "router.in": {
+      "bytes": 11582088,
+      "sha256": "bd70e5728df1f5c4088588528cec296930c52a59b595b8376641204605d45a43"
+    },
+    "router.out": {
+      "bytes": 1301312,
+      "sha256": "072cda53e79ef48e526b0174bdf7bd0d2667d07dbdbdf48100962542b4866c8e"
+    }
+  },
+  "fixture": {
+    "include/sparkplug_columns.h": "3ccf3e80f19d526fd062cd98e321bdeb0bc8a1bf1f6ec285ea5c5086fbecd0f4",
+    "include/sparkplug_cuda.h": "ac6ec91d2b887ee69f797f466069d254bc1da47886f20b90f378dffd802b575e",
+    "include/sparkplug_m2.h": "8c915a54c484ee54d3d300a554426ccceb38d25b698c5c1a05e677eaa18e1f37",
+    "include/sparkplug_s2.h": "f1360be8abd51c2419ee7e99c963ae4df7295b6372881622b9fbcb485415fad7",
+    "include/sparkplug_vision.h": "8aa7636ec0b905713d35e43e387d84de01374f6c934689d5374bef49fc928133",
+    "kernels/argmax.cuh": "6fdefda999b1ac64b70ebae0cbb8457a08d4297c299762ca6e1f5eeb02125bfa",
+    "kernels/common.cuh": "22fdd146aa135dee962c2cdfe379cacf20c04d55fdba7059667ba1324fa003f0",
+    "kernels/eagle3.cu": "f9a9599e9f9465c2db73f44c658c613f8e246d916bfe6a3c521e6fb403282bd5",
+    "kernels/fp8.cuh": "d5ae07cabb52604fea31370b0d279ffa985028f9a2599ec0121cd69588bf1f3a",
+    "kernels/head_rescore.cuh": "c7734fb571a7f860e1984fc52021c4c5bd82007042eb685a48cb142ed877dd95",
+    "kernels/k01_embed.cu": "822fd83d77c1e3ce8b56633ef826a4ab27644c40bc6a6f130f7494d8e94e65b1",
+    "kernels/k02_resid_norm.cu": "d1ec73548e3ec4398e1190cf312e393958219665ba56fbc37bd331b7ab392fbf",
+    "kernels/k03_batch.cu": "2f9f5f246f4ab7199482deaafdde73b78de466f807af6cd4b61f7ededa10ebf1",
+    "kernels/k03_linear.cu": "9fe46de06bb98958a6da7ad9b9bd0121fa6a4b6c53b450e9d55afb9a8dbbd50a",
+    "kernels/k03_linear.cuh": "b3883b421774d56895ffa6b07f4bae4e98afae70841450fc930a4cc00bf009ef",
+    "kernels/k04_fp8.cu": "30690a65307768351c9e35cd87c04ce84f6033ff9facd66b32eb57f8a376ff42",
+    "kernels/k05_router.cu": "ae81ca015cea98ce4dcc8daea60fa83da571d5a174f061c7f4e94d4e439d5925",
+    "kernels/k06_batch.cu": "09f07c17880414399254adf26bc5b149c06f751e8e83945104fa9b7548ab1408",
+    "kernels/k06_experts.cu": "e2ccc70b6a6b965ce194929aeb2c7be148e8a5dd213c714c2dd3d16c6d5e2d58",
+    "kernels/k06_experts.cuh": "cc3b6f5f498e6e8a25dc9454cc55392c48cfdd38296ca3e5ef42cafaaf8da805",
+    "kernels/k07_ring.cu": "0a5d51827f1a908b80176e408ba2e85ba4b7047822b7b59ad52abcae44542fe1",
+    "kernels/k08_batch.cu": "cd28f2ef3a51400da6621b72a0314c113f9662ad2c96b24979a07b889d634cd3",
+    "kernels/k08_columns.cu": "6786c4ba9ccbed4016a6c308c73ba484ec9fb7982abc1e39344561ea4ad896ff",
+    "kernels/k08_prefill.cu": "224b3431efa9ae49f4c6ce227f759486430be5b90e8e1e8ff59c54f8ef839467",
+    "kernels/k08_s2.cu": "d3c2899e434786970a2ae1a4c06a1976f0f55d02200916343f4c347c6e8d9d2b",
+    "kernels/k08_s2.cuh": "70619919fdf21a4d19cebfbb2a0f1a2521642ea71b10070fef78b817187a5081",
+    "kernels/k09_decode.cu": "5d771f407941fcb61c3053a308b34925d9bff6c7ba911654a9448ec1fed7019a",
+    "kernels/k09_gdp.cuh": "205a380f2b6d955268df9871a74360b50c4cf2b835ee794fa5feb014f1ad3387",
+    "kernels/k10_prefill.cu": "309c7095d09d9fa7af924f97b4d44d3280d429ac2d1943831dd0e74bf0221526",
+    "kernels/k11_dsa.cu": "02563cee9e976765634b94d659e84b2392eb1a742119d0663293d57838454cce",
+    "kernels/k13_head.cu": "d6021ed55c42f3321c19192053510aa88009645278ea68eb01e00abe48ffcdb5",
+    "kernels/k13_screen.cu": "17bb93ca61ec2149691b82428ebf91e4ec80dd18158c68dd36ae19ddefb737d5",
+    "kernels/k14_sample.cu": "ba718152ecc5c668fb4168a30264bb9f95c86fb86a2ff36efb1708f1679e8f24",
+    "kernels/l1_draft_screen.cu": "971afb018c5bc2c5c02a2b7d47e072c4a074c33b17f4ea9d3e6f2dcbd7f2e474",
+    "kernels/l2_sparse_w2.cu": "a3afa789a5766d648624c5139f16cbb6d235fcece58517342d0623ef6217bca1",
+    "kernels/l4_fused.cu": "02da124546541edb23b3d934a6c75ad8fa2166434fc2f9da8e745446b188b726",
+    "kernels/sampler_math.cuh": "144ed3605bd75fb1e99de516cb85954bc2f3ba12cf54cd0f3eeb9dd406d32ade",
+    "kernels/spk_l2hint.cuh": "4a27605c20cb81b43ee5a03ca976e5394c8f9d37631fd6d00c53e0de7b038e35",
+    "kernels/step_graph_ffi.cu": "dc9de6901417dd44092c774c5e7f6ef1480b9a307823a0992e51408c1f5f0a2d",
+    "kernels/stream.cu": "9362884020a707897baa56ff5a2c31584d659baa5a4f6f328ec5e2a7e70a2e7e",
+    "kernels/vision.cu": "fe88b2b5d32d1eec229adcef6790cb43bc593707fc9578966de88faa7fc1b362",
+    "shim/rt_internal.h": "1bebef28480dd95813df0f0f900f471cf3b083b4939f3288a0be85ab7a514c02",
+    "shim/vmm.h": "83eeb8955e0e7f7e7a61358fa06e1961a732724662e33596c1db3a5ee84fe9b0"
+  },
+  "harness": "123272e022199c1b5d3eb1892f07defecf061631ebe7b28ad41bb53ba040d9ba",
+  "instructions": {
+    "cp.async.ca.shared.global": 2,
+    "cp.async.cg.shared.global": 2,
+    "cp.async.commit_group": 1,
+    "cp.async.wait_group": 1,
+    "createpolicy.fractional.L2::evict_first.b64": 1,
+    "createpolicy.fractional.L2::evict_last.b64": 1,
+    "cvt.rn.bf16x2.f32": 1,
+    "cvt.rn.f16x2.f32": 1,
+    "ex2.approx.ftz.f32": 1,
+    "griddepcontrol.launch_dependents": 1,
+    "griddepcontrol.wait": 1,
+    "ld.global.L1::no_allocate.L2::256B.v4.u32": 1,
+    "ld.global.L1::no_allocate.L2::cache_hint.L2::256B.v4.u32": 1,
+    "ld.global.L1::no_allocate.L2::cache_hint.v4.u32": 1,
+    "ld.global.nc.L1::no_allocate.L2::256B.b32": 1,
+    "ld.global.nc.L1::no_allocate.L2::256B.b64": 1,
+    "ld.global.nc.L1::no_allocate.L2::256B.v4.u32": 1,
+    "ld.global.nc.L1::no_allocate.L2::cache_hint.L2::256B.b32": 1,
+    "ld.global.nc.L1::no_allocate.L2::cache_hint.L2::256B.b64": 1,
+    "ld.global.nc.L1::no_allocate.L2::cache_hint.L2::256B.v4.u32": 2,
+    "ld.global.nc.L1::no_allocate.L2::evict_first.L2::256B.v8.b32": 1,
+    "ld.global.u32": 1,
+    "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32": 1,
+    "prefetch.global.L2": 1,
+    "rcp.approx.ftz.f32": 2,
+    "rsqrt.approx.ftz.f32": 1
+  },
+  "pin": "36832d679773cdb85e6f9bcddbc2922b0dd5898e",
+  "second": {
+    "router.in": {
+      "bytes": 11582088,
+      "sha256": "4d7f5f28bfc3c63302b18d166a7030f8cd1970561227ce4fa038ab8a9e2baafe"
+    },
+    "router.out": {
+      "bytes": 1301312,
+      "sha256": "27718c40b92846a010893e7a095ed1c0cc025f0d4186e77038b32d5b755d6998"
+    }
+  }
+}

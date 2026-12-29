@@ -904,8 +904,28 @@ inline Vector<uint32_t, N> matrix_load(uint32_t addr) {
   return result;
 }
 
-template <unsigned N>
-inline void copy(uint32_t dst, uint64_t src, uint32_t count = N) {
+// A direct (uint32_t)__cvta_generic_to_shared(ptr) in C++ carries
+// its full host address. Decoding the low word alone would lose the
+// distinction from a device address, including after a 4 GiB wrap.
+struct SharedInput {
+  uint32_t word;
+  uint64_t host;
+};
+
+inline uint8_t* copy_dst(uint32_t addr, uint32_t n) { return shared(addr, n); }
+inline uint64_t direct_offset(SharedInput addr, uint64_t base, uint64_t size, uint32_t n) {
+  const uint64_t offset = addr.host - base;
+  if (!base || uint32_t(addr.host) != addr.word || n > size || offset > size - n)
+    stop("cp.async: direct destination outside the launch's shared memory");
+  return offset;
+}
+inline uint8_t* copy_dst(SharedInput addr, uint32_t n) {
+  const auto offset = direct_offset(addr, uintptr_t(B.sm), B.sm_size, n);
+  return B.sm + offset;
+}
+
+template <unsigned N, class Dst>
+inline void copy(Dst dst, uint64_t src, uint32_t count = N) {
   static_assert(N == 4 || N == 8 || N == 16);
   running_lane();
   if (count > N) stop("cp.async: source size exceeds copy size");
@@ -913,7 +933,7 @@ inline void copy(uint32_t dst, uint64_t src, uint32_t count = N) {
   if (!Region::can_access(src, count, false)) stop("cp.async: address binding");
   if (count && touches(src, count, B.sm, B.sm_cap)) stop("cp.async: shared source");
   // The ignore-source form carries no address to validate or dereference.
-  copy_async_filled(shared(dst, N), count ? reinterpret_cast<const void*>(src) : nullptr, N, count);
+  copy_async_filled(copy_dst(dst, N), count ? reinterpret_cast<const void*>(src) : nullptr, N, count);
 }
 
 // These helpers use the existing masked scheduler rendezvous. No operand
