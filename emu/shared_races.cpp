@@ -80,6 +80,8 @@ struct Sources {
 
 struct State {
   std::vector<Byte> bytes;
+  // The 4-byte words of shared memory where a cp.async may be in flight: perhaps more, never fewer. A block has at most 101376 bytes.
+  std::bitset<101376 / 4> landing;
   std::vector<GlobalRegion> regions;
   // The lanes that issued a cp.async in this block, each once. One without a copy in flight leaves the list when it is next read.
   std::vector<const Fiber*> copying;
@@ -263,6 +265,53 @@ void check_sources(const Access& n, const GlobalRegion& r) {
   stop(text);
 }
 
+/* A read of a cp.async's destination while the copy is in flight. */
+struct Early {
+  const Copy* copy = nullptr; // null: there is none
+  uint32_t lane = 0;          // that issued it
+  size_t at = 0;              // the first such byte
+  Record read;
+};
+
+/* Before a store to these bytes of shared memory. Whatever barriers are around it, a read between the issue and the wait finds neither
+ * the old bytes nor the new ones. What is in flight at a byte changes only at the issue and at the wait, and both are stores there. So
+ * the records of the reads since the last store tell it, and the wait's own store is the latest that finds them: a read costs nothing.
+ * The lowest byte is reported, then the lowest lane that copies, its oldest copy, and the lowest lane that reads. */
+Early read_in_flight(size_t first, size_t end) {
+  Early e;
+  size_t from = first;
+  while (from < end && !(S.bytes[from].first && S.landing[from / 4u])) ++from;
+  if (from == end) return e;
+  // Copies that have landed leave `landing` here. This does not touch `copying`, whose order decides what a barrier reports.
+  S.landing.reset();
+  for (const Fiber* f : S.copying)
+    for (const Copy& c : f->copies) {
+      const size_t to = (uintptr_t)c.dst - (uintptr_t)B.sm, last = to + c.bytes;
+      for (size_t i = to / 4u; 4u * i < last; ++i) S.landing.set(i);
+      for (size_t i = std::max(from, to); i < std::min(end, last); ++i) {
+        if (!S.bytes[i].first) continue;
+        if (!e.copy || i < e.at || (i == e.at && f->tid.x < e.lane)) e.copy = &c, e.lane = f->tid.x, e.at = i;
+        break;
+      }
+    }
+  if (!e.copy) return e;
+  e.read = S.bytes[e.at].first;
+  for (const Record& r : S.bytes[e.at].more)
+    if (r->thread < e.read->thread) e.read = r;
+  return e;
+}
+
+[[noreturn]] void early(const Early& e) {
+  const Access& a = *e.read;
+  const uintptr_t at = (uintptr_t)B.sm + e.at;
+  const size_t overlap = std::min<size_t>(a.base + a.size - at, (uintptr_t)e.copy->dst + e.copy->bytes - at);
+  char what[48], text[384];
+  name(what, a.kind, a);
+  snprintf(text, sizeof text, "the %s by thread %u was of the destination of a cp.async in flight, in shared memory at byte %llu: %llu of its %u bytes, group %u of thread %u",
+           what, a.thread, (unsigned long long)e.at, (unsigned long long)overlap, e.copy->bytes, e.copy->group, e.lane);
+  stop(text);
+}
+
 Page& global_page(GlobalRegion& r, size_t offset, bool write) {
   auto& page = r.pages[offset / kPageBytes];
   if (!page) page = std::make_unique<Page>();
@@ -341,7 +390,9 @@ void check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
   if (shared) {
     const size_t first = from < sm ? 0 : from - sm;
     const size_t end = std::min<size_t>(from + n - sm, B.sm_size);
+    const Early e = kind == WRITE ? read_in_flight(first, end) : Early{};
     for (size_t i = first; i < end; i++) byte_access(S.bytes[i], "shared", i, now);
+    if (e.copy) early(e); // a race of this store with any access goes first
   } else {
     if (writes(kind)) check_sources(*now, *global);
     const size_t first = from - global->base;
@@ -455,6 +506,7 @@ void races_block_start() {
   std::fill(S.block_clock.begin(), S.block_clock.end(), 0);
   std::fill(S.warp_clock.begin(), S.warp_clock.end(), 0);
   std::fill(S.bytes.begin(), S.bytes.end(), Byte{}); // shared memory belongs to only this CTA
+  S.landing.reset();
 }
 void races_block() {
   check_issued(0, S.threads, UINT32_MAX);
@@ -485,6 +537,8 @@ void races_store(const void* p, size_t n) {
   S.issuing = B.cur;
   // A wait takes copies off the front of the queue and calls this first.
   if (!B.cur->copies.empty() && B.cur->copies.front().dst == p) S.waited = true;
+  const uintptr_t to = (uintptr_t)p - (uintptr_t)B.sm; // copy_async() has checked the bounds
+  for (size_t i = to / 4u; 4u * i < to + n; ++i) S.landing.set(i);
   if (S.listed[B.cur->tid.x]) return;
   S.listed[B.cur->tid.x] = 1; // the copy itself follows in emu::copy_async
   S.copying.push_back(B.cur);

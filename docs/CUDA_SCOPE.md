@@ -195,9 +195,15 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | Loads, stores and copies in dynamic shared memory and explicitly registered global ranges | Unregistered global memory, and `__shared__` arrays with a size of their own |
 | `memcpy`, `memmove` and `memset`, also of a fixed size | Other library functions, such as `memcmp`. `__builtin_memcpy` and its like by that name, inline assembly, and functions marked `no_sanitize` |
 | The rows of `emu::ldmatrix_x4`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
-| `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | A load by another thread between the two. It finds the pattern, as without the check |
+| `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | An ordered plain store between the two, which the wait overwrites |
+| A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
 | The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | Fences and other atomics: a file with one does not link; nonrelaxed atomics on checked memory are refused |
+
+A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
+update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store
+of a wait. An atomic update after the read returns, and later reads find its result. Of several such reads the message names one,
+and not always the first: it can be the atomic update ([rule](../tests/async_pending/README.md)).
 
 Accesses that the host compiler removes are not seen, nor are paths that the run does not take. So a run without a stop is no
 proof that a kernel has no race, and a stop does not say what a device would compute.
