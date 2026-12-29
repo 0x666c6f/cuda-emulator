@@ -235,6 +235,11 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:cg_sparse_partition>")
   set_tests_properties(cg_sparse_partition PROPERTIES TIMEOUT 90)
 
+  add_test(NAME surface_types_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_types/check.py"
+    --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>")
+  set_tests_properties(surface_types_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_executable(surface_replay tests/surface/run.cpp)
   target_link_libraries(surface_replay PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME surface_gb10 COMMAND python3 -IB
