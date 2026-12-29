@@ -11,24 +11,25 @@ static_assert(std::is_same_v<decltype(&__ddiv_rn), double (*)(double, double)>);
 namespace {
 using Word = uint64_t;
 constexpr Word neg = 1ull << 63, tiny = 1ull << 52, one = 0x3ff0000000000000ull, two = one + tiny;
-constexpr Word inf = 0x7ff0000000000000ull, quiet = 0x7ff8000000000000ull;
+constexpr Word inf = 0x7ff0000000000000ull, quiet = 0x7ff8000000000000ull, none = neg | quiet;  // none: a GB10's NaN where no operand is one
 struct Case {
   Word a, b, expected;
 };
 constexpr Case edges[] = {
-    {0, 0, quiet},  // a zero weight over an all-zero total
+    {0, 0, none},  // a zero weight over an all-zero total
     {5, two, 2}, {3, two, 2}, {1, two, 0}, {1, two - 1, 1}, {neg | 1, two + 1, neg},
     {2 * tiny - 1, two, tiny}, {tiny, two, tiny / 2}, {1, 1, one}, {tiny, 1, 0x4330000000000000ull},
     {one, 0x4008000000000000ull, 0x3fd5555555555555ull},  // 1/3 rounds down
     {one, 0x4024000000000000ull, 0x3fb999999999999aull},  // 1/10 rounds up
     {inf - 1, one, inf - 1}, {inf - 1, neg | (one - 1), neg | inf},
     {one, neg, neg | inf}, {neg, one, neg}, {neg, neg | one, 0}, {one, neg | inf, neg},
-    {neg | inf, neg, inf}, {inf, neg | inf, quiet}, {neg | quiet, one, quiet}, {0, inf + 1, quiet},
+    {neg | inf, neg, inf}, {inf, neg | inf, none}, {neg | quiet, one, neg | quiet}, {0, inf + 1, quiet | 1},
+    {inf + 5, neg | quiet | 9, quiet | 5},  // the first of two
 };
 
 bool check(Case c) {
   const Word actual = emu::bits<Word>(__ddiv_rn(emu::bits<double>(c.a), emu::bits<double>(c.b)));
-  if (c.expected == quiet ? (actual & quiet) == quiet : actual == c.expected) return true;
+  if (actual == c.expected) return true;
   std::fprintf(stderr, "%016" PRIx64 " / %016" PRIx64 " expected %016" PRIx64 " got %016" PRIx64 "\n",
                c.a, c.b, c.expected, actual);
   return false;

@@ -1,10 +1,10 @@
-"""The functions of emu/rounding.h again, with exact fractions and none of the header. An answer is a word, or NAN where the only thing said is that it is a NaN.
+"""The functions of calls.h again, with exact fractions and none of the headers. An answer is a word, or NAN where the only thing said is that it is a NaN.
 What an FP64 NaN becomes is what a GB10 gave: its own bits, made quiet, of the operand that ORDER has first."""
 import fractions, math
 F = fractions.Fraction
 NAN = "nan"
 ORDER = {"add": (1, 0), "sub": (1, 0), "mul": (1, 0), "div": (0, 1), "fma": (1, 2, 0), "sqrt": (0,), "rcp": (0,)}
-FORMATS = {32: (8, 23), 64: (11, 52)}
+FORMATS = {16: (5, 10), 32: (8, 23), 64: (11, 52)}
 
 
 def value(w, bits):
@@ -77,8 +77,20 @@ def integer(q, size, s, mode, bits):
     return (low if q == -math.inf else high if q == math.inf else min(max(whole(q, mode), low), high)) & (1 << size) - 1
 
 
+def beside(name, s, p):
+    """The conversions of FP16 and the integer functions, or None. A NaN of FP16 is 7fff, one of FP32 7fffffff"""
+    n, high = p & 0xFFFFFFFF, p >> 32
+    if name == "HALF_OF_FLOAT_RN": q = value(s[0], 32); return 0x7FFF if q == NAN else end(q, sign(s[0], 32), 16, "rn")
+    if name == "FLOAT_OF_HALF": q = value(p & 0xFFFF, 16); return 0x7FFFFFFF if q == NAN else end(q, sign(p & 0xFFFF, 16), 32, "rn")
+    if name == "__popc": return bin(n).count("1")
+    if name == "__clz": return 32 - n.bit_length()
+    if name == "__byte_perm": both = (n | s[3] << 32).to_bytes(8, "little"); return sum(both[high >> 4 * i & 7] << 8 * i for i in range(4))
+
+
 def answer(name, given):
-    s, d, p = given; base, mode = name[2:].rsplit("_", 1); bits = 32 if base[0] == "f" and base != "fma" else 64; W = s if bits == 32 else d
+    s, d, p = given; other = beside(name, s, p)
+    if other is not None: return other
+    base, mode = name[2:].rsplit("_", 1); bits = 32 if base[0] == "f" and base != "fma" else 64; W = s if bits == 32 else d
     v = [value(w, bits) for w in W[:3]]; g = [sign(w, bits) for w in W[:3]]
     if "2" in base:
         a, b = base.split("2"); sizes = {"int": (32, True), "uint": (32, False), "ll": (64, True), "ull": (64, False)}

@@ -14,7 +14,7 @@ struct Case {
 };
 
 constexpr Word neg = 1ull << 63, one = 0x3ff0000000000000ull, tiny = 1ull << 52;
-constexpr Word half = 0x3fe0000000000000ull, tie = 0x3ca0000000000000ull, maxval = 0x7fefffffffffffffull;
+constexpr Word half = 0x3fe0000000000000ull, tie = 0x3ca0000000000000ull, maxval = 0x7fefffffffffffffull, inf = maxval + 1, nan = 1ull << 51;
 constexpr Case cases[] = {
     {'+', neg, neg, neg}, {'+', neg, 0, 0}, {'+', one, neg | one, 0},
     {'+', one, tie, one}, {'+', one + 1, tie, one + 2}, {'+', one, tie + 1, one + 1},
@@ -26,6 +26,10 @@ constexpr Case cases[] = {
     {'*', neg | 1, half, neg}, {'*', 3, half, 2}, {'*', 5, half, 2},
     {'*', tiny, one - 1, tiny}, {'*', 1, 1, 0}, {'*', neg | maxval, one, neg | maxval},
     {'*', maxval, one + 1, maxval + 1}, {'*', one + 1, one + 1, one + 2},
+    {'+', inf, neg | one, inf}, {'+', one, neg | inf, neg | inf}, {'+', inf, inf, inf}, {'*', inf, neg | 1, neg | inf}, {'*', neg | inf, neg | inf, inf},
+    // The NaNs of a GB10: a NaN of the second operand goes first, and where neither is one it has one of its own.
+    {'+', inf + 5, one, inf | nan | 5}, {'+', inf + 5, neg | (inf + 9), neg | inf | nan | 9}, {'+', inf, neg | inf, neg | inf | nan}, {'+', neg | inf, inf, neg | inf | nan},
+    {'*', neg | (inf + 5), 0, neg | inf | nan | 5}, {'*', inf + 5, inf + 9, inf | nan | 9}, {'*', inf, 0, neg | inf | nan}, {'*', neg, inf, neg | inf | nan},
 };
 constexpr unsigned n = sizeof cases / sizeof *cases;
 
@@ -68,8 +72,6 @@ bool edges() {
 int main(int argc, char** argv) {
   if (argc != 2) return 2;
   if (!std::strcmp(argv[1], "edges")) return edges() ? 0 : 1;
-  if (!std::strcmp(argv[1], "double_rn_inf")) __dadd_rn(0.0, emu::bits<double>(maxval + 1));
-  if (!std::strcmp(argv[1], "double_rn_nan")) __dmul_rn(emu::bits<double>(maxval + 2), 0.0);
   if (!std::strcmp(argv[1], "vectors")) {
     Case c{};
     unsigned count = 0;

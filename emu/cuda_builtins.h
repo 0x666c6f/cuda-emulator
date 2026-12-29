@@ -336,6 +336,16 @@ static inline void __threadfence() { emu::fence(); }
 static inline void __threadfence_system() { emu::fence(); }
 #endif
 
+#if defined(CUDA_EMU_ENABLE_DDIV_RN) || defined(CUDA_EMU_ENABLE_DOUBLE_RN) || defined(CUDA_EMU_ENABLE_DSUB_RN)
+namespace emu {
+// The binary64 NaN that a GB10 gives: the first of the two words that is one, made quiet, or the one below if neither is, as for zero by zero.
+inline double nan64(uint64_t first, uint64_t second) {
+  const auto is = [](uint64_t w) { return (w & ~(1ull << 63)) > 0x7ff0000000000000ull; };
+  return bits<double>(is(first) ? first | 1ull << 51 : is(second) ? second | 1ull << 51 : uint64_t{0xfff8000000000000ull});
+}
+}  // namespace emu
+#endif
+
 #ifdef CUDA_EMU_ENABLE_DDIV_RN
 // Binary64 division. Zero by zero is a quiet NaN, not a stop: a kernel can divide before it checks a total.
 static inline double __ddiv_rn(double a, double b) {
@@ -347,7 +357,7 @@ static inline double __ddiv_rn(double a, double b) {
   x &= ~sign;
   y &= ~sign;
   if (x > inf || y > inf || (x == 0 && y == 0) || (x == inf && y == inf))
-    return emu::bits<double>(uint64_t{0x7fffffffffffffffull});  // Local quiet NaN. CUDA leaves the payload open.
+    return emu::nan64(emu::bits<uint64_t>(a), emu::bits<uint64_t>(b));
   if (x == inf || y == 0) return emu::bits<double>(polarity | inf);
   if (x == 0 || y == inf) return emu::bits<double>(polarity);
 
@@ -383,7 +393,7 @@ static inline double __ddiv_rn(double a, double b) {
 }
 #endif
 
-// Finite binary64 operands. Keep the two roundings distinct even in a multiply followed by an add.
+// Keep the two roundings distinct even in a multiply followed by an add.
 #ifdef CUDA_EMU_ENABLE_DOUBLE_RN
 namespace emu::double_rn {
 static_assert(sizeof(double) == 8 && FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 && DBL_MIN_EXP == -1021,
@@ -399,8 +409,7 @@ struct Parts {
   int scale;
 };
 
-inline Parts unpack(uint64_t magnitude) {
-  if (magnitude >= inf) stop("double RN requires finite operands");
+inline Parts unpack(uint64_t magnitude) {  // of a finite number
   const int field = int(magnitude >> 52);
   return {(magnitude & (hidden - 1)) | (field ? hidden : 0), field ? field - 1075 : -1074};
 }
@@ -433,13 +442,22 @@ inline double pack(uint64_t polarity, Wide value, int scale) {
 static inline double __dmul_rn(double a, double b) {
   using namespace emu::double_rn;
   const uint64_t x = emu::bits<uint64_t>(a), y = emu::bits<uint64_t>(b);
-  const Parts p = unpack(x & ~sign), q = unpack(y & ~sign);
+  const uint64_t mx = x & ~sign, my = y & ~sign;
+  if (mx >= inf || my >= inf) {
+    if (mx > inf || my > inf || !mx || !my) return emu::nan64(y, x);  // infinity by zero too
+    return emu::bits<double>(((x ^ y) & sign) | inf);
+  }
+  const Parts p = unpack(mx), q = unpack(my);
   return pack((x ^ y) & sign, Wide(p.mantissa) * q.mantissa, p.scale + q.scale);
 }
 
 static inline double __dadd_rn(double a, double b) {
   using namespace emu::double_rn;
   uint64_t x = emu::bits<uint64_t>(a), y = emu::bits<uint64_t>(b);
+  if ((x & ~sign) >= inf || (y & ~sign) >= inf) {
+    if ((x & ~sign) > inf || (y & ~sign) > inf || (x ^ y) == sign) return emu::nan64(y, x);  // opposite infinities too
+    return (x & ~sign) == inf ? a : b;
+  }
   if ((x & ~sign) < (y & ~sign)) std::swap(x, y);
   const Parts p = unpack(x & ~sign), q = unpack(y & ~sign);
   if (!p.mantissa) return emu::bits<double>(x & y);  // Only -0 plus -0 gives -0.
@@ -507,7 +525,7 @@ static inline double __dsub_rn(double x, double y) {
   if ((a & ~sign) < (b & ~sign)) std::swap(a, b);
   const uint64_t ma = a & ~sign, mb = b & ~sign;
   const bool cancel = ((a ^ b) & sign) != 0;
-  if (ma > inf || (ma == inf && mb == inf && cancel)) emu::stop("dsub_rn has no exact NaN encoding");
+  if (ma > inf || (ma == inf && mb == inf && cancel)) return emu::nan64(emu::bits<uint64_t>(y), emu::bits<uint64_t>(x));
   if (ma == inf) return emu::bits<double>(a);
   if (!ma) return emu::bits<double>(a & b);  // Only -0 minus +0 gives -0.
   if (!mb) return emu::bits<double>(a);

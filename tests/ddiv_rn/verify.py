@@ -22,7 +22,7 @@ def expected(a, b):
     x, y = a & ~NEG, b & ~NEG
     sign = (a ^ b) & NEG
     if max(x, y) > INF or (x == y and x in (0, INF)):
-        return QUIET  # The C++ check accepts any quiet NaN.
+        return a | 1 << 51 if x > INF else b | 1 << 51 if y > INF else NEG | QUIET  # as a GB10 has them
     if y == 0 or x == INF:
         return sign | INF
     if x == 0 or y == INF:
