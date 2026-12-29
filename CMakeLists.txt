@@ -2014,6 +2014,10 @@ if(BUILD_TESTING)
     add_test(NAME cluster_dsmem_bounds COMMAND cluster_dsmem_bounds)
     set_tests_properties(cluster_dsmem_bounds PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release.
+    add_test(NAME remainder_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/remainder_edges/check.py")
+    set_tests_properties(remainder_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
     add_executable(cluster_dsmem_1x3x2_zpeer tests/cluster_dsmem_1x3x2_zpeer/check.cpp)
     target_link_libraries(cluster_dsmem_1x3x2_zpeer PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_1x3x2_zpeer COMMAND cluster_dsmem_1x3x2_zpeer
