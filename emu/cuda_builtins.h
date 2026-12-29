@@ -2,6 +2,7 @@
 #define CUDA_EMULATOR_BUILTINS_H
 
 #include "cuda_emu.h"
+#include "surface_indirect_functions.h"
 
 /* nvcc has this in every device compilation, and code under `#ifdef __CUDA_ARCH__` would be left out without a word. A GB10's, unless the build gives another one. */
 #ifndef __CUDA_ARCH__
@@ -110,6 +111,9 @@ static inline int __any_sync(uint32_t mask, int predicate) { return emu::warp_vo
 static inline int __all_sync(uint32_t mask, int predicate) { return emu::warp_vote<true>(mask, predicate); }
 #endif
 
+#ifdef CUDA_EMU_ENABLE_CLUSTER
+#include "cluster.h"
+#endif
 #ifdef CUDA_EMU_ENABLE_ACTIVEMASK
 #define __activemask()              \
   ([] {                              \

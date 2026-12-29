@@ -34,8 +34,8 @@ FAULTS = [
     ("no limit on the shared memory", "check", HEADER, "static inline void atomic_word", "offset + sizeof(T) > b.sm_size", "false", 3),
     ("only the first weight is read-only", "check", HEADER, "static inline void atomic_word", "address - weights < b.weight_bytes || ", "", 3),
     ("only a start in the weights is refused", "check", HEADER, "static inline void atomic_word", " || weights - address < sizeof(T)", "", 3),
-    ("a fence passes anywhere", "check", CORE, "void fence(bool other_blocks) {", 'if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");', "", 6),
-    ("a fence is a barrier", "check", CORE, "void fence(bool other_blocks) {", "if (races_fence) races_fence(other_blocks);", "block_sync(&launches);", 9),
+    ("a fence passes anywhere", "check", CORE, "static void fence_of(uint32_t scope) {", 'if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");', "", 6),
+    ("a fence is a barrier", "check", CORE, "static void fence_of(uint32_t scope) {", "if (races_fence) races_fence(scope);", "block_sync(&launches);", 9),
     ("the race check takes an update for a load", "races", RACES, "#define UPDATE(bits, op)", "emu::ATOMIC_WRITE", "emu::ATOMIC_READ", 24),
     ("the race check sees half of a word of 64 bits", "races", RACES, "#define UPDATE(bits, op)", "bits / 8", "4", 9),
 ]

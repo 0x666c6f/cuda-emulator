@@ -52,18 +52,18 @@ void convert(const Input* in, unsigned* out, unsigned i) {
     }
     const unsigned p = x.packed;
     if (k == 0) {
-      *out++ = __nv_cvt_fp4_to_halfraw(p & 15, __NV_E2M1).x;
+      *out++ = __nv_cvt_fp4_to_halfraw(static_cast<unsigned char>(p), __NV_E2M1).x;
       auto a = __nv_cvt_fp4x2_to_halfraw2(p & 255, __NV_E2M1);
       *out++ = a.x | (unsigned(a.y) << 16);
-      *out++ = __nv_cvt_fp4_to_bf16raw(p & 15, __NV_E2M1).x;
+      *out++ = __nv_cvt_fp4_to_bf16raw(static_cast<unsigned char>(p), __NV_E2M1).x;
       auto c = __nv_cvt_fp4x2_to_bf162raw(p & 255, __NV_E2M1);
       *out++ = c.x | (unsigned(c.y) << 16);
     } else {
-      *out++ = __nv_cvt_fp6_to_halfraw(p & 63, kind).x;
-      auto a = __nv_cvt_fp6x2_to_halfraw2(p & 0x3f3f, kind);
+      *out++ = __nv_cvt_fp6_to_halfraw(static_cast<unsigned char>(p), kind).x;
+      auto a = __nv_cvt_fp6x2_to_halfraw2(static_cast<unsigned short>(p), kind);
       *out++ = a.x | (unsigned(a.y) << 16);
-      *out++ = __nv_cvt_fp6_to_bf16raw(p & 63, kind).x;
-      auto c = __nv_cvt_fp6x2_to_bf162raw(p & 0x3f3f, kind);
+      *out++ = __nv_cvt_fp6_to_bf16raw(static_cast<unsigned char>(p), kind).x;
+      auto c = __nv_cvt_fp6x2_to_bf162raw(static_cast<unsigned short>(p), kind);
       *out++ = c.x | (unsigned(c.y) << 16);
     }
   }
