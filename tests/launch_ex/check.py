@@ -29,7 +29,11 @@ REFUSED = {
     "block_empty": WARPS, "block_part": WARPS, "block_y": WARPS, "block_z": WARPS,
     "smem_device": "more shared memory than a block of the device may have",
     "smem_region": "the test's shared region is too small",
-    "nested": "a launch from inside a kernel",
+    # With a block of parts of a warp too, which run_grid tells before these.
+    "empty_x_first": EMPTY, "empty_y_first": EMPTY, "empty_z_first": EMPTY,
+    "grid_x_first": GRID, "grid_y_first": GRID, "grid_z_first": GRID,
+    "block_x_first": "a larger block than a device takes",
+    "nested": "a launch from inside a kernel", "nested_null": "a launch from inside a kernel",
 }
 # What a program must not compile, by what the compiler says. The first compiles.
 CALLS = {
@@ -41,7 +45,8 @@ CALLS = {
     "an argument of another type": ("void k(int*) {}", "2.0", "no match for call to"),
 }
 RUN = "run_grid(grid, block, smem, std::move(body));"
-# Name: the text, its replacement, and the mode that must find it.
+# Name: the text, its replacement, and the mode that must find it. run_grid refuses these sizes with the same words, so only the modes that end in
+# _first find a check that is gone. No copy gets as far as a kernel there.
 FAULTS = {
     "the grid's x and y swapped": (RUN, RUN.replace("grid,", "dim3(grid.y, grid.x, grid.z),"), "values"),
     "the grid's z dropped": (RUN, RUN.replace("grid,", "dim3(grid.x, grid.y),"), "values"),
@@ -55,12 +60,15 @@ FAULTS = {
     "no check of the kernel": ("if (!kernel)", "if (false)", "null_kernel"),
     "no check of the attributes": ("if (count && !attrs)", "if (false)", "null_attributes"),
     "only the first attribute checked": ("i < count", "i < count && i < 1", "unknown_attribute"),
-    "an empty grid passes in x": ("!grid.x || ", "", "empty_x"),
-    "an empty grid passes in y": ("!grid.y || ", "", "empty_y"),
-    "an empty grid passes in z": (" || !grid.z", "", "empty_z"),
-    "no limit on the grid's y": ("grid.y > 65535u || ", "", "grid_y"),
-    "no limit on the block": ("if (block.x > 1024u)", "if (false)", "block_x"),
-    "a launch inside a kernel passes": ("if (B.cur)", "if (false)", "nested"),
+    "an empty grid passes in x": ("!grid.x || ", "", "empty_x_first"),
+    "an empty grid passes in y": ("!grid.y || ", "", "empty_y_first"),
+    "an empty grid passes in z": (" || !grid.z", "", "empty_z_first"),
+    "no limit on the grid's x": ("grid.x > 0x7FFFFFFFu || ", "", "grid_x_first"),
+    "no limit on the grid's y": ("grid.y > 65535u || ", "", "grid_y_first"),
+    "no limit on the grid's z": (" || grid.z > 65535u", "", "grid_z_first"),
+    "no limit on the block": ("if (block.x > 1024u)", "if (false)", "block_x_first"),
+    # run_grid refuses it too, with the same words, but behind the checks of the configuration.
+    "a launch inside a kernel passes": ("if (B.cur || launching())", "if (false)", "nested_null"),
 }
 
 
@@ -82,7 +90,7 @@ def build(emu, program):
 
 
 def refused(result, mode):
-    want = f"cuda_emu: {REFUSED[mode]} ({INSIDE if mode == 'nested' else HOST})\n"
+    want = f"cuda_emu: {REFUSED[mode]} ({INSIDE if mode.startswith('nested') else HOST})\n"
     return (result.returncode, result.stdout, result.stderr) == (-signal.SIGABRT, "", want)
 
 

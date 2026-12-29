@@ -11,6 +11,21 @@ static thread_local std::vector<std::unique_ptr<Fiber>> fibers;
 static thread_local std::function<void()> kernel;
 static thread_local uint64_t launches = 0;
 
+/* A grid of this host thread runs. B.cur does not tell it: the scheduler has no current lane when it lets go of the body of the launch before, whose
+ * captures can have a destructor. */
+static thread_local bool in_grid = false;
+bool launching() { return in_grid; }
+namespace {
+struct InGrid {
+  InGrid() {
+    if (in_grid) stop("a launch from inside a kernel");
+    in_grid = true;
+  }
+  ~InGrid() { in_grid = false; }
+  InGrid(const InGrid&) = delete;
+};
+}  // namespace
+
 constexpr size_t kStack = 96u << 10;
 
 [[noreturn]] void stop(const char* what) {
@@ -495,6 +510,7 @@ struct WarpOrder {
 uint64_t launch_count() { return launches; }
 
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
+  const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
   const uint32_t threads = dims.x * dims.y * dims.z, warps = threads / 32u;
   B.cur = nullptr;
   B.idx = {0, 0, 0};
@@ -504,6 +520,10 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   if (smem + kGuard > B.sm_cap) stop("the test's shared region is too small");
   BlockOrder blocks(grid);
   WarpOrder warp_order;
+  // Last of the checks here, so what they stop already keeps its words. launch_ex.h has these three too, before the others.
+  if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
+  if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
+  if (dims.x > 1024u) stop("a larger block than a device takes");
   while (fibers.size() < threads) fibers.emplace_back(new Fiber);
   B.grid = grid;
   B.dims = dims;

@@ -3,6 +3,8 @@
 #include "cuda_builtins.h"
 #include "launch_ex.h"  // behind the builtins on purpose: gridDim and blockDim are macros by now
 
+#include <string>
+
 namespace {
 constexpr size_t kGuard = 4096, kSmem = 4096;
 alignas(128) uint8_t region[kSmem + kGuard];
@@ -172,7 +174,13 @@ void k_nested(const cudaLaunchConfig_t* c) {
 }
 
 int refuse(const char* mode) {
-  const auto is = [&](const char* name) { return strcmp(mode, name) == 0; };
+  // Behind a size, `_first` adds a block that is not whole warps. run_grid has the words for the size too, but tells such a block before it. So
+  // the size is told only if the configuration's own check of it is there.
+  std::string name = mode;
+  const bool first_of_two = name.size() > 6 && name.compare(name.size() - 6, 6, "_first") == 0;
+  if (first_of_two) name.resize(name.size() - 6);
+  const uint32_t warp = first_of_two ? 48 : 32;
+  const auto is = [&](const char* one) { return name == one; };
   cudaLaunchAttribute at[2] = {};
   at[0].id = cudaLaunchAttributePriority;
   at[1].id = 77;
@@ -187,22 +195,22 @@ int refuse(const char* mode) {
   else if (is("null_kernel")) kernel = nullptr;
   else if (is("null_attributes")) c = config(1, 32, 0, nullptr, 1);
   else if (is("unknown_attribute")) c = config(1, 32, 0, at, 2);
-  else if (is("empty_x")) c = config(dim3(0, 1, 1), 32);
-  else if (is("empty_y")) c = config(dim3(1, 0, 1), 32);
-  else if (is("empty_z")) c = config(dim3(1, 1, 0), 32);
-  else if (is("grid_x")) c = config(dim3(0x80000000u, 1, 1), 32);
-  else if (is("grid_y")) c = config(dim3(1, 65536, 1), 32);
-  else if (is("grid_z")) c = config(dim3(1, 1, 65536), 32);
-  else if (is("block_x")) c = config(1, 1056);
+  else if (is("empty_x")) c = config(dim3(0, 1, 1), warp);
+  else if (is("empty_y")) c = config(dim3(1, 0, 1), warp);
+  else if (is("empty_z")) c = config(dim3(1, 1, 0), warp);
+  else if (is("grid_x")) c = config(dim3(0x80000000u, 1, 1), warp);
+  else if (is("grid_y")) c = config(dim3(1, 65536, 1), warp);
+  else if (is("grid_z")) c = config(dim3(1, 1, 65536), warp);
+  else if (is("block_x")) c = config(1, first_of_two ? 1040 : 1056);
   else if (is("block_empty")) c = config(1, dim3(0, 1, 1));
   else if (is("block_part")) c = config(1, 48);
   else if (is("block_y")) c = config(1, dim3(32, 2, 1));
   else if (is("block_z")) c = config(1, dim3(32, 1, 2));
   else if (is("smem_device")) c = config(1, 32, 101377);
   else if (is("smem_region")) c = config(1, 32, kSmem + 1);
-  else if (is("nested")) {
+  else if (is("nested") || is("nested_null")) {
     const cudaLaunchConfig_t outer = config(2, 32);
-    return cudaLaunchKernelEx(&outer, k_nested, &c);
+    return cudaLaunchKernelEx(&outer, k_nested, is("nested") ? &c : nullptr);
   } else return 2;
   return cudaLaunchKernelEx(given, kernel, 0);
 }
