@@ -45,14 +45,26 @@ static void one(int number) {
     case 10: case 20: OUT(0, 0); break;
     case 9: asm volatile("tensormap.replace.tile.swizzle_mode.global.b1024.b32 [%0], 0;" : : "l"(map) : "memory"); [[fallthrough]];
     case 3: case 8: asm volatile("cp.async.bulk.tensor.3d.shared::cta.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {0, 0, 0}], [%2];" : : "r"(to), "l"(map), "r"(word) : "memory"); break;
-    case 11: asm volatile("cp.reduce.async.bulk.tensor.2d.global.shared::cta.max.tile.bulk_group [%0, {0, 0}], [%1];" : : "l"(map), "r"(to) : "memory"); break;
+    case 11: case 29: asm volatile("cp.reduce.async.bulk.tensor.2d.global.shared::cta.max.tile.bulk_group [%0, {0, 0}], [%1];" : : "l"(map), "r"(to) : "memory"); break;
     case 12: asm volatile("cp.async.bulk.tensor.2d.shared::cta.global.tile::gather4.mbarrier::complete_tx::bytes [%0], [%1, {0, 0, 1, 2, 3}], [%2];" : : "r"(to), "l"(map), "r"(word) : "memory"); break;
     case 13:
       for (U i = 0; i < 16; i++) ((L*)(smem + 128))[i] = ((L*)map)[i];
       map = (L)(smem + 128);
       TILE(0, 0);
       break;
-    case 15: asm volatile("cp.async.bulk.tensor.2d.shared::cluster.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {0, 0}], [%2];" : : "r"(to), "l"(map), "r"(word) : "memory"); break;
+    case 15: case 25: {  // rank 0 into the memory of rank 1
+      const U rank = __clusterRelativeBlockRank();
+      __cluster_barrier_arrive();
+      __cluster_barrier_wait();
+      const U there = at(__cluster_map_shared_rank(smem + 1024, 1)), other = at(__cluster_map_shared_rank(smem, 1));
+      if (!rank) asm volatile("cp.async.bulk.tensor.2d.shared::cluster.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {0, 0}], [%2];" : : "r"(there), "l"(map), "r"(other) : "memory");
+      __cluster_barrier_arrive();
+      __cluster_barrier_wait();
+      break;
+    }
+    case 30: EXPECT(64); asm volatile("cp.async.bulk.tensor.2d.shared::cluster.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {0, 0}], [%2];" : : "r"(to), "l"(map), "r"(word) : "memory"); wait(word); break;
+    case 26: OUT(0, 0); break;
+    case 28: TILE(64, 0); break;
     case 16: EXPECT(80); TILE(0, 0); wait(word); break;
     case 17: asm volatile("tensormap.replace.tile.box_dim.global.b1024.b32 [%0], 1, %1;" : : "l"(map), "r"(257) : "memory"); break;
     case 18: asm volatile("tensormap.replace.tile.elemtype.global.b1024.b32 [%0], 2;" : : "l"(map) : "memory"); break;
@@ -65,17 +77,24 @@ int main(int, char** argv) {
   cuInit(0);
   for (U i = 0; i < 8192; i++) tensor[i] = Byte(i * 5 + 1);
   CUtensorMap& m = *(CUtensorMap*)maps_;
-  const cuuint64_t dim[] = {16, 16, 2}, stride[] = {512, 8192};
-  const cuuint32_t box[] = {U(number == 14 ? 1 : number == 8 || number == 9 ? 2 : 4), 4, 1}, step[] = {1, 1, 1};
+  const bool padded = number == 26 || number == 28 || number == 29;
+  const cuuint64_t dim[] = {padded ? 128u : 16u, 16, 2}, stride[] = {512, 8192};
+  const cuuint32_t box[] = {U(padded ? 128 : number == 14 ? 1 : number == 25 ? 32 : number == 8 || number == 9 ? 2 : 4), 4, 1}, step[] = {1, 1, 1};
   const int lower[] = {0}, upper[] = {0};
   const bool sliced = number == 8 || number == 9;
-  const int swizzle = number == 7 ? 6 : number == 10 ? 5 : number == 15 ? 4 : sliced ? 1 : 2, type = number == 14 ? 13 : number == 11 ? 7 : number == 18 ? 11 : 2;
+  const int swizzle = number == 7 ? 6 : number == 10 ? 5 : number == 15 || number == 30 ? 4 : padded || number == 25 ? 3 : sliced ? 1 : 2, type = number == 14 || number == 25 ? 13 : padded ? 14 + (number > 27) : number == 11 ? 7 : number == 18 ? 11 : 2;
   CUresult e = CUDA_SUCCESS;
   if (number == 19) e = cuTensorMapEncodeIm2col(&m, CU_TENSOR_MAP_DATA_TYPE_UINT32, 3, tensor, dim, stride, lower, upper, 4, 4, step, CU_TENSOR_MAP_INTERLEAVE_NONE, CU_TENSOR_MAP_SWIZZLE_NONE, CU_TENSOR_MAP_L2_PROMOTION_NONE, CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE);
   else if (number != 2) e = cuTensorMapEncodeTiled(&m, CUtensorMapDataType(type), sliced ? 3 : 2, tensor, dim, stride, box, step, CUtensorMapInterleave(sliced ? number - 7 : 0), CUtensorMapSwizzle(swizzle), CU_TENSOR_MAP_L2_PROMOTION_NONE, CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE);
   if (e != CUDA_SUCCESS) return printf("no map: %d\n", int(e)), 3;
-  alignas(1024) static Byte region[1 << 14];
-  emu::shared_region(region, sizeof region);
-  emu::run_grid(1, kWarp, 4096, [=] { one(number); });
+  const auto ready = [] {
+    alignas(1024) static thread_local Byte region[1 << 14];
+    emu::shared_region(region, sizeof region);
+  };
+  ready();
+  const bool two = number == 15 || number == 25;
+  emu::blocks_together(two ? 2 : 1, ready, 1u << 18);
+  if (two) emu::run_grid(dim3(2), dim3(kWarp), dim3(2), 4096, [=] { one(number); });
+  else emu::run_grid(1, kWarp, 4096, [=] { one(number); });
   puts("done");
 }

@@ -63,11 +63,24 @@ Whole numbers wrap around. `inc` gives 0 if what is there is not less than the o
 | `64B` | 4 by 7, 5 by 8 |
 | `128B` | 4 by 7, 5 by 8, 6 by 9 |
 | `128B_ATOM_32B` | 5 by 7, 6 by 8 |
-| `128B_ATOM_32B_FLIP_8B` | 5 by 7, 6 by 8, 3 by 7 |
+| `128B_ATOM_32B_FLIP_8B` | 5 by 7, 6 by 8, 3 by 7. Into shared memory alone |
+| `128B_ATOM_64B` | 6 by 7. Out of shared memory alone |
 
 - **With an interleave** dimension 0 counts slices of 16 or 32 bytes, and its element stride counts too. In shared memory the last dimension stands before the one before it, and of that one there is a single place, whatever the box says.
 - **TF32** is rounded to nearest even on its way into shared memory, and a NaN becomes 7fffe000. FP32 with FTZ comes unchanged.
-- **Into `shared::cluster`** a GB10 copies by a routine of its own, also with a multicast. This one does not round TF32, and stops at the two swizzles with atoms of 32 bytes. So does the emulator.
+- **Into another block** a GB10 copies by a routine of its own. It does not round TF32, and stops at the two swizzles with atoms of 32 bytes and at the packed types. So does the emulator. The same routine runs for each `multicast::cluster` in a launch with a
+  cluster dimension, also in a cluster of one block. By `shared::cluster` into the block itself, and by a multicast in a launch without that dimension, a tile is what it is by `shared::cta`.
+- **Packed types** have 4 or 6 bits for an element, and dimension 0 counts elements:
+
+| Type | 16 elements in global memory | In shared memory | Must hold |
+|---|---|---|---|
+| `16U4_ALIGN8B`, `.b4x16` | 8 bytes | The same 8 bytes | Rows and places of whole 16 bytes, which are 32 elements |
+| `16U4_ALIGN16B`, `.b4x16_p64` | 8 bytes | These, then 8 bytes that keep what they had | 128 elements in a row of the box, places at multiples of 128. No way out of shared memory |
+| `16U6_ALIGN16B`, `.b6x16_p32` | 12 bytes | These, then 4 bytes that keep what they had | The same |
+| `16U6_ALIGN16B`, `.b6p2x16` | 12 bytes | 16 bytes, of which the lower 6 bits count | The same, out of shared memory |
+
+  The barrier hears of the bytes in global memory: 64 or 96 for a row of 128 elements with padding. PTX leaves the padding open. The types with padding take no swizzle, `128B` and `128B_ATOM_32B`, and out of shared memory `128B_ATOM_64B` too. No
+  packed type has reductions.
 - **Out of shared memory** what is outside of the tensor is not written. Without an interleave dimension 0 ends with the 16 bytes that its last element is in, so up to 15 bytes behind a row are written too.
 - **Reductions** take the type of the map: whole numbers of 32 bits have all operations (`inc` and `dec` only `UINT32`), `UINT64` has all but these two, `INT64` has `min` and `max`, FP16 and BF16 have `add`, `min` and `max`, and FP32, TF32 and FP64
   have `add`. The numbers are those of the section above. The two FTZ types take subnormal numbers as 0, and give 0 for them.
@@ -77,14 +90,13 @@ Whole numbers wrap around. `inc` gives 0 if what is there is not less than the o
 - **`tensormap.cp_fenceproxy`** needs all lanes of the warp.
 
 These stop in the emulator, as on a GB10: a tile in shared memory that is not at a multiple of 128 bytes, a map that is not at a multiple of 64, a map in shared memory, a map of another rank, a place in dimension 0 that is no multiple of 16 bytes, a tile out of shared
-memory that starts before its tensor or has the swizzle with a flip, `128B_ATOM_64B`, `INTERLEAVE_16B` with a swizzle, `INTERLEAVE_32B` without `SWIZZLE_32B`, a `gather4` whose box has several rows, and a reduction that the type does not have.
+memory that starts before its tensor or has the swizzle with a flip, one into shared memory with `128B_ATOM_64B`, `INTERLEAVE_16B` with a swizzle, `INTERLEAVE_32B` without `SWIZZLE_32B`, a `gather4` whose box has several rows, and a reduction that the type does not have.
 
 ## What is not there
 
 | Missing | What happens |
 |---|---|
 | `im2col`, `tile::scatter4`, `gather4` with a multicast, `cta_group`, `override`, `prefetch` with `evict_last` | Refused by the translator, as `ptxas` does for an `sm_121a` |
-| Maps of the packed types `16U4` and `16U6` | A copy with one stops. No GB10 result is there |
 | The bits of a tensor map | Those of the emulator, not of a device. Only `cuTensorMapEncodeTiled` and `tensormap.replace` may write them |
 | `st.async` of `.b128`, `.mbarrier::report::validity`, 32-bit generic addresses | Refused by the translator |
 | A missing `fence.proxy` | Not found. The emulator has one path to memory |

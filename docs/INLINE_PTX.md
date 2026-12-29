@@ -41,7 +41,7 @@ python3 -IB tools/inline_ptx.py "$work/input.ii" -o "$work/lowered.ii"
 | `ld`, `st`, `ldmatrix`, `stmatrix`, `prefetch`, `fence`, `barrier_cluster`, `elect_sync`, `exit`, `getctarank`, `get_sreg` | All but the registers of `smid`, `warpid`, `gridid`, `globaltimer`, `total_smem_size`, `aggr_smem_size` and `current_graph_exec` |
 | `bfind`, `bmsk`, `prmt`, `shl`, `shr` | [As a GB10 has them](PTX_BITS.md) |
 | `clusterlaunchcontrol` | The next cluster in the order of the launch that has not started never does, and the caller gets its first block. A cluster can so take all of the work, more than on a GB10. Not in a launch with a preferred cluster dimension |
-| `multimem`, `fabric` | Not there. They need several GPUs |
+| `multimem`, `fabric` | Not there. A GB10 has neither: `CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED` is 0 and `cuMulticastCreate` gives 801, for one device too. Without a multicast object PTX does not say what `multimem` does |
 | `tcgen05`, `cta_group`, `gather4` with a multicast, `scatter4`, overrides | Not there, as on an `sm_121a` |
 
 Of the 1,170 statements of the header that `ptxas` 13.5 takes for an `sm_121a`, the translator has 661. [Their list and the replay against a GB10](../tests/cuda_ptx/README.md). `<cuda/tma>` needs DLPack, which the toolkit does not have, and was not tried.
