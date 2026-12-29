@@ -25,3 +25,16 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   bit-for-bit against the NVIDIA GB10 (`sm_121a`) capture in `gb10_golden.json`.
   Also runs 5 deliberately injected negative controls and strict C11 header checks
   in both include orders.
+- `runtime_api_ext_check` / `runtime_api_ext_check_races` (`check_runtime_ext.cpp`):
+  Exercises the 36 Runtime API extensions (stream-ordered memory pools, managed range
+  attributes, stream attach/attributes, persisting L2 cache, device symbols and C++
+  wrappers, driver entry-point lookup, and peer/P2P APIs) with and without `cuda_emulator::races`.
+- `driver_api_ext_check` (`check_driver_ext.cpp`): Exercises the 54 canonical Driver API
+  extensions (Driver MemPools, POSIX `memfd_create`/`mmap`/`mprotect` VMM with dual-VA
+  ring-buffer aliasing, managed range queries, stream memory ops including atomic batch
+  reductions and fail-closed unsatisfied waits, stream attributes, `cuGetProcAddress_v2`,
+  and peer/P2P APIs).
+- `runtime_driver_gb10_parity_ext` (`gb10_parity_ext.cu`, `gb10_golden_ext.json`, `check_parity_ext.py`):
+  Unchanged CUDA host + kernel program comparing dual-mapped VMM aliasing, custom MemPools,
+  `__device__` symbols, stream memory operations, `cuGetProcAddress`, and single-GPU P2P
+  error semantics bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 injected negative controls.
