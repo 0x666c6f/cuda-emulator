@@ -7,6 +7,7 @@ the production census, which groups several cache modifiers together and stops a
 letters. No CUDA intrinsic name, API number or launch ABI changes.
 
 See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and ternary forms.
+[Integer bit operations](PTX_BITS.md) covers field limits, offsets, shifts, permutations, truth tables and packed dot products.
 [CTA barrier states](PTX_MBARRIER.md) lists the supported private arrival tokens, waits and copy completion forms.
 
 ## Using the pass
@@ -109,6 +110,8 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `ex2.approx.ftz.f32`, `rcp.approx.ftz.f32`, `rsqrt.approx.ftz.f32` | `approx_unit::ex2`, `rcp`, `rsqrt` on raw register bits | Three independent captures with 1,048,576 words each from the first S column. |
 
 All other matrix products, `ldmatrix`, `stmatrix` and `movmatrix` of an `sm_121a` are taken too: see [their replay and limits](../tests/ptx_tensor/README.md).
+
+So are `cp.async.bulk`, `cp.async.bulk.tensor`, both as reductions, `tensormap`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies and tiles of tensors](PTX_BULK.md).
 
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,
 and checks the entire range of `.nc` loads against `emu::weights`. Shared rows and copies must lie

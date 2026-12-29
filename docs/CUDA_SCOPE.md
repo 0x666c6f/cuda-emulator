@@ -148,11 +148,12 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
 - **Derivatives** give a level by the unit's own arithmetic of ten digits. For volumes and cubemaps they are first added to the coordinate,
   so they lose what that float cannot hold.
 - **`maxAnisotropy`** may have any value, and is cut to 16. From 2 on it makes the step between two mipmap levels steeper, unless
-  `disableTrilinearOptimization` is set.
+  `disableTrilinearOptimization` is set. `tex2DGrad`, `tex2DLayeredGrad` and the derivatives of cubemaps then take up to 16 samples in each
+  level, along the longer side of the footprint, and add them all before they round. They need normalized coordinates and texels of four channels that are floating point, normalized
+  or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
-Texture references do not compile: CUDA 12 removed them. These stop with their name: derivatives with `maxAnisotropy` over 1
-other than of `tex3DGrad` and `tex1DLayeredGrad`, resource
-views, a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
+except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views, a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
@@ -1049,6 +1050,11 @@ CUDA_EMU_MOVMATRIX("movmatrix.sync.aligned.m8n8.trans.b16", d, a);
 
 All with no space, `.shared` or `.shared::cta`. Another name does not compile, and `emu::mma::rows(name)` says why. [The registers and bytes are those of a GB10](../tests/mma_rows/README.md).
 A row outside the launch's shared memory or not aligned stops, and so do lanes at different instructions. The [race check](#opt-in-race-check-for-shared-memory) takes a row as a load or store of the lane that gives its address.
+
+## Tiles of tensors
+
+`cp.async.bulk.tensor`, `cp.reduce.async.bulk.tensor` and `tensormap` work from inline PTX, [as a GB10 runs them](PTX_BULK.md#tiles-of-tensors). What `<cuda/ptx>` of CUDA 13.5 names and an `sm_121a` does not have, as `ptxas` 13.5 says for it: `im2col`,
+`tile::scatter4`, `tile::gather4` with a multicast, `cta_group`, `override::global_address` and its like, `multicast::cluster::32b`, and `L2::evict_last` for a prefetch. The translator refuses these. Maps of the packed types `16U4` and `16U6` are open.
 
 ## Warp matrix functions
 

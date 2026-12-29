@@ -143,4 +143,124 @@ struct alignas(2) __nv_fp6x2_e2m3 {
 #endif
 };
 
+// Four E3M2 values packed into four bytes: bytes 0..3 hold lanes x, y, z, w
+// (each using bits 0..5). A default-initialized object leaves its storage
+// untouched, while value initialization zeroes all four bytes.
+struct alignas(4) __nv_fp6x4_e3m2 {
+  __nv_fp6x4_storage_t __x;
+  __nv_fp6x4_e3m2() = default;
+
+#ifndef __CUDA_NO_FP6_CONVERSIONS__
+  explicit __nv_fp6x4_e3m2(__half2 flo, __half2 fhi)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_halfraw2_to_fp6x2({__half_as_ushort(flo.x), __half_as_ushort(flo.y)}, __NV_E3M2,
+                                       cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_halfraw2_to_fp6x2({__half_as_ushort(fhi.x), __half_as_ushort(fhi.y)},
+                                                              __NV_E3M2, cudaRoundNearest))
+             << 16))) {}
+  explicit __nv_fp6x4_e3m2(__nv_bfloat162 flo, __nv_bfloat162 fhi)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_bfloat16raw2_to_fp6x2({__bfloat16_as_ushort(flo.x), __bfloat16_as_ushort(flo.y)}, __NV_E3M2,
+                                           cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_bfloat16raw2_to_fp6x2(
+                 {__bfloat16_as_ushort(fhi.x), __bfloat16_as_ushort(fhi.y)}, __NV_E3M2, cudaRoundNearest))
+             << 16))) {}
+  explicit __nv_fp6x4_e3m2(float4 f)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_float2_to_fp6x2(float2{f.x, f.y}, __NV_E3M2, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_float2_to_fp6x2(float2{f.z, f.w}, __NV_E3M2, cudaRoundNearest)) << 16))) {}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+  explicit __nv_fp6x4_e3m2(double4 f)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_double2_to_fp6x2(double2{f.x, f.y}, __NV_E3M2, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_fp6x2(double2{f.z, f.w}, __NV_E3M2, cudaRoundNearest))
+             << 16))) {}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+  explicit __nv_fp6x4_e3m2(double4_16a f)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_double2_to_fp6x2(double2{f.x, f.y}, __NV_E3M2, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_fp6x2(double2{f.z, f.w}, __NV_E3M2, cudaRoundNearest))
+             << 16))) {}
+  explicit __nv_fp6x4_e3m2(double4_32a f)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_double2_to_fp6x2(double2{f.x, f.y}, __NV_E3M2, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_fp6x2(double2{f.z, f.w}, __NV_E3M2, cudaRoundNearest))
+             << 16))) {}
+
+#ifndef __CUDA_NO_FP6_CONVERSION_OPERATORS__
+  explicit operator float4() const {
+    const __half2_raw lo = __nv_cvt_fp6x2_to_halfraw2(static_cast<__nv_fp6x2_storage_t>(__x), __NV_E3M2);
+    const __half2_raw hi = __nv_cvt_fp6x2_to_halfraw2(static_cast<__nv_fp6x2_storage_t>(__x >> 16), __NV_E3M2);
+    return float4{__half2float(__ushort_as_half(lo.x)), __half2float(__ushort_as_half(lo.y)),
+                  __half2float(__ushort_as_half(hi.x)), __half2float(__ushort_as_half(hi.y))};
+  }
+#endif
+#endif
+};
+
+// Four E2M3 values packed into four bytes: bytes 0..3 hold lanes x, y, z, w
+// (each using bits 0..5). A default-initialized object leaves its storage
+// untouched, while value initialization zeroes all four bytes.
+struct alignas(4) __nv_fp6x4_e2m3 {
+  __nv_fp6x4_storage_t __x;
+  __nv_fp6x4_e2m3() = default;
+
+#ifndef __CUDA_NO_FP6_CONVERSIONS__
+  explicit __nv_fp6x4_e2m3(__half2 flo, __half2 fhi)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_halfraw2_to_fp6x2({__half_as_ushort(flo.x), __half_as_ushort(flo.y)}, __NV_E2M3,
+                                       cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_halfraw2_to_fp6x2({__half_as_ushort(fhi.x), __half_as_ushort(fhi.y)},
+                                                              __NV_E2M3, cudaRoundNearest))
+             << 16))) {}
+  explicit __nv_fp6x4_e2m3(__nv_bfloat162 flo, __nv_bfloat162 fhi)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_bfloat16raw2_to_fp6x2({__bfloat16_as_ushort(flo.x), __bfloat16_as_ushort(flo.y)}, __NV_E2M3,
+                                           cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_bfloat16raw2_to_fp6x2(
+                 {__bfloat16_as_ushort(fhi.x), __bfloat16_as_ushort(fhi.y)}, __NV_E2M3, cudaRoundNearest))
+             << 16))) {}
+  explicit __nv_fp6x4_e2m3(float4 f)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_float2_to_fp6x2(float2{f.x, f.y}, __NV_E2M3, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_float2_to_fp6x2(float2{f.z, f.w}, __NV_E2M3, cudaRoundNearest)) << 16))) {}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+  explicit __nv_fp6x4_e2m3(double4 f)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_double2_to_fp6x2(double2{f.x, f.y}, __NV_E2M3, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_fp6x2(double2{f.z, f.w}, __NV_E2M3, cudaRoundNearest))
+             << 16))) {}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+  explicit __nv_fp6x4_e2m3(double4_16a f)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_double2_to_fp6x2(double2{f.x, f.y}, __NV_E2M3, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_fp6x2(double2{f.z, f.w}, __NV_E2M3, cudaRoundNearest))
+             << 16))) {}
+  explicit __nv_fp6x4_e2m3(double4_32a f)
+      : __x(static_cast<__nv_fp6x4_storage_t>(
+            __nv_cvt_double2_to_fp6x2(double2{f.x, f.y}, __NV_E2M3, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_fp6x2(double2{f.z, f.w}, __NV_E2M3, cudaRoundNearest))
+             << 16))) {}
+
+#ifndef __CUDA_NO_FP6_CONVERSION_OPERATORS__
+  explicit operator float4() const {
+    const __half2_raw lo = __nv_cvt_fp6x2_to_halfraw2(static_cast<__nv_fp6x2_storage_t>(__x), __NV_E2M3);
+    const __half2_raw hi = __nv_cvt_fp6x2_to_halfraw2(static_cast<__nv_fp6x2_storage_t>(__x >> 16), __NV_E2M3);
+    return float4{__half2float(__ushort_as_half(lo.x)), __half2float(__ushort_as_half(lo.y)),
+                  __half2float(__ushort_as_half(hi.x)), __half2float(__ushort_as_half(hi.y))};
+  }
+#endif
+#endif
+};
+
 #endif
