@@ -195,6 +195,40 @@ for op in ('min', 'max'):
                         EXTREMA[f'{prefix}{magnitude}.f32', 4] = (reg, frac, bool(ftz), bool(nan), bool(magnitude))
 
 
+
+
+# The three original FTZ bindings remain in SCALAR. Only the precise
+# grammar listed here can dispatch. In particular .2pi requires .ftz.
+def approximate_ops():
+    prefix = '::emu::ptx::approx::'
+    ops = {
+        'ex2.approx.f32': ('ff', 'power'),
+        'tanh.approx.f32': ('ff', 'hyperbolic'),
+        'rcp.approx.f32': ('ff', 'reciprocal'),
+        'rsqrt.approx.f32': ('ff', 'inverse'),
+        'rsqrt.approx.f64': ('dd', 'refined'),
+        'rsqrt.approx.ftz.f64': ('dd', 'coarse<true>'),
+        'rcp.approx.ftz.f64': ('dd', 'coarse<false>'),
+    }
+    for ftz, flush in (('', 'false'), ('.ftz', 'true')):
+        ops[f'sqrt.approx{ftz}.f32'] = ('ff', f'root<{flush}>')
+        ops[f'lg2.approx{ftz}.f32'] = ('ff', f'logarithm<{flush}>')
+        for mode, full in (('approx', 'false'), ('full', 'true')):
+            ops[f'div.{mode}{ftz}.f32'] = ('fff', f'quotient<{full}, {flush}>')
+    for op, cosine in (('sin', 'false'), ('cos', 'true')):
+        for suffix, turns in (('', 'false'), ('.ftz', 'false'), ('.2pi.ftz', 'true')):
+            ops[f'{op}.approx{suffix}.f32'] = ('ff', f'wave<{cosine}, {turns}>')
+    for dtype, bf in (('f16', 'false'), ('bf16', 'true')):
+        for op, hyper in (('tanh', 'true'), ('ex2', 'false')):
+            ftz = '.ftz' if op == 'ex2' and dtype == 'bf16' else ''
+            name = f'{op}.approx{ftz}.{dtype}'
+            ops[name] = ('hh', f'half<{bf}, {hyper}>')
+            ops[name + 'x2'] = ('rr', f'pair<{bf}, {hyper}>')
+    return {name: (sig, prefix + fn) for name, (sig, fn) in ops.items()}
+
+
+SCALAR.update(approximate_ops())
+
 MMA = {
     'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': ('f', 'mma_fp16'),
     'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': ('f', 'mma_k16<8, 7>'),

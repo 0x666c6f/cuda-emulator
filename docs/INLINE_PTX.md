@@ -116,6 +116,8 @@ copies before the wait.
 
 See [precision conversions](PTX_CONVERT.md) for the additional 236 spellings and the FP64 to FP32 boundary.
 
+See [the GB10 approximation tests](PTX_APPROX.md) for the complete root sweeps and the measured integer polynomial.
+
 ## Very small products
 
 The arithmetic of the BF16 and scaled E4M3 instructions needs a lower bound
