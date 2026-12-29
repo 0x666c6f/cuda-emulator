@@ -8,12 +8,12 @@
 // before the include for `nvcc -ftz=true`. -use_fast_math makes other sequences of sinf and its like: see fast_math.h for those.
 //
 // The names become macros, since the library declares functions of the same names and the host compiler knows their values. An overload for double goes to
-// the C library as before; where it has none, as for sinpi(double), the call does not compile. Not here: abs(float), which
-// stays the host's.
+// the C library as before; where it has none, as for sinpi(double), the call does not compile. abs(float) alone is no macro.
 #ifndef CUDA_EMULATOR_DEVICE_MATH_H
 #define CUDA_EMULATOR_DEVICE_MATH_H
 
 #include <math.h>
+#include <stdlib.h>
 #include <type_traits>
 
 #include "approx_unit.h"
@@ -1000,6 +1000,19 @@ CUDA_EMU_MATH_WHOLE(lrint, long, template to_int64<true>)
 CUDA_EMU_MATH_WHOLE(llrint, long long, template to_int64<true>)
 #undef CUDA_EMU_MATH_WHOLE
 namespace std { using ::cuda_emu_fabs; using ::cuda_emu_fabsf; }
+// abs(float) and std::abs(float) are fabsf for CUDA. No macro: include/bits/std_abs.h leaves room for this function, so members called abs stay, and so do the overloads of
+// other types. In a constant expression, where the library's works as well, the value is the same.
+#ifdef CUDA_EMULATOR_STD_ABS_H
+namespace std {
+static inline constexpr float abs(float x) noexcept {
+  if (!__builtin_is_constant_evaluated()) return emu::device_math::Functions::abs(x);
+  return x != x ? __builtin_nanf("0x7fffff") : emu::fast_math::kFtz && x > -0x1p-126f && x < 0x1p-126f ? 0.0f : __builtin_fabsf(x);
+}
+}  // namespace std
+using std::abs;
+#elif defined(__GLIBCXX__)
+#error "the emulator's include directories have to stand before those of the C++ library, or std::abs(float) stays the host's"
+#endif
 
 // The functions of rounding.h and approx_unit.h that have three of these names, for the emulator's headers that a file includes after this one.
 namespace emu {
