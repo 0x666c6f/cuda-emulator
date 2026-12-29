@@ -51,7 +51,7 @@ FAULTS = {
     "the first look at a word is the last": ("      last = turns;\n", "", ["a second atomic seen, by a lane that saw the first"]),
     "a long list of reads takes no more": ("    b.more.push_back(n);\n    return;", "    return;",
         ["twenty reads, and a store that is behind all but the last"]),
-    "one plain read is taken for a volatile one": ("strong(n->kind) && !b.mixed && ", "strong(n->kind) && ",
+    "one plain read is taken for a volatile one": ("strong(n->kind) && !n->own_block && !b.mixed && ", "strong(n->kind) && !n->own_block && ",
         ["a volatile read, a plain read and an atomic"]),
     "a read looks at no atomic": ("b.updated |= writes(n->kind);", "",
         ["a plain read and an atomic", "two volatile reads, an atomic and a plain read"]),

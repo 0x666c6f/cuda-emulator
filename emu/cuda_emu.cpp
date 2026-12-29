@@ -82,6 +82,7 @@ __attribute__((weak)) void* races_shared();
 __attribute__((weak)) void races_host(void* launch);
 __attribute__((weak)) void races_block();
 __attribute__((weak)) void races_fence(bool other_blocks);
+__attribute__((weak)) void races_block_atomic();
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
@@ -744,6 +745,10 @@ void fence(bool other_blocks) {
   if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");
   if (races_fence) races_fence(other_blocks);
   may_pass();
+}
+
+void block_atomic() {
+  if (races_block_atomic) races_block_atomic();
 }
 
 namespace {

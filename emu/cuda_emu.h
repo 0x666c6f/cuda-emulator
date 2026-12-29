@@ -186,6 +186,8 @@ void yield(State s);
 /* Every __threadfence. It changes no value: one lane runs at a time, and a store is seen at once. The race check follows what it orders: with
  * other blocks too, or in the block alone. Outside API 1. */
 void fence(bool other_blocks = true);
+/* The next atomic access of the running lane holds inside its block alone, for the race check. Outside API 1. */
+void block_atomic();
 /* The scheduler owns generation/participant state outside the public ABI layout. */
 void block_sync(const void* barrier);    // of a block vote: every thread at the same place in the source
 void block_barrier(const void* barrier); // of __syncthreads(): the same, but for one_block_barrier()
@@ -333,16 +335,23 @@ inline T shuffle_index(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
  * modulo 32, and one from each lane; here an o above 31, or lanes that disagree, stop. */
 template <class T>
 inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
-  static_assert(std::is_same<T, int>::value || std::is_same<T, uint32_t>::value || std::is_same<T, float>::value,
-                "__shfl_down_sync takes int, unsigned or float here");
+  constexpr bool listed = std::is_same_v<T, int> || std::is_same_v<T, uint32_t> || std::is_same_v<T, float> || std::is_same_v<T, long> || std::is_same_v<T, unsigned long> ||
+                          std::is_same_v<T, long long> || std::is_same_v<T, unsigned long long> || std::is_same_v<T, double>;
+  // And the numbers of 16 bits and the pairs of them, which have headers of their own.
+  static_assert(listed || (std::is_class_v<T> && std::is_trivially_copyable_v<T> && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type");
   if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp");
   if (width != 32) stop("a down shuffle of another width than the warp");
   if (o > 31u) stop("a down shuffle by more than 31 lanes");
-  uint32_t in[2];
-  memcpy(in, &v, 4);
-  in[1] = o;
+  // 64 bits go in two shuffles, as on a device.
+  uint32_t words[2] = {}, in[2];
+  memcpy(words, &v, sizeof v);
+  for (uint32_t k = 0; 4u * k < sizeof(T); ++k) {
+    in[0] = words[k];
+    in[1] = o;
+    memcpy(&words[k], warp_op(shuffle_down_warp, in, 2).out, 4);
+  }
   T r;
-  memcpy(&r, warp_op(shuffle_down_warp, in, 2).out, 4);
+  memcpy(&r, words, sizeof r);
   return r;
 }
 
