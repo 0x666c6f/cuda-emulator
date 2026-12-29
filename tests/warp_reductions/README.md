@@ -1,7 +1,7 @@
 # The warp reductions
 
 `__reduce_add_sync`, `__reduce_min_sync` and `__reduce_max_sync` on `unsigned` and `int`, and `__reduce_and_sync`, `__reduce_or_sync` and `__reduce_xor_sync` on `unsigned`: the nine declarations of CUDA's `sm_80_rt.h`. The [scope page](../../docs/CUDA_SCOPE.md#opt-in-warp-reductions)
-says what is supported. The test runs on the CPU, and no device was asked.
+says what is supported. The test runs on the CPU. A GB10 confirmed a few of these words with [`device.cu`](../partial_warp/device.cu).
 
 | What | How much |
 |---|---:|

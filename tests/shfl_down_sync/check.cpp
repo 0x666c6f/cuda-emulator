@@ -1,6 +1,7 @@
 /* check.cpp: __shfl_down_sync in two blocks of two warps. verify.py builds it, and knows what it has to write.
  *
  *   check values SEED   what every thread received, as raw words
+ *   check wide          whether the types of 64 bits move as their two words do
  *   check REFUSAL       a call that has to stop the process */
 #include <string>
 #include <type_traits>
@@ -42,6 +43,27 @@ void k_reduce() {
   reduced[blockIdx.x][threadIdx.x] = sum;
 }
 
+bool wide = true;
+template <class T>
+void moves_wide(uint32_t t, uint32_t delta) {
+  const uint32_t words[2] = {word(t), float_word(t)};
+  T v;
+  static_assert(sizeof v == sizeof words);
+  memcpy(&v, words, sizeof v);
+  const auto r = __shfl_down_sync(0xFFFFFFFFu, v, delta);
+  static_assert(std::is_same_v<decltype(r), const T>);
+  uint32_t got[2];
+  memcpy(got, &r, sizeof got);
+  const uint32_t from = t % 32 + delta < 32 ? t + delta : t;
+  wide &= got[0] == word(from) && got[1] == float_word(from);
+}
+void k_wide() {
+  for (uint32_t delta = 0; delta < 32; delta++) {
+    const uint32_t t = threadIdx.x;
+    moves_wide<long>(t, delta), moves_wide<unsigned long>(t, delta), moves_wide<long long>(t, delta), moves_wide<unsigned long long>(t, delta), moves_wide<double>(t, delta);
+  }
+}
+
 void k_refuse(const std::string& what) {
   const uint32_t lane = threadIdx.x % 32;
   if (what == "part") __shfl_down_sync(0x7FFFFFFFu, lane, 1);
@@ -62,6 +84,10 @@ int main(int argc, char** argv) {
   const std::string mode = argv[1];
   emu::require_build();
   emu::shared_region(region, sizeof region);
+  if (mode == "wide") {
+    emu::run_grid(1, kThreads, 0, k_wide);
+    return !wide;
+  }
   if (mode != "values") {
     emu::run_grid(1, 32, 0, [&] { k_refuse(mode); });
     return 0;
