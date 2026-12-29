@@ -933,6 +933,8 @@ For these two shapes the smallest alignment unit is 2^−158 and a result trunca
 
 ## Every matrix product by its PTX name
 
+Source that has them as `asm` needs no change: [the translator for inline PTX](INLINE_PTX.md) takes every instruction of this section and the next, [as a GB10 runs it](../tests/ptx_tensor/README.md). Without it:
+
 Include [mma_sync.h](../emu/mma_sync.h) explicitly, outside API 1. A wrapper around inline PTX names the instruction and gives its operands in the order of PTX.
 Each of d, a, b and c points to the registers of the running lane:
 

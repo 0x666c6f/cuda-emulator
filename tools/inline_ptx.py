@@ -239,6 +239,78 @@ MMA = {
         ('f', 'mma_gb10::e4m3<>'),
 }
 MATRIX = {'ldmatrix.sync.aligned.m8n8.x2.shared.b16': 2, 'ldmatrix.sync.aligned.m8n8.x4.shared.b16': 4}
+
+def tensor_names():
+    """The matrix products and row instructions of an sm_121a, as emu/mma_forms.h spells them."""
+    f8, f4 = ['e4m3', 'e5m2'], ['e4m3', 'e5m2', 'e3m2', 'e2m3', 'e2m1']
+    halves, whole = ['f16', 'f32'], [(['u8', 's8'], 8), (['u4', 's4'], 16)]
+    pairs = lambda types: [(a, b) for a in types for b in types]
+
+    def name(k, types, op='', more='', end='', m=16, layout='row.col'):
+        return f'mma{op}.sync.aligned.m{m}n8k{k}.{layout}{more}.{types}{end}'
+
+    for layout in ('row.row', 'row.col', 'col.row', 'col.col'):
+        for types in ('f16.f16.f16.f16', 'f32.f16.f16.f16', 'f32.f16.f16.f32'):
+            yield name(4, types, m=8, layout=layout)
+    for k, t in [(8, 'bf16'), (16, 'bf16'), (4, 'tf32'), (8, 'tf32')]:
+        yield name(k, f'f32.{t}.{t}.f32')
+    for t in halves:
+        yield from (name(k, f'{t}.f16.f16.{t}') for k in (8, 16))
+        yield from (name(k, f'{t}.{a}.{b}.{t}') for k in (16, 32) for a, b in pairs(f8))
+        yield from (name(32, f'{t}.{a}.{b}.{t}', more='.kind::f8f6f4') for a, b in pairs(f4))
+    for m, k in [(8, 4), (16, 4), (16, 8), (16, 16)]:
+        yield from (name(k, 'f64.f64.f64.f64', end=end, m=m) for end in ('', '.rn', '.rz', '.rm', '.rp'))
+    for m, k in [(8, 128), (16, 128), (16, 256)]:
+        yield from (name(k, 's32.b1.b1.s32', end=f'.{op}.popc', m=m) for op in ('xor', 'and'))
+    for types, k in whole:
+        for sat in ('', '.satfinite'):
+            for a, b in pairs(types):
+                yield from (name(n * k, f's32.{a}.{b}.s32', more=sat, m=m) for m, n in [(8, 2), (16, 2), (16, 4)])
+                yield from (name(n * k, f's32.{a}.{b}.s32', op, sat) for op in ('.sp', '.sp::ordered_metadata') for n in (4, 8))
+    for op in ('.sp', '.sp::ordered_metadata'):
+        for k, t in [(16, 'bf16'), (32, 'bf16'), (8, 'tf32'), (16, 'tf32')]:
+            yield name(k, f'f32.{t}.{t}.f32', op)
+        for t in halves:
+            yield from (name(k, f'{t}.f16.f16.{t}', op) for k in (16, 32))
+            if t == 'f32' or 'ordered' in op:
+                yield from (name(64, f'{t}.{a}.{b}.{t}', op) for a, b in pairs(f8))
+            if 'ordered' in op:
+                yield from (name(64, f'{t}.{a}.{b}.{t}', op, '.kind::f8f6f4') for a, b in pairs(f4))
+    for op, n in [('', 1), ('.sp::ordered_metadata', 2)]:
+        for a, b in pairs(f4):
+            yield name(32 * n, f'f32.{a}.{b}.f32', op, '.kind::mxf8f6f4.block_scale.scale_vec::1X', '.ue8m0')
+        for kind, vec, scale in [('mxf4', 2, 'ue8m0'), ('mxf4nvf4', 2, 'ue8m0'), ('mxf4nvf4', 4, 'ue8m0'), ('mxf4nvf4', 4, 'ue4m3')]:
+            yield name(64 * n, 'f32.e2m1.e2m1.f32', op, f'.kind::{kind}.block_scale.scale_vec::{vec}X', '.' + scale)
+    padded = ['b8x16.b6x16_p32', 'b8x16.b4x16_p64']
+    rows = [('ldmatrix', 'm8n8', '', '124', ['b16']), ('ldmatrix', 'm8n8', '.trans', '124', ['b16']),
+            ('ldmatrix', 'm16n16', '.trans', '12', ['b8'] + padded), ('ldmatrix', 'm8n16', '', '124', padded + ['s8.s4']),
+            ('stmatrix', 'm8n8', '', '124', ['b16']), ('stmatrix', 'm8n8', '.trans', '124', ['b16']),
+            ('stmatrix', 'm16n8', '.trans', '124', ['b8'])]
+    for op, shape, trans, counts, types in rows:
+        for space in ('', '.shared', '.shared::cta'):
+            yield from (f'{op}.sync.aligned.{shape}.x{n}{trans}{space}.{t}' for n in counts for t in types)
+    yield 'movmatrix.sync.aligned.m8n8.trans.b16'
+
+
+# ptxas takes the modifiers in any order. Only the words of a group stay side by
+# side, and the types keep their order, the one of the scales behind the others.
+ELEMENT = re.compile(r'(?:f64|b?f16|t?f32|[su]32|[su][48]|b1|e\dm\d|ue\dm\d)')
+GROUP = re.compile(r'\.((?:row|col)\.(?:row|col)|kind::\w+\.block_scale\.scale_vec::\dX|(?:xor|and)\.popc|'
+                   r's8\.s4|b8x16\.\w+|[\w:]+)(?=\.|$)')
+
+
+def spelling(op):
+    head, dot, rest = op.partition('.')
+    words = GROUP.findall(dot + rest)
+    if not dot or '.' + '.'.join(words) != dot + rest:
+        return None
+    types = tuple(w for w in words if ELEMENT.fullmatch(w))
+    return head, types, tuple(sorted(w for w in words if not ELEMENT.fullmatch(w)))
+
+
+TENSOR = {spelling(name): name for name in tensor_names()}
+
+
 # Only ordinary implicit/explicit relaxed access. CUDA 13.5 emits the
 # space-first order for its block and system variants.
 def atomic_forms():
@@ -585,6 +657,94 @@ class Program:
             self.write(target, kind, f'c[{i}]' if kind == 'f' else f'::uint32_t(c[{i}])')
         self.code.append('}')
 
+    def tensor(self, args):
+        """The other matrix products and row instructions. False for one that is not of them, or that MMA and MATRIX have."""
+        op = self.op
+        name = TENSOR.get(spelling(op))
+        if name is None:
+            return False
+        kinds = [getattr(self.regs.get(x), 'kind', '') for x in re.findall(r'%\w+', args[0])] if args else []
+        if op in MMA and set(kinds) == {MMA[op][0]} and (len(args) != 8 or args[5::2] == ['{0,0}'] * 2):
+            return False
+        if op in MATRIX and set(kinds) == {'r'} and '+' not in args[-1]:
+            return False
+        self.code.append(f'{{ static constexpr auto form = ::emu::mma::{"form" if name.startswith("mma") else "rows"}("{name}");')
+        (self.product if name.startswith('mma') else self.rows)(name, args)
+        self.code.append('}')
+        return True
+
+    def raw(self, token, allowed):
+        """The bits of a register."""
+        reg = self.regs.get(token)
+        require(reg and reg.kind in allowed, f'expected a register of {" or ".join(allowed)}, got {token}')
+        value = self.read(token, reg.kind)
+        return value if reg.kind in 'rl' else f'::emu::bits<::uint{64 if reg.kind == "d" else 32}_t>({value})'
+
+    def write_raw(self, items, allowed, array):
+        require(len(set(items)) == len(items), 'duplicate destination')
+        for i, item in enumerate(items):
+            reg = self.regs.get(item)
+            require(reg and reg.kind in allowed, f'expected a register of {" or ".join(allowed)}, got {item}')
+            self.write(item, reg.kind, f'{array}[{i}]' if reg.kind in 'rl' else f'::emu::bits<{TYPES[reg.kind]}>({array}[{i}])')
+
+    @staticmethod
+    def group(token):
+        require(token.startswith('{') and token.endswith('}'), 'expected registers in braces')
+        return [t.strip() for t in token[1:-1].split(',')]
+
+    def selector(self, token, register):
+        """An immediate, or a 16-bit register where PTX takes one. The instruction itself refuses what is out of range."""
+        reg = self.regs.get(token)
+        if reg and reg.kind == 'n':
+            return f'::emu::ptx::immediate<{self.read(token, "n")}>()'
+        if reg and register:
+            return self.read(token, 'h')
+        require(re.fullmatch(r'\d', token), f'expected an immediate{" or 16-bit register" if register else ""}, got {token}')
+        return token + 'u'
+
+    def product(self, name, args):
+        sparse, scaled = name.startswith('mma.sp'), 'block_scale' in name
+        require(len(args) == 4 + 2 * sparse + 4 * scaled, 'wrong operand count')
+        types = spelling(name)[1]
+        wide = types[0] == 'f64'
+        floats = lambda t: 'ld' if wide else 'rf' if t == 'f32' else 'r'
+        d, a, b, c = map(self.group, args[:4])
+        for label, items, allowed in (('a', a, floats('')), ('b', b, floats('')), ('c', c, floats(types[3]))):
+            self.code.append(f'const ::uint{64 if wide else 32}_t {label}[] = {{' + ', '.join(self.raw(x, allowed) for x in items) + '};')
+        self.code.append(f'::uint{64 if wide else 32}_t d[{len(d)}];')
+        self.code.append(f'static_assert(::emu::ptx::fits(form, d, a, b, c), "{name}: wrong number of registers");')
+        more, rest = '', args[4:]
+        if sparse:
+            more += f', {self.read(rest[0], "r")}, {self.selector(rest[1], False)}'
+            rest = rest[2:]
+        for i in range(0, len(rest), 2):
+            pick = self.group(rest[i + 1])
+            require(len(pick) == 2, 'expected {byte, thread}')
+            more += f', {self.read(rest[i], "r")}, ::emu::mma::Pick{{{self.selector(pick[0], True)}, {self.selector(pick[1], True)}}}'
+        self.code.append(f'::emu::mma::sync(form, d, a, b, c{more});')
+        self.write_raw(d, floats(types[0]), 'd')
+
+    def rows(self, name, args):
+        require(len(args) == 2, 'expected two operands')
+        if name.startswith('mov'):
+            self.code.append('::uint32_t d[1];')
+            self.code.append(f'::emu::mma::movmatrix(form, d[0], {self.read(args[1], "r")});')
+            self.write_raw([args[0]], 'r', 'd')
+            return
+        load = name.startswith('ld')
+        registers, address = args if load else args[::-1]
+        items = self.group(registers)
+        self.code.append(f'static_assert(form.registers() == {len(items)}, "{name}: wrong number of registers");')
+        m = re.fullmatch(r'\[\s*(%?\w+)\s*(?:\+\s*([0-9]{1,6})\s*)?\]', address)
+        require(m, 'expected [register] or [register+offset]')
+        pointer = f'::emu::ptx::row(form, {self.read(m[1], "r" if ".shared" in name else "l")} + {m[2] or 0}u)'
+        if load:
+            self.code.append(f'::uint32_t d[{len(items)}]; ::emu::mma::ldmatrix(form, d, {pointer});')
+            self.write_raw(items, 'rf', 'd')
+        else:
+            values = ', '.join(self.raw(x, 'rf') for x in items)
+            self.code.append(f'const ::uint32_t r[] = {{{values}}}; ::emu::mma::stmatrix(form, {pointer}, r);')
+
     def instruction(self, args):
         op = self.op
         if op in SCALAR:
@@ -600,6 +760,8 @@ class Program:
             self.move128(args)
         elif op in CACHE:
             self.cache(args)
+        elif self.tensor(args):
+            pass
         elif op in MMA:
             self.mma(args)
         elif (op, len(args)) in EXTREMA:

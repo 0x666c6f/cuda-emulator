@@ -35,6 +35,7 @@ SYSTEM.add('string_view')
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
+CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
 SYSTEM.add('time.h')  # clock_t, for clock()
 
 
