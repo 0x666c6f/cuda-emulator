@@ -66,6 +66,14 @@ if(BUILD_TESTING)
   add_test(NAME approx_ftz_replay COMMAND approx_replay)
   set_tests_properties(approx_ftz_values approx_ftz_replay PROPERTIES TIMEOUT 90)
 
+  # Visit every input encoding even in Debug builds.
+  add_executable(approx_gb10 tests/approx_ftz/gb10.cpp)
+  target_link_libraries(approx_gb10 PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(approx_gb10 PRIVATE -O3)
+  add_test(NAME approx_ftz_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/approx_ftz/gb10.py" "$<TARGET_FILE:approx_gb10>")
+  set_tests_properties(approx_ftz_gb10 PROPERTIES TIMEOUT 240)
+
   foreach(part IN ITEMS finite pairs expand narrow)
     add_executable(small_${part} tests/small_float/${part}.cpp)
     target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)

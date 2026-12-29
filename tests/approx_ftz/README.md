@@ -48,7 +48,7 @@ From the repository root with GNU C++17 and Python 3.9 or later, run
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target approx_ftz approx_replay -j 2
+cmake --build build --target approx_ftz approx_replay approx_gb10 -j 2
 ctest --test-dir build -R '^approx_ftz_' --output-on-failure
 python3 -IB tests/bf16_relu2/check.py
 g++ -std=c++17 -O3 -ffp-contract=off -Iemu tests/approx_ftz/sweep.cpp -o build/sweep
@@ -82,7 +82,47 @@ midpoint and round again to `3f804384`. The higher precision test requires
 | Truncate exponential | 33b90912 | 3f800001 | 3f800000 |
 | Skip negative fraction complement | b2800000 | 3f800000 | 3f000000 |
 
-## Optional measured words
+## Captured GB10 results for every binary32 encoding
+
+Use `emu::Gb10ApproxFtz` from `gb10_approx_ftz.h` for the measured path.
+Decompress `gb10.xz` with XZ and pass the 8 MiB result to `load(bytes, size)`.
+After a successful load the object owns 12 MiB of decoded blocks. Release
+the input buffer. Call `lookup(input_word, op, result_word)` on raw uint32_t
+words with 0 for EX2, 1 for RCP or 2 for RSQ. Check both return values.
+A failed load clears the table. An invalid operation or absent table returns
+false without writing an output. There is no implicit choice of device.
+
+One GB10 capture of the three exact PTX forms above produced 2,315,280,384
+bytes with SHA-256 `2dd79f2b1ff7bda94cc5f79cca5db56739cac79b8a8ad6f6b94569ed00ba68bd`.
+The portable results differed on 189,046,180 EX2 words, 558,695,088 RCP words
+and 461,534,510 RSQ words. The measured path matched all 12,884,901,888 raw
+outputs including NaN bits. No other hardware or compiler sequences are implied.
+
+Four tables store EX2, RCP and RSQ on [1,2) and RSQ on [2,4). The first
+step is zero. Each following two-bit step is the absolute change from the
+previous result, packed low bits first. Each decoded block stores a base and
+two bit masks for 31 steps. Counting each mask's bits up to the requested
+index recovers the offset. RCP and RSQ translate exponents. EX2 indexes with
+the fractional part of the magnitude truncated to 23 fractional bits. For
+negative nonintegers on this grid it complements the index. The endpoint
+and exceptional cases are handled separately.
+
+CTest visits every encoding and compares 1,536 digests from the original
+capture. Each digest starts at 14695981039346656037 and successively XORs a
+whole result word and multiplies by 1099511628211 modulo 2^64. Each line
+of `gb10.txt` gives the three operations for one sign and exponent bin in
+ascending order. To compare every word directly and independently regenerate
+both fixtures from the original stream, use fresh output names and run
+
+```sh
+python3 -IB tests/approx_ftz/gb10.py build/approx_gb10 build/words.bin
+g++ -std=c++17 -O3 -Iemu tests/approx_ftz/pack.cpp -o build/pack
+build/pack build/words.bin build/columns.txt > build/steps.bin
+cmp build/columns.txt tests/approx_ftz/gb10.txt
+xz -dc tests/approx_ftz/gb10.xz | cmp - build/steps.bin
+```
+
+## Optional full capture
 
 Portable values can differ from a GPU even on ordinary inputs. The separate
 `approx_capture.h` header exposes `emu::ApproxFtzCapture` for direct lookup of
@@ -93,13 +133,14 @@ call. `lookup(input_word, op, result_word)` takes 0 for EX2, 1 for RCP and
 A failed load invalidates the view. No portable fallback is used.
 
 The optional producer requires a single visible GB10. Use a fresh output name
-and the host's exclusive GPU lock. Set GPU_LOCK to that lock path. Keep the
-capture outside source control. The uncompressed payload could reach 48 GiB.
+and run the producer through the GPU queue. Keep the capture outside source control. The uncompressed payload could reach 48 GiB.
 
 ```sh
 nvcc -std=c++17 -O2 -gencode arch=compute_121a,code=sm_121a tests/approx_ftz/capture.cu -o build/capture
 cuobjdump --dump-sass build/capture | grep MUFU
-flock -x "${GPU_LOCK:?}" timeout 180s build/capture > build/words.partial && mv build/words.partial build/words.bin
+gpuq run --class gate --owner "$USER" --name approx-ftz -- sh -ec 'set -C
+build/capture > build/words.partial
+mv -n build/words.partial build/words.bin'
 sha256sum build/words.bin
 g++ -std=c++17 -O3 -ffp-contract=off -Iemu tests/approx_ftz/compare.cpp -o build/compare
 for i in 0 1 2 3 4 5 6 7; do build/compare build/words.bin "$i" || exit 1; done
