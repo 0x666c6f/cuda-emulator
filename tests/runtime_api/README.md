@@ -49,3 +49,26 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   Unchanged CUDA host + kernel program comparing explicit CUDA Graph DAG execution, multi-stream
   fork/join Stream Capture feeding a kernel launch, Driver Graph BatchMemOp + Batch Memcpy,
   and device/context capabilities bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_api_ipc_green_check` / `runtime_api_ipc_green_check_races` (`check_runtime_ipc_green.cpp`):
+  Exercises all 49 Runtime API PR 4 additions (POSIX-FD shareable MemPool export/import & pointer
+  aliasing, IPC handles, Green Contexts/Execution Contexts/DevResources, POSIX-FD External Memory &
+  Timeline/Binary External Semaphores with Graph Signal/Wait nodes and Stream Recapture, Conditional
+  Handles, CUDA Logs ring buffer & callbacks, and Async Notifications) with and without `cuda_emulator::races`.
+- `driver_api_ipc_green_check` (`check_driver_ipc_green.cpp`): Exercises all 62 canonical Driver API PR 4
+  additions (Driver MemPool/VMM POSIX-FD export/import aliasing, IPC, Green Contexts & `cuStreamGetCtx_v2`,
+  External Memory/Semaphores & Graph nodes, Conditional Handles, Stream Recapture, Logs, Async Notifications,
+  Driver Coredump global/per-context attributes & callbacks, fail-closed fabric clique queries, and
+  `cuGetProcAddress_v2` lookup of all 62 new Driver symbols).
+- `runtime_driver_gb10_parity_ipc_green` (`gb10_parity_ipc_green.cu`, `gb10_golden_ipc_green.json`,
+  `check_parity_ipc_green.py`): Unchanged CUDA host + kernel program comparing POSIX-FD MemPool/VMM
+  kernel aliasing, 48-SM Green Context partitioning & stream kernel execution, Execution Contexts,
+  IPC, Logs, Coredump, and Async Notification semantics bit-for-bit against NVIDIA GB10 (`sm_121a`)
+  with 5 injected negative controls.
+- `driver_api_tensormap_check` (`check_driver_tensormap.cpp`): Exercises all 24 Driver + 2 Runtime PR 5
+  additions (TMA `CUtensorMap` tiled/im2col/im2colWide encoding across all 16 data types & 7 swizzle modes,
+  `cuTensorMapReplaceAddress`, `cuTensorMapSetAllocationClass`, Multicast, Process Checkpoint, CIG capture,
+  Batch Decompress, Fabric Copy Batch, ExportTable, NvSciSync, and `cuGetProcAddress_v2` lookup).
+- `runtime_driver_gb10_parity_tensormap` (`gb10_parity_tensormap.cu`, `gb10_golden_tensormap.json`,
+  `check_parity_tensormap.py`): Unchanged CUDA program comparing TMA `CUtensorMap` validation rules,
+  `opaque[0]` replacement semantics, Multicast, Checkpoint, Decompress, ExportTable, and NvSciSync
+  bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.

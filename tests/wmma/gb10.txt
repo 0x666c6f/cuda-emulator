@@ -1,0 +1,136 @@
+# SHA-256 (the first 16 digits) of each result of check.cpp, by a GB10 (sm_121a) on 29 December 2026 with nvcc 13.5 and its own mma.h
+bd56a400568a7913 16x16x16 __half row_major col_major __half __half -1
+bd56a400568a7913 16x16x16 __half col_major col_major __half __half -1
+bd56a400568a7913 16x16x16 __half row_major row_major __half __half -1
+bd56a400568a7913 16x16x16 __half col_major row_major __half __half -1
+6c41c56768edf4cd 16x16x16 __half row_major col_major float __half -1
+6c41c56768edf4cd 16x16x16 __half col_major col_major float __half -1
+6c41c56768edf4cd 16x16x16 __half row_major row_major float __half -1
+6c41c56768edf4cd 16x16x16 __half col_major row_major float __half -1
+d1045949196502d1 16x16x16 __half row_major col_major float float -1
+d1045949196502d1 16x16x16 __half col_major col_major float float -1
+d1045949196502d1 16x16x16 __half row_major row_major float float -1
+d1045949196502d1 16x16x16 __half col_major row_major float float -1
+a3b4187bc7443dfb 16x16x16 __half row_major col_major __half float -1
+a3b4187bc7443dfb 16x16x16 __half col_major col_major __half float -1
+a3b4187bc7443dfb 16x16x16 __half row_major row_major __half float -1
+a3b4187bc7443dfb 16x16x16 __half col_major row_major __half float -1
+50b965f92eaf6733 16x16x16 __nv_bfloat16 row_major col_major float float -1
+50b965f92eaf6733 16x16x16 __nv_bfloat16 col_major col_major float float -1
+50b965f92eaf6733 16x16x16 __nv_bfloat16 row_major row_major float float -1
+50b965f92eaf6733 16x16x16 __nv_bfloat16 col_major row_major float float -1
+50a520a801a42a69 16x16x16 signed char row_major col_major int int 0
+50a520a801a42a69 16x16x16 signed char col_major col_major int int 0
+50a520a801a42a69 16x16x16 signed char row_major row_major int int 0
+50a520a801a42a69 16x16x16 signed char col_major row_major int int 0
+82eaa18c0e40af58 16x16x16 signed char row_major col_major int int 1
+82eaa18c0e40af58 16x16x16 signed char col_major col_major int int 1
+82eaa18c0e40af58 16x16x16 signed char row_major row_major int int 1
+82eaa18c0e40af58 16x16x16 signed char col_major row_major int int 1
+3936a049e88c2a43 16x16x16 unsigned char row_major col_major int int 0
+3936a049e88c2a43 16x16x16 unsigned char col_major col_major int int 0
+3936a049e88c2a43 16x16x16 unsigned char row_major row_major int int 0
+3936a049e88c2a43 16x16x16 unsigned char col_major row_major int int 0
+a8256c57c6376ba2 16x16x16 unsigned char row_major col_major int int 1
+a8256c57c6376ba2 16x16x16 unsigned char col_major col_major int int 1
+a8256c57c6376ba2 16x16x16 unsigned char row_major row_major int int 1
+a8256c57c6376ba2 16x16x16 unsigned char col_major row_major int int 1
+0c30e139160cdd0e 32x8x16 __half row_major col_major __half __half -1
+0c30e139160cdd0e 32x8x16 __half col_major col_major __half __half -1
+0c30e139160cdd0e 32x8x16 __half row_major row_major __half __half -1
+0c30e139160cdd0e 32x8x16 __half col_major row_major __half __half -1
+e647459e4e881130 32x8x16 __half row_major col_major float __half -1
+e647459e4e881130 32x8x16 __half col_major col_major float __half -1
+e647459e4e881130 32x8x16 __half row_major row_major float __half -1
+e647459e4e881130 32x8x16 __half col_major row_major float __half -1
+9fe2f67f74c1a7e4 32x8x16 __half row_major col_major float float -1
+9fe2f67f74c1a7e4 32x8x16 __half col_major col_major float float -1
+9fe2f67f74c1a7e4 32x8x16 __half row_major row_major float float -1
+9fe2f67f74c1a7e4 32x8x16 __half col_major row_major float float -1
+cfc1921ee1f75687 32x8x16 __half row_major col_major __half float -1
+cfc1921ee1f75687 32x8x16 __half col_major col_major __half float -1
+cfc1921ee1f75687 32x8x16 __half row_major row_major __half float -1
+cfc1921ee1f75687 32x8x16 __half col_major row_major __half float -1
+6fdfa2fe83ec5a14 32x8x16 __nv_bfloat16 row_major col_major float float -1
+6fdfa2fe83ec5a14 32x8x16 __nv_bfloat16 col_major col_major float float -1
+6fdfa2fe83ec5a14 32x8x16 __nv_bfloat16 row_major row_major float float -1
+6fdfa2fe83ec5a14 32x8x16 __nv_bfloat16 col_major row_major float float -1
+f0f257568141ea3c 32x8x16 signed char row_major col_major int int 0
+f0f257568141ea3c 32x8x16 signed char col_major col_major int int 0
+f0f257568141ea3c 32x8x16 signed char row_major row_major int int 0
+f0f257568141ea3c 32x8x16 signed char col_major row_major int int 0
+68f7b0737d677457 32x8x16 signed char row_major col_major int int 1
+68f7b0737d677457 32x8x16 signed char col_major col_major int int 1
+68f7b0737d677457 32x8x16 signed char row_major row_major int int 1
+68f7b0737d677457 32x8x16 signed char col_major row_major int int 1
+243bb35b8602d21f 32x8x16 unsigned char row_major col_major int int 0
+243bb35b8602d21f 32x8x16 unsigned char col_major col_major int int 0
+243bb35b8602d21f 32x8x16 unsigned char row_major row_major int int 0
+243bb35b8602d21f 32x8x16 unsigned char col_major row_major int int 0
+03bc7210994c6c6d 32x8x16 unsigned char row_major col_major int int 1
+03bc7210994c6c6d 32x8x16 unsigned char col_major col_major int int 1
+03bc7210994c6c6d 32x8x16 unsigned char row_major row_major int int 1
+03bc7210994c6c6d 32x8x16 unsigned char col_major row_major int int 1
+ada9d5a621c8a00a 8x32x16 __half row_major col_major __half __half -1
+ada9d5a621c8a00a 8x32x16 __half col_major col_major __half __half -1
+ada9d5a621c8a00a 8x32x16 __half row_major row_major __half __half -1
+ada9d5a621c8a00a 8x32x16 __half col_major row_major __half __half -1
+fe1668368ca60f37 8x32x16 __half row_major col_major float __half -1
+fe1668368ca60f37 8x32x16 __half col_major col_major float __half -1
+fe1668368ca60f37 8x32x16 __half row_major row_major float __half -1
+fe1668368ca60f37 8x32x16 __half col_major row_major float __half -1
+b6fe95a3520bfda2 8x32x16 __half row_major col_major float float -1
+b6fe95a3520bfda2 8x32x16 __half col_major col_major float float -1
+b6fe95a3520bfda2 8x32x16 __half row_major row_major float float -1
+b6fe95a3520bfda2 8x32x16 __half col_major row_major float float -1
+584918deab4dade5 8x32x16 __half row_major col_major __half float -1
+584918deab4dade5 8x32x16 __half col_major col_major __half float -1
+584918deab4dade5 8x32x16 __half row_major row_major __half float -1
+584918deab4dade5 8x32x16 __half col_major row_major __half float -1
+23dad064dedb9aa3 8x32x16 __nv_bfloat16 row_major col_major float float -1
+23dad064dedb9aa3 8x32x16 __nv_bfloat16 col_major col_major float float -1
+23dad064dedb9aa3 8x32x16 __nv_bfloat16 row_major row_major float float -1
+23dad064dedb9aa3 8x32x16 __nv_bfloat16 col_major row_major float float -1
+515a7e8a2c676a9d 8x32x16 signed char row_major col_major int int 0
+515a7e8a2c676a9d 8x32x16 signed char col_major col_major int int 0
+515a7e8a2c676a9d 8x32x16 signed char row_major row_major int int 0
+515a7e8a2c676a9d 8x32x16 signed char col_major row_major int int 0
+3f6b9be7804787cf 8x32x16 signed char row_major col_major int int 1
+3f6b9be7804787cf 8x32x16 signed char col_major col_major int int 1
+3f6b9be7804787cf 8x32x16 signed char row_major row_major int int 1
+3f6b9be7804787cf 8x32x16 signed char col_major row_major int int 1
+7c22a2820cad5b3e 8x32x16 unsigned char row_major col_major int int 0
+7c22a2820cad5b3e 8x32x16 unsigned char col_major col_major int int 0
+7c22a2820cad5b3e 8x32x16 unsigned char row_major row_major int int 0
+7c22a2820cad5b3e 8x32x16 unsigned char col_major row_major int int 0
+8273314b60724ba7 8x32x16 unsigned char row_major col_major int int 1
+8273314b60724ba7 8x32x16 unsigned char col_major col_major int int 1
+8273314b60724ba7 8x32x16 unsigned char row_major row_major int int 1
+8273314b60724ba7 8x32x16 unsigned char col_major row_major int int 1
+f5f9996852981e38 16x16x8 precision::tf32 row_major col_major float float -1
+f5f9996852981e38 16x16x8 precision::tf32 col_major col_major float float -1
+f5f9996852981e38 16x16x8 precision::tf32 row_major row_major float float -1
+f5f9996852981e38 16x16x8 precision::tf32 col_major row_major float float -1
+5cdbd60c17a4575c 8x8x4 double row_major col_major double double -1
+5cdbd60c17a4575c 8x8x4 double col_major col_major double double -1
+5cdbd60c17a4575c 8x8x4 double row_major row_major double double -1
+5cdbd60c17a4575c 8x8x4 double col_major row_major double double -1
+6799996d8abdbcb7 8x8x32 experimental::precision::u4 row_major col_major int int 0
+609cfdaec7ebd630 8x8x32 experimental::precision::u4 row_major col_major int int 1
+2d1ad177814c7f38 8x8x32 experimental::precision::s4 row_major col_major int int 0
+587bbaef4533ffe6 8x8x32 experimental::precision::s4 row_major col_major int int 1
+579bc5a712a1149a 8x8x128 experimental::precision::b1 row_major col_major int int 2
+e11cc191e025abc0 8x8x128 experimental::precision::b1 row_major col_major int int 3
+bc146dc285673e2f shared 16x16x16 __half row_major col_major __half -1
+bd35540098359b25 shared 32x8x16 __half col_major row_major float -1
+b6733def86499c0d shared 8x32x16 __nv_bfloat16 row_major row_major float -1
+288602e31ceb9d04 shared 8x32x16 signed char col_major col_major int 1
+21fea1492d33b38e shared 32x8x16 unsigned char row_major row_major int 0
+e1c59d5d3e46bd38 shared 16x16x8 precision::tf32 col_major row_major float -1
+53d689437e7c7dad shared 8x8x4 double row_major col_major double -1
+b9235cd170207b30 shared 8x8x32 experimental::precision::s4 row_major col_major int 1
+037e14c0682f166d shared 8x8x128 experimental::precision::b1 row_major col_major int 3
+7e3e22400cb63db4 fill_fragment
+c24d86816545c8cd __float_to_tf32
+152323a5c5d371c7 gemm __half
+cb33c4f7bd7e4ab2 gemm __nv_bfloat16

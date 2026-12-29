@@ -1,6 +1,6 @@
 # FP32 functions
 
-`fast_math.h` (`fast`), `device_math.h` with one operand (`accurate`), with several operands or results (`several`) and its Bessel functions (`bessel-13.0`, `bessel-13.5`), and `approx_unit.h` under all of them, against the
+`fast_math.h` (`fast`), `device_math.h` with one operand (`accurate`), with several operands or results (`several`) and its Bessel functions (`bessel-13.0`, `bessel-13.5`), its `expm1f` of CUDA 13.5 (`accurate-13.5`), and `approx_unit.h` under all of them, against the
 answers of a GB10, by CUDA's own functions. `golden.txt` has two digests for each function, both with subnormals kept (`keep`, nvcc's default) and with `-ftz=true` (`ftz`):
 
 | Digest | Inputs | Checked by |
@@ -12,6 +12,7 @@ CTest also compares 0, -0, 1, -1 and the infinities with values that follow from
 put in their place, miss every digest. Left out of that are those with one right answer, such as `sqrtf` and `floorf`.
 For `fmaxf` and `fminf` the program checks pairs with signaling NaNs and with both zeros by name.
 The Bessel functions have a file of digests for each toolkit, `bessel-13.0.txt` and `bessel-13.5.txt`, made by its own `nvcc`.
+`accurate-13.5.txt` has `expm1f` of CUDA 13.5. Its test also requires that the name `expm1f` gives the digests of 13.0, and that those miss.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --target fast_math_keep fast_math_ftz accurate_math_keep accurate_math_ftz several_math_keep several_math_ftz
@@ -28,7 +29,8 @@ python3 -IB tests/fast_math/check.py ./gpu fast keep --freeze 6
 ```
 
 For the lines of `ftz`, add `-ftz=true` to the first command and write `ftz` in the second. For those of `accurate` and `several`, add `-DACCURATE` or `-DSEVERAL` and write that
-name for `fast`. For the Bessel functions add `-DBESSEL`, take the `nvcc` of the toolkit, and write `bessel-13.0` or `bessel-13.5`.
+name for `fast`. For the Bessel functions add `-DBESSEL`, take the `nvcc` of the toolkit, and write `bessel-13.0` or `bessel-13.5`. For `accurate-13.5` add `-DACCURATE_13_5`
+and take that of 13.5. That of 13.0 gives the lines of `golden.txt`.
 
 ## Where the coefficients come from
 
@@ -49,7 +51,9 @@ same inputs, gave the answers of 13.0 for all of `fast` and for all others but t
 | `expm1f` | 22,758,778 |
 | `erff` | 353,987,744, and 352,939,182 with `-ftz=true` |
 
-The emulator has these two as 13.0 does. Versions between the two were not compared.
+The names of the emulator have these two as 13.0 does. `expm1f` of 13.5 is there as `emu::device_math::Device<false>::expm1<13050>(x)`, `true` for `-ftz=true`; `erff` of 13.5 is not.
+The answers of the two `expm1f` are 1 place apart for 22,634,790 inputs and 2 for 123,988, all between 2^-24 and 88.72. Zeros, subnormals, infinities, NaNs and the first
+input that gives infinity are the same. Versions between the two were not compared.
 
 Of the Bessel functions it has both, `j0<13000>` and `j0<13050>` in `emu::device_math::Device`, each with the digests of its own toolkit. `j0f` and the other names
 are 13.0's, like the rest of the header. `j1f` and `y1f` have the same answers in both. The others differ:

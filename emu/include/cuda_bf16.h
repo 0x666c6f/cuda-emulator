@@ -97,4 +97,13 @@ inline __nv_bfloat16::__nv_bfloat16(__half v) : code(emu::half_detail::narrow<em
 
 #undef CUDA_EMU_FN
 
+#ifdef CUDA_EMU_ATOMICS
+static inline __nv_bfloat16 atomicAdd(__nv_bfloat16* const address, const __nv_bfloat16 val) {
+  return emu::atomics::each<emu::atomics::DEVICE, __nv_bfloat16>("atomicAdd", address, val, [](__nv_bfloat16 a, __nv_bfloat16 b) { return __hadd(a, b); });
+}
+static inline __nv_bfloat162 atomicAdd(__nv_bfloat162* const address, const __nv_bfloat162 val) {
+  return emu::atomics::each<emu::atomics::DEVICE, __nv_bfloat16>("atomicAdd", address, val, [](__nv_bfloat16 a, __nv_bfloat16 b) { return __hadd(a, b); });
+}
+#endif
+
 #endif

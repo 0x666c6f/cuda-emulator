@@ -195,6 +195,40 @@ for op in ('min', 'max'):
                         EXTREMA[f'{prefix}{magnitude}.f32', 4] = (reg, frac, bool(ftz), bool(nan), bool(magnitude))
 
 
+
+
+# The three original FTZ bindings remain in SCALAR. Only the precise
+# grammar listed here can dispatch. In particular .2pi requires .ftz.
+def approximate_ops():
+    prefix = '::emu::ptx::approx::'
+    ops = {
+        'ex2.approx.f32': ('ff', 'power'),
+        'tanh.approx.f32': ('ff', 'hyperbolic'),
+        'rcp.approx.f32': ('ff', 'reciprocal'),
+        'rsqrt.approx.f32': ('ff', 'inverse'),
+        'rsqrt.approx.f64': ('dd', 'refined'),
+        'rsqrt.approx.ftz.f64': ('dd', 'coarse<true>'),
+        'rcp.approx.ftz.f64': ('dd', 'coarse<false>'),
+    }
+    for ftz, flush in (('', 'false'), ('.ftz', 'true')):
+        ops[f'sqrt.approx{ftz}.f32'] = ('ff', f'root<{flush}>')
+        ops[f'lg2.approx{ftz}.f32'] = ('ff', f'logarithm<{flush}>')
+        for mode, full in (('approx', 'false'), ('full', 'true')):
+            ops[f'div.{mode}{ftz}.f32'] = ('fff', f'quotient<{full}, {flush}>')
+    for op, cosine in (('sin', 'false'), ('cos', 'true')):
+        for suffix, turns in (('', 'false'), ('.ftz', 'false'), ('.2pi.ftz', 'true')):
+            ops[f'{op}.approx{suffix}.f32'] = ('ff', f'wave<{cosine}, {turns}>')
+    for dtype, bf in (('f16', 'false'), ('bf16', 'true')):
+        for op, hyper in (('tanh', 'true'), ('ex2', 'false')):
+            ftz = '.ftz' if op == 'ex2' and dtype == 'bf16' else ''
+            name = f'{op}.approx{ftz}.{dtype}'
+            ops[name] = ('hh', f'half<{bf}, {hyper}>')
+            ops[name + 'x2'] = ('rr', f'pair<{bf}, {hyper}>')
+    return {name: (sig, prefix + fn) for name, (sig, fn) in ops.items()}
+
+
+SCALAR.update(approximate_ops())
+
 MMA = {
     'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': ('f', 'mma_fp16'),
     'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': ('f', 'mma_k16<8, 7>'),
@@ -230,11 +264,37 @@ for hint in ('', '.L2::cache_hint'):
     for suffix, shape in (('b32', ('r', 1)), ('b64', ('l', 1)), ('v4.u32', ('r', 4))):
         LOADS[f'ld.global.nc.L1::no_allocate{hint}.L2::256B.{suffix}'] = shape
     LOADS[f'ld.global.L1::no_allocate{hint}.L2::256B.v4.u32'] = ('r', 4)
+# 64-bit generic addresses. Narrow state addresses occur on mapa and
+# getctarank, but never silently truncate a generic host pointer.
+ADDRESS = {}
+for suffix, space in [('global', 'global'), ('local', 'local'), ('const', 'constant'),
+                      ('param', 'parameter'), ('param::entry', 'parameter'),
+                      ('shared', 'cta'), ('shared::cta', 'cta'), ('shared::cluster', 'cluster')]:
+    ADDRESS['isspacep.' + suffix] = ('test', space, 'pl', False)
+    ADDRESS['cvta.' + suffix + '.u64'] = ('to_generic', space, 'll', False)
+    ADDRESS['cvta.to.' + suffix + '.u64'] = ('to_specific', space, 'll', False)
+for suffix, kind, generic in [('.u64', 'l', True), ('.shared::cluster.u32', 'r', False),
+                              ('.shared::cluster.u64', 'l', False)]:
+    ADDRESS['mapa' + suffix] = ('map', 'cluster', kind + kind + 'r', generic)
+    ADDRESS['getctarank' + suffix] = ('rank', 'cluster', 'r' + kind, generic)
+
+
 POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
             'createpolicy.fractional.L2::evict_last.b64': 'evict_last'}
-COPIES = {'cp.async.ca.shared.global': ('4', '8', '16'),
-          'cp.async.cg.shared.global': ('16',),
-          'cp.async.cg.shared.global.L2::cache_hint': ('16',)}
+# Full-CTA barrier, optionally with a voting predicate.
+BARRIER = {}
+for family in ('bar', 'bar.cta', 'barrier', 'barrier.cta'):
+    for align in (('', '.aligned') if family.startswith('barrier') else ('',)):
+        BARRIER[f'{family}.sync{align}'] = 'sync'
+        BARRIER[f'{family}.red.popc{align}.u32'] = 'popc'
+        for name in ('and', 'or'):
+            BARRIER[f'{family}.red.{name}{align}.pred'] = name
+
+LOADS['ld.global.L2::cache_hint.b32'] = ('r', 1)
+COPIES = {f'cp.async.{mode}.shared{scope}.global{hint}{size}': widths
+          for mode, widths in [('ca', ('4', '8', '16')), ('cg', ('16',))]
+          for scope in ('', '::cta') for hint in ('', '.L2::cache_hint')
+          for size in ('', '.L2::64B', '.L2::128B', '.L2::256B')}
 
 
 
@@ -410,6 +470,36 @@ class Program:
             if len(dest) == 2:
                 self.write(dest[1], 'p', predicate)
 
+    def barrier(self, args):
+        mode = BARRIER[self.op]
+        name = self.prefix + 'cta' + str(len(self.opcodes))
+        predicate = 'false'
+        if mode != 'sync':
+            require(len(args) in (3, 4), 'expected result, id, optional count and predicate')
+            token = args.pop()
+            negate = token.startswith('!')
+            predicate = ('!' if negate else '') + self.read(token[int(negate):], 'p')
+            dest = args.pop(0)
+        require(len(args) in (1, 2), 'expected id and optional count')
+        index = self.word(args[0])
+        count = self.word(args[1]) if len(args) == 2 else '::emu::B.dims.x'
+        self.code.append(f'static thread_local ::emu::ptx::BlockReduction {name}{{}};')
+        call = (f'::emu::ptx::rendezvous({name}, {index}, {count}, {predicate}, '
+                f'"{self.op}: expected a single id in 0..15 and full-block count")')
+        if mode == 'sync':
+            self.code.append(call + ';')
+        elif mode == 'popc':
+            self.write(dest, 'r', call)
+        else:
+            condition = ' == ::emu::B.dims.x' if mode == 'and' else ' != 0'
+            self.write(dest, 'p', call + condition)
+
+    def extent(self, token, width):
+        reg = self.regs.get(token)
+        if reg and reg.kind == 'p':
+            return f'({self.read(token, "p")} ? 0u : {width}u)'
+        return self.word(token)
+
     def address(self, token, kind):
         require(token.startswith('[') and token.endswith(']'), 'expected [address]')
         return self.read(token[1:-1].strip(), kind)
@@ -523,6 +613,14 @@ class Program:
             n = MATRIX[op]
             ptr = self.address(args[1], 'r')
             self.result(args[0], 'r', n, f'::emu::ptx::matrix_load<{n}>({ptr})')
+        elif op in ADDRESS:
+            operation, space, kinds, generic = ADDRESS[op]
+            require(len(args) == len(kinds), 'wrong state-space operand count')
+            src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            ns = '::emu::ptx::'
+            fn = f'{ns}address<{ns}Query::{operation}, {ns}Space::{space}, {str(generic).lower()}>'
+            msg = f'{op}: invalid, unbound or unavailable address space or rank'
+            self.write(args[0], kinds[0], f'{fn}("{msg}", {src})')
         elif op in POLICIES:
             require(len(args) == 2 and args[1] == '1.0', 'expected fraction 1.0')
             self.write(args[0], 'l', '::emu::ptx::' + POLICIES[op])
@@ -539,10 +637,15 @@ class Program:
             else:
                 require(len(args) in (3, 4) and args[2] in COPIES[op], 'unsupported copy size or arity')
                 dst, src = self.address(args[0], 'r'), self.address(args[1], 'l')
-                count = ', ' + self.read(args[3], 'r') if len(args) == 4 else ''
+                count = ', ' + self.extent(args[3], args[2]) if len(args) == 4 else ''
                 self.code.append(f'::emu::ptx::copy<{args[2]}>({dst}, {src}{count});')
         elif op in WARP:
             self.warp(args)
+        elif op in BARRIER:
+            self.barrier(args)
+        elif op == 'cp.async.wait_all':
+            require(not args, 'unexpected operands')
+            self.code.append('::emu::ptx::commit(); ::emu::ptx::wait<0>();')
         elif op == 'cp.async.wait_group':
             require(len(args) == 1, 'expected an immediate')
             n = args[0] if re.fullmatch('[0-7]', args[0]) else self.read(args[0], 'n')

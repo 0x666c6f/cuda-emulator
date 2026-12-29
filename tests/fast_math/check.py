@@ -2,7 +2,7 @@
 python3 -IB check.py PROGRAM KIND keep|ftz --every [JOBS]    compares its answers for every input with golden.txt
 python3 -IB check.py PROGRAM KIND keep|ftz --freeze [JOBS]   prints the lines of golden.txt from a program that asks the GPU
 
-KIND is fast, accurate, several, bessel-13.0 or bessel-13.5. The last two have files of their own in the place of golden.txt, one for each CUDA toolkit.
+KIND is fast, accurate, several, accurate-13.5, bessel-13.0 or bessel-13.5. The last three have files of their own in the place of golden.txt, for the CUDA toolkit of that name.
 A line of golden.txt has the mode, the function, the SHA-256 of a GB10's answers for the 2^20 inputs of the sample, and the one for all 2^32 inputs:
 of the 256 digests, as text, of 2^24 answers each. The words are little-endian, as on every host that the emulator supports."""
 import hashlib, math, os, pathlib, struct, subprocess, sys
@@ -14,6 +14,7 @@ ACCURATE = """sinf cosf tanf sinpif cospif expf exp2f exp10f expm1f sinhf coshf 
 SEVERAL = """powf atan2f fmodf remainderf remquof remquof_quo hypotf rhypotf norm3df rnorm3df norm4df rnorm4df fmaf fdimf fmaxf fminf copysignf nextafterf ldexpf scalbnf scalblnf
     frexpf frexpf_exp modff modff_whole sincosf_sin sincosf_cos sincospif_sin sincospif_cos""".split()
 BESSEL = "j0f j1f y0f y1f cyl_bessel_i0f cyl_bessel_i1f".split()
+ACCURATE_13_5 = ["expm1f"]  # those of ACCURATE that 13.5 computes in another way, and the emulator has
 EXACT = "logbf sqrtf floorf ceilf truncf rintf nearbyintf roundf".split()  # one right answer, so the C library has it too
 # What the functions give at 0, -0, 1, -1, inf, -inf: from the definitions, but for the ones that a comment names. NaN is one word.
 SPECIAL = {
@@ -73,8 +74,8 @@ def every(program, names, jobs):
 
 def main():
     program, kind, mode, *rest = sys.argv[1:]
-    names = {"fast": FAST, "accurate": ACCURATE, "several": SEVERAL, "bessel-13.0": BESSEL, "bessel-13.5": BESSEL}[kind]
-    file = f"{kind}.txt" if names is BESSEL else "golden.txt"
+    names = {"fast": FAST, "accurate": ACCURATE, "several": SEVERAL, "accurate-13.5": ACCURATE_13_5, "bessel-13.0": BESSEL, "bessel-13.5": BESSEL}[kind]
+    file = f"{kind}.txt" if "-" in kind else "golden.txt"
     options = [a for a in rest if a.startswith("--")]
     jobs = int(next((a for a in rest if not a.startswith("--")), os.cpu_count()))
     path = pathlib.Path(__file__).with_name(file)
@@ -102,6 +103,13 @@ def main():
     # The digests tell the C library's functions, which are nearer to the exact answer, from the GPU's.
     for name, words in sampled(program, "host").items():
         if name not in EXACT and hashlib.sha256(words).hexdigest() == golden[name][0]: wrong.append(f"{name}: the control has the digest too")
+    if kind == "accurate-13.5":  # the names of the header stay 13.0's, and have to miss here
+        lines = [line.split() for line in path.with_name("golden.txt").read_text().splitlines()]
+        old = {name: a for m, name, a, _ in lines if m == mode and name in names}
+        for name, words in sampled(program, "other").items():
+            digest = hashlib.sha256(words).hexdigest()
+            if digest != old[name]: wrong.append(f"{name}: the name of the header is not the function of 13.0")
+            if digest == golden[name][0]: wrong.append(f"{name}: the function of 13.0 has the digest too")
     print(*wrong, f"{len(sample)} functions: {len(sample) << 20:,} answers against the GPU's digests, {special} special values, {len(wrong)} wrong", sep="\n")
     return bool(wrong)
 

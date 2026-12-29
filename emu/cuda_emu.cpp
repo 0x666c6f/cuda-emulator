@@ -101,6 +101,7 @@ __attribute__((weak)) void races_cluster(const std::vector<void*>* blocks, uint6
 __attribute__((weak)) void* races_state();
 __attribute__((weak)) void races_cluster_arrive(uint32_t warp, uint32_t lanes, uint32_t relaxed, uint64_t generation);
 __attribute__((weak)) void races_cluster_wait(uint32_t warp, uint32_t lanes, uint64_t generation);
+__attribute__((weak)) void races_atomic(const void* word, size_t n, bool writes, const void* code);
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
@@ -1417,6 +1418,26 @@ void fence_cluster() { fence_of(1u); }
 
 void block_atomic() {
   if (races_block_atomic) races_block_atomic();
+}
+namespace {
+/* What is copied while one of these is there is no access of the lane. */
+struct Unseen {
+  Fiber* const lane = B.cur;
+  Unseen() { B.cur = nullptr; }
+  ~Unseen() { B.cur = lane; }
+};
+}  // namespace
+void atomic_old(const void* word, void* old, size_t bytes) {
+  const Unseen now;
+  memcpy(old, word, bytes);
+}
+void atomic_new(void* word, const void* value, size_t element, size_t n, bool in_block) {
+  for (size_t i = 0; races_atomic && i < n; ++i) {
+    if (in_block) races_block_atomic();
+    races_atomic((char*)word + i * element, element, value != nullptr, __builtin_return_address(0));
+  }
+  const Unseen now;
+  if (value) memcpy(word, value, element * n);
 }
 
 namespace {

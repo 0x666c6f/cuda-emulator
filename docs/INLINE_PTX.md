@@ -65,6 +65,8 @@ See also the [269 global cache load and store opcodes](PTX_CACHE.md) emitted for
 
 See [explicit arithmetic](PTX_ARITHMETIC.md) for the underflow experiment and the 20 partial FP64 forms.
 
+See [block synchronization and asynchronous transfers](PTX_CONTROL.md) for full-block votes, waits, predicated copies and policy-qualified loads.
+
 ## Hardware evidence by instruction
 
 The column numbers below are zero-based raw 32-bit words in the output of
@@ -114,6 +116,8 @@ copies before the wait.
 
 See [precision conversions](PTX_CONVERT.md) for the additional 236 spellings and the FP64 to FP32 boundary.
 
+See [the GB10 approximation tests](PTX_APPROX.md) for the complete root sweeps and the measured integer polynomial.
+
 ## Very small products
 
 The arithmetic of the BF16 and scaled E4M3 instructions needs a lower bound
@@ -139,6 +143,8 @@ The rule above and the translated replay both matched every word. These are
 observations for the specified forms, not an assertion about other tensor shapes.
 
 See [masked warp instructions](PTX_WARP.md) for shuffles, votes, comparisons, reductions and lane registers.
+
+See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address forms.
 
 ## Reproducing the evidence
 

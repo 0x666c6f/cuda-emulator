@@ -11,6 +11,8 @@
 
 | Declarations | Test |
 |---|---|
+| `atomicAdd` on FP16, BF16 | [atomics_wide](../atomics_wide/README.md) |
+| the nine loads and stores with a cache hint, on 34 types | [cache_hints](../cache_hints/device.cu) |
 | `__barrier_sync`, `__barrier_sync_count` | [named_barriers](../named_barriers/README.md) |
 
 The inputs are every pair of 24 words with special numbers of all formats, then words of a fixed sequence. 52 of the results are the four shuffles of 13 types.
