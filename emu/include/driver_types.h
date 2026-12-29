@@ -1136,6 +1136,28 @@ enum cudaLibraryOption {
   cudaLibraryBinaryIsPreserved = 1
 };
 
+/* ---- Graph Kernel Node types -------------------------------------------------------------- */
+#if defined(__cplusplus) && (defined(CUDA_EMU_ENABLE_VECTORS) || defined(CUDA_EMU_ENABLE_TEXTURES))
+#include "vector_types.h"
+#endif
+#ifndef CUDA_EMU_VECTOR_TYPES_H
+struct dim3 {
+  unsigned int x, y, z;
+#ifdef __cplusplus
+  constexpr dim3(unsigned int x_ = 1, unsigned int y_ = 1, unsigned int z_ = 1) : x(x_), y(y_), z(z_) {}
+#endif
+};
+#endif
+
+struct cudaKernelNodeParams {
+  void* func;
+  struct dim3 gridDim;
+  struct dim3 blockDim;
+  unsigned int sharedMemBytes;
+  void** kernelParams;
+  void** extra;
+};
+
 static inline struct cudaPitchedPtr make_cudaPitchedPtr(void* d, size_t p, size_t xsz, size_t ysz) {
   struct cudaPitchedPtr s;
   s.ptr = d;

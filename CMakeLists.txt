@@ -1518,6 +1518,27 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_library_module.json")
   set_tests_properties(runtime_driver_gb10_parity_library_module PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_func_link_occ_check tests/runtime_api/check_func_link_occ.cpp)
+  target_link_libraries(runtime_func_link_occ_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_func_link_occ_check COMMAND runtime_func_link_occ_check)
+  set_tests_properties(runtime_func_link_occ_check PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_func_link_occ_check_races tests/runtime_api/check_func_link_occ.cpp)
+  target_link_libraries(runtime_func_link_occ_check_races PRIVATE cuda_emulator::cuda_emulator cuda_emulator::races)
+  add_test(NAME runtime_func_link_occ_check_races COMMAND runtime_func_link_occ_check_races)
+  set_tests_properties(runtime_func_link_occ_check_races PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_func_link_occ.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++")
+  add_executable(runtime_gb10_parity_func_link_occ tests/runtime_api/gb10_parity_func_link_occ.cu)
+  target_link_libraries(runtime_gb10_parity_func_link_occ PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_func_link_occ COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_func_link_occ.py"
+    "$<TARGET_FILE:runtime_gb10_parity_func_link_occ>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_func_link_occ.json")
+  set_tests_properties(runtime_driver_gb10_parity_func_link_occ PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)

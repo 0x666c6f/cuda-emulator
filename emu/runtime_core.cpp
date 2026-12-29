@@ -602,6 +602,10 @@ struct GraphNodeRecord {
   std::vector<CUexternalSemaphore> ext_sems;
   std::vector<CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS> ext_sem_signal_params;
   std::vector<CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS> ext_sem_wait_params;
+  bool kernel_is_rt = false;
+  struct cudaKernelNodeParams kernel_rt = {};
+  CUDA_KERNEL_NODE_PARAMS kernel_drv = {};
+  std::map<int, CUkernelNodeAttrValue> kernel_attrs;
 };
 
 struct GraphRecord {
@@ -796,6 +800,16 @@ struct LibraryModuleRecord {
   std::map<std::string, ModuleGlobalRecord> globals;
 };
 
+struct LinkStateRecord {
+  CUlinkState handle = nullptr;
+  std::string combined_ptx;
+  bool completed = false;
+  bool has_header = false;
+  std::string version_line;
+  std::string target_line;
+  std::string addr_line;
+};
+
 struct ThreadState {
   cudaError_t last_error = cudaSuccess;
   int current_device = 0;
@@ -842,6 +856,7 @@ struct RuntimeState {
   uint64_t next_mod_handle = 0x120000u;
   uint64_t next_kern_handle = 0x130000u;
   uint64_t next_func_handle = 0x140000u;
+  uint64_t next_link_handle = 0x150000u;
   uint64_t next_cond_handle = 1u;
   CUlogicalEndpointId next_le_id = 1u;
   uint32_t next_log_seq = 1u;
@@ -895,6 +910,7 @@ struct RuntimeState {
   std::map<CUkernel, KernelRecord> kernels;
   std::map<CUfunction, CUkernel> func_to_kern;
   std::map<const void*, CUkernel> host_kernels;
+  std::map<CUlinkState, LinkStateRecord> link_states;
 
   static constexpr uintptr_t kPrimaryExecCtxHandle = 0xB0000u;
   CUgreenCtx primary_green_handle() const { return reinterpret_cast<CUgreenCtx>(kPrimaryExecCtxHandle); }
@@ -1110,6 +1126,7 @@ struct RuntimeState {
     kernels.clear();
     func_to_kern.clear();
     host_kernels.clear();
+    link_states.clear();
     graph_mem_used_cur = 0;
     graph_mem_used_high = 0;
     graph_mem_reserved_cur = 0;
@@ -1156,6 +1173,7 @@ struct RuntimeState {
     kernels.clear();
     func_to_kern.clear();
     host_kernels.clear();
+    link_states.clear();
     log_entries.clear();
     log_callbacks.clear();
     async_callbacks.clear();
@@ -13464,6 +13482,651 @@ cudaError_t CUDARTAPI cudaGetKernel(cudaKernel_t* kernelPtr, const void* entryFu
   return cudaSuccess;
 }
 
+/* ============================================================================================
+ * PR 9: Driver JIT Linker (5), Function Metadata (12), Occupancy (7), Graph Kernel Nodes (7+7)
+ * ============================================================================================ */
+
+}  // extern "C"
+
+namespace {
+
+static KernelRecord* resolve_func_locked(RuntimeState& s, CUfunction hfunc) {
+  auto fit = s.func_to_kern.find(hfunc);
+  if (fit == s.func_to_kern.end()) return nullptr;
+  auto kit = s.kernels.find(fit->second);
+  if (kit == s.kernels.end()) return nullptr;
+  return &kit->second;
+}
+
+static int gb10_occ_active_blocks(const KernelRecord& kr, int blockSize, size_t dynamicSMemSize) {
+  if (blockSize <= 0 || blockSize > kr.max_threads_per_block || blockSize > 1024) return 0;
+  if (dynamicSMemSize > static_cast<size_t>(kr.max_dynamic_shared_size_bytes)) return 0;
+  constexpr int kMaxThreadsPerSM = 1536;
+  constexpr int kMaxBlocksPerSM = 24;
+  constexpr size_t kMaxSmemPerSM = 101376u;
+  int by_threads = kMaxThreadsPerSM / blockSize;
+  if (by_threads > kMaxBlocksPerSM) by_threads = kMaxBlocksPerSM;
+  const size_t per_blk_smem = static_cast<size_t>(kr.shared_size_bytes) + dynamicSMemSize;
+  int by_smem = kMaxBlocksPerSM;
+  if (per_blk_smem > 0u) {
+    const size_t aligned_smem = ((per_blk_smem + 1023u) / 1024u) * 1024u;
+    by_smem = static_cast<int>(kMaxSmemPerSM / aligned_smem);
+  }
+  return by_threads < by_smem ? by_threads : by_smem;
+}
+
+static CUresult link_append_ptx_locked(LinkStateRecord& lr, const char* data, size_t size) {
+  if (!data || size == 0) return CUDA_ERROR_INVALID_VALUE;
+  size_t actual_len = size;
+  while (actual_len > 0 && data[actual_len - 1] == '\0') --actual_len;
+  std::string text(data, actual_len);
+  ParsedPtxModule check;
+  if (!parse_ptx_module(text.c_str(), check)) return CUDA_ERROR_INVALID_IMAGE;
+  if (!lr.has_header) {
+    lr.combined_ptx = text;
+    if (!lr.combined_ptx.empty() && lr.combined_ptx.back() != '\n') lr.combined_ptx.push_back('\n');
+    lr.has_header = true;
+  } else {
+    /* Strip duplicate .version/.target/.address_size header lines from subsequent units. */
+    size_t pos = 0;
+    while (pos < text.size()) {
+      size_t nl = text.find('\n', pos);
+      if (nl == std::string::npos) nl = text.size();
+      std::string line = text.substr(pos, nl - pos);
+      size_t lead = 0;
+      while (lead < line.size() && (line[lead] == ' ' || line[lead] == '\t')) ++lead;
+      if (line.compare(lead, 8, ".version") != 0 &&
+          line.compare(lead, 7, ".target") != 0 &&
+          line.compare(lead, 13, ".address_size") != 0) {
+        lr.combined_ptx.append(line);
+        lr.combined_ptx.push_back('\n');
+      }
+      pos = (nl == text.size()) ? text.size() : nl + 1;
+    }
+  }
+  return CUDA_SUCCESS;
+}
+
+}  // namespace
+
+extern "C" {
+
+/* ---- Driver JIT Linker (cuLink*) ---------------------------------------------------------- */
+
+CUresult CUDAAPI cuLinkCreate_v2(unsigned int numOptions, CUjit_option* options, void** optionValues,
+                                 CUlinkState* stateOut) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!stateOut) return CUDA_ERROR_INVALID_VALUE;
+  if (numOptions > 0 && (!options || !optionValues)) return CUDA_ERROR_INVALID_VALUE;
+  LinkStateRecord lr;
+  lr.handle = reinterpret_cast<CUlinkState>(static_cast<uintptr_t>(s.next_link_handle));
+  s.next_link_handle += 8u;
+  *stateOut = lr.handle;
+  s.link_states.emplace(lr.handle, std::move(lr));
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLinkAddData_v2(CUlinkState state, CUjitInputType type, void* data, size_t size, const char* name,
+                                  unsigned int numOptions, CUjit_option* options, void** optionValues) {
+  (void)name;
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = ::state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (numOptions > 0 && (!options || !optionValues)) return CUDA_ERROR_INVALID_VALUE;
+  auto it = s.link_states.find(state);
+  if (it == s.link_states.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (it->second.completed) return CUDA_ERROR_INVALID_VALUE;
+  if (!data || size == 0) return CUDA_ERROR_INVALID_VALUE;
+  if (type != CU_JIT_INPUT_PTX) return CUDA_ERROR_INVALID_IMAGE;
+  return link_append_ptx_locked(it->second, static_cast<const char*>(data), size);
+}
+
+CUresult CUDAAPI cuLinkAddFile_v2(CUlinkState state, CUjitInputType type, const char* path, unsigned int numOptions,
+                                  CUjit_option* options, void** optionValues) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = ::state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (numOptions > 0 && (!options || !optionValues)) return CUDA_ERROR_INVALID_VALUE;
+  auto it = s.link_states.find(state);
+  if (it == s.link_states.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (it->second.completed) return CUDA_ERROR_INVALID_VALUE;
+  if (!path || path[0] == '\0') return CUDA_ERROR_INVALID_VALUE;
+  FILE* fp = fopen(path, "rb");
+  if (!fp) return CUDA_ERROR_FILE_NOT_FOUND;
+  if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return CUDA_ERROR_FILE_NOT_FOUND; }
+  const long fsz = ftell(fp);
+  if (fsz <= 0 || fsz > 4l * 1024l * 1024l) { fclose(fp); return CUDA_ERROR_INVALID_IMAGE; }
+  rewind(fp);
+  std::string buf(static_cast<size_t>(fsz), '\0');
+  const size_t rd = fread(&buf[0], 1, static_cast<size_t>(fsz), fp);
+  fclose(fp);
+  if (rd != static_cast<size_t>(fsz)) return CUDA_ERROR_FILE_NOT_FOUND;
+  if (type != CU_JIT_INPUT_PTX) return CUDA_ERROR_INVALID_IMAGE;
+  return link_append_ptx_locked(it->second, buf.c_str(), buf.size());
+}
+
+CUresult CUDAAPI cuLinkComplete(CUlinkState state, void** cubinOut, size_t* sizeOut) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = ::state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  auto it = s.link_states.find(state);
+  if (it == s.link_states.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (!it->second.has_header) return CUDA_ERROR_INVALID_VALUE;
+  it->second.completed = true;
+  if (cubinOut) *cubinOut = &it->second.combined_ptx[0];
+  if (sizeOut) *sizeOut = it->second.combined_ptx.size() + 1u;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLinkDestroy(CUlinkState state) {
+  if (!state) return CUDA_ERROR_INVALID_HANDLE;
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = ::state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  auto it = s.link_states.find(state);
+  if (it == s.link_states.end()) return CUDA_ERROR_INVALID_HANDLE;
+  s.link_states.erase(it);
+  return CUDA_SUCCESS;
+}
+
+/* ---- Driver Function Metadata (cuFunc*) --------------------------------------------------- */
+
+CUresult CUDAAPI cuFuncGetAttribute(int* pi, CUfunction_attribute attrib, CUfunction hfunc) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!pi) return CUDA_ERROR_INVALID_VALUE;
+  KernelRecord* kr = resolve_func_locked(s, hfunc);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  return kernel_get_attr_locked(*kr, attrib, pi);
+}
+
+CUresult CUDAAPI cuFuncSetAttribute(CUfunction hfunc, CUfunction_attribute attrib, int value) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  KernelRecord* kr = resolve_func_locked(s, hfunc);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  return kernel_set_attr_locked(*kr, attrib, value);
+}
+
+CUresult CUDAAPI cuFuncSetCacheConfig(CUfunction hfunc, CUfunc_cache config) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (config < CU_FUNC_CACHE_PREFER_NONE || config > CU_FUNC_CACHE_PREFER_EQUAL) return CUDA_ERROR_INVALID_VALUE;
+  KernelRecord* kr = resolve_func_locked(s, hfunc);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  kr->cache_config = config;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuFuncSetSharedMemConfig(CUfunction hfunc, CUsharedconfig config) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (config < CU_SHARED_MEM_CONFIG_DEFAULT_BANK_SIZE || config > CU_SHARED_MEM_CONFIG_EIGHT_BYTE_BANK_SIZE) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  KernelRecord* kr = resolve_func_locked(s, hfunc);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuFuncGetModule(CUmodule* hmod, CUfunction hfunc) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!hmod) return CUDA_ERROR_INVALID_VALUE;
+  KernelRecord* kr = resolve_func_locked(s, hfunc);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  *hmod = kr->module;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuFuncGetName(const char** name, CUfunction hfunc) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!name) return CUDA_ERROR_INVALID_VALUE;
+  KernelRecord* kr = resolve_func_locked(s, hfunc);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  *name = kr->name.c_str();
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuFuncGetParamInfo(CUfunction func, size_t paramIndex, size_t* paramOffset, size_t* paramSize) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  KernelRecord* kr = resolve_func_locked(s, func);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  if (paramIndex >= kr->params.size()) return CUDA_ERROR_INVALID_VALUE;
+  if (paramOffset) *paramOffset = kr->params[paramIndex].offset;
+  if (paramSize) *paramSize = kr->params[paramIndex].size;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuFuncGetParamCount(CUfunction func, size_t* paramCount) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!paramCount) return CUDA_ERROR_INVALID_VALUE;
+  KernelRecord* kr = resolve_func_locked(s, func);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  *paramCount = kr->params.size();
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuFuncIsLoaded(CUfunctionLoadingState* state, CUfunction function) {
+  RuntimeState& s = ::state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!state) return CUDA_ERROR_INVALID_VALUE;
+  if (!resolve_func_locked(s, function)) return CUDA_ERROR_INVALID_HANDLE;
+  *state = CU_FUNCTION_LOADING_STATE_LOADED;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuFuncLoad(CUfunction function) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!resolve_func_locked(s, function)) return CUDA_ERROR_INVALID_HANDLE;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuFuncSetBlockShape(CUfunction hfunc, int x, int y, int z) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!resolve_func_locked(s, hfunc)) return CUDA_ERROR_INVALID_HANDLE;
+  if (x <= 0 || y <= 0 || z <= 0 || static_cast<long long>(x) * y * z > 1024) return CUDA_ERROR_INVALID_VALUE;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuFuncSetSharedSize(CUfunction hfunc, unsigned int bytes) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  KernelRecord* kr = resolve_func_locked(s, hfunc);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  if (bytes > static_cast<unsigned int>(kr->max_dynamic_shared_size_bytes)) return CUDA_ERROR_INVALID_VALUE;
+  return CUDA_SUCCESS;
+}
+
+/* ---- Driver Occupancy (cuOccupancy*, GB10 sm_121a model) ---------------------------------- */
+
+CUresult CUDAAPI cuOccupancyMaxActiveBlocksPerMultiprocessorWithFlags(int* numBlocks, CUfunction func, int blockSize,
+                                                                      size_t dynamicSMemSize, unsigned int flags) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!numBlocks || blockSize <= 0) return CUDA_ERROR_INVALID_VALUE;
+  if ((flags & ~static_cast<unsigned int>(CU_OCCUPANCY_DISABLE_CACHING_OVERRIDE)) != 0u) return CUDA_ERROR_INVALID_VALUE;
+  KernelRecord* kr = resolve_func_locked(s, func);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  *numBlocks = gb10_occ_active_blocks(*kr, blockSize, dynamicSMemSize);
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuOccupancyMaxActiveBlocksPerMultiprocessor(int* numBlocks, CUfunction func, int blockSize,
+                                                             size_t dynamicSMemSize) {
+  return cuOccupancyMaxActiveBlocksPerMultiprocessorWithFlags(numBlocks, func, blockSize, dynamicSMemSize,
+                                                              CU_OCCUPANCY_DEFAULT);
+}
+
+CUresult CUDAAPI cuOccupancyMaxPotentialBlockSizeWithFlags(int* minGridSize, int* blockSize, CUfunction func,
+                                                           CUoccupancyB2DSize blockSizeToDynamicSMemSize,
+                                                           size_t dynamicSMemSize, int blockSizeLimit,
+                                                           unsigned int flags) {
+  KernelRecord kr_copy;
+  {
+    RuntimeState& s = state();
+    std::lock_guard<std::mutex> lock(s.mu);
+    ContextRecord* ctx = nullptr;
+    CUresult err = CUDA_SUCCESS;
+    if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+    if (!minGridSize || !blockSize) return CUDA_ERROR_INVALID_VALUE;
+    if ((flags & ~static_cast<unsigned int>(CU_OCCUPANCY_DISABLE_CACHING_OVERRIDE)) != 0u) return CUDA_ERROR_INVALID_VALUE;
+    KernelRecord* kr = resolve_func_locked(s, func);
+    if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+    kr_copy = *kr;
+  }
+  const int limit = (blockSizeLimit <= 0 || blockSizeLimit > kr_copy.max_threads_per_block)
+                        ? kr_copy.max_threads_per_block
+                        : blockSizeLimit;
+  int best_threads = 0;
+  int best_bs = 0;
+  int best_blks = 0;
+  for (int bs = 32; bs <= limit; bs += 32) {
+    const size_t dsm = blockSizeToDynamicSMemSize ? blockSizeToDynamicSMemSize(bs) : dynamicSMemSize;
+    const int blks = gb10_occ_active_blocks(kr_copy, bs, dsm);
+    const int active_thr = blks * bs;
+    if (active_thr > best_threads || (active_thr == best_threads && active_thr > 0 && bs > best_bs)) {
+      best_threads = active_thr;
+      best_bs = bs;
+      best_blks = blks;
+    }
+  }
+  *blockSize = best_bs;
+  *minGridSize = best_blks * 48; /* GB10 has 48 SMs */
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuOccupancyMaxPotentialBlockSize(int* minGridSize, int* blockSize, CUfunction func,
+                                                  CUoccupancyB2DSize blockSizeToDynamicSMemSize,
+                                                  size_t dynamicSMemSize, int blockSizeLimit) {
+  return cuOccupancyMaxPotentialBlockSizeWithFlags(minGridSize, blockSize, func, blockSizeToDynamicSMemSize,
+                                                   dynamicSMemSize, blockSizeLimit, CU_OCCUPANCY_DEFAULT);
+}
+
+CUresult CUDAAPI cuOccupancyAvailableDynamicSMemPerBlock(size_t* dynamicSmemSize, CUfunction func, int numBlocks,
+                                                         int blockSize) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!dynamicSmemSize || numBlocks <= 0 || blockSize <= 0) return CUDA_ERROR_INVALID_VALUE;
+  KernelRecord* kr = resolve_func_locked(s, func);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  const int max_blks = gb10_occ_active_blocks(*kr, blockSize, 0u);
+  if (numBlocks > max_blks) {
+    *dynamicSmemSize = 0u;
+    return CUDA_SUCCESS;
+  }
+  constexpr size_t kMaxSmemPerSM = 101376u;
+  size_t per_blk = (kMaxSmemPerSM / static_cast<size_t>(numBlocks));
+  per_blk = (per_blk / 1024u) * 1024u;
+  if (per_blk > static_cast<size_t>(kr->shared_size_bytes)) {
+    per_blk -= static_cast<size_t>(kr->shared_size_bytes);
+  } else {
+    per_blk = 0u;
+  }
+  const size_t cap = static_cast<size_t>(kr->max_dynamic_shared_size_bytes);
+  *dynamicSmemSize = per_blk < cap ? per_blk : cap;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuOccupancyMaxPotentialClusterSize(int* clusterSize, CUfunction func, const CUlaunchConfig* config) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!clusterSize || !config) return CUDA_ERROR_INVALID_VALUE;
+  KernelRecord* kr = resolve_func_locked(s, func);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  const int bsz = static_cast<int>(config->blockDimX * config->blockDimY * config->blockDimZ);
+  if (bsz <= 0 || gb10_occ_active_blocks(*kr, bsz, config->sharedMemBytes) <= 0) {
+    *clusterSize = 0;
+    return CUDA_SUCCESS;
+  }
+  *clusterSize = kr->non_portable_cluster_size_allowed ? 12 : 8;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuOccupancyMaxActiveClusters(int* numClusters, CUfunction func, const CUlaunchConfig* config) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!numClusters || !config) return CUDA_ERROR_INVALID_VALUE;
+  KernelRecord* kr = resolve_func_locked(s, func);
+  if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  if (!config->attrs || config->numAttrs == 0u) {
+    *numClusters = 0;
+    return CUDA_SUCCESS;
+  }
+  const int bsz = static_cast<int>(config->blockDimX * config->blockDimY * config->blockDimZ);
+  const int blks_per_sm = gb10_occ_active_blocks(*kr, bsz, config->sharedMemBytes);
+  *numClusters = blks_per_sm * 48;
+  return CUDA_SUCCESS;
+}
+
+/* ---- Driver & Runtime CUDA Graph Kernel Nodes (7 + 7) ------------------------------------- */
+
+cudaError_t CUDARTAPI cudaGraphAddKernelNode(cudaGraphNode_t* pGraphNode, cudaGraph_t graph,
+                                             const cudaGraphNode_t* pDependencies, size_t numDependencies,
+                                             const struct cudaKernelNodeParams* pNodeParams) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  if (!pGraphNode || !pNodeParams || !pNodeParams->func) return rt_ret(cudaErrorInvalidValue);
+  if (pNodeParams->gridDim.x == 0 || pNodeParams->gridDim.y == 0 || pNodeParams->gridDim.z == 0 ||
+      pNodeParams->blockDim.x == 0 || pNodeParams->blockDim.y == 0 || pNodeParams->blockDim.z == 0) {
+    return rt_ret(cudaErrorInvalidConfiguration);
+  }
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  GraphNodeRecord* nr = nullptr;
+  const cudaError_t r = graph_create_node_locked(s, graph, pDependencies, nullptr, numDependencies,
+                                                 CU_GRAPH_NODE_TYPE_KERNEL, &nr);
+  if (r != cudaSuccess) return rt_ret(r);
+  nr->kernel_is_rt = true;
+  nr->kernel_rt = *pNodeParams;
+  *pGraphNode = nr->handle;
+  return cudaSuccess;
+}
+
+cudaError_t CUDARTAPI cudaGraphKernelNodeGetParams(cudaGraphNode_t node, struct cudaKernelNodeParams* pNodeParams) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  if (!node || !pNodeParams) return rt_ret(cudaErrorInvalidValue);
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  auto it = s.graph_nodes.find(node);
+  if (it == s.graph_nodes.end() || it->second.type != CU_GRAPH_NODE_TYPE_KERNEL) return rt_ret(cudaErrorInvalidValue);
+  *pNodeParams = it->second.kernel_rt;
+  return cudaSuccess;
+}
+
+cudaError_t CUDARTAPI cudaGraphKernelNodeSetParams(cudaGraphNode_t node,
+                                                   const struct cudaKernelNodeParams* pNodeParams) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  if (!node || !pNodeParams || !pNodeParams->func) return rt_ret(cudaErrorInvalidValue);
+  if (pNodeParams->gridDim.x == 0 || pNodeParams->gridDim.y == 0 || pNodeParams->gridDim.z == 0 ||
+      pNodeParams->blockDim.x == 0 || pNodeParams->blockDim.y == 0 || pNodeParams->blockDim.z == 0) {
+    return rt_ret(cudaErrorInvalidConfiguration);
+  }
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  auto it = s.graph_nodes.find(node);
+  if (it == s.graph_nodes.end() || it->second.type != CU_GRAPH_NODE_TYPE_KERNEL) return rt_ret(cudaErrorInvalidValue);
+  it->second.kernel_is_rt = true;
+  it->second.kernel_rt = *pNodeParams;
+  return cudaSuccess;
+}
+
+cudaError_t CUDARTAPI cudaGraphExecKernelNodeSetParams(cudaGraphExec_t hGraphExec, cudaGraphNode_t node,
+                                                       const struct cudaKernelNodeParams* pNodeParams) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  if (!hGraphExec || !node || !pNodeParams || !pNodeParams->func) return rt_ret(cudaErrorInvalidValue);
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  auto it = s.graph_execs.find(hGraphExec);
+  if (it == s.graph_execs.end()) return rt_ret(cudaErrorInvalidValue);
+  const CUgraphNode en = graph_exec_resolve_node_locked(it->second, node);
+  if (!en) return rt_ret(cudaErrorInvalidValue);
+  auto nit = s.graph_nodes.find(en);
+  if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_KERNEL) return rt_ret(cudaErrorInvalidValue);
+  nit->second.kernel_is_rt = true;
+  nit->second.kernel_rt = *pNodeParams;
+  return cudaSuccess;
+}
+
+cudaError_t CUDARTAPI cudaGraphKernelNodeCopyAttributes(cudaGraphNode_t hDst, cudaGraphNode_t hSrc) {
+  if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  if (!hDst || !hSrc) return rt_ret(cudaErrorInvalidValue);
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  auto dit = s.graph_nodes.find(hDst);
+  auto sit = s.graph_nodes.find(hSrc);
+  if (dit == s.graph_nodes.end() || sit == s.graph_nodes.end() ||
+      dit->second.type != CU_GRAPH_NODE_TYPE_KERNEL || sit->second.type != CU_GRAPH_NODE_TYPE_KERNEL) {
+    return rt_ret(cudaErrorInvalidValue);
+  }
+  dit->second.kernel_attrs = sit->second.kernel_attrs;
+  return cudaSuccess;
+}
+
+CUresult CUDAAPI cuGraphAddKernelNode_v2(CUgraphNode* phGraphNode, CUgraph hGraph, const CUgraphNode* dependencies,
+                                         size_t numDependencies, const CUDA_KERNEL_NODE_PARAMS* nodeParams) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!phGraphNode || !nodeParams || (!nodeParams->func && !nodeParams->kern)) return CUDA_ERROR_INVALID_VALUE;
+  if (nodeParams->gridDimX == 0 || nodeParams->gridDimY == 0 || nodeParams->gridDimZ == 0 ||
+      nodeParams->blockDimX == 0 || nodeParams->blockDimY == 0 || nodeParams->blockDimZ == 0) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  GraphNodeRecord* nr = nullptr;
+  const cudaError_t r = graph_create_node_locked(s, hGraph, dependencies, nullptr, numDependencies,
+                                                 CU_GRAPH_NODE_TYPE_KERNEL, &nr);
+  if (r != cudaSuccess) return rt_to_cu(r);
+  nr->kernel_is_rt = false;
+  nr->kernel_drv = *nodeParams;
+  *phGraphNode = nr->handle;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuGraphKernelNodeGetParams_v2(CUgraphNode hNode, CUDA_KERNEL_NODE_PARAMS* nodeParams) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!hNode || !nodeParams) return CUDA_ERROR_INVALID_VALUE;
+  auto it = s.graph_nodes.find(hNode);
+  if (it == s.graph_nodes.end() || it->second.type != CU_GRAPH_NODE_TYPE_KERNEL) return CUDA_ERROR_INVALID_VALUE;
+  *nodeParams = it->second.kernel_drv;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuGraphKernelNodeSetParams_v2(CUgraphNode hNode, const CUDA_KERNEL_NODE_PARAMS* nodeParams) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!hNode || !nodeParams || (!nodeParams->func && !nodeParams->kern)) return CUDA_ERROR_INVALID_VALUE;
+  auto it = s.graph_nodes.find(hNode);
+  if (it == s.graph_nodes.end() || it->second.type != CU_GRAPH_NODE_TYPE_KERNEL) return CUDA_ERROR_INVALID_VALUE;
+  it->second.kernel_is_rt = false;
+  it->second.kernel_drv = *nodeParams;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuGraphExecKernelNodeSetParams_v2(CUgraphExec hGraphExec, CUgraphNode hNode,
+                                                   const CUDA_KERNEL_NODE_PARAMS* nodeParams) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!hGraphExec || !hNode || !nodeParams || (!nodeParams->func && !nodeParams->kern)) return CUDA_ERROR_INVALID_VALUE;
+  auto it = s.graph_execs.find(hGraphExec);
+  if (it == s.graph_execs.end()) return CUDA_ERROR_INVALID_VALUE;
+  const CUgraphNode en = graph_exec_resolve_node_locked(it->second, hNode);
+  if (!en) return CUDA_ERROR_INVALID_VALUE;
+  auto nit = s.graph_nodes.find(en);
+  if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_KERNEL) return CUDA_ERROR_INVALID_VALUE;
+  nit->second.kernel_is_rt = false;
+  nit->second.kernel_drv = *nodeParams;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuGraphKernelNodeCopyAttributes(CUgraphNode dst, CUgraphNode src) {
+  const CUresult ic = cu_check_init_only();
+  if (ic != CUDA_SUCCESS) return ic;
+  return rt_to_cu(cudaGraphKernelNodeCopyAttributes(dst, src));
+}
+
+CUresult CUDAAPI cuGraphKernelNodeGetAttribute(CUgraphNode hNode, CUkernelNodeAttrID attr,
+                                               CUkernelNodeAttrValue* value_out) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!hNode || !value_out) return CUDA_ERROR_INVALID_VALUE;
+  auto it = s.graph_nodes.find(hNode);
+  if (it == s.graph_nodes.end() || it->second.type != CU_GRAPH_NODE_TYPE_KERNEL) return CUDA_ERROR_INVALID_VALUE;
+  memset(value_out, 0, sizeof(*value_out));
+  auto ait = it->second.kernel_attrs.find(static_cast<int>(attr));
+  if (ait != it->second.kernel_attrs.end()) *value_out = ait->second;
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuGraphKernelNodeSetAttribute(CUgraphNode hNode, CUkernelNodeAttrID attr,
+                                               const CUkernelNodeAttrValue* value) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  ContextRecord* ctx = nullptr;
+  CUresult err = CUDA_SUCCESS;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!hNode || !value) return CUDA_ERROR_INVALID_VALUE;
+  auto it = s.graph_nodes.find(hNode);
+  if (it == s.graph_nodes.end() || it->second.type != CU_GRAPH_NODE_TYPE_KERNEL) return CUDA_ERROR_INVALID_VALUE;
+  it->second.kernel_attrs[static_cast<int>(attr)] = *value;
+  return CUDA_SUCCESS;
+}
+
 /* ---- Driver Entry-Point Lookup (cuGetProcAddress_v2, cudaGetDriverEntryPoint*) ------------ */
 
 CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVersion, cuuint64_t flags,
@@ -13923,6 +14586,44 @@ CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVer
     {"cuKernelGetName", 12030, reinterpret_cast<void*>(&cuKernelGetName)},
     {"cuKernelGetParamInfo", 12040, reinterpret_cast<void*>(&cuKernelGetParamInfo)},
     {"cuKernelGetParamCount", 13050, reinterpret_cast<void*>(&cuKernelGetParamCount)},
+    {"cuLinkCreate", 5050, reinterpret_cast<void*>(&cuLinkCreate_v2)},
+    {"cuLinkCreate_v2", 6050, reinterpret_cast<void*>(&cuLinkCreate_v2)},
+    {"cuLinkAddData", 5050, reinterpret_cast<void*>(&cuLinkAddData_v2)},
+    {"cuLinkAddData_v2", 6050, reinterpret_cast<void*>(&cuLinkAddData_v2)},
+    {"cuLinkAddFile", 5050, reinterpret_cast<void*>(&cuLinkAddFile_v2)},
+    {"cuLinkAddFile_v2", 6050, reinterpret_cast<void*>(&cuLinkAddFile_v2)},
+    {"cuLinkComplete", 5050, reinterpret_cast<void*>(&cuLinkComplete)},
+    {"cuLinkDestroy", 5050, reinterpret_cast<void*>(&cuLinkDestroy)},
+    {"cuFuncGetAttribute", 2020, reinterpret_cast<void*>(&cuFuncGetAttribute)},
+    {"cuFuncSetAttribute", 9000, reinterpret_cast<void*>(&cuFuncSetAttribute)},
+    {"cuFuncSetCacheConfig", 3000, reinterpret_cast<void*>(&cuFuncSetCacheConfig)},
+    {"cuFuncSetSharedMemConfig", 4020, reinterpret_cast<void*>(&cuFuncSetSharedMemConfig)},
+    {"cuFuncGetModule", 11000, reinterpret_cast<void*>(&cuFuncGetModule)},
+    {"cuFuncGetName", 12030, reinterpret_cast<void*>(&cuFuncGetName)},
+    {"cuFuncGetParamInfo", 12040, reinterpret_cast<void*>(&cuFuncGetParamInfo)},
+    {"cuFuncGetParamCount", 13050, reinterpret_cast<void*>(&cuFuncGetParamCount)},
+    {"cuFuncIsLoaded", 12040, reinterpret_cast<void*>(&cuFuncIsLoaded)},
+    {"cuFuncLoad", 12040, reinterpret_cast<void*>(&cuFuncLoad)},
+    {"cuFuncSetBlockShape", 2000, reinterpret_cast<void*>(&cuFuncSetBlockShape)},
+    {"cuFuncSetSharedSize", 2000, reinterpret_cast<void*>(&cuFuncSetSharedSize)},
+    {"cuOccupancyMaxActiveBlocksPerMultiprocessor", 6050, reinterpret_cast<void*>(&cuOccupancyMaxActiveBlocksPerMultiprocessor)},
+    {"cuOccupancyMaxActiveBlocksPerMultiprocessorWithFlags", 7000, reinterpret_cast<void*>(&cuOccupancyMaxActiveBlocksPerMultiprocessorWithFlags)},
+    {"cuOccupancyMaxPotentialBlockSize", 6050, reinterpret_cast<void*>(&cuOccupancyMaxPotentialBlockSize)},
+    {"cuOccupancyMaxPotentialBlockSizeWithFlags", 7000, reinterpret_cast<void*>(&cuOccupancyMaxPotentialBlockSizeWithFlags)},
+    {"cuOccupancyAvailableDynamicSMemPerBlock", 10020, reinterpret_cast<void*>(&cuOccupancyAvailableDynamicSMemPerBlock)},
+    {"cuOccupancyMaxPotentialClusterSize", 11080, reinterpret_cast<void*>(&cuOccupancyMaxPotentialClusterSize)},
+    {"cuOccupancyMaxActiveClusters", 11080, reinterpret_cast<void*>(&cuOccupancyMaxActiveClusters)},
+    {"cuGraphAddKernelNode", 10000, reinterpret_cast<void*>(&cuGraphAddKernelNode_v2)},
+    {"cuGraphAddKernelNode_v2", 12000, reinterpret_cast<void*>(&cuGraphAddKernelNode_v2)},
+    {"cuGraphKernelNodeGetParams", 10000, reinterpret_cast<void*>(&cuGraphKernelNodeGetParams_v2)},
+    {"cuGraphKernelNodeGetParams_v2", 12000, reinterpret_cast<void*>(&cuGraphKernelNodeGetParams_v2)},
+    {"cuGraphKernelNodeSetParams", 10000, reinterpret_cast<void*>(&cuGraphKernelNodeSetParams_v2)},
+    {"cuGraphKernelNodeSetParams_v2", 12000, reinterpret_cast<void*>(&cuGraphKernelNodeSetParams_v2)},
+    {"cuGraphExecKernelNodeSetParams", 10010, reinterpret_cast<void*>(&cuGraphExecKernelNodeSetParams_v2)},
+    {"cuGraphExecKernelNodeSetParams_v2", 12000, reinterpret_cast<void*>(&cuGraphExecKernelNodeSetParams_v2)},
+    {"cuGraphKernelNodeCopyAttributes", 11000, reinterpret_cast<void*>(&cuGraphKernelNodeCopyAttributes)},
+    {"cuGraphKernelNodeGetAttribute", 11000, reinterpret_cast<void*>(&cuGraphKernelNodeGetAttribute)},
+    {"cuGraphKernelNodeSetAttribute", 11000, reinterpret_cast<void*>(&cuGraphKernelNodeSetAttribute)},
   };
 
   for (size_t i = 0; i < sizeof(kTable) / sizeof(kTable[0]); ++i) {
