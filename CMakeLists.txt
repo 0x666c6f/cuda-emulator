@@ -202,6 +202,13 @@ if(BUILD_TESTING)
   target_link_libraries(async_pending PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME async_pending COMMAND async_pending)
 
+  add_executable(thread_last_error_probe tests/thread_last_error/probe.cpp)
+  target_compile_features(thread_last_error_probe PRIVATE cxx_std_17)
+  target_link_libraries(thread_last_error_probe PRIVATE -pthread)
+  add_test(NAME thread_last_error COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/thread_last_error/check.py" "$<TARGET_FILE:thread_last_error_probe>")
+  set_tests_properties(thread_last_error PROPERTIES TIMEOUT 30)
+
   add_executable(generator tests/generator/check.cpp)
   target_link_libraries(generator PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME generator_default COMMAND generator default)
