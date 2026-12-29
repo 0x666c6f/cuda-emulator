@@ -142,6 +142,8 @@ observations for the specified forms, not an assertion about other tensor shapes
 
 See [masked warp instructions](PTX_WARP.md) for shuffles, votes, comparisons, reductions and lane registers.
 
+See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address forms.
+
 ## Reproducing the evidence
 
 `inline_ptx_underflow` compares the additional input and output digests for this holdout.
