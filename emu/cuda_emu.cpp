@@ -686,7 +686,7 @@ bool in(const Window& w, const void* p, size_t& offset) {
 Spot spot(const void* p) {
   if (!B.cur || B.cur->state != RUN) stop("a cluster function outside a running lane");
   size_t at;
-  if (in({B.sm, B.sm_cap}, p, at)) return {place.rank, 0, at};
+  if (in({B.sm, B.sm_cap}, p, at)) return at < B.sm_size ? Spot{place.rank, 0, at} : Spot{kNobody, 0, 0};
   const auto variables = [&](const std::vector<Window>& all, uint32_t rank) {
     for (uint32_t i = 0; i < all.size(); ++i)
       if (in(all[i], p, at)) return Spot{rank, i + 1, at};
@@ -694,7 +694,7 @@ Spot spot(const void* p) {
   };
   const std::vector<Member>& members = cluster().members;
   for (uint32_t r = 0; r < members.size(); ++r) {
-    if (in(members[r].region, p, at)) return {r, 0, at};
+    if (in(members[r].region, p, at)) return at < members[r].used ? Spot{r, 0, at} : Spot{kNobody, 0, 0};
     const Spot s = variables(members[r].variables, r);
     if (s.rank != kNobody) return s;
   }
