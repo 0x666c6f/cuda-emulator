@@ -493,6 +493,9 @@ void races_launch() {
   }
   S.block = S.checked = S.global_checked = 0;
 }
+/* A fence orders the accesses of two lanes only through an atomic or volatile word that one of them reads. The clocks do not follow that, so
+ * every answer about the accesses behind it could be wrong. */
+void races_fence() { stop("the race check does not follow what a fence orders"); }
 void races_block_start() {
   if (S.block == UINT64_MAX) stop("race check block counter overflow");
   ++S.block;
@@ -569,9 +572,9 @@ void races_rows(Fiber* const lanes[32]) {
     emu::compiled((const void*)p, bits / 8, emu::ATOMIC_READ, CODE, order);                                \
     return __atomic_load_n(p, __ATOMIC_SEQ_CST);                                               \
   }
-#define UPDATE(op)                                                                             \
-  uint32_t __tsan_atomic32_fetch_##op(volatile uint32_t* p, uint32_t v, int order) {                 \
-    emu::compiled((const void*)p, 4, emu::ATOMIC_WRITE, CODE, order);                                       \
+#define UPDATE(bits, op)                                                                       \
+  uint##bits##_t __tsan_atomic##bits##_fetch_##op(volatile uint##bits##_t* p, uint##bits##_t v, int order) { \
+    emu::compiled((const void*)p, bits / 8, emu::ATOMIC_WRITE, CODE, order);                                 \
     return __atomic_fetch_##op(p, v, __ATOMIC_SEQ_CST);                                        \
   }
 
@@ -588,9 +591,12 @@ ACCESS(8)
 ACCESS(16)
 void __tsan_read_range(void* p, size_t n) { emu::compiled(p, n, emu::READ, CODE); }
 void __tsan_write_range(void* p, size_t n) { emu::compiled(p, n, emu::WRITE, CODE); }
-UPDATE(add)
-UPDATE(or)
-UPDATE(and)
+UPDATE(32, add)
+UPDATE(32, or)
+UPDATE(32, and)
+UPDATE(32, xor)
+UPDATE(64, add)
+UPDATE(64, xor)
 LOAD(8)
 LOAD(32)
 LOAD(64)
