@@ -213,16 +213,22 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/half_classes/check.py" --switches "${CMAKE_CXX_COMPILER}")
   set_tests_properties(half_classes_switches PROPERTIES TIMEOUT 150)
 
-  # The fast FP32 functions as nvcc compiles them by default, and as with -ftz=true.
-  foreach(mode keep ftz)
-    add_executable(fast_math_${mode} tests/fast_math/check.cpp)
-    target_link_libraries(fast_math_${mode} PRIVATE cuda_emulator::cuda_emulator)
-    target_compile_options(fast_math_${mode} PRIVATE -Werror)
-    add_test(NAME fast_math_${mode} COMMAND python3 -IB
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_math/check.py" "$<TARGET_FILE:fast_math_${mode}>" ${mode})
-    set_tests_properties(fast_math_${mode} PROPERTIES TIMEOUT 90)
+  # The FP32 functions as nvcc compiles them by default, and as with -ftz=true: the fast ones, and those of <math.h>
+  # with one operand and with several.
+  foreach(kind fast accurate several)
+    foreach(mode keep ftz)
+      set(test ${kind}_math_${mode})
+      add_executable(${test} tests/fast_math/check.cpp)
+      target_link_libraries(${test} PRIVATE cuda_emulator::cuda_emulator)
+      target_compile_options(${test} PRIVATE -Werror)
+      target_compile_definitions(${test} PRIVATE
+        $<$<STREQUAL:${kind},accurate>:ACCURATE> $<$<STREQUAL:${kind},several>:SEVERAL>
+        $<$<STREQUAL:${mode},ftz>:CUDA_EMU_FTZ>)
+      add_test(NAME ${test} COMMAND python3 -IB
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_math/check.py" "$<TARGET_FILE:${test}>" ${kind} ${mode})
+      set_tests_properties(${test} PROPERTIES TIMEOUT 180)
+    endforeach()
   endforeach()
-  target_compile_definitions(fast_math_ftz PRIVATE CUDA_EMU_FTZ)
 
   add_executable(rounding_functions tests/rounding/check.cpp)
   target_link_libraries(rounding_functions PRIVATE cuda_emulator::cuda_emulator)

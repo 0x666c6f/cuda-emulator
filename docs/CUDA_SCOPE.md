@@ -385,7 +385,33 @@ By default subnormals stay, as nvcc compiles them. Define `CUDA_EMU_FTZ` before 
 functions alone, not `+` or `__fmul_rn`. A NaN comes out as 0x7fffffff, whatever its payload was.
 
 [approx_unit.h](../emu/approx_unit.h) has the unit behind them on words. It is internal, and of one GB10: another GPU may give other bits.
-The names without underscores, such as `sinf` and `expf`, are still those of the host's C library, which gives other last bits than a GB10.
+
+## Functions of `<math.h>` for FP32
+
+Include [device_math.h](../emu/device_math.h) as the last header for the ones that nvcc gives device code. They are outside API 1. Without the
+header these names are the host's C library, which gives other last bits than a GB10.
+
+| Group | Names |
+|---|---|
+| Trigonometry | `sinf`, `cosf`, `tanf`, `sinpif`, `cospif`, `asinf`, `acosf`, `atanf` |
+| Exponentials and logarithms | `expf`, `exp2f`, `exp10f`, `expm1f`, `logf`, `log2f`, `log10f`, `log1pf`, `logbf` |
+| Hyperbolic | `sinhf`, `coshf`, `tanhf`, `asinhf`, `acoshf`, `atanhf` |
+| Roots | `sqrtf`, `rsqrtf`, `cbrtf`, `rcbrtf` |
+| Statistics and gamma | `erff`, `erfcf`, `erfcxf`, `erfinvf`, `erfcinvf`, `normcdff`, `normcdfinvf`, `lgammaf`, `tgammaf` |
+| Whole numbers | `floorf`, `ceilf`, `truncf`, `rintf`, `nearbyintf`, `roundf` |
+| Two or more operands | `powf`, `atan2f`, `fmodf`, `remainderf`, `remquof`, `hypotf`, `rhypotf`, `norm3df`, `rnorm3df`, `norm4df`, `rnorm4df`, `fmaf`, `fdimf`, `fmaxf`, `fminf` |
+| Two results | `sincosf`, `sincospif`, `frexpf`, `modff` |
+| Parts of a number | `ldexpf`, `scalbnf`, `scalblnf`, `copysignf`, `nextafterf` |
+
+`sin(float)`, `std::sin(float)` and the other overloads are the same functions. For a `double` or a whole number they go to the C library as before, and where that has
+none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on.
+
+A function of one operand has a GB10's bits for all 2^32 inputs. The others have them for 2^32 sets of operands, chosen near each other, near 1, at the edges of the
+format and at random. Both hold with subnormals kept and, with `CUDA_EMU_FTZ`, as under `nvcc -ftz=true`. See the [tests](../tests/fast_math/README.md).
+The answers are those of CUDA 13.0. CUDA 13.5 has the same but for `expm1f` and `erff`, which it computes in another way.
+`-use_fast_math`, `-prec-sqrt=false` and `-prec-div=false` make other sequences, which are not here. Not here either, and still the host's where it has them: the Bessel
+functions, `normf`, `rnormf`, `powif`, `ilogbf`, `lroundf`, `lrintf` and their `long long` forms. A plain `/`, `+` or `*` is not changed by the header.
+The host has to round to nearest.
 
 ## Opt-in vector constructors
 
