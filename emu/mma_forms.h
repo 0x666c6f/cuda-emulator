@@ -84,7 +84,8 @@ constexpr const char* refusal(const Form& f, Kind kind, bool scaled, bool rounde
   if (kind != Kind::none) {
     if (!small(f.a) || !small(f.b) || !fp || !same) return types;
     if (kind == Kind::f8f6f4 || kind == Kind::mxf8f6f4) {
-      if (!tall || k != (dense ? 32 : 64)) return shape;
+      const bool short_k = k == 16 && dense && kind == Kind::f8f6f4 && eight(f.a) && eight(f.b);  // ptxas takes the .kind there too
+      if (!tall || (k != (dense ? 32 : 64) && !short_k)) return shape;
       if (f.sparse == Form::any_order) return unordered;
       if (kind == Kind::f8f6f4) return f.scale == Type::none ? nullptr : types;
       if (f.d != Type::f32 || f.scale != Type::ue8m0) return types;
@@ -240,6 +241,7 @@ constexpr Rows rows(std::string_view name) {
     else if ((t == "shared" || t == "shared::cta") && !shared && f.what != Rows::move) shared = true;
     else if (t == "trans" && !f.transposed) f.transposed = true;
     else if ((t == "x1" || t == "x2" || t == "x4") && !counted && f.what != Rows::move) counted = true, f.count = uint8_t(t[1] - '0');
+    else if (t == "x8") return f.refused = ".x8 is not in the PTX ISA: ptxas takes it, but writes the instruction of .x1", f;
     else if ((t == "m8n8" || t == "m16n16" || t == "m8n16" || t == "m16n8") && !f.m) f.m = t[1] == '8' ? 8 : 16, f.n = t.back() == '8' ? 8 : 16;
     else if ((t == "b8x16" || t == "s8") && from.empty() && !typed) from = t;
     else if ((t == "b16" || t == "b8") && from.empty() && !typed) typed = true, f.kind = t == "b16" ? Rows::b16 : Rows::b8;

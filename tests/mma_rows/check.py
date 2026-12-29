@@ -34,6 +34,7 @@ def names(program):
     for (name, registers, ok), line in zip(every, run(program, "names", [n for n, _, _ in every]).decode().splitlines()):
         assert line[0].isdigit() == ok, f"{name}: {line}"
         assert not ok or int(line.split()[0]) == registers, f"{name}: {line}"
+        assert ".x8" not in name or "writes the instruction of .x1" in line, f"{name}: {line}"
     wrong = ["ldmatrix.sync.aligned.m8n8.x3.b16", "ldmatrix.sync.m8n8.x1.b16", "ldmatrix.sync.aligned.m8n8.b16", "ldmatrix.sync.aligned.m8n8.x1.global.b16", "ldmatrix.sync.aligned.m8n8.x1.b16.b16",
              "ldmatrix.sync.aligned.m16n16.x1.trans.b8x16.b8", "stmatrix.sync.aligned.m16n8.x1.trans.b8x16.b4x16_p64", "movmatrix.sync.aligned.m8n8.x1.trans.b16", "movmatrix.sync.aligned.m8n8.trans.shared.b16", "mma.sync.aligned"]
     for name, line in zip(wrong, run(program, "names", wrong).decode().splitlines()):
