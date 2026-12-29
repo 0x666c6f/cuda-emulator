@@ -1,0 +1,20 @@
+{
+  "device": "NVIDIA GB10, sm_121a, CUDA 13.5",
+  "sha256": {
+    "atomic.in": "fc9191ef83aea6bdff0e198ffa991492a0b1fe9a671010628b21f54e2d3c3965",
+    "atomic.out": "a87c94920662ff58b3e8880a195a26e43bfc4cbaa22ffebabc7ff395cc9a15ce",
+    "native.in": "fc9191ef83aea6bdff0e198ffa991492a0b1fe9a671010628b21f54e2d3c3965",
+    "native.out": "a87c94920662ff58b3e8880a195a26e43bfc4cbaa22ffebabc7ff395cc9a15ce",
+    "history.in": "746060c3b73093828c759d864a8ac26b59f6c87c6d9b2d89fdada9863bbc6cc3",
+    "history.out": "ab89fcf73a95ea9ad6ff803d53c4156570b78044f742c823e6c42060aed3f653",
+    "history-first.out": "775992154ad2388594a9f144bf82ad98c78403e5ebab9e0c840dc8d76f387f51",
+    "normalized.out": "0d375138abc40023705996daf62484cb0203076a60d0e3e8e195192675dd4119"
+  },
+  "source": {
+    "atomic.cu": "80e6b218194f6eb7c326d4d7b22f206d9c9c3ac1dec6e0e4943d3c0fbd8e5009",
+    "contention.cu": "c6e269b1d04046bac8ae232cd504a902060904552109046db5a466f3751d18c2",
+    "device.h": "ec1d8c1e6b87bb836087bd819f3c13baf477e21606d6610352dc8174168258dc",
+    "generate.py": "10f7e44586f84ee012086f4edb388c45a1ee504ea6036d7291a12e489e9013e0",
+    "updates.inc": "f73d564528d8e9204d28358488e6fb1f27b9f3e5826e6ab1066825cf1826f531"
+  }
+}
