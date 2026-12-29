@@ -36,6 +36,8 @@ VOTES = (
     ("emu/cuda_emu.h", "inline void running_lane()", NO_LANE),
     ("emu/cuda_emu.h", "void mma_k16(", "running_lane(); "),
     ("emu/mma_gb10.h", "void e4m3(", 'static_assert(BYTE_A < 4 && THREAD_A < 2 && BYTE_B < 4 && THREAD_B < 4, "selectors of scale_vec::1X"); running_lane(); '),
+    ("emu/mxf4_emu.h", "void mma_mxf4_grouped(",
+     'static_assert((BYTE_A == 0 || BYTE_A == 2) && THREAD_A < 2 && (BYTE_B == 0 || BYTE_B == 2) && THREAD_B < 4, "selectors of scale_vec::2X"); running_lane(); '),
     ("emu/mxf4_emu.h", "void mma_mxf4_fragments(",
      'static_assert((BYTE_A == 0 || BYTE_A == 2) && THREAD_A < 2 && (BYTE_B == 0 || BYTE_B == 2) && THREAD_B < 4, "selectors of scale_vec::2X"); if (!emu::B.cur || emu::B.cur->state != emu::RUN) emu::stop("MXFP4 outside a running lane"); '),
     ("emu/mma_exact.h", "inline void issue(", "running_lane(); "),
