@@ -1591,6 +1591,16 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_func_link_occ.json")
   set_tests_properties(runtime_driver_gb10_parity_func_link_occ PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_copy_side_check tests/runtime_api/check_runtime_copy_side.cpp)
+  target_link_libraries(runtime_copy_side_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_copy_side_check COMMAND runtime_copy_side_check)
+  set_tests_properties(runtime_copy_side_check PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_copy_side_check_races tests/runtime_api/check_runtime_copy_side.cpp)
+  target_link_libraries(runtime_copy_side_check_races PRIVATE cuda_emulator::cuda_emulator cuda_emulator::races)
+  add_test(NAME runtime_copy_side_check_races COMMAND runtime_copy_side_check_races)
+  set_tests_properties(runtime_copy_side_check_races PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
