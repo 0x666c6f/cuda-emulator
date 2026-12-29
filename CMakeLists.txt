@@ -1231,7 +1231,14 @@ if(BUILD_TESTING)
     target_link_libraries(cluster_dsmem_range PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_range COMMAND cluster_dsmem_range)
 
-    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range
+    add_executable(device_last_error_job503_probe tests/device_last_error_job503/replay.cpp)
+    target_compile_features(device_last_error_job503_probe PRIVATE cxx_std_17)
+    target_compile_options(device_last_error_job503_probe PRIVATE -Wall -Wextra -Werror -pedantic)
+    add_test(NAME device_last_error_job503 COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_last_error_job503/check.py"
+      "$<TARGET_FILE:device_last_error_job503_probe>")
+
+    set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range device_last_error_job503
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
   endif()
 
