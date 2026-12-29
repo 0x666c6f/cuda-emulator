@@ -64,6 +64,37 @@ Define `CUDA_EMU_ENABLE_DOUBLE_RN` before including `cuda_builtins.h` for `__dad
 `__dmul_rn` outside API 1. Each rounds once to nearest, ties to even. Finite operands only.
 NaN or infinity inputs abort. See the [limits and checks](../tests/double_rn/README.md).
 
+## Opt-in packed E2M1 conversions
+
+Include `e2m1x2.h` explicitly. Each function takes raw register bits.
+The binary16 functions map bits 15:0 to bits 3:0 and bits 31:16 to bits 7:4.
+
+- `emu::cvt_rn_f16x2_e2m1x2(uint8_t)` returns a `uint32_t` containing two exact binary16 values.
+- `emu::cvt_rn_satfinite_e2m1x2_f16x2(uint32_t)` returns a `uint8_t`. It rounds to nearest,
+  ties to the even E2M1 code, retains the sign of rounded zero and clamps overflow and infinities
+  to signed 6. Every NaN becomes positive 6, including a negative signaling NaN.
+- `emu::cvt_rn_satfinite_e2m1x2_f32(uint32_t a, uint32_t b)` returns a `uint8_t`.
+  It applies those narrowing rules directly to two binary32 bit patterns.
+  In PTX source order `a` gives bits 7:4 and `b` gives bits 3:0.
+  The pair `0x3e800001, 0xbf3fffff` gives `0x19`. Going through binary16 gives `0x0a`.
+
+Only these non-ReLU forms are modeled, outside API 1. See NVIDIA's
+[PTX cvt rules](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#data-movement-and-conversion-instructions-cvt)
+and the [composition tests](../tests/e2m1x2/README.md).
+
+## Opt-in packed BF16 addition
+
+Include `add_bf16x2.h` for `emu::add_rn_bf16x2(uint32_t a, uint32_t b)`.
+This models `add.rn.bf16x2` on raw register bits. It adds corresponding
+16-bit halves independently, rounding each exact sum once to BF16 with ties
+to even. Subnormal inputs and outputs are preserved. Opposite signed zeros
+and exact cancellation give positive zero. Adding two negative zeros gives
+negative zero. Overflow gives signed infinity. The emulator chooses 7fff
+for a NaN input or a sum of opposite infinities. Device payloads may differ.
+
+This header is outside API 1. No saturation, flush-to-zero variant, exception
+flags or other rounding modes are modeled. See the [integer proof and tests](../tests/add_bf16x2/README.md).
+
 ## Opt-in binary64 division
 
 Define `CUDA_EMU_ENABLE_DDIV_RN` before including `cuda_builtins.h` for
