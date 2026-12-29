@@ -288,7 +288,7 @@ emu::run_grid(48, 768, 4 * kWords, [&] { k_ring(args); });
 - **A cycle of waits** stops when `limit` turns, 1,000,000 by default, go by and no block ends: `no block of the launch ended within the limit of turns`. That is a limit and no proof: a very long kernel can need a higher one.
   It also stops there if a block waits for one that has not started, because `blocks` is too low.
 - **Not found:** a lane that waits in a loop without a barrier, a warp instruction or a fence never lets another one run, so it never ends, and no limit stops it. A turn is no time, and a run that ends is no proof that a device's blocks cannot block each other.
-- **The race check** has the clocks of one block. A launch with more stops: `the race check does not follow blocks side by side`.
+- **The race check** follows them, also from one block to another ([rules](#fences-in-the-race-check)). `emu::shared_accesses_checked()` and `emu::global_accesses_checked()` then count for all blocks of the launch.
 
 See the [tests](../tests/blocks_together/README.md).
 
@@ -389,7 +389,7 @@ not have seen the update. That this also holds through a chain of atomics is tak
 - **The word itself:** a `volatile` load does not race with an atomic on the same object. An update that a lane has read, also through later atomics, is before what the lane does next, so the last block can clear a count that it has read. That needs no fence, and
   it orders this word alone. A `volatile` store still counts as a plain store, so a flag that is raised by one is reported as a race.
 - **An atomic whose result is not used** can be a `red` on a device, which reads nothing for its lane. The check does not know that and takes it as a read. So a missing order there is not found.
-- **Blocks side by side** are still refused. One after the other, a block can only wait for blocks before it.
+- **Which blocks:** one after the other, a block can only wait for blocks before it, so a fence that matters when two wait for each other needs [blocks side by side](#blocks-side-by-side).
 
 See the [tests](../tests/race_fence/README.md).
 
