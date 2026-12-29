@@ -1382,6 +1382,27 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_graphics_endpoints.json")
   set_tests_properties(runtime_driver_gb10_parity_graphics_endpoints PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_cxx_wrappers_check tests/runtime_api/check_cxx_wrappers.cpp)
+  target_link_libraries(runtime_cxx_wrappers_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_cxx_wrappers_check COMMAND runtime_cxx_wrappers_check)
+  set_tests_properties(runtime_cxx_wrappers_check PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_cxx_wrappers_check_races tests/runtime_api/check_cxx_wrappers.cpp)
+  target_link_libraries(runtime_cxx_wrappers_check_races PRIVATE cuda_emulator::cuda_emulator cuda_emulator::races)
+  add_test(NAME runtime_cxx_wrappers_check_races COMMAND runtime_cxx_wrappers_check_races)
+  set_tests_properties(runtime_cxx_wrappers_check_races PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_cxx_wrappers.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++;-include;launch_ex.h;-include;cuda_builtins.h")
+  add_executable(runtime_gb10_parity_cxx_wrappers tests/runtime_api/gb10_parity_cxx_wrappers.cu tests/runtime_api/cpu_shared_init.cpp)
+  target_link_libraries(runtime_gb10_parity_cxx_wrappers PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_cxx_wrappers COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_cxx_wrappers.py"
+    "$<TARGET_FILE:runtime_gb10_parity_cxx_wrappers>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_cxx_wrappers.json")
+  set_tests_properties(runtime_driver_gb10_parity_cxx_wrappers PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(layout_prefix tests/layout_prefix/check.cpp)

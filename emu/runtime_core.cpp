@@ -3784,6 +3784,7 @@ CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback
 
 CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData) {
   if (!fn) return CUDA_ERROR_INVALID_VALUE;
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -3794,6 +3795,27 @@ CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData)
     cudaError_t cerr = cudaSuccess;
     if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) {
       return rt_to_cu(capture_record_host_locked(s, *cap, fn, userData, 0u));
+    }
+    if (cerr != cudaSuccess) return rt_to_cu(cerr);
+  }
+  CallbackGuard guard;
+  fn(userData);
+  return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  if (!fn || (syncMode != CU_HOST_TASK_BLOCKING && syncMode != CU_HOST_TASK_SPINWAIT)) return CUDA_ERROR_INVALID_VALUE;
+  {
+    RuntimeState& s = state();
+    std::lock_guard<std::mutex> lock(s.mu);
+    ContextRecord* ctx = nullptr;
+    CUresult err = CUDA_SUCCESS;
+    if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+    if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+    cudaError_t cerr = cudaSuccess;
+    if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) {
+      return rt_to_cu(capture_record_host_locked(s, *cap, fn, userData, syncMode));
     }
     if (cerr != cudaSuccess) return rt_to_cu(cerr);
   }
@@ -12564,6 +12586,7 @@ CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVer
     {"cuStreamGetId", 12000, reinterpret_cast<void*>(&cuStreamGetId)},
     {"cuStreamAddCallback", 5000, reinterpret_cast<void*>(&cuStreamAddCallback)},
     {"cuLaunchHostFunc", 10000, reinterpret_cast<void*>(&cuLaunchHostFunc)},
+    {"cuLaunchHostFunc_v2", 13050, reinterpret_cast<void*>(&cuLaunchHostFunc_v2)},
     {"cuStreamIsCapturing", 10000, reinterpret_cast<void*>(&cuStreamIsCapturing)},
     {"cuStreamGetAttribute", 11000, reinterpret_cast<void*>(&cuStreamGetAttribute)},
     {"cuStreamSetAttribute", 11000, reinterpret_cast<void*>(&cuStreamSetAttribute)},

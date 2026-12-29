@@ -34,13 +34,21 @@ Toolkit raw declarations: 415 across 338 unique `CUDARTAPI` names.
 | Texture / Surface | Texture, Surface & Arrays | 0 | 0 | 34 |
 | **Total** | | **258** | **265** | **338** |
 
-`cuda_runtime.h` also provides CUDA 13.5's C++ typed template wrappers for
-`cudaMalloc`, `cudaMallocHost`, `cudaHostAlloc`, `cudaMallocManaged`,
-`cudaMallocPitch`, `cudaMallocAsync`, `cudaMallocFromPoolAsync`, `cudaGetSymbolAddress`,
-`cudaGetSymbolSize`, `cudaMemcpyToSymbol*`, `cudaMemcpyFromSymbol*`, and the 6
-`cudaGraph*MemcpyNode*ToSymbol`/`FromSymbol` graph wrappers.
+`cuda_runtime.h` also provides all 36 Lane 6 CUDA 13.5 C++ typed and convenience
+overloads: `cudaEventCreate(ev, flags)`, `cudaMalloc`, `cudaMallocHost` (`void**` and `T**`),
+`cudaHostAlloc`, `cudaHostGetDevicePointer`, `cudaMallocManaged`, `cudaMallocPitch`,
+`cudaMallocAsync` (`void**` and `T**`), `cudaMallocFromPoolAsync`, `cudaStreamAttachMemAsync`,
+`cudaMemcpyAsync(..., cudaMemcpyAttributes*, stream)`, `cudaMemcpyBatchAsync` (6- and 8-arg),
+`cudaMemPrefetchBatchAsync` (6- and 8-arg), `cudaMemDiscardAndPrefetchBatchAsync` (6- and 8-arg),
+`cudaGetSymbolAddress`, `cudaGetSymbolSize`, `cudaMemcpyToSymbol*`, `cudaMemcpyFromSymbol*`,
+`cudaGraphInstantiate` (5-arg), `cudaGraphExecUpdate` (4-arg), `cudaUserObjectCreate` (typed
+destructor overloads), and the 6 `cudaGraph*MemcpyNode*ToSymbol`/`FromSymbol` graph wrappers.
 
-### Driver API (`cuda.h`): 352 / 487 canonical names (before: 333 / 487)
+### Driver API (`cuda.h`): 352 / 487 canonical names (+ `cuLaunchHostFunc_v2`, 544 toolkit symbols)
+
+Note: `cuLaunchHostFunc_v2` (CUDA 13.5, `CUhostTaskSyncMode`) is declared, implemented,
+registered in `cuGetProcAddress_v2` (version `13050`), and tested alongside `cuLaunchHostFunc`
+(the census normalizes `_v2` suffixes on function declarations to `cuLaunchHostFunc`).
 
 Toolkit raw declarations: 685 across 544 unique symbols and 487 canonical
 (`_vN`/`_ptsz`/`_ptds`-normalized) `CUDAAPI` names.

@@ -406,6 +406,11 @@ typedef enum CUstreamCaptureStatus_enum {
   CU_STREAM_CAPTURE_STATUS_INVALIDATED = 2
 } CUstreamCaptureStatus;
 
+typedef enum CUhostTaskSyncMode_enum {
+  CU_HOST_TASK_BLOCKING = 0x0,
+  CU_HOST_TASK_SPINWAIT = 0x1
+} CUhostTaskSyncMode;
+
 typedef enum CUstream_flags_enum {
   CU_STREAM_DEFAULT = 0x0,
   CU_STREAM_NON_BLOCKING = 0x1
@@ -1008,6 +1013,7 @@ extern CUresult CUDAAPI cuStreamGetCtx(CUstream hStream, CUcontext* pctx);
 extern CUresult CUDAAPI cuStreamGetId(CUstream hStream, unsigned long long* streamId);
 extern CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback, void* userData, unsigned int flags);
 extern CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData);
+extern CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode);
 extern CUresult CUDAAPI cuStreamIsCapturing(CUstream hStream, CUstreamCaptureStatus* captureStatus);
 
 /* ---- Event management --------------------------------------------------------------------- */
