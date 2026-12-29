@@ -1,7 +1,10 @@
 # CTA barriers in inline PTX
 
-A GB10 arrival token is **opaque**. For a local token the emulator exposes the documented count and wait results.
-It rejects code that would let an ordinary register observe that token.
+A GB10 arrival token is **opaque**. This page is about statements that keep
+it in a register of their own: they see the documented count and wait results
+and never its bits. A statement that gives the token to C++, as CUDA's own
+functions do, and the other scopes and transactions are in
+[bulk copies](PTX_BULK.md#the-word-of-an-mbarrier).
 The existing scheduler owns the live eight-byte object and the arrival,
 wait and asynchronous-copy bookkeeping.
 
@@ -43,7 +46,8 @@ echoes. It is not that many independent trials.
 
 [CTest](../tests/ptx_mbarrier/check.py) pins each generated source
 and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 19
-translation failures in both modes and 16 execution failures in child
+translation failures in both modes, the six positive cases for visible
+states and other scopes, and 16 execution failures in child
 processes. Reversing the predicate arms changes 65,536 rows. Reading
 the wrong completed lane changes 98,304 copied words. Each control
 leaves the other outputs and inputs unchanged.

@@ -23,7 +23,7 @@ A bulk copy moves many bytes with one instruction of one lane, while the block d
 | 1 to 20 | 2²⁰ less the arrivals that each phase expects |
 
 - **A phase ends when no arrival and no byte is missing,** whichever comes last. Bytes may come before anyone expects them.
-- **A state** is the upper half of the word before the instruction, over 32 zeros. `mbarrier.pending_count` of a state without a missing arrival is 2²⁰ and not 0.
+- **A state** is the upper half of the word before the instruction, over 32 zeros. PTX leaves the lower half open, and [a GB10 can have other bits there](PTX_MBARRIER.md#why-opaque-states-stay-local), so only hand it to a wait or to `pending_count`. `mbarrier.pending_count` of a state without a missing arrival is 2²⁰ and not 0.
 - **More than 1,048,575 bytes** too few or too many stop, and so do more arrivals than are missing. A GB10 stops too.
 
 ## What the copies do
