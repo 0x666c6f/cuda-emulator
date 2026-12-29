@@ -1,6 +1,6 @@
 # FP16 and BF16 numbers and pairs
 
-`half.h` and `include/cuda_bf16.h` against two things that share nothing with it. **The first is not recorded yet**, and no answer of a GPU has been compared:
+`half.h` and `include/cuda_bf16.h` against two things that share nothing with it:
 
 | What | Inputs of each of the 173 functions of a type | Where |
 |---|---:|---|
@@ -26,4 +26,7 @@ nvcc -std=c++17 -arch=sm_121 device.o check.o emu/cuda_emu.cpp emu/api.cpp -Iemu
 ./gpu 1000000 2000000 > /dev/null
 ```
 
-The digests will be of one GPU and one toolkit, and will say nothing about speed.
+The digests are of one GPU and one toolkit, and say nothing about speed.
+
+The GB10 corrected one thing that no rule of IEEE 754 settles. A NaN comes out as 0x7fff, but `__double2half` and `__double2bfloat16` keep the sign and the first bits of an FP64 NaN and make it quiet,
+and BF16 to FP32 only moves the 16 bits, so that a signaling NaN stays one. `rules.py` has both. FP64 NaNs are few among the 65,536 inputs, 5 for each type; the wide run has more.

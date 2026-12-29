@@ -595,8 +595,8 @@ Include [half.h](../emu/half.h) for 169 more functions of `cuda_fp16.h`, the typ
 | `__float2half`, `__float2half_rz`, `_ru`, `_rd`, `__double2half`, and `__float2half2_rn`, `__floats2half2_rn`, `__float22half2_rn`, `__half22float2`, `__low2float`, `__high2float` | One rounding, from FP64 too |
 | `make_half2`, `__halves2half2` and the others that move halves | |
 
-Every NaN that comes out is 0x7fff. A number past the ends of an integer gives that end; a NaN gives 0, or 2⁶³ where the integer has 64 bits. The rules are those of IEEE 754 and of PTX;
-no answer is compared with a GPU yet. See the [tests](../tests/half/README.md).
+A NaN comes out as 0x7fff, and as 0x7fffffff from FP16 to FP32. `__double2half` and `__double2bfloat16` keep the sign and the first bits of an FP64 NaN and make it quiet, and BF16 to FP32 keeps all 16 bits. A number past the ends of an integer gives that end; a NaN gives 0, or 2⁶³ where the integer has 64 bits. The rules are those of IEEE 754 and of PTX,
+and the answers those of a GB10 for the 65,536 inputs of each function in the [tests](../tests/half/README.md).
 
 What is absent does not compile: `__hdiv`, `__h2div` and the operator `/`, the functions that a GPU approximates (`hsqrt`, `hexp`, `hsin` and so on), loads and stores with a cache hint, shuffles of these types, and `atomicAdd` on BF16.
 The numbers are plain structs: write `__float2half(1.5f)` for `half(1.5f)`, and `__half2float(h)` for a conversion.

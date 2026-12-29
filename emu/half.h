@@ -45,7 +45,11 @@ template <class T> inline bool nan(T a) { return (a.code & 0x7FFF) > infinity<Fo
 template <class T> inline T quiet(T a) { return nan(a) ? T{0x7FFF} : a; }
 template <class To, class F, rounding::Mode mode> inline typename To::Value narrow(typename F::Value v) {
   const rounding::Number a = rounding::number<F>(v);
-  if (a.kind == rounding::Number::nan) return {To::kNan};
+  if (a.kind == rounding::Number::nan) {  // as on a GB10: one NaN from FP32, and from FP64 the sign and the first bits of the operand's, made quiet
+    if (sizeof v == 4) return {To::kNan};
+    const uint64_t code = bits<uint64_t>(double(v));
+    return {uint16_t((code >> 63) << 15 | infinity<To> | 1 << (To::M - 1) | (code >> (52 - To::M) & ((1 << To::M) - 1)))};
+  }
   return a.kind == rounding::Number::infinite ? rounding::special<To>(a.negative, true) : rounding::rounded<To, mode>(a.negative, a.m, a.e);
 }
 // What has a fraction is below 2^11 in FP16, and below 2^8 in BF16. The sign stays on a zero.

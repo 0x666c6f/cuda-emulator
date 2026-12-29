@@ -23,7 +23,7 @@ struct BF16 {
   static constexpr Bits kNan = 0x7FFFu;
 };
 template <> struct Of<__nv_bfloat16> { typedef BF16 Format; };
-inline float wide(__nv_bfloat16 a) { return nan(a) ? bits<float>(emu::kNan) : bits<float>(uint32_t(a.code) << 16); }
+inline float wide(__nv_bfloat16 a) { return bits<float>(uint32_t(a.code) << 16); }  // a NaN keeps its bits, a signaling one too: so does a GB10
 
 }  // namespace half_detail
 }  // namespace emu

@@ -1,7 +1,7 @@
 """The functions of emu/half.h, and of emu/include/cuda_bf16.h, again, on Python's integers and with none of the header.
 A number is (negative, m, u) for m * 2^u, exactly, or NAN, or (negative, INF)."""
 NAN, INF = "nan", "inf"
-QUIET = 0x7FFF  # the one NaN that comes out, of both types
+QUIET = 0x7FFF  # the NaN that comes out, of both types. Conversions from FP64, and from BF16 to FP32, keep bits instead: nan64() and f32(), as a GB10 does
 E, M = 5, 10     # of FP16. bf16() makes it BF16
 
 
@@ -109,10 +109,15 @@ SIZES = {"char": (8, 1), "uchar": (8, 0), "short": (16, 1), "ushort": (16, 0), "
 def f32(w):
     """Exact: FP32 has every number of both types"""
     x = h(w)
-    if x == NAN: return 0x7FFFFFFF
+    if x == NAN: return w << 16 if M == 7 else 0x7FFFFFFF
     if x[1] == INF: return x[0] << 31 | 0x7F800000
     top = max(x[1].bit_length() - 1 + x[2], -126); by = x[2] - top + 23
     return x[0] << 31 | ((top + 126 << 23) + (x[1] << by if by >= 0 else x[1] >> -by) if x[1] else 0)
+
+
+def nan64(w):
+    """The sign and the first M bits of the fraction, made quiet"""
+    return w >> 63 << 15 | (1 << E + 1) - 1 << M - 1 | w >> 52 - M & (1 << M) - 1
 
 
 def answer(name, given):
@@ -124,7 +129,7 @@ def answer(name, given):
     if n.startswith("float2half2"): return pair(f(s), f(s))
     if n in ("floats2half2_rn", "float22half2_rn"): return pair(f(s), f(t))
     if n.startswith("float2half"): return f(s, n[11:] or "rn")
-    if n == "double2half": return pack(number(d, 11, 52))
+    if n == "double2half": return nan64(d) if number(d, 11, 52) == NAN else pack(number(d, 11, 52))
     if n in ("half2float", "low2float"): return f32(a)
     if n == "high2float": return f32(a2)
     if n == "half22float2": return f32(a2) << 32 | f32(a)
