@@ -548,6 +548,20 @@ int32_t in_256ths(float level) { // cut toward zero; NaN is 0
   if (level != level) return 0;
   return int32_t(std::min(std::max(level, -65536.0f), 65536.0f) * 256.0f);
 }
+/* A level with the bias of the texture object, in 1/256. With maxAnisotropy from 2 on and a linear filter between levels, CUDA makes the
+ * step from one level to the next steeper (3/2, 7/4 or 2 times), unless disableTrilinearOptimization is set. The step stays centred
+ * between the levels: its start is taken off the bias before that is cut to 1/256, for either filter. A NaN is the largest bias. A
+ * read that names no level has none of this. */
+int32_t biased(const cudaTextureDesc& d, int32_t level) {
+  const float bias = d.mipmapLevelBias != d.mipmapLevelBias ? 16 : d.mipmapLevelBias;
+  if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization) return level + in_256ths(bias);
+  const int kind = d.maxAnisotropy < 4 ? 0 : d.maxAnisotropy < 8 ? 1 : 2;
+  const float start[] = {1.0f / 6, 3.0f / 14, 0.25f};
+  const int first[] = {42, 54, 64}, quarters[] = {6, 7, 8};
+  const int32_t at = level + in_256ths(bias - start[kind]) + first[kind];
+  if (d.mipmapFilterMode != cudaFilterModeLinear) return at;
+  return (at & ~255) + std::min(std::max(quarters[kind] * ((at & 255) - first[kind]) >> 2, 0), 256);
+}
 
 /* ---- the texels of a read ------------------------------------------------------------------------------------ */
 
@@ -631,19 +645,21 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     }
     return out;
   }
+  // Such a read takes several samples, also without mipmap levels.
+  if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 && r.shape != Shape::D3 && r.shape != Shape::Layered1)
+    stop("a gradient read with maxAnisotropy over 1 is not there");
   uint32_t level = 0, next = 0; // and the share of the next one
   bool filter = linear;         // one of the filters is on: the texel goes through the blend, also alone
   if (t.resource.resType == cudaResourceTypeMipmappedArray) {
     int32_t at = 0;
     if (r.detail == Detail::Level) at = in_256ths(r.level);
     if (r.detail == Detail::Gradient) {
-      if (t.desc.maxAnisotropy > 1) stop("a gradient read with maxAnisotropy over 1 is not there");
       const Level& l = t.levels[0];
       if (r.shape == Shape::D3) at = level_in_volume(l, r);
       else if (cube) at = level_on_cube(l, r);
       else at = level_of({{scaled10(r.dx[0], l.width), scaled10(r.dx[1], l.height), 0}}, {{scaled10(r.dy[0], l.width), scaled10(r.dy[1], l.height), 0}});
     }
-    if (r.detail != Detail::Base) at += in_256ths(t.desc.mipmapLevelBias);
+    if (r.detail != Detail::Base) at = biased(t.desc, at);
     at = std::max(std::min(at, in_256ths(t.desc.maxMipmapLevelClamp)), in_256ths(t.desc.minMipmapLevelClamp));
     at = std::min(std::max(at, 0), int32_t(t.levels.size() - 1) * 256);
     if (t.desc.mipmapFilterMode == cudaFilterModeLinear) level = uint32_t(at) >> 8, next = uint32_t(at) & 255u, filter = next || !whole_number(t);

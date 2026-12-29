@@ -17,11 +17,31 @@ runs the same file on the emulator (`emulator.cpp` has the few calls that the em
 `check.py` also changes one digit of a digest and wants that to be noticed. The digests are those of one GB10 with driver and compiler of
 CUDA 13.5. While the rules were worked out, 15 million more reads were compared without a difference. They are not in the tree.
 
+## maxAnisotropy
+
+`aniso.cu` makes every texture object with 24 values of `maxAnisotropy`: 0 to 17, 24, 32, 1000, 2^31 - 1, 2^31 and 2^32 - 1. Its 6,048 lines
+in `aniso.txt` were the same in two runs on the GB10. A value that is refused, one that is cut to a largest one, and one that changes
+nothing would give other lines, so `check.py aniso` also compares the values with each other, and with three made-up outcomes that must not pass:
+
+- `cudaCreateTextureObject` takes every value, for every resource and filter. `cudaGetTextureObjectTextureDesc` gives it back as it was.
+- A value is cut to 1, 2, 4, 6, 8, 10, 12 or 16. All values from 16 on read alike, also those with the highest bit set.
+- `tex1DGrad`, `tex2DGrad`, `tex2DLayeredGrad` and the derivatives of cubemaps take that many samples at most, with either filter. For a
+  footprint of L x 1 texels they are an even number, one texel apart around the middle, of 1/L each, and the outer two get the rest.
+  This does not need mipmap levels: plain arrays and pitched memory have it too, also with coordinates in texels.
+- `tex3DGrad` and `tex1DLayeredGrad` take one sample.
+- Every read that names a level or takes one sample from derivatives has a steeper step between two levels, unless
+  `disableTrilinearOptimization` is set: 3/2 times for 2 and 3, 7/4 times for 4 to 7, twice from 8 on. The guide does not say so.
+
+The emulator gives the GB10's bits in 3,848 lines. The other 2,200 are reads that may take several samples: it does each in a process of
+its own, which must stop with the name of what is missing. `check.py` counts the two apart, and holds the GB10's outcomes of both to the
+rules above.
+
 ## Again
 
 ```sh
 nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/capture.cu -o capture && ./capture     # on a GB10
-python3 -B tests/texture/falsify.py                                                    # 34 faults in the rules, each must be noticed
+nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/aniso.cu -o aniso && ./aniso         # the same
+python3 -B tests/texture/falsify.py                                                    # 49 faults in the rules, each must be noticed
 ```
 
 `refuse.cpp` shows that what is missing stops with its name, and what the calls answer. See [the limits](../../docs/CUDA_SCOPE.md#opt-in-texture-objects).

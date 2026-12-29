@@ -139,8 +139,11 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
   missing texel goes to the other three.
 - **Derivatives** give a level by the unit's own arithmetic of ten digits. For volumes and cubemaps they are first added to the coordinate,
   so they lose what that float cannot hold.
+- **`maxAnisotropy`** may have any value, and is cut to 16. From 2 on it makes the step between two mipmap levels steeper, unless
+  `disableTrilinearOptimization` is set.
 
-Texture references do not compile: CUDA 12 removed them. These stop with their name: derivatives with `maxAnisotropy` over 1, resource
+Texture references do not compile: CUDA 12 removed them. These stop with their name: derivatives with `maxAnisotropy` over 1
+other than of `tex3DGrad` and `tex1DLayeredGrad`, resource
 views, a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 

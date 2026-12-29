@@ -38,6 +38,14 @@ int main(int argc, char** argv) {
     cudaTextureObject_t o;
     cudaCreateTextureObject(&o, &r, &t, reinterpret_cast<const cudaResourceViewDesc*>(&r));
   }
+  if (what == "aniso_cube") {
+    t.maxAnisotropy = 2, t.normalizedCoords = 1;
+    texCubemapGrad<float>(object(array({4, 4, 6}, cudaArrayCubemap, f), t), 0.5f, 0.5f, 1, {0.1f, 0, 0, 0}, {0, 0.1f, 0, 0});
+  }
+  if (what == "aniso_line") {
+    t.maxAnisotropy = ~0u, t.normalizedCoords = 1; // the largest, not a negative one
+    tex1DGrad<float>(object(array({4, 0, 0}, 0, f), t), 0.5f, 0.1f, 0);
+  }
   if (what == "aniso") {
     cudaResourceDesc r = {};
     r.resType = cudaResourceTypeMipmappedArray, t.maxAnisotropy = 4, t.normalizedCoords = 1;

@@ -1,4 +1,5 @@
-"""falsify.py: faults put into a copy of emu/texture.cpp, one at a time. Each must change a case of golden.txt.
+"""falsify.py: faults put into a copy of emu/texture.cpp, one at a time. Each must change a case of golden.txt or,
+for the faults of maxAnisotropy, of aniso.txt.
 
 Not part of CTest: it builds the emulator once for each fault. Needs GNU C++."""
 import subprocess, sys, tempfile
@@ -26,7 +27,7 @@ FAULTS = [
     ('the sum of two derivatives counts fully', 'v[0] * 11 / 16', 'v[0] * 12 / 16'),
     ('a negative layer is the first', 'std::min(uint32_t(layer), layers - 1)', 'std::max(0, std::min(layer, int32_t(layers) - 1))'),
     ('a mipmap level is cut', 'uint32_t(at + 128) >> 8', 'uint32_t(at) >> 8'),
-    ('the bias counts for a read without a level', 'if (r.detail != Detail::Base) at +=', 'at +='),
+    ('the bias counts for a read without a level', 'if (r.detail != Detail::Base) at = biased', 'at = biased'),
     ('tex1D does not see the border above it', 'axis(1, l.height, y), z, whole', 'r.shape == Shape::D1 ? Axis{{0, 0}, 0} : axis(1, l.height, y), z, whole'),
     ('groups are added in digits of base 2', '+ guard + 8 + bias) & ~3)', '+ guard + 8 + bias))'),
     ('a shifted group is cut toward zero', 'return down >= 0 ? v >> std::min(down, 63)', 'return down >= 0 ? (v < 0 ? -(-v >> std::min(down, 63)) : v >> std::min(down, 63))'),
@@ -45,6 +46,23 @@ FAULTS = [
     ('the opposite face is as near as the same', 'to.face != from.face ? l.width : 0', 'to.face != from.face ? 0 : 0'),
     ('gather begins at another corner', '{{0, 1}, {1, 1}, {1, 0}, {0, 0}}', '{{0, 0}, {1, 0}, {1, 1}, {0, 1}}'),
 ]
+ANISO_FAULTS = [
+    ('maxAnisotropy only counts for derivatives', 'if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization)', 'if (true)'),
+    ('disableTrilinearOptimization is not looked at', 'd.maxAnisotropy < 2 || d.disableTrilinearOptimization', 'd.maxAnisotropy < 2'),
+    ('a value over 16 is refused', 'if (!object || !resource || !d ||', 'if (!object || !resource || !d || d->maxAnisotropy > 16 ||'),
+    ('a value over 16 is none', 'if (d.maxAnisotropy < 2 ||', 'if (d.maxAnisotropy < 2 || d.maxAnisotropy > 16 ||'),
+    ('a value of 2^31 is negative', 'if (d.maxAnisotropy < 2 ||', 'if (int(d.maxAnisotropy) < 2 ||'),
+    ('the object gives back the value that it uses', '*texture = t->desc;', '*texture = t->desc, texture->maxAnisotropy = std::min(texture->maxAnisotropy, 16u);'),
+    ('4 is of the class of 2', 'd.maxAnisotropy < 4 ? 0', 'd.maxAnisotropy < 5 ? 0'),
+    ('8 is of the class of 4', 'd.maxAnisotropy < 8 ? 1', 'd.maxAnisotropy < 9 ? 1'),
+    ('the bias is cut before the start of the step is taken off', 'in_256ths(bias - start[kind]) + first[kind]', 'in_256ths(bias)'),
+    ('a step begins at a seventh', '1.0f / 6', '1.0f / 7'),
+    ('a point filter between levels has no start of a step', 'if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization)', 'if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization || d.mipmapFilterMode != cudaFilterModeLinear)'),
+    ('a bias that is NaN is 0', 'd.mipmapLevelBias != d.mipmapLevelBias ? 16', 'd.mipmapLevelBias != d.mipmapLevelBias ? 0'),
+    ('a volume takes several samples', 'r.shape != Shape::D3 && r.shape != Shape::Layered1', 'r.shape != Shape::Layered1'),
+    ('an array without levels gives one sample', 'if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 &&', 'if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 && t.levels.size() > 1 &&'),
+    ('a step ends at 7/8', ', 0), 256);\n}', ', 0), 224);\n}'),
+]
 FLAGS = '-std=c++17 -O1 -w -ffp-contract=off -fno-strict-aliasing -U_FORTIFY_SOURCE -fno-extern-tls-init -pthread'.split()
 
 
@@ -53,27 +71,34 @@ def build(out, texture, objects):
 
 
 def main():
-    golden = (Path(__file__).parent / 'golden.txt').read_text().split()
+    golden = [(Path(__file__).parent / name).read_text().split() for name in ('golden.txt', 'aniso.txt')]
     source = (ROOT / 'emu/texture.cpp').read_text()
+    all_faults = FAULTS + ANISO_FAULTS
+    programs, defines = ('reads', 'aniso'), {'aniso': ['-DTEXTURE_ANISO']}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        parts = [('main', 'tests/texture/emulator.cpp'), ('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp')]
+        parts = [(name, 'tests/texture/emulator.cpp') for name in programs] + [('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp')]
         for name, path in parts:
-            subprocess.run(['g++', *FLAGS, f'-I{ROOT}/emu', f'-I{ROOT}/emu/include', '-c', str(ROOT / path), '-o', str(d / f'{name}.o')], check=True)
+            subprocess.run(['g++', *FLAGS, f'-I{ROOT}/emu', f'-I{ROOT}/emu/include', *defines.get(name, []), '-c', str(ROOT / path), '-o', str(d / f'{name}.o')], check=True)
 
         def one(k):
-            name, old, new = ('no fault', '', '') if k < 0 else FAULTS[k]
+            name, old, new = ('no fault', '', '') if k < 0 else all_faults[k]
+            which = -1 - k if k < 0 else int(k >= len(FAULTS))
             if k >= 0 and source.count(old) != 1:
                 return f'{name}: its place is not in the source once', False
             f = d / f'fault{k}.cpp'
             f.write_text(source.replace(old, new) if k >= 0 else source)
-            build(d / f'run{k}', f, [d / f'{n}.o' for n, _ in parts])
+            build(d / f'run{k}', f, [d / f'{n}.o' for n in (programs[which], 'core', 'api')])
             run = subprocess.run([str(d / f'run{k}')], capture_output=True, text=True)
-            wrong = len(differing(run.stdout.splitlines(), golden))
+            lines = run.stdout.splitlines()
+            if run.returncode or len(lines) != len(golden[which]):
+                return f'{name}: the program stops', k >= 0
+            rejected = {n for n, line in enumerate(lines) if line.endswith(' rejected')}
+            wrong = len(differing(lines, golden[which], which > 0) - rejected)
             return f'{name}: {wrong} cases', (wrong == 0) == (k < 0)
 
         with ThreadPoolExecutor(6) as pool:
-            results = list(pool.map(one, range(-1, len(FAULTS))))
+            results = list(pool.map(one, range(-2, len(all_faults))))
     for text, fine in results:
         print('ok  ' if fine else 'BAD ', text)
     return 0 if all(fine for _, fine in results) else 1
