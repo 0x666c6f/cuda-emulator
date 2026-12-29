@@ -385,6 +385,39 @@ struct alignas(2) __nv_fp8x2_e4m3 {
 #endif
 };
 
+// Two E8M0 scale factors packed into two bytes: low byte holds lane x, high
+// byte holds lane y. All four constructors saturate to finite powers of two
+// with cudaRoundPosInf; widening flows through BF16 -> float -> half.
+struct alignas(2) __nv_fp8x2_e8m0 {
+  __nv_fp8x2_storage_t __x;
+  __nv_fp8x2_e8m0() = default;
+
+#ifndef __CUDA_NO_FP8_CONVERSIONS__
+  explicit __nv_fp8x2_e8m0(__half2 x)
+      : __x(__nv_cvt_float2_to_e8m0x2(float2{__half2float(x.x), __half2float(x.y)}, __NV_SATFINITE, cudaRoundPosInf)) {}
+  explicit __nv_fp8x2_e8m0(__nv_bfloat162 x)
+      : __x(__nv_cvt_bfloat162raw_to_e8m0x2({__bfloat16_as_ushort(x.x), __bfloat16_as_ushort(x.y)}, __NV_SATFINITE,
+                                            cudaRoundPosInf)) {}
+  explicit __nv_fp8x2_e8m0(float2 x) : __x(__nv_cvt_float2_to_e8m0x2(x, __NV_SATFINITE, cudaRoundPosInf)) {}
+  explicit __nv_fp8x2_e8m0(double2 x) : __x(__nv_cvt_double2_to_e8m0x2(x, __NV_SATFINITE, cudaRoundPosInf)) {}
+
+#ifndef __CUDA_NO_FP8_CONVERSION_OPERATORS__
+  explicit operator __nv_bfloat162() const {
+    const __nv_bfloat162_raw r = __nv_cvt_e8m0x2_to_bf162raw(__x);
+    return __nv_bfloat162{__ushort_as_bfloat16(r.x), __ushort_as_bfloat16(r.y)};
+  }
+  explicit operator float2() const {
+    const __nv_bfloat162 b = static_cast<__nv_bfloat162>(*this);
+    return float2{__bfloat162float(b.x), __bfloat162float(b.y)};
+  }
+  explicit operator __half2() const {
+    const float2 f = static_cast<float2>(*this);
+    return __half2{__float2half_rn(f.x), __float2half_rn(f.y)};
+  }
+#endif
+#endif
+};
+
 // Four E4M3 values packed into four bytes: bytes 0..3 hold lanes x, y, z, w.
 // A default-initialized object leaves its storage untouched, while value
 // initialization zeroes all four bytes.
