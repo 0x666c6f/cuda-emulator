@@ -508,9 +508,21 @@ g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
 
 **What still needs a change of the source:**
 
-- Launches with `<<<...>>>`, inline PTX, and shared memory of the launch as `extern __shared__ float s[];`.
+- Launches with `<<<...>>>`, and inline PTX.
 - `half(1.5f)`: write `__float2half(1.5f)`.
 - A member named `threadIdx`, as this is a macro. `gridDim`, `blockDim` and `blockIdx` are none here, so `config.gridDim = 4` compiles.
+
+**Shared memory of the launch:** a kernel names it as `extern __shared__ float s[];`, and nothing defines `s`. [tools/shared_memory.py](../tools/shared_memory.py) reads the object files and prints a flag of the linker for each such name. The names are then the shared memory of the launch, and no `emu::shared_region()` is needed:
+
+```sh
+g++ launches.o $(python3 tools/shared_memory.py launches.o) -lcuda_emulator_sim -pthread
+```
+
+- `emu::blocks_together(n)` then needs no `ready()`, and the race check sees this memory as any other.
+- A program with these flags has one shared memory: `emu::shared_region()` stops there.
+- **Refused:** a function that uses two of these names. For CUDA they are one address, and g++ keeps old values because it takes them for two arrays. At `-O0` it does not, and there the tool lets it pass.
+
+See the [tests](../tests/extern_shared/README.md).
 
 **One thing compiles and differs:** nvcc fuses a product and a sum such as `x * y + z` into one rounding, unless `-fmad=false`. Here each operator rounds. Write `fmaf`, `fma` or `__hfma` where the bits matter.
 

@@ -6,7 +6,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL 
 endif()
 
 # cuda_emulator::sim is the library. cuda_emulator::cuda_emulator is the one to link, here and from the installed package.
-add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp emu/surface.cpp emu/runtime_core.cpp emu/texture.cpp emu/cooperative_groups_fp64.cpp)
+add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp emu/surface.cpp emu/runtime_core.cpp emu/texture.cpp emu/cooperative_groups_fp64.cpp emu/launch_memory.cpp)
 add_library(cuda_emulator::sim ALIAS cuda_emulator_sim)
 add_library(cuda_emulator INTERFACE)
 target_link_libraries(cuda_emulator INTERFACE cuda_emulator_sim)
@@ -618,6 +618,11 @@ if(BUILD_TESTING)
       target_compile_options(${test}_O${level} PRIVATE -O${level})
     endforeach()
   endforeach()
+
+  # `extern __shared__ T s[];` in unchanged kernels, with the linker flags of tools/shared_memory.py, against a GB10.
+  add_test(NAME extern_shared COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/extern_shared/check.py"
+    "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim> $<TARGET_FILE:cuda_emulator_races>)
+  set_tests_properties(extern_shared PROPERTIES TIMEOUT 240)
 
   # __barrier_sync and __barrier_sync_count: the words of a GB10, what must stop, and what the race check says. The reference has a host thread for each thread.
   foreach(kind plain O0 O3 reference)

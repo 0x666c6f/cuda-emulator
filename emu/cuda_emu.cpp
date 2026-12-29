@@ -1257,7 +1257,12 @@ static Step step_warp(uint32_t w) {
   return GOES;
 }
 
+/* Null, unless the program has the flags of tools/shared_memory.py: then it is the function in launch_memory.cpp. */
+extern "C" [[gnu::weak]] void* cuda_emu_names_launch_memory(size_t* bytes);
+static const auto launch_memory = cuda_emu_names_launch_memory;
+
 void shared_region(void* base, size_t capacity) {
+  if (launch_memory) stop("emu::shared_region() in a program whose kernels have their shared memory by tools/shared_memory.py");
   B.sm = (uint8_t*)base;
   B.sm_cap = capacity;
 }
@@ -1798,7 +1803,8 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim
     B.rng = (launch.rng + 0x9E3779B97F4A7C15ull * (me + 1u)) | 1u;
     B.weights = launch.weights;
     B.weight_bytes = launch.weight_bytes;
-    (*ready)();
+    if (*ready) (*ready)();
+    if (launch_memory) B.sm = static_cast<uint8_t*>(launch_memory(&B.sm_cap));
     if (!B.sm) stop("ready() of emu::blocks_together gave this host thread no shared region");
     if (launch.sm_size + kGuard > B.sm_cap) stop("the test's shared region is too small");
     B.sm_size = launch.sm_size;
@@ -1868,7 +1874,7 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim
 void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limit) {
   if (in_grid) stop("emu::blocks_together inside a kernel");
   if (blocks > 256u) stop("more than 256 blocks side by side");
-  if (blocks > 1u && !ready) stop("emu::blocks_together needs a ready() that gives each host thread a shared region");
+  if (blocks > 1u && !ready && !launch_memory) stop("emu::blocks_together needs a ready() that gives each host thread a shared region");
   if (blocks > 1u && !limit) stop("emu::blocks_together needs a limit of at least one turn");
   together = {blocks, std::move(ready), limit};
 }
@@ -1881,6 +1887,7 @@ static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, st
   if (threads == 0 || threads % 32u || dims.y != 1 || dims.z != 1) stop("blocks are whole warps in x");
   if (smem > 101376u) stop("more shared memory than a block of the device may have");
   const bool several = together.blocks > 1u;
+  if (launch_memory) B.sm = static_cast<uint8_t*>(launch_memory(&B.sm_cap));
   if (!several && smem + kGuard > B.sm_cap) stop("the test's shared region is too small");  // else each block's own is looked at
   const bool given = cluster_dims.x || cluster_dims.y || cluster_dims.z;
   const dim3 per = given ? cluster_dims : dim3(1, 1, 1);
