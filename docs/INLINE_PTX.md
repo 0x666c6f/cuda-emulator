@@ -111,6 +111,8 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 
 All other matrix products, `ldmatrix`, `stmatrix` and `movmatrix` of an `sm_121a` are taken too: see [their replay and limits](../tests/ptx_tensor/README.md).
 
+So are `cp.async.bulk`, `cp.reduce.async.bulk`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies](PTX_BULK.md).
+
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,
 and checks the entire range of `.nc` loads against `emu::weights`. Shared rows and copies must lie
 inside the registered dynamic shared region. A partial copy cannot read past the declared source

@@ -1,5 +1,5 @@
-"""check.py PROGRAM [aniso|copies]: every case gives what a GB10 gave. golden.txt has a digest or an error for each case of capture.cu, and
-aniso.txt and copies.txt the outcome of each line of aniso.cu and copies.cu."""
+"""check.py PROGRAM [aniso|copies|aniso_blend and so on]: every case gives what a GB10 gave. golden.txt has a digest or an error for each case of capture.cu, and
+the other files the outcome of each line of the program of their name."""
 import re, subprocess, sys
 from pathlib import Path
 
@@ -40,6 +40,11 @@ def several(group):
     """Whether a read takes several samples. Derivatives in a volume or in layers of lines give a level only, and
     linear memory gives 0."""
     return group.startswith('gradients/') and not re.match('gradients/(grad3d|grad1dlayered|grad1dlinear)', group)
+
+
+def served(group):
+    """Reads with several samples that the emulator has: in planes and on cubes, with normalized coordinates."""
+    return re.match('gradients/grad2d(layered)?(flat)?/|gradients/grad2dpitch/|gradients/gradcube', group)
 
 
 def weights(text):
@@ -127,7 +132,7 @@ def check_clamping(names, golden):
 
 def main():
     kind = sys.argv[2] if len(sys.argv) > 2 else ''
-    named = {'': 0, 'aniso': 2, 'copies': 1}[kind]
+    named = {'': 0, 'aniso': 2}.get(kind, 1)
     golden = (Path(__file__).parent / (f'{kind}.txt' if named else 'golden.txt')).read_text().split()
     run = subprocess.run([sys.argv[1]], capture_output=True, text=True, timeout=300)
     if run.returncode:
@@ -136,8 +141,8 @@ def main():
     wrong = differing(lines, golden, named)
     # The comparison notices one changed digit.
     broken = list(golden)
-    broken[7] = broken[7][:-1] + ('0' if broken[7][-1] != '0' else '1')
-    if differing(lines, broken, named) != wrong ^ {7}:
+    broken[-7] = broken[-7][:-1] + ('0' if broken[-7][-1] != '0' else '1')
+    if differing(lines, broken, named) != wrong ^ {len(golden) - 7}:
         sys.exit('a wrong digest went unnoticed')
     rejected = set()
     if kind == 'aniso':
@@ -145,11 +150,17 @@ def main():
         check_clamping(names, golden)
         # What the emulator does not have, and stops at with its name: exactly the reads with several samples.
         rejected = {n for n, line in enumerate(lines) if line.endswith(' rejected')}
-        many = {n for n, name in enumerate(names) if (name.startswith('weights/') or several(name)) and int(name.split(' ')[1]) > 1}
+        many = {n for n, name in enumerate(names) if several(name) and not served(name) and int(name.split(' ')[1]) > 1}
         for n in sorted(rejected ^ many)[:20]:
             print('rejected without need:' if n in rejected else 'not rejected:', lines[n])
         if rejected != many:
             sys.exit(f'{len(rejected ^ many)} cases are wrongly rejected or accepted')
+        wrong -= rejected
+    elif kind.startswith('aniso_'):
+        # tex1DGrad is not there: exactly the lines of the 1D shapes are left out.
+        rejected = {n for n, line in enumerate(lines) if line.endswith(' left_out')}
+        if rejected != {n for n, line in enumerate(lines) if '/1d' in line.split(' ')[1]}:
+            sys.exit('other lines than those of tex1DGrad are left out')
         wrong -= rejected
     elif kind == 'copies':
         wrong -= {n for n, line in enumerate(lines) if line.split(' ')[1] in OTHER_KIND}
@@ -159,7 +170,7 @@ def main():
         sys.exit(f'{len(wrong)} of {len(golden)} cases differ')
     if kind == 'copies':
         print(f'{len(OTHER_KIND)} more are not compared: see README.md')
-    print(f'{len(golden) - len(rejected) - len(OTHER_KIND) * (kind == "copies")} cases like the GB10' + (f', and {len(rejected)} rejected by name' if rejected else ''))
+    print(f'{len(golden) - len(rejected) - len(OTHER_KIND) * (kind == "copies")} cases like the GB10' + (f', and {len(rejected)} rejected or left out' if rejected else ''))
 
 
 if __name__ == '__main__':

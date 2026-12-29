@@ -148,11 +148,12 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
 - **Derivatives** give a level by the unit's own arithmetic of ten digits. For volumes and cubemaps they are first added to the coordinate,
   so they lose what that float cannot hold.
 - **`maxAnisotropy`** may have any value, and is cut to 16. From 2 on it makes the step between two mipmap levels steeper, unless
-  `disableTrilinearOptimization` is set.
+  `disableTrilinearOptimization` is set. `tex2DGrad`, `tex2DLayeredGrad` and the derivatives of cubemaps then take up to 16 samples in each
+  level, along the longer side of the footprint, and add them all before they round. They need normalized coordinates and texels of four channels that are floating point, normalized
+  or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
-Texture references do not compile: CUDA 12 removed them. These stop with their name: derivatives with `maxAnisotropy` over 1
-other than of `tex3DGrad` and `tex1DLayeredGrad`, resource
-views, a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
+except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views, a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
@@ -508,9 +509,21 @@ g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
 
 **What still needs a change of the source:**
 
-- Launches with `<<<...>>>`, inline PTX, and shared memory of the launch as `extern __shared__ float s[];`.
+- Launches with `<<<...>>>`, and inline PTX.
 - `half(1.5f)`: write `__float2half(1.5f)`.
 - A member named `threadIdx`, as this is a macro. `gridDim`, `blockDim` and `blockIdx` are none here, so `config.gridDim = 4` compiles.
+
+**Shared memory of the launch:** a kernel names it as `extern __shared__ float s[];`, and nothing defines `s`. [tools/shared_memory.py](../tools/shared_memory.py) reads the object files and prints a flag of the linker for each such name. The names are then the shared memory of the launch, and no `emu::shared_region()` is needed:
+
+```sh
+g++ launches.o $(python3 tools/shared_memory.py launches.o) -lcuda_emulator_sim -pthread
+```
+
+- `emu::blocks_together(n)` then needs no `ready()`, and the race check sees this memory as any other.
+- A program with these flags has one shared memory: `emu::shared_region()` stops there.
+- **Refused:** a function that uses two of these names. For CUDA they are one address, and g++ keeps old values because it takes them for two arrays. At `-O0` it does not, and there the tool lets it pass.
+
+See the [tests](../tests/extern_shared/README.md).
 
 **One thing compiles and differs:** nvcc fuses a product and a sum such as `x * y + z` into one rounding, unless `-fmad=false`. Here each operator rounds. Write `fmaf`, `fma` or `__hfma` where the bits matter.
 

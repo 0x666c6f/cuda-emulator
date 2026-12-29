@@ -311,6 +311,28 @@ def spelling(op):
 TENSOR = {spelling(name): name for name in tensor_names()}
 
 
+# Bulk copies and reductions, and the mbarriers they tell. As ptxas 13.5 has them for an sm_121a: after the memories the parts stand in any order.
+SHARED = r'(?P<space>\.shared(?:::cta|::cluster)?)?\.b64'
+SEEN = r'(?:\.(?:relaxed|{})\.(?:cta|cluster))?'
+BARRIERS = {name: re.compile(r'mbarrier\.' + name + more + SHARED) for name, more in {
+    'init': '', 'inval': '', 'expect_tx': r'(?:\.relaxed\.(?:cta|cluster))?', 'complete_tx': r'(?:\.relaxed\.(?:cta|cluster))?',
+    **{a: r'(?P<expect>\.expect_tx)?' + SEEN.format('release') for a in ('arrive', 'arrive_drop')},
+    **{w: r'(?P<parity>\.parity)?' + SEEN.format('acquire') for w in ('test_wait', 'try_wait')}}.items()}
+COMPLETE = 'mbarrier::complete_tx::bytes'
+BULK_OPS = {op + '.' + t: f'{kind}, ::emu::ptx::bulk::Op::{op.split(".")[0]}{"_" * (op in ("and", "or", "xor"))}'
+            for ops, types in [('add min max', 'u32 s32 u64 s64 f32 f64 f16 bf16'), ('add.noftz', 'f32 f16 bf16'), ('inc dec', 'u32'), ('and or xor', 'b32 b64')]
+            for op in ops.split() for t in types.split()
+            for kind in [f'::emu::ptx::bulk::Whole<{"::uint" if t[0] in "ub" else "::int"}{t[1:]}_t>' if t[0] in 'usb' and t != 'bf16' else '::emu::ptx::bulk::' + t.upper()]}
+OUTWARD = set(BULK_OPS) - {'add.s64', 'add.f16', 'add.bf16', 'min.f32', 'max.f32', 'min.f64', 'max.f64'}
+IN_CLUSTER = {f'{op}.{t}' for op in ('add', 'min', 'max') for t in ('u32', 's32')} | {'add.u64', 'inc.u32', 'dec.u32', 'and.b32', 'or.b32', 'xor.b32'}
+STORES = {vector + t: (n, 'r' if t[1:] == '32' else 'l') for vector, n in (('', 1), ('v2.', 2), ('v4.', 4))
+          for t in ('b32', 'u32', 's32', 'f32', 'b64', 'u64', 's64', 'f64') if n < 4 or t[1:] == '32'}
+FENCES = {'fence.proxy.' + x for x in (
+    'alias', 'alias.acquire.sys', 'alias.release.sys', 'async', 'async.global', 'async.shared::cta', 'async.shared::cluster', 'async::generic.acquire.sync_restrict::shared::cluster.cluster',
+    'async::generic.release.sync_restrict::shared::cta.cluster', 'async::generic.release.sync_restrict::shared::cluster::read.cta',
+    'async::generic.release.sync_restrict::shared::cluster::read.cluster')} | {'fence.mbarrier_init.release.cluster'}
+
+
 # Only ordinary implicit/explicit relaxed access. CUDA 13.5 emits the
 # space-first order for its block and system variants.
 def floating_forms():
@@ -650,7 +672,16 @@ class Program:
             if len(dest) == 2:
                 self.write(dest[1], 'p', predicate)
 
-    def mbarrier(self, args):
+    def keeps_state(self, args):
+        """Whether no operand of the statement is the state of an mbarrier, so that nothing outside of it sees one. .noComplete has no other form."""
+        if '.noComplete' in self.op:
+            return True
+        i = 0 if self.op in MB_ARRIVE else 1 if self.op == 'mbarrier.pending_count.b64' else 2 if self.op in MB_WAIT and not MB_WAIT[self.op][1] else None
+        if i is None or len(args) <= i or args[i].startswith('%'):
+            return i is None or len(args) <= i
+        return i == 0 or args[i] in self.tokens or not getattr(self.regs.get(args[i]), 'readable', False)
+
+    def private_mbarrier(self, args):
         op = self.op
         prefix = '::emu::ptx::'
         error = f'"{op}: invalid shared object, count or phase"'
@@ -863,6 +894,139 @@ class Program:
         self.code.append('}')
         return True
 
+    def bulk(self, args):
+        """Bulk copies and reductions, st.async and red.async, and the mbarriers with transactions. False for another instruction."""
+        op, ns = self.op, '::emu::ptx::bulk::'
+        emit = lambda call: self.code.append(ns + call + ';')
+        if op in FENCES:
+            require(not args, 'unexpected operands')
+            emit('proxy_fence()')
+            return True
+        if op.startswith('mbarrier.'):
+            return self.mbarrier(args, emit)
+        policy = lambda: self.code.append(f'::emu::ptx::policy({self.read(args.pop(), "l")});')
+        cluster = lambda token: self.spot(token, '.shared::cluster')
+        m = re.fullmatch(r'cp\.async\.bulk\.(commit_group|wait_group)(\.read|\.sync_restrict::proxy::async)?', op)
+        if m and not (m[1] == 'commit_group' and m[2]):
+            if m[1] == 'commit_group':
+                require(not args, 'unexpected operands')
+                self.code.append('::emu::bulk::commit();')
+            else:
+                require(len(args) == 1, 'expected an immediate')
+                n = args[0] if re.fullmatch('[0-9]{1,6}', args[0]) else f'::emu::ptx::immediate<{self.read(args[0], "n")}>()'
+                self.code.append(f'::emu::bulk::wait({n}, {str(m[2] == ".read").lower()});')
+            return True
+        m = re.fullmatch(r'cp\.async\.bulk\.prefetch\.L2\.global(\.L2::cache_hint)?', op)
+        if m:
+            require(len(args) == 2 + bool(m[1]), 'wrong operand count')
+            if m[1]:
+                policy()
+            emit(f'prefetch({self.spot(args[0], "")}, {self.word(args[1])})')
+            return True
+        m = re.fullmatch(r'(st\.async\.weak|red\.async\.relaxed\.cluster)((?:\.(?:shared::cluster|' + COMPLETE + r')){2})\.([\w.]+)', op)
+        if m and sorted(m[2][1:].split('.')) == [COMPLETE, 'shared::cluster']:
+            store = m[1].startswith('st')
+            if m[3] not in (STORES if store else IN_CLUSTER | {'add.s64'}):
+                return False
+            require(len(args) == 3, 'wrong operand count')
+            to, word = cluster(args[0]), cluster(args[2])
+            if store:
+                n, kind = STORES[m[3]]
+                items = [args[1]] if n == 1 else self.vector(args[1], n)
+                values = ', '.join(self.raw(x, {'r': 'rf', 'l': 'ld'}[kind]) for x in items)
+                self.code.append(f'{{ const {TYPES[kind]} value[] = {{{values}}}; {ns}store({to}, value, {word}); }}')
+            else:
+                emit(f'reduce_one<{BULK_OPS[m[3]]}>({to}, {self.raw(args[1], "l" if m[3].endswith("64") else "r")}, {word})')
+            return True
+        m = re.fullmatch(r'cp\.(reduce\.)?async\.bulk\.(global\.shared::cta|shared::(?:cta|cluster)\.global|shared::cluster\.shared::cta)\.(.+)', op)
+        if not m:
+            return False
+        parts = m[3].split('.')
+        reduction = ''
+        if m[1]:
+            at = next((i for i, p in enumerate(parts) if p + '.' + '.'.join(parts[i + 1:i + 2]) in BULK_OPS or p + '.' + '.'.join(parts[i + 1:i + 3]) in BULK_OPS), None)
+            if at is None:
+                return False
+            size = 3 if parts[at + 1] == 'noftz' else 2
+            reduction = '.'.join(parts[at:at + size])
+            del parts[at:at + size]
+        have = set(parts)
+        out = m[2].startswith('global')
+        inside = m[2].endswith('shared::cta') and not out
+        need, may = {'bulk_group'} if out else {COMPLETE}, set()
+        if not inside:
+            may = {'L2::cache_hint'} | (set() if m[1] else {'cp_mask'} if out else {'ignore_oob'} if '::cta' in m[2] else {'multicast::cluster'})
+        if len(have) != len(parts) or not need <= have or have - need - may or {'cp_mask', 'L2::cache_hint'} <= have or \
+                m[1] and reduction not in (OUTWARD if out else IN_CLUSTER if inside else ()):
+            return False
+        require(len(args) == 3 + (not out) + 2 * ('ignore_oob' in have) + sum(x in have for x in ('L2::cache_hint', 'multicast::cluster', 'cp_mask')), 'wrong operand count')
+        if 'L2::cache_hint' in have:
+            policy()
+        name = f'reduce_{"out" if out else "shared"}<{BULK_OPS[reduction]}>' if m[1] else ''
+        if out:
+            mask = ', ' + self.read(args[3], 'h') if 'cp_mask' in have else ''
+            emit(f'{name or "copy_out"}({self.spot(args[0], "")}, {self.spot(args[1], ".shared::cta")}, {self.word(args[2])}{mask})')
+            return True
+        space = '.shared::cta' if m[2].startswith('shared::cta') else '.shared::cluster'
+        to, size = self.spot(args[0], space), self.word(args[2])
+        if inside:
+            emit(f'{name or "copy_shared"}({to}, {self.spot(args[1], ".shared::cta")}, {size}, {self.spot(args[3], space)})')
+            return True
+        source, which = self.spot(args[1], ''), f'<{ns}Space::{space[9:]}>'
+        if 'ignore_oob' in have:
+            emit(f'copy{which}({to}, {source}, {size}, {self.spot(args[5], space)}, {self.word(args[3])}, {self.word(args[4])})')
+        elif 'multicast::cluster' in have:
+            emit(f'multicast{which}({to}, {source}, {size}, {self.spot(args[3], space)}, {self.read(args[4], "h")})')
+        else:
+            emit(f'copy{which}({to}, {source}, {size}, {self.spot(args[3], space)})')
+        return True
+
+    def spot(self, token, space):
+        """The address in brackets: 64 bits for global memory and without a space, and 32 in shared memory, where a GB10 does not look at the upper half of 64."""
+        m = re.fullmatch(r'\[\s*(%?\w+)\s*(?:\+\s*([0-9]{1,6})\s*)?\]', token)
+        require(m, 'expected [register] or [register+offset]')
+        value = f'::uint32_t({self.raw(m[1], "rl")})' if space else self.read(m[1], 'l')
+        return value + (f' + {m[2]}u' if m[2] else '')
+
+    def mbarrier(self, args, emit):
+        op = self.op
+        if op == 'mbarrier.pending_count.b64':
+            require(len(args) == 2, 'expected a register and a state')
+            self.write(args[0], 'r', f'::emu::mbarrier_pending({self.read(args[1], "l")})')
+            return True
+        what, m = next(((k, m) for k, p in BARRIERS.items() for m in [p.fullmatch(op)] if m), (None, None))
+        if not m:
+            return False
+        space = m['space'] or ''
+        which = f'<::emu::ptx::bulk::Space::{"cluster" if space.endswith("cluster") else "cta"}>'
+        if space.endswith('cluster') and what in ('init', 'inval', 'test_wait', 'try_wait'):
+            return False
+        if what not in ('test_wait', 'try_wait'):
+            self.tokens.clear()
+        if what == 'inval':
+            require(len(args) == 1, 'wrong operand count')
+            emit(f'inval({self.spot(args[0], space)})')
+        elif what in ('init', 'expect_tx', 'complete_tx'):
+            require(len(args) == 2, 'wrong operand count')
+            word, n = self.spot(args[0], space), self.word(args[1])
+            emit(f'init({word}, {n})' if what == 'init' else f'transact{which}({word}, {n}, {str(what == "expect_tx").lower()})')
+        elif what in ('arrive', 'arrive_drop'):
+            require(len(args) in ((3,) if m['expect'] else (2, 3)), 'wrong operand count')
+            n = self.word(args[2]) if len(args) == 3 else '1u'
+            call = f'::emu::ptx::bulk::arrive{which}({self.spot(args[1], space)}, {"1u, " + n if m["expect"] else n + ", 0u"}, {str(what == "arrive_drop").lower()})'
+            if args[0] == '_':
+                self.code.append(call + ';')
+            else:
+                require(not space.endswith('cluster'), 'mbarrier of shared::cluster gives no state')
+                self.write(args[0], 'l', call)
+        else:
+            require(len(args) == 3 or len(args) == 4 and what == 'try_wait', 'wrong operand count')
+            if len(args) == 4:
+                self.word(args[3])  # a time limit: only a hint
+            state = self.word(args[2]) if m['parity'] else self.read(args[2], 'l')
+            self.write(args[0], 'p', f'::emu::ptx::bulk::wait{"" if m["parity"] else "_state"}({self.spot(args[1], space)}, {state}, {str(what == "try_wait").lower()})')
+        return True
+
     def raw(self, token, allowed):
         """The bits of a register, or of a constant 0f… where a register may be FP32."""
         if 'f' in allowed and re.fullmatch('0f[0-9a-fA-F]{8}', token):
@@ -1013,7 +1177,9 @@ class Program:
             self.move128(args)
         elif op in CACHE:
             self.cache(args)
-        elif self.tensor(args):
+        elif op in MB_OPS and self.keeps_state(args):
+            self.private_mbarrier(args)
+        elif self.tensor(args) or self.bulk(args):
             pass
         elif op in MMA:
             self.mma(args)
@@ -1056,8 +1222,6 @@ class Program:
                 if dst in self.shared_inputs:
                     dst = f'::emu::ptx::SharedInput{{{dst}, {dst}_full}}'
                 self.code.append(f'::emu::ptx::copy<{args[2]}>({dst}, {src}{count});')
-        elif op in MB_OPS:
-            self.mbarrier(args)
         elif op in WARP:
             self.warp(args)
         elif op in BARRIER:

@@ -60,22 +60,16 @@ def syntax():
     wait = 'mbarrier.test_wait.shared.b64 p, [%1], s;'
     query = 'mbarrier.pending_count.b64 %0, s;'
     rows = [
-        ('mbarrier.arrive.shared.b64 %0, [%1];', 'mbarrier.arrive.shared.b64', 'l'),
         ('mbarrier.arrive.shared.b64 %0, [%1];', 'mbarrier.arrive.shared.b64', 'r'),
-        ('mbarrier.pending_count.b64 %0, %2;', 'mbarrier.pending_count.b64', 'r'),
-        ('mbarrier.test_wait.shared.b64 p, [%1], %2;', 'mbarrier.test_wait.shared.b64', 'r'),
         (normal + query, 'mbarrier.pending_count.b64', 'r'),
         (partial + 'mbarrier.inval.shared.b64 [%1];' + wait, 'mbarrier.test_wait.shared.b64', 'r'),
         (partial + 'mbarrier.arrive.shared.b64 _, [%1];' + query, 'mbarrier.pending_count.b64', 'r'),
         (normal + 'prefetch.global.L2 [s];', 'prefetch.global.L2', 'r'),
         (normal + normal, 'mbarrier.arrive.shared.b64', 'r'),
         ('mbarrier.arrive.noComplete.shared.b64 s, [%1];', 'mbarrier.arrive.noComplete.shared.b64', 'r'),
-        ('mbarrier.arrive.relaxed.cta.shared.b64 s, [%1];', 'mbarrier.arrive.relaxed.cta.shared.b64', 'r'),
         ('mbarrier.init.layout::v1.shared.b64 [%1], 1;', 'mbarrier.init.layout::v1.shared.b64', 'r'),
-        ('mbarrier.arrive.shared::cluster.b64 _, [%1];', 'mbarrier.arrive.shared::cluster.b64', 'r'),
         ('mbarrier.test_wait.parity.shared.b64 p, [%1], 1, 200;', 'mbarrier.test_wait.parity.shared.b64', 'r'),
         ('cp.async.mbarrier.arrive.noinc.shared.b64 [%1];', 'cp.async.mbarrier.arrive.noinc.shared.b64', 'r'),
-        ('mbarrier.arrive.expect_tx.shared.b64 s, [%1], 16;', 'mbarrier.arrive.expect_tx.shared.b64', 'r'),
         ('mbarrier.init.b64 [%1], 1;', 'mbarrier.init.b64', 'r'),
         ('mbarrier.init.shared.b64 [%2], 1;', 'mbarrier.init.shared.b64', 'r'),
         ('mbarrier.init.shared.b64 [%1], 1;' + normal + 'unsupported.u32 %0;', 'unsupported.u32', 'r'),
@@ -93,6 +87,20 @@ def syntax():
         else:
             raise SystemExit('unsupported instruction accepted')
     print(len(rows), 'named translation refusals and strict diagnostics checked')
+    # A state in an ordinary register, which is what CUDA's own functions return, and other scopes: tests/ptx_bulk has what they give.
+    taken = [
+        ('mbarrier.arrive.shared.b64 %0, [%1];', 'l'),
+        ('mbarrier.pending_count.b64 %0, %2;', 'r'),
+        ('mbarrier.test_wait.shared.b64 p, [%1], %2; selp.u32 %0, 1, 0, p;', 'r'),
+        ('mbarrier.arrive.relaxed.cta.shared.b64 s, [%1]; mbarrier.pending_count.b64 %0, s;', 'r'),
+        ('mbarrier.arrive.shared::cluster.b64 _, [%1]; mov.u32 %0, %%tid.x;', 'r'),
+        ('mbarrier.arrive.expect_tx.shared.b64 s, [%1], 16; mbarrier.pending_count.b64 %0, s;', 'r'),
+    ]
+    for body, kind in taken:
+        _, rep = ptx.translate('cuda_emu_ptx_translation_required\ncuda_emu_ptx_asm volatile('
+                               '"{ .reg .b64 s; .reg .pred p; ' + body + ' }" : "=' + kind + '"(z) : "r"(a), "l"(t));', strict=True)
+        need(not rep['refused'] and rep['lowered'], (body, rep))
+    print(len(taken), 'statements with a visible state or another scope taken')
 
 
 def runtime(work):
