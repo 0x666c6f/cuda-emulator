@@ -98,6 +98,10 @@ class Asm:
             while True:
                 spec = self.text
                 self.advance()
+                # Macro-expanded constraints may concatenate e.g. "=" "h".
+                while spec.startswith('"') and self.text.startswith('"'):
+                    spec = spec[:-1] + self.text[1:]
+                    self.advance()
                 if field == 'clobber':
                     require(spec == '"memory"' and not self.memory, 'unexpected clobber ' + spec)
                     self.memory = True
@@ -152,6 +156,23 @@ SCALAR = {
     'cvt.u8.u32': ('br', '::uint8_t'),
     'cvt.u32.u16': ('rh', '::uint32_t'),
 }
+# Two- and three-source FP32 forms share a mnemonic. Keep arity in
+# the key so the absolute and XOR-sign modifiers cannot be interchanged.
+EXTREMA = {}
+for op in ('min', 'max'):
+    EXTREMA[op + '.f64', 3] = ('d', 52, False, False, False)
+    for suffix, reg, frac in [('f16', 'h', 10), ('f16x2', 'r', 10), ('bf16', 'h', 7),
+                              ('bf16x2', 'r', 7), ('f32', 'f', 23)]:
+        for ftz in (('',) if frac == 7 else ('', '.ftz')):
+            for nan in ('', '.NaN'):
+                prefix = op + ftz + nan
+                for xor in ('', '.xorsign.abs'):
+                    EXTREMA[f'{prefix}{xor}.{suffix}', 3] = (reg, frac, bool(ftz), bool(nan), bool(xor))
+                if suffix == 'f32':
+                    for magnitude in ('', '.abs'):
+                        EXTREMA[f'{prefix}{magnitude}.f32', 4] = (reg, frac, bool(ftz), bool(nan), bool(magnitude))
+
+
 MMA = {
     'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': ('f', 'mma_fp16'),
     'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': ('f', 'mma_k16<8, 7>'),
@@ -311,6 +332,12 @@ class Program:
             self.cache(args)
         elif op in MMA:
             self.mma(args)
+        elif (op, len(args)) in EXTREMA:
+            kind, frac, ftz, nan, magnitude = EXTREMA[op, len(args)]
+            flags = ', '.join(str(v).lower() for v in (op.startswith('max.'), ftz, nan, magnitude))
+            src = ', '.join(self.read(x, kind) for x in args[1:])
+            fn = f'::emu::ptx::extremum<{frac}, {len(args) - 1}, {flags}>'
+            self.write(args[0], kind, f'{fn}({src})')
         elif op in MATRIX:
             require(len(args) == 2, 'expected destination and address')
             n = MATRIX[op]
