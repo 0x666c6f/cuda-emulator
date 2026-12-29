@@ -116,14 +116,17 @@ inline void issue(float c[4], const uint32_t a[4], uint32_t b0, uint32_t b1) {
 }  // namespace detail
 
 inline void fp16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
+  if (!B.cur || B.cur->state != RUN) stop("exact mma outside a running lane");
   detail::issue<detail::Op::half_acc>(c, a, b[0], b[1]);
 }
 
 inline void mma_bf16(float c[4], const uint32_t a[4], uint32_t b0, uint32_t b1) {
+  if (!B.cur || B.cur->state != RUN) stop("exact mma outside a running lane");
   detail::issue<detail::Op::bf_zero>(c, a, b0, b1);
 }
 
 inline void mma_bf16_acc(float c[4], const uint32_t a[4], uint32_t b0, uint32_t b1) {
+  if (!B.cur || B.cur->state != RUN) stop("exact mma outside a running lane");
   detail::issue<detail::Op::bf_acc>(c, a, b0, b1);
 }
 

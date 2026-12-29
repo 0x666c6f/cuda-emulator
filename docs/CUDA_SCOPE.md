@@ -219,8 +219,9 @@ See [how to build one](../tests/ballot_library/README.md).
 Every shuffle, ballot, `ldmatrix` and `mma` goes through `emu::warp_op`. It stops with `a warp instruction outside a running lane` on the host, and in a callback of the scheduler, where the
 current lane is suspended, before it copies an input or changes that lane. A wrong mask, width or offset of a shuffle or ballot is told first. See the [tests](../tests/vote_lane/README.md).
 
-That is no promise for what an instruction does before it: `p1::mma_mxf4_fragments` and the functions of `mma_exact.h` and `mma_s8.h` read their operands first.
-A pointer that is wrong there can still end the process in another way.
+The MXFP4 and exact FP16 and BF16 entries check for a running lane before reading the operand arrays.
+This does not validate the caller's argument expressions or pointers in a running lane.
+The functions of `mma_s8.h` may read their operands before reaching `warp_op`.
 
 ## Opt-in down shuffle
 
@@ -358,18 +359,34 @@ opt-in check does not discover all device allocations, model concurrent streams 
 thread_local int p1::emu_rounding = 0;
 ```
 
-NVIDIA's instruction set leaves the rounding of this sum open. Use one of these two values and no other:
+Call `p1::mma_mxf4_fragments` only from a running lane. A host call before or after a launch, or a call
+from a warp callback while lanes are suspended, stops with `MXFP4 outside a running lane` before the
+function reads the operand arrays or starts an exchange. Arguments must still be valid for a running
+lane. All 32 lanes must reach the same instruction before the emulator checks the mode.
+
+NVIDIA's instruction set leaves the rounding of this sum open. After checking the lanes agree,
+values outside 0 and 1 stop the emulator with `MXFP4 requires p1::emu_rounding 0 or 1`,
+even with a NaN scale. The [selector and rounding tests](../tests/mxf4_selectors/README.md) cover both modes.
 
 - 0 adds the two halves of the sum and then C in FP64, and rounds the result to FP32. Each half is exact, but both
   additions can round.
-- 1 adds the 64 products to C one by one in FP32, and rounds after each.
+- 1 starts at C. In increasing K order it converts each scaled product to FP32, then adds it to the
+  running FP32 value with a separate rounding. With C = 2^-149 and one product of 2^-150, the
+  product rounds to zero. Mode 1 keeps 2^-149 while mode 0 gives 2^-148.
+
+The [boundary tests](../tests/mxf4_selectors/boundary.py) assume nearest-even rounding, gradual
+underflow and signed zeros. Integer decoding maps both E2M1 zeros to zero. A negative nonzero
+product can still round to negative zero. A selected scale byte of 255 sets the output word to
+`0x7fffffff` on this emulator. Unselected bytes have no effect. The finite regression keeps every
+conversion and FP32 addition in range, including the arithmetic before that scale override.
+The optional `profile` cases assume IEEE overflow behavior on the host. Results beyond the finite
+range are outside the portable contract.
 
 Each call reads the variable. A warp whose lanes bring two different values stops, as when a lane changes it between the calls of the others, or
 when a shared library with hidden names has a definition of its own with another value.
 
 So 0 is not always the exact sum rounded once. With C = 1 and halves of 2^-24 and 2^-60 it gives 1, because FP64
-loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23. The comment in the header that says "one
-rounding" does not mention it.
+loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23.
 
 A GB10 adds in another way in its FP16 and E4M3 instructions (next section). Whether it does so here is not known: the captures
 at hand have the same bytes with 0, with 1 and with that rule.

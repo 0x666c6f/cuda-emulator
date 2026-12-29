@@ -83,6 +83,30 @@ if(BUILD_TESTING)
   add_test(NAME common_barriers COMMAND hosttest_smoke barriers)
   add_test(NAME tensor_fragments COMMAND hosttest_smoke tensor)
 
+  add_executable(mxf4_selectors tests/mxf4_selectors/warp.cpp)
+  target_link_libraries(mxf4_selectors PRIVATE cuda_emulator::cuda_emulator)
+  foreach(part modes selectors)
+    add_test(NAME mxf4_${part} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/check.py" "$<TARGET_FILE:mxf4_selectors>" ${part})
+    set_tests_properties(mxf4_${part} PROPERTIES TIMEOUT 90)
+  endforeach()
+
+  add_test(NAME mxf4_rounding COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/rounding.py" "$<TARGET_FILE:mxf4_selectors>")
+  set_tests_properties(mxf4_rounding PROPERTIES TIMEOUT 60)
+  add_test(NAME mxf4_boundaries COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/boundary.py" finite "$<TARGET_FILE:mxf4_selectors>")
+  set_tests_properties(mxf4_boundaries PROPERTIES TIMEOUT 60)
+
+  add_executable(mxf4_context tests/mxf4_context/values.cpp tests/mxf4_context/refuse.cpp)
+  target_link_libraries(mxf4_context PRIVATE cuda_emulator::cuda_emulator -pthread)
+  target_link_options(mxf4_context PRIVATE "LINKER:--wrap=abort")
+  add_test(NAME mxf4_mode_lifetime COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_context/check.py" "$<TARGET_FILE:mxf4_context>" modes)
+  add_test(NAME mxf4_running_lane COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_context/check.py" "$<TARGET_FILE:mxf4_context>" context)
+  set_tests_properties(mxf4_mode_lifetime mxf4_running_lane PROPERTIES TIMEOUT 60)
+
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
@@ -164,6 +188,21 @@ if(BUILD_TESTING)
   endforeach()
 
   # The sum inside a tensor instruction, against the words of a GB10.
+  # Read the public wrappers before ever attempting a call in a suspended context.
+  set(exact_test_dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_exact")
+  add_test(NAME mma_exact_running_source COMMAND python3 -IB "${exact_test_dir}/running_source.py" "${CMAKE_CURRENT_SOURCE_DIR}")
+  set_tests_properties(mma_exact_running_source PROPERTIES TIMEOUT 15 FIXTURES_SETUP exact_running)
+  foreach(level 0 3)
+    set(name mma_exact_running_O${level})
+    add_executable(${name} tests/mma_exact/running.cpp)
+    target_link_libraries(${name} PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_options(${name} PRIVATE -O${level} -fno-fast-math)
+    target_link_options(${name} PRIVATE "LINKER:--wrap=abort")
+    add_test(NAME ${name} COMMAND python3 -IB "${exact_test_dir}/running.py"
+      "${CMAKE_CURRENT_SOURCE_DIR}" "$<TARGET_FILE:${name}>")
+    set_tests_properties(${name} PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED exact_running)
+  endforeach()
+
   add_executable(mma_gb10 tests/mma_gb10/check.cpp)
   target_link_libraries(mma_gb10 PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME mma_gb10_device COMMAND mma_gb10 device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_gb10/gb10.txt")
