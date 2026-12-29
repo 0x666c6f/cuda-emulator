@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -179,6 +180,7 @@ std::string checked_launch(const Layout& l, const Schedule& s, int mode) {
   const pid_t child = fork();
   if (child < 0) return "no fork";
   if (!child) {
+    prctl(PR_SET_DUMPABLE, 0); // no crash report for each stop
     dup2(fd[1], 2);
     close(fd[0]);
     close(fd[1]);
