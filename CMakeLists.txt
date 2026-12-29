@@ -40,6 +40,14 @@ target_include_directories(cuda_emulator_sim PUBLIC
   "$<INSTALL_INTERFACE:${package_include}/include>"
 )
 
+# Standalone opt-in device error-text support for synchronous emulator lanes.
+add_library(cuda_emulator_device_error_text STATIC emu/device_error_text.cpp)
+add_library(cuda_emulator::device_error_text ALIAS cuda_emulator_device_error_text)
+target_link_libraries(cuda_emulator_device_error_text PUBLIC cuda_emulator_sim)
+target_link_options(cuda_emulator_device_error_text INTERFACE
+  -Wl,--wrap=cudaGetErrorName,--wrap=cudaGetErrorString)
+set_target_properties(cuda_emulator_device_error_text PROPERTIES EXPORT_NAME device_error_text)
+
 # The package is the core alone: headers, archives, CMake files and licenses.
 include(CMakePackageConfigHelpers)
 set(package_cmake "${CMAKE_INSTALL_LIBDIR}/cmake/cuda_emulator")
@@ -47,7 +55,7 @@ set_target_properties(cuda_emulator_sim PROPERTIES EXPORT_NAME sim)
 set_target_properties(cuda_emulator_races PROPERTIES EXPORT_NAME races)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/cuda_emulator-config-version.cmake"
   COMPATIBILITY SameMinorVersion)
-install(TARGETS cuda_emulator cuda_emulator_sim cuda_emulator_races EXPORT cuda_emulator ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+install(TARGETS cuda_emulator cuda_emulator_sim cuda_emulator_races cuda_emulator_device_error_text EXPORT cuda_emulator ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 install(EXPORT cuda_emulator NAMESPACE cuda_emulator:: FILE cuda_emulator-targets.cmake
   DESTINATION "${package_cmake}")
 install(FILES cmake/cuda_emulator-config.cmake
@@ -58,6 +66,28 @@ install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
 
 include(CTest)
 if(BUILD_TESTING)
+  add_library(device_error_text_seeded STATIC emu/device_error_text.cpp)
+  target_link_libraries(device_error_text_seeded PUBLIC cuda_emulator::sim)
+  target_link_options(device_error_text_seeded INTERFACE -Wl,--wrap=cudaGetErrorName,--wrap=cudaGetErrorString)
+  target_compile_definitions(device_error_text_seeded PRIVATE SEED_WRONG_DEVICE_STRING)
+
+  foreach(mode IN ITEMS baseline legacy per_thread wrong)
+    set(probe "device_error_text_${mode}")
+    add_executable(${probe} tests/device_error_text/replay.cpp)
+    target_compile_options(${probe} PRIVATE -Wall -Wextra -Werror -pedantic)
+    if(mode STREQUAL baseline)
+      target_link_libraries(${probe} PRIVATE cuda_emulator::sim)
+    elseif(mode STREQUAL wrong)
+      target_link_libraries(${probe} PRIVATE device_error_text_seeded)
+    else()
+      target_link_libraries(${probe} PRIVATE cuda_emulator::device_error_text)
+    endif()
+  endforeach()
+  target_compile_definitions(device_error_text_per_thread PRIVATE CUDA_API_PER_THREAD_DEFAULT_STREAM=1)
+  add_test(NAME device_error_text COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_error_text/check.py"
+    "$<TARGET_FILE:device_error_text_baseline>" "$<TARGET_FILE:device_error_text_legacy>"
+    "$<TARGET_FILE:device_error_text_per_thread>" "$<TARGET_FILE:device_error_text_wrong>")
+
   add_executable(approx_ftz tests/approx_ftz/check.cpp)
   target_link_libraries(approx_ftz PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME approx_ftz_values COMMAND python3 -IB

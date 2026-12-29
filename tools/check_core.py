@@ -8,6 +8,7 @@ from pathlib import Path
 
 SYSTEM = set('algorithm array bitset chrono condition_variable float.h functional link.h map math.h memory mutex setjmp.h stddef.h stdint.h stdio.h stdlib.h string string.h sys/mman.h sys/stat.h system_error thread type_traits ucontext.h unistd.h unordered_map unordered_set utility vector'.split())
 CORE = set("""
+    emu/captured_codes.h emu/cuda_device_runtime_api.h emu/device_error_text.cpp
     emu/surface.cpp emu/surface.h emu/include/surface_types.h emu/include/surface_indirect_functions.h
     emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/e2m1x2.h
     emu/include/cuda_awbarrier.h emu/include/cuda_awbarrier_primitives.h emu/include/cuda_pipeline.h emu/include/cuda_pipeline_primitives.h
@@ -71,7 +72,7 @@ def package(root, prefix):
     have = {str(f.relative_to(prefix)): f for f in prefix.rglob('*') if f.is_file()}
     wrong = [f'the package lacks {n}' for n in sorted(want.keys() - have.keys())]
     wrong += [f'the package has another {n}' for n in sorted(want.keys() & have.keys()) if want[n].read_bytes() != have[n].read_bytes()]
-    built = re.compile(r'lib[^/]*(/[^/]+)?/(libcuda_emulator_(sim|races)\.a|cmake/cuda_emulator/cuda_emulator-[a-z-]+\.cmake)')
+    built = re.compile(r'lib[^/]*(/[^/]+)?/(libcuda_emulator_(sim|races|device_error_text)\.a|cmake/cuda_emulator/cuda_emulator-[a-z-]+\.cmake)')
     return wrong + [f'the package has {n}, which is not of the core' for n in sorted(have.keys() - want.keys()) if not built.fullmatch(n)]
 
 
