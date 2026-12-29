@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(call_configuration_consumer LANGUAGES CXX)
+find_package(cuda_emulator 0.2 CONFIG REQUIRED)
+add_executable(replay replay.cpp)
+target_link_libraries(replay PRIVATE cuda_emulator::sim)
+add_executable(wrong_order replay.cpp fifo.cpp)
+target_link_libraries(wrong_order PRIVATE cuda_emulator::sim)

@@ -54,10 +54,21 @@ static bool untied_copies();
 static void end_bulk();
 static void cluster_exit();
 
+namespace {
+struct LaneExit {};  // thrown and caught in the same fiber, with no other one in between
+}
+void bulk::exit_lane() {
+  running_lane();
+  throw LaneExit{};
+}
+
 /* A fiber's stack is reused by the next block: it runs a body, says so, and waits for the next one. */
 static void fiber_main() {
   for (;;) {
-    kernel();
+    try {
+      kernel();
+    } catch (const LaneExit&) {
+    }
     if (untied_copies()) stop("a thread ends with a cp.async it never waited for");
     end_bulk();
     cluster_exit();
@@ -104,6 +115,8 @@ __attribute__((weak)) void races_cluster(const std::vector<void*>* blocks, uint6
 __attribute__((weak)) void* races_state();
 __attribute__((weak)) void races_cluster_arrive(uint32_t warp, uint32_t lanes, uint32_t relaxed, uint64_t generation);
 __attribute__((weak)) void races_cluster_wait(uint32_t warp, uint32_t lanes, uint64_t generation);
+__attribute__((weak)) void races_grid_arrive(uint64_t generation);
+__attribute__((weak)) void races_grid_wait(uint64_t generation);
 __attribute__((weak)) void races_atomic(const void* word, size_t n, bool writes, const void* code);
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
@@ -365,7 +378,7 @@ void sleep_lane(uint32_t nanoseconds) {
 }
 
 /* The word of an mbarrier, as on a GB10: bit 63 is the parity of the phase, bits 43 to 62 are 2^20 less the arrivals that are missing in it, bits 21 to 41 are 2^21 less the
- * bytes that are missing in it, and bits 1 to 20 are 2^20 less the arrivals that each phase expects. A phase ends when no arrival and no byte is missing, whichever comes last. */
+ * bytes that are missing in it, bits 1 to 20 are 2^20 less the arrivals that each phase expects, and bit 0 is the layout. A phase ends when no arrival and no byte is missing, whichever comes last. */
 namespace {
 constexpr uint64_t kPhase = 1ull << 63, kMissing = 0xFFFFFull << 43, kOne = 1ull << 43, kBytes = 0x1FFFFFull << 21;
 uint64_t missing_of(uint64_t word) { return 0x100000ull - (word >> 1 & 0xFFFFFull); }
@@ -470,13 +483,14 @@ static bool untied_copies() {
   return B.cur->copies.size() > n;
 }
 
-void mbarrier_init(uint64_t* word, uint32_t count) {
+void mbarrier_init(uint64_t* word, uint32_t count, uint32_t layout) {
   lane_at(word);
+  if (layout && (!count || count > 511)) stop("mbarrier.init.layout::v1 needs a count from 1 to 511");
   if (!count || count > 0xFFFFFu) stop("__mbarrier_init needs a count from 1 to 1048575");
   if (meetings.count(word)) stop("__mbarrier_init of an mbarrier that __mbarrier_inval has not made invalid");
   if (races_barrier) races_barrier(word, Touch::all, __builtin_return_address(0));
   const uint64_t field = 0x100000u - count;
-  meetings[word] = {*word = field << 43 | field << 1};
+  meetings[word] = {*word = field << 43 | field << 1 | layout};
 }
 void mbarrier_inval(uint64_t* word) {
   lane_at(word);
@@ -1305,6 +1319,71 @@ void named_stuck(uint32_t threads) {
 void named_barrier(uint32_t id) { arrive_named(id, kNoCount); }
 void named_barrier_count(uint32_t id, uint32_t threads) { arrive_named(id, threads == kNoCount ? 1u : threads); }
 
+/* ---- the barrier of a cooperative grid ---- */
+
+namespace {
+/* Of one launch. One of its blocks runs at a time, so this needs no lock. */
+struct Grid {
+  std::vector<uint8_t> here, ended;  // by block: it has arrived for this generation, it has no thread left
+  uint32_t arrived = 0;
+  uint64_t generation = 1;
+  explicit Grid(uint32_t blocks) : here(blocks), ended(blocks) {}
+};
+thread_local Grid* grid_of_launch = nullptr;  // null in an ordinary launch. The workers of a launch have the same one
+struct GridArrival {
+  bool open = false;  // the block has arrived and not waited
+  bool seen = false;  // thread 0 has seen the end of the generation
+  uint64_t generation = 0;
+};
+thread_local GridArrival grid_arrival;
+uint32_t block_rank() { return B.idx.x + B.grid.x * (B.idx.y + B.grid.y * B.idx.z); }
+constexpr char kNoFirst[] = "a grid barrier without thread 0 of the block, which arrives and waits for it";
+Grid& grid_here() {
+  if (!B.cur || B.cur->state != RUN) stop("a grid barrier outside a running lane");
+  if (!grid_of_launch) stop("a grid barrier in a launch that is not cooperative");
+  return *grid_of_launch;
+}
+void grid_block_ended() {
+  if (grid_of_launch) grid_of_launch->ended[block_rank()] = 1;
+}
+}  // namespace
+bool cooperative() { return grid_of_launch; }
+uint64_t grid_arrive() {
+  Grid& grid = grid_here();
+  if (grid_arrival.open) stop("a second arrival at the grid barrier before the wait for the first");
+  named_barrier(0);  // of the threads that have not ended
+  if (!grid_arrival.open) {  // the first lane behind the barrier arrives for the block
+    if (fibers[0]->state == DONE) stop(kNoFirst);
+    grid_arrival = {true, false, grid.generation};
+    if (races_grid_arrive) races_grid_arrive(grid.generation);
+    grid.here[block_rank()] = 1;
+    if (++grid.arrived == grid.here.size()) {
+      grid.arrived = 0;
+      std::fill(grid.here.begin(), grid.here.end(), 0);
+      advance_generation(grid.generation);
+    }
+  }
+  return grid_arrival.generation;
+}
+void grid_wait(uint64_t arrival) {
+  Grid& grid = grid_here();
+  if (!grid_arrival.open) stop("a wait at the grid barrier without an arrival before it");
+  if (arrival != grid_arrival.generation) stop("a wait at the grid barrier for another arrival than the last one");
+  if (B.cur->tid.x == 0) {
+    while (grid.generation == arrival) {
+      for (size_t b = 0; b < grid.ended.size(); ++b)
+        if (grid.ended[b] && !grid.here[b]) stop("the grid barrier waits for a block that has ended");
+      look_again();
+    }
+    if (races_grid_wait) races_grid_wait(arrival);
+    grid_arrival.seen = true;
+  }
+  named_barrier(0);
+  if (!grid_arrival.seen) stop(kNoFirst);
+  grid_arrival.open = false;  // each lane, before it can come to the next arrival
+}
+void grid_sync() { grid_wait(grid_arrive()); }
+
 /* One scheduling step. Execute each runnable lane once, then release
  * complete rendezvous. A true return means some lanes can make further
  * progress; false means the warp's lanes are all BLOCK/DONE. */
@@ -1899,6 +1978,7 @@ void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<u
   scratch.clear();
   reset_barriers(warps);
   named = false;
+  grid_arrival = {};
   memset(B.sm, 0xCD, smem);
   memset(B.sm + smem, 0x5A, kGuard);
   for (uint32_t t = 0; t < threads; t++) {
@@ -1935,6 +2015,7 @@ void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<u
     if (races_block) races_block();
     if (turns) turns->pass(worker);
   }
+  grid_block_ended();
   while (!tied.empty()) land(0);  // copies that no lane waited for
   bulk_block_ends();
   for (size_t i = 0; i < kGuard; i++)
@@ -1949,6 +2030,9 @@ std::vector<uint32_t> ready_to_run(uint32_t threads) {
 }
 
 /* The next position of a grid, x first. False behind the last one. */
+/* Of the running launch: the next cluster that has not started, by its first block. It will not start. Blocks side by side take turns, so one of them is here at a time. */
+std::function<bool(uint3&)> take_cluster;
+
 bool advance(uint3& pos, dim3 grid) {
   if (++pos.x < grid.x) return true;
   pos.x = 0;
@@ -2009,7 +2093,16 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim
     g.left = size;
   };
   for (uint32_t i = 0; i < groups.size(); ++i) next_region(i);
+  take_cluster = [&](uint3& first) {
+    if (regular) stop("clusterlaunchcontrol in a launch with a preferred cluster dimension: not there");
+    if (!more) return false;
+    const uint3 at = blocks.index(clusters, pos);
+    more = advance(pos, clusters);
+    first = {at.x * of.dims.x, at.y * of.dims.y, at.z * of.dims.z};
+    return true;
+  };
   const bool sites = one_barrier;
+  Grid* const grid = grid_of_launch;
   std::vector<std::pair<uintptr_t, size_t>> regions(workers);
   const auto work = [&, ready = &together.ready](uint32_t me) {
     Region& mine = groups[me / size];
@@ -2023,6 +2116,7 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim
     };
     in_grid = true;
     one_barrier = sites;
+    grid_of_launch = grid;
     launches = count;
     B.grid = launch.grid;
     B.dims = launch.dims;
@@ -2097,6 +2191,7 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim
   }
   shared.give(0);
   for (std::thread& host : hosts) host.join();
+  take_cluster = nullptr;
 }
 }  // namespace
 
@@ -2108,7 +2203,7 @@ void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limi
   together = {blocks, std::move(ready), limit};
 }
 
-static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred) {
+static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred, bool meets = false) {
   const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
   const uint32_t threads = dims.x * dims.y * dims.z;
   B.cur = nullptr;
@@ -2144,6 +2239,13 @@ static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, st
   if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
   if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
   if (dims.x > 1024u) stop("a larger block than a device takes");
+  const uint64_t all = uint64_t(grid.x) * grid.y * grid.z;
+  if (meets && (all > 256u || all > together.blocks)) stop("a cooperative launch needs emu::blocks_together with at least as many blocks as its grid has");
+  std::unique_ptr<Grid> barrier(meets ? new Grid(uint32_t(all)) : nullptr);
+  struct OfLaunch {
+    explicit OfLaunch(Grid* g) { grid_of_launch = g; }
+    ~OfLaunch() { grid_of_launch = nullptr; }
+  } const of_launch(barrier.get());
   B.grid = grid;
   B.dims = dims;
   B.sm_size = smem;
@@ -2159,12 +2261,33 @@ static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, st
     return;
   }
   uint3 pos{};
-  for (pos.z = 0; pos.z < grid.z; pos.z++)
-    for (pos.y = 0; pos.y < grid.y; pos.y++)
-      for (pos.x = 0; pos.x < grid.x; pos.x++) run_block(blocks.index(grid, pos), threads, warp_order, order);
-  B.idx = pos;
+  bool more = true;
+  const auto next = [&] {
+    const uint3 at = blocks.index(grid, pos);
+    more = advance(pos, grid);
+    return at;
+  };
+  take_cluster = [&](uint3& first) {
+    if (more) return first = next(), true;
+    return false;
+  };
+  while (more) run_block(next(), threads, warp_order, order);
+  take_cluster = nullptr;
+  B.idx = {grid.x, grid.y, grid.z};
+}
+bulk::Place bulk::here() {
+  const ClusterPlace& p = cluster_place();
+  return {p.given, p.dims, p.grid, p.index, p.block, p.rank, p.size};
+}
+void bulk::cluster_arrive(bool relaxed) { emu::cluster_arrive(relaxed); }
+void bulk::cluster_wait() { emu::cluster_wait(); }
+void bulk::cluster_fence() { fence_cluster(); }
+bool bulk::cancel_cluster(uint3& first) {
+  running_lane();
+  return take_cluster && take_cluster(first);
 }
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) { launch_grid(grid, dims, {0, 0, 0}, smem, std::move(body), false, {0, 0, 0}); }
+void run_cooperative_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) { launch_grid(grid, dims, {0, 0, 0}, smem, std::move(body), false, {0, 0, 0}, true); }
 void run_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred) {
   launch_grid(grid, dims, cluster_dims, smem, std::move(body), non_portable, preferred);
 }

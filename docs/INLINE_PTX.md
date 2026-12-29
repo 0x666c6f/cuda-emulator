@@ -24,6 +24,30 @@ cmake --build build --target cuda_emulator_sim hosttest_smoke
 ctest --test-dir build -R 'inline_ptx|plain_ptx|volatile_ptx' --output-on-failure
 ```
 
+### `<cuda/ptx>` of CUDA
+
+The functions of `cuda::ptx` work from CUDA's own header, which has a statement of PTX in each. Put the toolkit's `include/cccl` behind the emulator's `include`, and [nvcc.h](CUDA_SCOPE.md#unchanged-source) in front of the source:
+
+```sh
+g++ $flags -include nvcc.h -Iemu -Iemu/include -isystem /usr/local/cuda-13.5/include/cccl -x c++ -E -P -DCUDA_EMULATOR_TRANSLATE_PTX kernel.cu -o "$work/input.ii"
+python3 -IB tools/inline_ptx.py "$work/input.ii" -o "$work/lowered.ii"
+```
+
+`ptx_traps.h` is only for `asm` of your own, and then comes after `<cuda/ptx>`. Without the translation the header is empty, so a call does not compile.
+
+| Of the header's functions | What there is |
+|---|---|
+| `cp_async_bulk`, `cp_reduce_async_bulk`, both of tensors, `tensormap_replace`, `st_async`, `red_async`, `mbarrier`, `fence_proxy` | [As a GB10 has them](PTX_BULK.md) |
+| `ld`, `st`, `ldmatrix`, `stmatrix`, `prefetch`, `fence`, `barrier_cluster`, `elect_sync`, `exit`, `getctarank`, `get_sreg` | All but the registers of `smid`, `warpid`, `gridid`, `globaltimer`, `total_smem_size`, `aggr_smem_size` and `current_graph_exec` |
+| `bfind`, `bmsk`, `prmt`, `shl`, `shr` | [As a GB10 has them](PTX_BITS.md) |
+| `clusterlaunchcontrol` | The next cluster in the order of the launch that has not started never does, and the caller gets its first block. A cluster can so take all of the work, more than on a GB10. Not in a launch with a preferred cluster dimension |
+| `multimem`, `fabric` | Not there. They need several GPUs |
+| `tcgen05`, `cta_group`, `gather4` with a multicast, `scatter4`, overrides | Not there, as on an `sm_121a` |
+
+Of the 1,170 statements of the header that `ptxas` 13.5 takes for an `sm_121a`, the translator has 661. [Their list and the replay against a GB10](../tests/cuda_ptx/README.md). `<cuda/tma>` needs DLPack, which the toolkit does not have, and was not tried.
+
+### One file
+
 To translate one file directly, keep the same compile options for preprocessing and compilation.
 Use a fresh output directory and stop if a command fails.
 
