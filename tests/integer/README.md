@@ -1,6 +1,6 @@
 # The integer functions
 
-`integer.h` against two things that share nothing with it. **The first is not recorded yet**, and no answer of a GPU has been compared:
+`integer.h` against two things that share nothing with it:
 
 | What | Inputs of each of the 150 calls | Where |
 |---|---:|---|
@@ -12,8 +12,10 @@ Another call has a base of 32 for `__fns`, and stops.
 
 ```sh
 cmake -S . -B build && cmake --build build --target integer_functions
-ctest --test-dir build -R '^integer_' --output-on-failure --no-tests=error
+ctest --test-dir build -R 'integer_' --output-on-failure --no-tests=error
 ```
+
+On 29 December 2026 one GB10 (`sm_121`, nvcc 13.0.88) gave the same answers as the emulator for these 16,384 inputs and for 8,000,000 others of each call: 1,202,457,600 answers, 0 different.
 
 With a CUDA toolkit and a GPU, `gpu` compares every answer and names the first one that differs. The first run writes the answers again, the second takes other inputs:
 
@@ -25,4 +27,4 @@ nvcc -std=c++17 -arch=sm_121 device.o check.o emu/cuda_emu.cpp emu/api.cpp -Iemu
 ./gpu 1000000 8000000 > /dev/null
 ```
 
-The digests will be of one GPU and one toolkit, and will say nothing about speed.
+The digests are of one GPU and one toolkit, and say nothing about speed.

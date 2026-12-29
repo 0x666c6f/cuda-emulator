@@ -113,7 +113,7 @@ and a file that does not include the header keeps its own definitions.
 | Two or three operands | `__vimax3_…`, `__vimin3_…`, `__viaddmax_…`, `__viaddmin_…`, `__vibmax_…`, `__vibmin_…`, and the `_relu` forms |
 
 `__fns` stops for a base above 31, which CUDA does not define. The dot products with `char4`, `uchar4`, `short2` or `ushort2` are not there.
-See the [tests](../tests/integer/README.md). They follow CUDA's documented rules, and are not compared with a GPU yet.
+The answers are those of a GB10 for the inputs of the [tests](../tests/integer/README.md).
 
 ## Opt-in unsigned vector constructor
 

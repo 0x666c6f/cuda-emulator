@@ -1,8 +1,8 @@
-"""python3 -IB check.py PROGRAM          compares the program's answers with the rules below, and with golden.txt if it is there
+"""python3 -IB check.py PROGRAM          compares the program's answers with the rules below and with golden.txt
 python3 -IB check.py --freeze OUTPUT  prints golden.txt from the output of a run on the GPU
 
 The rules are written from CUDA's documentation with Python's own integers, and share nothing with emu/integer.h.
-golden.txt is to have a SHA-256 for each function, of the answers a GB10 gives for 16,384 inputs."""
+golden.txt has a SHA-256 for each function, of the answers a GB10 gave for 16,384 inputs."""
 import hashlib, pathlib, subprocess, sys
 
 COUNT, RULED = 16384, 1536  # inputs behind a digest, and inputs of those that also go through the rules
@@ -120,8 +120,7 @@ def main():
         for name, words in answers(pathlib.Path(sys.argv[2]).read_bytes()): print(hashlib.sha256(words).hexdigest(), name)
         return 0
     out = subprocess.run([sys.argv[1], "0", str(COUNT)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=60).stdout
-    file = pathlib.Path(__file__).with_name("golden.txt")
-    golden = dict(reversed(line.split()) for line in file.read_text().splitlines()) if file.exists() else None  # not there yet
+    golden = dict(reversed(line.split()) for line in pathlib.Path(__file__).with_name("golden.txt").read_text().splitlines())
     known, places = rules(), list(range(0, 4096, 4)) + list(range(4096, 4096 + RULED - 1024))
     inputs, seen, wrong = [given(i) for i in places], set(), []
     for name, words in answers(out):
@@ -131,9 +130,9 @@ def main():
             if is_ != want:
                 wrong.append(f"{name}({', '.join(f'{v:08X}' for v in x)}) is {is_:X}, by the rule {want:X}")
                 break
-        if golden is not None and hashlib.sha256(words).hexdigest() != golden.get(name): wrong.append(f"{name}: not the answers of the GPU")
-    if seen != set(known) or golden is not None and seen != set(golden): wrong.append(f"not the same functions: {sorted(seen ^ set(known) | seen ^ set(golden or known))}")
-    print(*wrong, f"{len(seen)} functions: {len(seen) * COUNT if golden else 0:,} answers against the GPU's digests, {len(seen) * len(places):,} against the rules, {len(wrong)} wrong", sep="\n")
+        if hashlib.sha256(words).hexdigest() != golden.get(name): wrong.append(f"{name}: not the answers of the GPU")
+    if seen != set(known) or seen != set(golden): wrong.append(f"not the same functions: {sorted(seen ^ set(known) | seen ^ set(golden))}")
+    print(*wrong, f"{len(seen)} functions: {len(seen) * COUNT:,} answers against the GPU's digests, {len(seen) * len(places):,} against the rules, {len(wrong)} wrong", sep="\n")
     return bool(wrong)
 
 

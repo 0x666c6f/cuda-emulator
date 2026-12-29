@@ -52,6 +52,9 @@ int main(int argc, char** argv) {
     printf("%s\n", kNames[f]);
     fwrite(out.data(), 8, count, stdout);
   }
-  fprintf(stderr, "%d functions, %llu answers each, %llu unlike\n", int(kFunctions), (unsigned long long)count, (unsigned long long)wrong);
+  fprintf(stderr, "%d functions, %llu answers each\n", int(kFunctions), (unsigned long long)count);
+#ifdef WITH_DEVICE
+  fprintf(stderr, "%llu unlike the GPU\n", (unsigned long long)wrong);
+#endif
   return wrong != 0;
 }
