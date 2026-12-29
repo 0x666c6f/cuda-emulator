@@ -10,7 +10,7 @@ With --edges the last two take the second set of cases, which sweeps the edges o
 
 What must come out follows from the lane that each lane reads. source() says that in the words of CUDA's guide, and shares nothing with kernel.h, reference.h or the emulator.
 A shuffle that reads a lane which does not take part has no defined result, so every case here reads only lanes that do."""
-import concurrent.futures, functools, hashlib, json, os, pathlib, random, struct, subprocess, sys, tempfile
+import concurrent.futures, functools, hashlib, json, os, pathlib, random, resource, struct, subprocess, sys, tempfile
 
 HERE, ROUNDS, UNSET, FULL = pathlib.Path(__file__).resolve().parent, 4, 0xDEADBEEF, 0xFFFFFFFF
 WAYS, TYPES = ["index", "up", "down", "xor"], ["u32", "float", "u64", "double"]
@@ -211,7 +211,7 @@ def differ(a, b): return sum(x != y for x, y in zip(a, b)) + abs(len(a) - len(b)
 def run(program, cases, op):
     with tempfile.NamedTemporaryFile(prefix="shuffles-") as f:
         f.write(packed(cases)), f.flush()
-        return subprocess.run([program, f.name, str(op)], capture_output=True, timeout=60, preexec_fn=lambda: __import__("resource").setrlimit(4, (0, 0)))
+        return subprocess.run([program, f.name, str(op)], capture_output=True, timeout=60, preexec_fn=no_reporter)
 
 
 def cases_digest(of=make): return {w: hashlib.sha256(packed(of(w))).hexdigest() for w in WAYS}
@@ -237,6 +237,11 @@ def manifest():
             "undefined": "the result is that of no lane that calls, or CUDA's guide does not allow the call", "never ends": "lanes wait for each other, and a GPU would hang"}.items()},
         "not_in_the_guide": ["operands that differ between the lanes of one up, down or xor shuffle: PTX works out each lane by itself. Only in the edges"],
     }
+
+
+def no_reporter():
+    """One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort."""
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
 
 
 def main():

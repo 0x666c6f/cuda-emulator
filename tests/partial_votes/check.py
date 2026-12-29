@@ -7,7 +7,7 @@
     python3 -IB check.py --judge OP FILE        compares the words that device.cu gave for one operation, and prints their digest
 
 What must come out is counted lane by lane from the text of PTX, with the lanes of the mask that have not ended. It shares nothing with kernel.h, reference.h or the emulator."""
-import concurrent.futures, hashlib, json, os, pathlib, random, struct, subprocess, sys, tempfile
+import concurrent.futures, hashlib, json, os, pathlib, random, resource, struct, subprocess, sys, tempfile
 
 HERE, ROUNDS, UNSET, FULL = pathlib.Path(__file__).resolve().parent, 4, 0xDEADBEEF, 0xFFFFFFFF
 OPS = "__all_sync __any_sync __uni_sync __ballot_sync __match_any_sync:u32 __match_any_sync:u64 __match_any_sync:float __match_any_sync:double " \
@@ -106,7 +106,7 @@ def digest(w): return hashlib.sha256(struct.pack(f"<{len(w)}I", *w)).hexdigest()
 def run(program, cases, op):
     with tempfile.NamedTemporaryFile(prefix="votes-") as f:
         f.write(packed(cases)), f.flush()
-        return subprocess.run([program, f.name, str(op)], capture_output=True, timeout=60, preexec_fn=lambda: __import__("resource").setrlimit(4, (0, 0)))
+        return subprocess.run([program, f.name, str(op)], capture_output=True, timeout=60, preexec_fn=no_reporter)
 
 
 def manifest(cases):
@@ -123,6 +123,11 @@ def manifest(cases):
             "open": "the lanes that are waited for end later, and by the text of PTX the others then go on without them. The outcome hangs on when they end"}.items()},
         "not_fixed_by_ptx": ["the value of a true vote other than that it is not 0"],
     }
+
+
+def no_reporter():
+    """One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort."""
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
 
 
 def main():
