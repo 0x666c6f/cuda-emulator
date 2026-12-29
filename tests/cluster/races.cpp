@@ -14,7 +14,7 @@ namespace {
 #define SIZE __clusterSizeInBlocks()
 #define META __cluster_barrier_arrive(), __cluster_barrier_wait()
 alignas(128) thread_local uint32_t smem[2048];
-alignas(256) uint32_t data[1024];
+alignas(256) uint32_t data[2048];
 uint32_t* at_rank(uint32_t* p, uint32_t rank) { return static_cast<uint32_t*>(__cluster_map_shared_rank(p, rank)); }
 uint32_t look(uint32_t* p) { return *(volatile uint32_t*)p; }
 volatile uint32_t sink;
@@ -55,6 +55,7 @@ void write_other() {
 }
 template <Step Between>
 void through_global() {
+  static_assert(sizeof data / 4 >= 64 * 8 * 3 && sizeof data / 4 >= 64 * 2 * 8, "a word for each thread of the largest launches below");
   const uint32_t mine = 64 * blockIdx.x + T, other = 64 * (blockIdx.x - RANK + (RANK + 1) % SIZE) + T;
   data[mine] = mine;
   Between();
@@ -122,6 +123,23 @@ int main() {
       each("writes to another block without it", kShared, write_other<own_block>);
       each("global memory with the barrier", nullptr, through_global<meet>);
       each("global memory with a relaxed arrival", kGlobal, through_global<relaxed_alone>);
+      // Half of the preferred clusters are there, and regular ones in place of the others.
+      const auto mixed = [&](const char* name, const char* error, Step kernel) {
+        one(std::string(name) + " in preferred and regular clusters, " + std::to_string(size) + " blocks, seed " + std::to_string(seed), error, [=] {
+          emu::B.rng = seed;
+          for (uint32_t& d : data) d = 0;
+          emu::register_global_memory(data, sizeof data);
+          emu::blocks_together(4 * size, [] { emu::shared_region(smem, sizeof smem); });
+          emu::choose_clusters([](uint3 at) { return at.x % 2 == 0; });
+          emu::run_grid(8 * size, 64, size, 256, kernel, false, 2 * size);
+        });
+      };
+      if (size < 8) {  // twice that is more than a preferred cluster has
+        mixed("reads another block behind the barrier", nullptr, read_other<meet>);
+        mixed("reads another block without it", kShared, read_other<none>);
+        mixed("global memory with the barrier", nullptr, through_global<meet>);
+        mixed("global memory with a relaxed arrival", kGlobal, through_global<relaxed_alone>);
+      }
       if (size > 2) continue;
       each("a write between arrival and wait", kShared, between_arrive_and_wait, 2);
       each("a flag with cluster fences", nullptr, flag<__threadfence_cluster, __threadfence_cluster>, 2);
@@ -132,6 +150,16 @@ int main() {
       each("a flag without a fence", "a data race in", flag<none, none>, 2);
       each("another cluster, with a fence for all", nullptr, other_cluster<__threadfence>, 2);
       each("another cluster, with a cluster fence", kGlobal, other_cluster<__threadfence_cluster>, 2);
+      // Blocks 0 and 2 are of one cluster only if it is the preferred one.
+      for (bool preferred : {false, true})
+        one(std::string("blocks 0 and 2, with a cluster fence, ") + (preferred ? "preferred" : "regular") + ", seed " + std::to_string(seed), preferred ? nullptr : kGlobal, [=] {
+          emu::B.rng = seed;
+          for (uint32_t& d : data) d = 0;
+          emu::register_global_memory(data, sizeof data);
+          emu::blocks_together(4, [] { emu::shared_region(smem, sizeof smem); });
+          emu::choose_clusters([=](uint3) { return preferred; });
+          emu::run_grid(4, 64, 2, 256, other_cluster<__threadfence_cluster>, false, 4);
+        });
     }
   return told();
 }
