@@ -14,32 +14,33 @@ Measured by [tools/runtime_census.py](../tools/runtime_census.py) against the
 CUDA 13.5 toolkit headers (`cuda_runtime_api.h` and `cuda.h`). Nothing is excluded
 from the denominator.
 
-### Runtime API (`cuda_runtime_api.h`): 110 / 338 unique names (before: 74 / 338)
+### Runtime API (`cuda_runtime_api.h`): 207 / 338 unique names (before: 110 / 338)
 
 Toolkit raw declarations: 415 across 338 unique `CUDARTAPI` names.
 
 | Owner | Family | Before | After | Denominator |
 |---|---|---:|---:|---:|
 | Runtime Core | Error Strings | 2 | 2 | 2 |
-| Runtime Core | Device & Version Management | 19 | 22 | 35 |
-| Runtime Core | Memory Allocation, Copies & Queries | 30 | 56 | 68 |
-| Runtime Core | Streams & Host Callbacks | 15 | 20 | 30 |
+| Runtime Core | Device & Version Management | 22 | 29 | 35 |
+| Runtime Core | Memory Allocation, Copies & Queries | 56 | 64 | 68 |
+| Runtime Core | Streams & Host Callbacks | 20 | 27 | 30 |
 | Runtime Core | Events | 8 | 8 | 12 |
-| Runtime Core (Ext) | CUDA Graphs | 0 | 0 | 99 |
-| Runtime Core (Ext) | IPC, Peer, External, GreenCtx, Library & Logs | 0 | 2 | 37 |
+| Runtime Core (Ext) | CUDA Graphs | 0 | 75 | 99 |
+| Runtime Core (Ext) | IPC, Peer, External, GreenCtx, Library & Logs | 2 | 2 | 37 |
 | Runtime Core (Ext) | Other Runtime | 0 | 0 | 1 |
 | Launch & Devices | Error Query (`cudaGetLastError`, `cudaPeekAtLastError`) | 0 | 0 | 2 |
 | Launch & Devices | Device Properties & Attributes (`cudaGetDeviceProperties*`, `cudaDeviceGetAttribute`) | 0 | 0 | 2 |
 | Launch & Devices | Launch, Function Attributes & Occupancy | 0 | 0 | 16 |
 | Texture / Surface | Texture, Surface & Arrays | 0 | 0 | 34 |
-| **Total** | | **74** | **110** | **338** |
+| **Total** | | **110** | **207** | **338** |
 
 `cuda_runtime.h` also provides CUDA 13.5's C++ typed template wrappers for
 `cudaMalloc`, `cudaMallocHost`, `cudaHostAlloc`, `cudaMallocManaged`,
 `cudaMallocPitch`, `cudaMallocAsync`, `cudaMallocFromPoolAsync`, `cudaGetSymbolAddress`,
-`cudaGetSymbolSize`, `cudaMemcpyToSymbol*`, and `cudaMemcpyFromSymbol*`.
+`cudaGetSymbolSize`, `cudaMemcpyToSymbol*`, `cudaMemcpyFromSymbol*`, and the 6
+`cudaGraph*MemcpyNode*ToSymbol`/`FromSymbol` graph wrappers.
 
-### Driver API (`cuda.h`): 152 / 487 canonical names (before: 98 / 487)
+### Driver API (`cuda.h`): 247 / 487 canonical names (before: 152 / 487)
 
 Toolkit raw declarations: 685 across 544 unique symbols and 487 canonical
 (`_vN`/`_ptsz`/`_ptds`-normalized) `CUDAAPI` names.
@@ -47,17 +48,17 @@ Toolkit raw declarations: 685 across 544 unique symbols and 487 canonical
 | Owner | Family | Before | After | Denominator |
 |---|---|---:|---:|---:|
 | Driver Core | Driver Errors | 2 | 2 | 2 |
-| Driver Core | Driver Init & Version | 2 | 3 | 4 |
-| Driver Core | Driver Devices, Attributes & Primary Context | 14 | 20 | 35 |
-| Driver Core | Driver Contexts | 17 | 24 | 29 |
-| Driver Core | Driver Memory, Copies & Pointers | 43 | 73 | 104 |
-| Driver Core | Driver Streams & Host Callbacks | 13 | 23 | 35 |
+| Driver Core | Driver Init & Version | 3 | 3 | 4 |
+| Driver Core | Driver Devices, Attributes & Primary Context | 20 | 28 | 35 |
+| Driver Core | Driver Contexts | 24 | 27 | 29 |
+| Driver Core | Driver Memory, Copies & Pointers | 73 | 81 | 104 |
+| Driver Core | Driver Streams & Host Callbacks | 23 | 29 | 35 |
 | Driver Core | Driver Events | 7 | 7 | 7 |
-| Driver Core (Ext) | Driver Graphs | 0 | 0 | 92 |
-| Driver Core (Ext) | Driver IPC, External, GreenCtx, TensorMap & Diag | 0 | 0 | 62 |
+| Driver Core (Ext) | Driver Graphs | 0 | 69 | 92 |
+| Driver Core (Ext) | Driver IPC, External, GreenCtx, TensorMap & Diag | 0 | 1 | 62 |
 | Launch & Devices / Ext | Driver Modules, Kernels, Launch & Occupancy | 0 | 0 | 67 |
 | Texture / Surface | Driver Texture, Surface & Arrays | 0 | 0 | 50 |
-| **Total** | | **98** | **152** | **487** |
+| **Total** | | **152** | **247** | **487** |
 
 ## Measured NVIDIA GB10 (`sm_121a`) Hardware Semantics
 
@@ -130,6 +131,27 @@ unchanged with both `nvcc -arch=sm_121a` and the CPU emulator ([tests/runtime_ap
   - On single-GPU GB10, `cudaDeviceGetP2PAttribute(0, 0)` returns `101` (`cudaErrorInvalidDevice`),
     `cudaDeviceEnablePeerAccess(0, 0)` / `cuCtxEnablePeerAccess(self, 0)` returns `217` (`PeerAccessUnsupported`),
     and `cudaDeviceDisablePeerAccess(0)` / `cuCtxDisablePeerAccess(self)` returns `705` (`PeerAccessNotEnabled`).
+- **CUDA Graphs, Stream Capture, Batch Memory & Device Capabilities (`tests/runtime_api/gb10_golden_graphs.json`):**
+  - `cudaGraphAddDependencies` permits adding a cycle edge to a template graph (`0`) and rejects cycles at
+    `cudaGraphInstantiate` (`1`, `InvalidStructure`); self-edges, duplicate edges, cross-graph edges, and
+    removing missing edges fail immediately with `1` (`cudaErrorInvalidValue`).
+  - `cudaGraphClone` succeeds on graphs without allocation nodes and returns `801` (`cudaErrorNotSupported`)
+    when the graph contains `MemAlloc`/`MemFree` nodes. `cudaGraphAddChildGraphNode` deep-clones the child
+    graph into an owned handle distinct from the input handle.
+  - `cudaGraphNodeGetEnabled`/`cudaGraphNodeSetEnabled` succeed on `Kernel`, `Memcpy`, and `Memset` nodes
+    and return `1` (`cudaErrorInvalidValue`) on `Empty`, `Host`, `ChildGraph`, `EventRecord`, `EventWait`,
+    and `MemAlloc` nodes.
+  - `cudaGraphExecUpdate` returns `910` (`cudaErrorGraphExecUpdateFailure`) with `TopologyChanged` (`2`) or
+    `NodeTypeChanged` (`3`) on structural mismatches and updates parameters in-place (`0`) when matched.
+  - `cudaGraphDebugDotPrint` writes Graphviz DOT and returns `304` (`cudaErrorOperatingSystem`) on invalid paths.
+  - Stream capture rejects legacy stream `0` (`900`), leaves `id_out` untouched when status is `None`,
+    propagates multi-stream fork/join dependency sets through internal `cudaEventRecord`/`cudaStreamWaitEvent`
+    (4 nodes / 4 edges for the fork-join pattern), transitions to `Invalidated` (`2`) on forbidden sync (`900`),
+    and returns `901` (`cudaErrorStreamCaptureInvalidated`) from `cudaStreamEndCapture` (and `401` when not capturing).
+  - `cuCtxGetExecAffinity` reports `48` SMs (`cuDeviceGetExecAffinitySupport` = `0`), `cuDeviceGetLuid`
+    returns `801` (`CUDA_ERROR_NOT_SUPPORTED` on Linux), `cuDeviceGetTexture1DLinearMaxWidth` returns `1073741824`,
+    `cudaDeviceGetHostAtomicCapabilities` returns `0` across all 13 operations, `cudaDeviceGetP2PAtomicCapabilities`
+    returns `101` (`cudaErrorInvalidDevice`), and `cudaDeviceFlushGPUDirectRDMAWrites`/`cuFlushGPUDirectRDMAWrites` return `0`.
 
 ## Fail-Closed Boundaries
 

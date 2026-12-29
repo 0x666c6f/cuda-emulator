@@ -38,3 +38,14 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   Unchanged CUDA host + kernel program comparing dual-mapped VMM aliasing, custom MemPools,
   `__device__` symbols, stream memory operations, `cuGetProcAddress`, and single-GPU P2P
   error semantics bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 injected negative controls.
+- `runtime_api_graphs_check` / `runtime_api_graphs_check_races` (`check_runtime_graphs.cpp`):
+  Exercises all 97 Runtime API PR 3 additions (CUDA Graphs DAG CRUD, clone, update, enable/disable,
+  MemAlloc/MemFree, UserObjects, Stream Capture, Batch/3D Batch Memcpy, Atomic Capabilities, RDMA Flush,
+  and C++ symbol graph templates) with and without `cuda_emulator::races`.
+- `driver_api_graphs_check` (`check_driver_graphs.cpp`): Exercises all 95 canonical Driver API PR 3
+  additions (Driver Graphs, `cuGraphAddBatchMemOpNode`, Driver Stream Capture, Context Attach/ExecAffinity,
+  Batch Memcpy, `cuGetProcAddress` lookup of all new Driver symbols, and fail-closed unsupported paths).
+- `runtime_driver_gb10_parity_graphs` (`gb10_parity_graphs.cu`, `gb10_golden_graphs.json`, `check_parity_graphs.py`):
+  Unchanged CUDA host + kernel program comparing explicit CUDA Graph DAG execution, multi-stream
+  fork/join Stream Capture feeding a kernel launch, Driver Graph BatchMemOp + Batch Memcpy,
+  and device/context capabilities bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
