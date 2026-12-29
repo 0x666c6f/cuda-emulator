@@ -95,9 +95,9 @@ if(BUILD_TESTING)
   add_test(NAME mxf4_rounding COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/rounding.py" "$<TARGET_FILE:mxf4_selectors>")
   set_tests_properties(mxf4_rounding PROPERTIES TIMEOUT 60)
-  add_test(NAME mxf4_cut25 COMMAND python3 -IB
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/cut25.py" "$<TARGET_FILE:mxf4_selectors>")
-  set_tests_properties(mxf4_cut25 PROPERTIES TIMEOUT 60)
+  add_test(NAME mxf4_grouped COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/grouped.py" "$<TARGET_FILE:mxf4_selectors>")
+  set_tests_properties(mxf4_grouped PROPERTIES TIMEOUT 60)
   add_test(NAME mxf4_boundaries COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/boundary.py" finite "$<TARGET_FILE:mxf4_selectors>")
   set_tests_properties(mxf4_boundaries PROPERTIES TIMEOUT 60)

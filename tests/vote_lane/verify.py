@@ -23,7 +23,7 @@ HEAD = "inline Lane& warp_op(WarpFn fn, const uint32_t* in, uint32_t n) {\n"
 WARP_OP, BUILTINS, SCHEDULER = "cuda_emu.h", "cuda_builtins.h", "cuda_emu.cpp"
 # Name: the file, a text in it and its replacement. These have no defined end where no lane runs.
 UNSAFE = {
-    "MXFP4 cut25 reads C first": ("mxf4_emu.h", "  running_lane();\n  uint32_t in[12];\n  memcpy(in, c, 16);\n",
+    "MXFP4 grouped reads C first": ("mxf4_emu.h", "  running_lane();\n  uint32_t in[12];\n  memcpy(in, c, 16);\n",
                                 "  uint32_t in[12];\n  memcpy(in, c, 16);\n  running_lane();\n"),
     "no check": (WARP_OP, GUARD, ""),
     "the check does not look for a lane": (WARP_OP, GUARD, GUARD.replace("!B.cur || ", "")),

@@ -231,7 +231,7 @@ The predicate is an `int`, as in CUDA, so 0.5f and `1LL << 32` are converted to 
 Or define `CUDA_EMU_ENABLE_BALLOT_INT` before the first include of `cuda_builtins.h`, best for the whole program: then the ballot takes an
 `int` as in CUDA, outside API 1. Without it nothing changes. See its [limits and tests](../tests/ballot_int/README.md).
 
-A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3`, `p1::mma_mxf4_fragments`, `emu::mma_mxf4_cut25` or product of `mma_int.h`, `mma_s8.h` and `mma_exact.h` of a
+A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3`, `p1::mma_mxf4_fragments`, `emu::mma_mxf4_grouped` or product of `mma_int.h`, `mma_s8.h` and `mma_exact.h` of a
 program and of its shared library, also one with hidden names. An `emu::mma_k16` with an E and M of your own still stops there.
 See [how to build one](../tests/ballot_library/README.md).
 
@@ -391,22 +391,28 @@ addresses are not checked. An overlapping/invalid registration or access straddl
 opt-in check does not discover all device allocations, model concurrent streams or certify hardware scheduling. See the
 [global and masked-clock tests](../tests/global_races/README.md).
 
-## MXFP4 with one integer sum
+## MXFP4 with four groups of 16 products
 
-For an integer sum across both groups of 32 products, include `mxf4_emu.h` and call
-`emu::mma_mxf4_cut25<BYTE_A, THREAD_A, BYTE_B, THREAD_B>(c, a, b, sa, sb)`.
+For grouped integer accumulation, include `mxf4_emu.h` and call
+`emu::mma_mxf4_grouped<BYTE_A, THREAD_A, BYTE_B, THREAD_B>(c, a, b, sa, sb)`.
 The selectors default to zero. A byte selector is 0 or 2. A thread selector is 0 or 1 for A
 and 0 through 3 for B. All 32 lanes must use the same operation and selectors.
 The fragments match `p1::mma_mxf4_fragments`. Each selected pair of scale bytes applies
 to the low and high halves of K, in that order. The result replaces C.
 
-This opt-in CPU rule applies the [tensor sum](#the-sum-inside-an-mma) once across K=64.
-It excludes zero products when finding the largest exponent. E2M1 0.5 has exponent zero
-before scaling. A selected scale of 255 or a NaN in C gives 0x7fffffff. Otherwise an infinite
-C retains its sign. Finite overflow produces signed infinity, a nonzero underflow retains
-its sign, and exact cancellation gives +0. See the [integer checks](../tests/mxf4_selectors/README.md).
-This is a numerical hypothesis for MXFP4. No GB10 match is assumed. The call is outside
-API 1 and needs no definition of `p1::emu_rounding`.
+The emulator adds each set of 16 consecutive products exactly. Each of the four sums
+uses the exponent SA + SB − 254 of its half of K. Both scale exponents participate in
+the maximum even if the corresponding products are all zero. For nonzero C include
+its unbiased field exponent, taking −126 for subnormals. Call the maximum T.
+
+Truncate each group and C toward zero to multiples of 2^max(T−35,−174). Add the
+five signed integers exactly, then truncate the result to FP32. Zero results have
+positive sign, including underflow. Overflow gives signed infinity. Scale byte 255
+or a NaN in C gives 0x7fffffff. Otherwise an infinite C retains its sign.
+
+This rule fits a GB10 sample and matches a separate [selector capture](../tests/mxf4_selectors/README.md).
+It does not specify other devices. The call is outside API 1 and needs no definition
+of `p1::emu_rounding`.
 
 ## The MXFP4 `mma` needs a definition from you
 

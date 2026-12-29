@@ -213,7 +213,7 @@ def selectors(exe):
         data = b"".join(x for _, x, _ in common) + tie
         if len(common) != 111 or len(data) != 1540 * 112:
             raise ValueError("case inventory")
-        for mode, result in ((0, 0x3f800001), (1, 0x3f800000), ("cut25", 0x3f800001)):
+        for mode, result in ((0, 0x3f800001), (1, 0x3f800000), ("grouped", 0x3f800001)):
             batch = common + [("ties", tie, struct.pack("<I", result) * 128)]
             p = run(exe, mode, data)
             if p.returncode or p.stderr or len(p.stdout) != 512 * len(batch):
@@ -225,7 +225,7 @@ def selectors(exe):
                     lane, reg = divmod(k, 4)
                     raise ValueError((s, mode, label, lane, reg, got[4*k:4*k+4].hex(), expected[4*k:4*k+4].hex()))
             frames += len(batch)
-    print(f"MXFP4: {len(SELECT)} selectors, 2 modes and cut25, {frames} frames, {128*frames} words")
+    print(f"MXFP4: {len(SELECT)} selectors, 2 modes and grouped, {frames} frames, {128*frames} words")
 
 
 if __name__ == "__main__":

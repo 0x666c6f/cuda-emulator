@@ -9,39 +9,44 @@ import boundary as ref
 import check
 
 
-def grid(c, terms, top):
-    # The largest exponent uses the factors, before normalizing their product.
-    mag = c & ~ref.SIGN
-    if mag >= ref.INF:
-        return c if mag == ref.INF else ref.NAN
-    if mag:
-        top = max(top, max(1, mag >> 23) - 127)
-    # A finer grid leaves every integer untouched.
-    step = max(0, 256 + top - 25)
+def dot(a, b, sa, sb, c):
+    if 255 in sa or 255 in sb or (c & ~ref.SIGN) > ref.INF:
+        return ref.NAN
+    if (c & ~ref.SIGN) == ref.INF:
+        return c
+    # Build full precision signed integers on one lattice before truncating.
+    shifts = [x + y for x, y in zip(sa, sb)]
+    products = [(ref.halves(x) * ref.halves(y)) << shifts[k // 32]
+                for k, (x, y) in enumerate(zip(a, b))]
+    terms = [sum(products[i:i + 16]) for i in range(0, 64, 16)]
+    top = max(shifts) - 254
+    if c & ~ref.SIGN:
+        top = max(top, max(1, (c & ~ref.SIGN) >> 23) - 127)
+        terms.append(ref.integer(c))
 
     def cut(x, bits):
         y = abs(x) >> bits << bits
         return -y if x < 0 else y
 
-    total = cut(ref.integer(c), step) + sum(cut(x, step) for x in terms)
-    # Truncate down to 24 bits or subnormal spacing. The encoder now has
-    # no rounding left to do. Preserve the sign of a nonzero underflow.
-    return ref.fp32(cut(total, max(107, abs(total).bit_length() - 24)), total < 0)
+    total = sum(cut(x, 256 + max(-174, top - 35)) for x in terms)
+    return ref.fp32(cut(total, max(107, abs(total).bit_length() - 24)))
 
 
-def dot(a, b, sa, sb, c):
-    if 255 in sa or 255 in sb:
-        return ref.NAN
-    top = -256
-    terms = []
-    exponent = (0, 0, 0, 0, 1, 1, 2, 2)
-    for k, (x, y) in enumerate(zip(a, b)):
-        product = ref.halves(x) * ref.halves(y)
-        if product:
-            shift = sa[k // 32] + sb[k // 32]
-            terms.append(product << shift)
-            top = max(top, shift - 254 + exponent[x & 7] + exponent[y & 7])
-    return grid(c, terms, top)
+def probes():
+    # An empty second half sets top=0. Two contributions of 2^-36
+    # survive only if they enter the same group of 16 before alignment.
+    for index, result in ((8, 0x2e000000), (15, 0x2e000000), (16, 0), (31, 0)):
+        values = [ref.UNIT] + [(0, 0)] * (index - 1) + [ref.UNIT]
+        yield f"pair{index}", 0, ref.block(-36, *values), ref.EMPTY, result
+    # Borrow from the least subnormal. At -175 the negative term vanishes.
+    for e, result in ((-174, 0), (-175, 1)):
+        yield f"floor{e}", 0, ref.TINY, ref.block(e, (10, 2)), result
+    yield "zero C", ref.SIGN, ref.TINY, ref.block(-158), 1
+    yield "cancelled half", 0, ref.block(-36, ref.UNIT), ref.block(0, ref.UNIT, (10, 2)), 0
+    yield "C sets top", ref.ONE, ref.block(-36, (10, 2)), ref.block(-36), ref.ONE
+    yield "C cut", 0xad800000, ref.POW, ref.EMPTY, ref.ONE
+    yield "negative underflow", 0, ref.block(-150, (10, 2)), ref.block(-151), 0
+    yield "truncate", ref.ONE, ref.block(-24, (3, 2)), ref.EMPTY, ref.ONE
 
 
 def tile(p, q):
@@ -78,6 +83,10 @@ def frames():
         for q in range(32):
             yield (p, q), *tile(p, q)
     for s in (0, 31):
+        for name, c, left, right, word in probes():
+            case = ref.Case(name, c, left, right, None, None)
+            expected = check.output(lambda i, j: word ^ (ref.SIGN if word and j % 2 else 0))
+            yield (s, name), ref.packet(case, s), expected
         for case in ref.FINITE + ref.PROFILE:
             sa = [min(254, e + 254) for e, _ in (case.left, case.right)]
             sb = [max(0, e) for e, _ in (case.left, case.right)]
@@ -90,8 +99,8 @@ def frames():
 
 def main(exe):
     cases = list(frames())
-    ref.check(len(cases) == 576, "frame count")
-    result = check.run(exe, "cut25", b"".join(x for _, x, _ in cases))
+    ref.check(len(cases) == 600, "frame count")
+    result = check.run(exe, "grouped", b"".join(x for _, x, _ in cases))
     ref.check(not result.returncode and not result.stderr and len(result.stdout) == 512 * len(cases),
               (result.returncode, result.stderr, len(result.stdout)))
     for index, (key, _, expected) in enumerate(cases):
@@ -100,7 +109,7 @@ def main(exe):
             for n, (got, want) in enumerate(zip(struct.unpack("<128I", actual), struct.unpack("<128I", expected))):
                 if got != want:
                     raise ValueError(f"{key} lane {n // 4} D{n % 4}: expected {want:08x}, got {got:08x}")
-    print("cut25: 65536 scale pairs in each half, 576 warps, 73728 words matched")
+    print("grouped: 65536 scale pairs in each half, 600 warps, 76800 words matched")
 
 
 if __name__ == "__main__":

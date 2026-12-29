@@ -105,7 +105,7 @@ def rules(c, items):
     return tuple(word(x) for x in out)
 
 
-def predict(image, selector, order):
+def predict(image, selector, order, grouped=False):
     """Read the input as registers. Do not feed reference values back to the caller."""
     require(len(image) == 1536 and order in ORDERS, 'packet')
     lanes = list(struct.iter_unpack('<12I', image))
@@ -122,8 +122,10 @@ def predict(image, selector, order):
         sa = 4*(i%8)+2*ta+((i//8) ^ (order == 'swapped'))
         sb = 4*j+tb
         items = []
+        scales = []
         for h in range(2):
             s = scale(sa, 6, ba+h) + scale(sb, 7, bb+h)
+            scales.append(s)
             require(Q+s >= 2, 'scale')
             for n in range(32):
                 a = (lanes[4*(i%8)+n//8][i//8+2*h] >> (4*(n%8))) & 15
@@ -131,7 +133,16 @@ def predict(image, selector, order):
                 e = s + max(0, (a & 7)//2-1) + max(0, (b & 7)//2-1)
                 m = MAG[a & 7]*MAG[b & 7]
                 items.append(((-m if (a ^ b) & 8 else m) << (Q+s-2), e))
-        outputs.append(rules(c, items))
+        if grouped:
+            # This suite has only normal results or exact zeros. All products
+            # and the group grid fit in integer units of 2^-96.
+            width = Q + max(scales + ([top(c)] if c else [])) - 35
+            require(width >= 0, 'group grid')
+            groups = [sum(v for v, _ in items[k:k+16]) for k in range(0, 64, 16)]
+            total = sum(trim(v, width) for v in groups + [c])
+            outputs.append((word(rnd(total, how='z')),))
+        else:
+            outputs.append(rules(c, items))
     return tuple(struct.pack('<128I', *col) for col in zip(*outputs))
 
 
@@ -233,12 +244,23 @@ def suite():
     return data, gold
 
 
+def with_groups(frozen):
+    # Keep the original thirteen-rule decision tree and its pins intact.
+    data, original = frozen
+    gold = {key: dict(values) for key, values in original.items()}
+    for key, (entry, _) in KEYS.items():
+        for order in ORDERS:
+            result, = predict(data[key], SELECT[entry], order, grouped=True)
+            gold[key][order+'.grouped'] = result
+    return data, gold
+
+
 def classify(suite_data, records):
     """One tuple (exact input, symbol, 512-byte output) per new key, with no pooling."""
     data, gold = suite_data
     if type(records) is not dict or set(records) - set(KEYS):
         return 'invalid', 'key set'
-    candidates = set(LABELS)
+    candidates = set(next(iter(gold.values())))
     mixed = []
     for key, row in records.items():
         if type(row) is not tuple or len(row) != 3:
@@ -376,10 +398,17 @@ def controls(frozen):
 def main(exe):
     frozen = suite()
     controls(frozen)
+    frozen = with_groups(frozen)
     data, gold = frozen
+    for label in next(iter(gold.values())):
+        records = {k: (data[k], entry, gold[k][label]) for k,(entry,_) in KEYS.items()}
+        require(classify(frozen, records) == ('matched', label), label)
     payload = b''.join(struct.pack('<I', check.SELECT.index(SELECT[entry])) + data[key]
                        for key,(entry,_) in KEYS.items())
-    for mode, label in ((0, 'direct.halves'), (1, 'direct.serial'), ('cut25', 'direct.cut25')):
+    # Frozen GB10 words in lane/register order, after stripping the echoed inputs.
+    require(sha(payload) == '2818f44b9fd8efc3c5653c1b550bf5733259d165abfa3fa765ea1423055c23ba', 'capture inputs')
+    measured = '4465abde453062f94bbc9f32f16adf4280e7b85b65d9954d9b1a698ad8cc4918'
+    for mode, label in ((0, 'direct.halves'), (1, 'direct.serial'), ('grouped', 'direct.grouped')):
         child = check.run(exe, mode, payload)
         require(not child.returncode and not child.stderr and len(child.stdout) == 512*len(KEYS),
                 (child.returncode, child.stderr, len(child.stdout)))
@@ -389,6 +418,8 @@ def main(exe):
             records[key] = data[key], entry, result
             require(result == gold[key][label], (key, label, first(result, gold[key][label])))
         require(classify(frozen, records) == ('matched',label), 'wrong rule')
+        if mode == 'grouped':
+            require(sha(child.stdout) == measured, 'GB10 result digest')
         print(mode, label, '12 warps, 1536 words matched')
 
 

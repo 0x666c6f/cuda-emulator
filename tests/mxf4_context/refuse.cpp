@@ -38,12 +38,12 @@ void watch(unsigned l) {
   for (unsigned r = 0; r < 4; ++r) seen[l]->out[r] = sentinel + 4 * l + r;
 }
 
-void invoke(unsigned l, bool high, bool poison, bool cut) {
+void invoke(unsigned l, bool high, bool poison, bool grouped) {
   const uint32_t scale = poison ? 0xffffffffu : 0x7f7f7f7fu;
-  if (cut && high)
-    emu::mma_mxf4_cut25<2, 1, 2, 3>(bank->c[l], bank->a, bank->b, scale, scale);
-  else if (cut)
-    emu::mma_mxf4_cut25(bank->c[l], bank->a, bank->b, scale, scale);
+  if (grouped && high)
+    emu::mma_mxf4_grouped<2, 1, 2, 3>(bank->c[l], bank->a, bank->b, scale, scale);
+  else if (grouped)
+    emu::mma_mxf4_grouped(bank->c[l], bank->a, bank->b, scale, scale);
   else if (high)
     p1::mma_mxf4_fragments<2, 1, 2, 3>(bank->c[l], bank->a, bank->b, scale, scale);
   else

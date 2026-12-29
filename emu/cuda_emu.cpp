@@ -760,13 +760,8 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
 }  // namespace emu
 
 namespace p1 {
-[[gnu::noinline, gnu::noclone]] static void mxf4_sum(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B) {
-  const int rounding = (int)l[0]->in[12]; /* p1::emu_rounding of the callers */
-  for (uint32_t t = 1; t < 32; t++)
-    if (l[t]->in[12] != l[0]->in[12]) emu::stop("the lanes of an MXFP4 mma disagree on the rounding");
-  if (rounding != 0 && rounding != 1) emu::stop("MXFP4 requires p1::emu_rounding 0 or 1");
-  int8_t a[16][64], b[8][64];
-  uint32_t ea[16][2], eb[8][2];
+static void unpack_mxf4(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B,
+                        int8_t a[16][64], int8_t b[8][64], uint32_t ea[16][2], uint32_t eb[8][2]) {
   for (uint32_t t = 0; t < 32; t++) {
     const uint32_t t0 = t % 4, t1 = t / 4, *in = l[t]->in;
     for (uint32_t v = 0; v < 32; v++) {
@@ -782,6 +777,15 @@ namespace p1 {
       if (t0 == THREAD_B) eb[t1][h] = in[11] >> (8 * (BYTE_B + h)) & 255u;
     }
   }
+}
+[[gnu::noinline, gnu::noclone]] static void mxf4_sum(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B) {
+  const int rounding = (int)l[0]->in[12]; /* p1::emu_rounding of the callers */
+  for (uint32_t t = 1; t < 32; t++)
+    if (l[t]->in[12] != l[0]->in[12]) emu::stop("the lanes of an MXFP4 mma disagree on the rounding");
+  if (rounding != 0 && rounding != 1) emu::stop("MXFP4 requires p1::emu_rounding 0 or 1");
+  int8_t a[16][64], b[8][64];
+  uint32_t ea[16][2], eb[8][2];
+  unpack_mxf4(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B, a, b, ea, eb);
   float d[16][8];
   for (uint32_t t = 0; t < 32; t++)
     for (uint32_t r = 0; r < 4; r++) memcpy(&d[t / 4 + 8 * (r / 2)][2 * (t % 4) + r % 2], &l[t]->in[r], 4);
@@ -813,51 +817,58 @@ void mxf4_exchange(emu::Lane* const l[32]) {
 
 namespace emu {
 
-/* Keep the exponent of an E2M1 factor even when the product has a carry. Both
- * 0.5 and 1 have exponent zero before scaling. A NaN scale poisons even a zero. */
-static tensor::Factor scaled_e2m1(uint32_t code, uint32_t scale) {
-  const uint32_t e = code >> 1 & 3u;
-  const int32_t m = (int32_t)((code & 1u) + (e ? 2u : 0u));
-  return {code & 8u ? -m : m, (int32_t)scale - 127 + (e ? (int32_t)e - 1 : 0),
-          scale == 255 ? tensor::Factor::nan : tensor::Factor::finite};
+// Truncate magnitude before restoring sign. A group has at most 16 * 12 * 12
+// quarter units and shifts left by at most 33. C has 24 bits and shifts by at
+// most 12. All five aligned terms and their sum fit in a signed 64-bit word.
+static int64_t mxf4_align(int32_t value, int shift) {
+  const uint64_t mag = value < 0 ? -value : value;
+  const int64_t kept = shift >= 0 ? mag << shift : shift <= -64 ? 0 : mag >> -shift;
+  return value < 0 ? -kept : kept;
 }
 
-[[gnu::noinline, gnu::noclone]] static void mxf4_cut25_sum(Lane* const l[32], uint32_t ba, uint32_t ta, uint32_t bb, uint32_t tb) {
-  tensor::Factor a[16][64], b[8][64];
-  for (uint32_t g = 0; g < 8; ++g) {
-    for (uint32_t h = 0; h < 2; ++h) {
-      // The two scale bytes belong to K=0..31 and K=32..63 respectively.
-      const uint32_t sa0 = l[4 * g + 2 * ta]->in[10] >> (8 * (ba + h)) & 255u;
-      const uint32_t sa1 = l[4 * g + 2 * ta + 1]->in[10] >> (8 * (ba + h)) & 255u;
-      const uint32_t sb = l[4 * g + tb]->in[11] >> (8 * (bb + h)) & 255u;
-      for (uint32_t t = 0; t < 4; ++t) {
-        const uint32_t* in = l[4 * g + t]->in;
-        for (uint32_t j = 0; j < 8; ++j) {
-          const uint32_t k = 32 * h + 8 * t + j;
-          a[g][k] = scaled_e2m1(in[4 + 2 * h] >> (4 * j), sa0);
-          a[g + 8][k] = scaled_e2m1(in[5 + 2 * h] >> (4 * j), sa1);
-          b[g][k] = scaled_e2m1(in[8 + h] >> (4 * j), sb);
-        }
-      }
-    }
+static uint32_t mxf4_grouped_word(uint32_t c, const int8_t a[64], const int8_t b[64],
+                                  const uint32_t sa[2], const uint32_t sb[2]) {
+  const auto acc = tensor::factor<8, 23>(c);
+  if (sa[0] == 255 || sa[1] == 255 || sb[0] == 255 || sb[1] == 255 || acc.kind == tensor::Factor::nan)
+    return kNan;
+  if (acc.kind == tensor::Factor::infinite) return c;
+
+  // Both scale sums participate, including a half with all zero products.
+  const int e[2] = {int(sa[0] + sb[0]) - 254, int(sa[1] + sb[1]) - 254};
+  int top = std::max(e[0], e[1]);
+  if (acc.mantissa) top = std::max(top, acc.exponent);
+  const int unit = std::max(top - 35, -174);
+  int64_t sum = acc.mantissa ? mxf4_align(acc.mantissa, acc.exponent - 23 - unit) : 0;
+  for (int base = 0; base < 64; base += 16) {
+    int32_t group = 0;
+    for (int k = base; k < base + 16; ++k) group += a[k] * b[k];
+    sum += mxf4_align(group, e[base / 32] - 2 - unit);
   }
+  // tensor::cut expects a sum in units of 2^(top - kFraction).
+  const uint32_t word = bits<uint32_t>(tensor::cut(sum, unit + tensor::kFraction));
+  return word == 0x80000000u ? 0 : word;
+}
+
+[[gnu::noinline, gnu::noclone]] static void mxf4_grouped_sum(Lane* const l[32], uint32_t ba, uint32_t ta, uint32_t bb, uint32_t tb) {
+  int8_t a[16][64], b[8][64];
+  uint32_t ea[16][2], eb[8][2];
+  p1::unpack_mxf4(l, ba, ta, bb, tb, a, b, ea, eb);
   for (uint32_t i = 0; i < 32; ++i)
     for (uint32_t r = 0; r < 4; ++r) {
       const uint32_t row = i / 4 + 8 * (r / 2), col = 2 * (i % 4) + r % 2;
-      const float c = bits<float>(l[i]->in[r]);
-      l[i]->out[r] = bits<uint32_t>(tensor::add_any<1, 64>(c, a[row], b[col], 0));
+      l[i]->out[r] = mxf4_grouped_word(l[i]->in[r], a[row], b[col], ea[row], eb[col]);
     }
 }
 
 template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
-void mxf4_cut25_warp(Lane* const l[32]) {
-  mxf4_cut25_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
+void mxf4_grouped_warp(Lane* const l[32]) {
+  mxf4_grouped_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
 }
 }  // namespace emu
 
 #define MXF4_SELECTOR(...) \
   template void p1::mxf4_exchange<__VA_ARGS__>(emu::Lane* const l[32]); \
-  template void emu::mxf4_cut25_warp<__VA_ARGS__>(emu::Lane* const l[32]);
+  template void emu::mxf4_grouped_warp<__VA_ARGS__>(emu::Lane* const l[32]);
 #define MXF4_THREAD_B(...) MXF4_SELECTOR(__VA_ARGS__, 0) MXF4_SELECTOR(__VA_ARGS__, 1) MXF4_SELECTOR(__VA_ARGS__, 2) MXF4_SELECTOR(__VA_ARGS__, 3)
 #define MXF4_BYTE_B(...) MXF4_THREAD_B(__VA_ARGS__, 0) MXF4_THREAD_B(__VA_ARGS__, 2)
 MXF4_BYTE_B(0, 0) MXF4_BYTE_B(0, 1)
