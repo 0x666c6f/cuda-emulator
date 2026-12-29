@@ -22,6 +22,7 @@ const char kRace[] = "a data race in global memory", kShared[] = "a data race in
 
 uint32_t look(const uint32_t* p) { return *(const volatile uint32_t*)p; }
 void none() {}
+void next() { __shfl_xor_sync(~0u, T, 1); }  // lets the other lanes go first, and orders no memory
 typedef void (*Fence)();
 
 // Lane 0 of block 0 writes and raises a flag, and lane 3 of block 1 looks at the flag and reads.
@@ -238,13 +239,43 @@ const Case kCases[] = {
       if (B0 && !T) atomicAdd(g, 1u);
       if (!B1) return;
       if (!T) sink = look(g);
-      __shfl_xor_sync(~0u, T, 1);  // lets the other lanes go first, and orders no memory
+      next();
       if (T == 5) atomicAdd(g, 1u);
-      __shfl_xor_sync(~0u, T, 1);
+      next();
       if (!T) {
         if (look(g) != 2) emu::stop("the second atomic does not come");
         g[0] = 0;
       } }},
+    // what the check need not look at
+    {"twenty reads, and a store that is behind all but the last", kRace, 1, [] {
+      for (uint32_t i = 0; i < 20; i++) { if (T == i) sink = g[8]; next(); }
+      if (T < 32) __syncwarp(T == 19 ? 1u << 19 : ~(1u << 19));
+      if (T == 31) g[8] = 1; }},
+    {"twenty reads, and a store behind them all", nullptr, 1, [] {
+      for (uint32_t i = 0; i < 20; i++) { if (T == i) sink = g[8]; next(); }
+      __syncwarp();
+      if (T == 31) g[8] = 1; }},
+    {"a volatile read, a plain read and an atomic", kRace, 1, [] {
+      if (T == 0) sink = look(g);
+      next();
+      if (T == 1) sink = g[0];
+      next();
+      if (T == 2) atomicAdd(g, 1u); }},
+    {"two volatile reads, an atomic and a plain read", kRace, 1, [] {
+      if (T < 2) sink = look(g);
+      next();
+      if (T == 2) atomicAdd(g, 1u);
+      next();
+      if (T == 3) sink = g[0]; }},
+    {"a read and a store in shared memory, behind a barrier", kShared, 1, [] {
+      __syncthreads();
+      if (T == 0) sink = S32[8];
+      next();
+      if (T == 1) S32[8] = 1; }},
+    {"a read, a barrier and a store in shared memory", nullptr, 1, [] {
+      if (T == 0) sink = S32[8];
+      __syncthreads();
+      if (T == 1) S32[8] = 1; }},
     {"a flag taken back by a plain store", kRace, 3, [] {
       if (B0 && !T) { g[8] = 7; __threadfence(); atomicAdd(g, 1u); }
       if (B1 && !T) { sink = look(g); __threadfence(); g[0] = 0; __threadfence(); atomicAdd(g + 1, 1u); }

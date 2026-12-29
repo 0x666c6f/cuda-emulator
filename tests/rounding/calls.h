@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Every function of emu/rounding.h, called once. The same text is compiled against the emulator and, in device.cu, by nvcc for the GPU.
+// Every function of emu/rounding.h, and the ones that production rounds to nearest with, called once. The same text is compiled against the emulator and, in device.cu, by nvcc for the GPU.
 // x, y, z are FP32, u, v, w FP64, p a word of 64 bits. An answer is its bits in one 64-bit number.
 #pragma once
 #include <stdint.h>
@@ -66,7 +66,14 @@ inline Input input(uint64_t i) {
   L(__float2ll_##m, (x)) L(__float2ull_##m, (x)) I(__double2int_##m, (u)) I(__double2uint_##m, (u)) L(__double2ll_##m, (u)) L(__double2ull_##m, (u))      \
   S(__double2float_##m, (u)) S(__int2float_##m, (int(p))) S(__uint2float_##m, (uint32_t(p))) S(__ll2float_##m, ((long long)p))                            \
   S(__ull2float_##m, ((unsigned long long)p)) D(__ll2double_##m, ((long long)p)) D(__ull2double_##m, ((unsigned long long)p))
-#define CALLS DIRECTED(rz) DIRECTED(ru) DIRECTED(rd) ALL(rn) ALL(rz) ALL(ru) ALL(rd) D(__int2double_rn, (int(p))) D(__uint2double_rn, (uint32_t(p))) S(__frsqrt_rn, (x))
+// To nearest, and the integer functions beside them: in other headers of emu/
+#define HALF_OF_FLOAT_RN(x) __half_as_ushort(__float2half_rn(x))
+#define FLOAT_OF_HALF(h) __half2float(__ushort_as_half(h))
+#define NEAREST                                                                                                                                              \
+  S(__fadd_rn, (x, y)) S(__fsub_rn, (x, y)) S(__fmul_rn, (x, y)) S(__fdiv_rn, (x, y)) S(__fmaf_rn, (x, y, z)) S(__fsqrt_rn, (x)) D(__dadd_rn, (u, v))       \
+  D(__dsub_rn, (u, v)) D(__dmul_rn, (u, v)) D(__ddiv_rn, (u, v)) I(HALF_OF_FLOAT_RN, (x)) S(FLOAT_OF_HALF, ((unsigned short)p)) I(__popc, (uint32_t(p)))    \
+  I(__clz, (uint32_t(p))) I(__byte_perm, (uint32_t(p), in_s3, uint32_t(p >> 32)))
+#define CALLS DIRECTED(rz) DIRECTED(ru) DIRECTED(rd) ALL(rn) ALL(rz) ALL(ru) ALL(rd) D(__int2double_rn, (int(p))) D(__uint2double_rn, (uint32_t(p))) S(__frsqrt_rn, (x)) NEAREST
 
 #define S(f, a) k##f,
 #define D(f, a) k##f,

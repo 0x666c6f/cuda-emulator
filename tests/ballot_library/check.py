@@ -71,7 +71,7 @@ FAULTS = {
                               {"operations": (10, 10, 10)}),
     "a row load in each library": ((("cuda_emu.h", DECLARED_ROWS, INLINE_ROWS), ("cuda_emu.cpp", INLINE_ROWS.replace("inline ", ""), "")),
                                    {"rows": ((0, 20, 20), (0, 23, 23))}),
-    "the race check does not hear of the rows": ((("cuda_emu.cpp", "  if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f);\n", ""),),
+    "the race check does not hear of the rows": ((("cuda_emu.cpp", "  if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f, 32);\n", ""),),
                                                  {"rows": ((0, 0, 0), (15, 15, 15))}),
     "a K = 16 product in each library": ((("cuda_emu.h", "extern template void mma_k16_warp<5, 10>(Lane* const l[32]);\n"
                                            "extern template void mma_k16_warp<8, 7>(Lane* const l[32]);\n", ""),), {"products": (0, 17, 17)}),

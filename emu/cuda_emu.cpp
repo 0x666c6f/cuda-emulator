@@ -78,12 +78,14 @@ static void resume(Fiber* f) {
 
 /* In shared_races.cpp, and null in a program that does not link cuda_emulator::races. */
 __attribute__((weak)) void races_launch();
+__attribute__((weak)) void* races_shared();
+__attribute__((weak)) void races_host(void* launch);
 __attribute__((weak)) void races_block();
 __attribute__((weak)) void races_fence(bool other_blocks);
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
-__attribute__((weak)) void races_rows(Fiber* const lanes[32]);
+__attribute__((weak)) void races_rows(Fiber* const lanes[32], uint32_t rows);
 
 /* Blocks side by side. Each worker is a host thread with one block, and only the one whose turn it is runs. The others wait here, also from inside a lane. */
 namespace {
@@ -200,14 +202,38 @@ void advance_generation(uint64_t& gen) {
 }
 }  // namespace
 
-void block_sync(const void* site) {
-  Fiber* f = B.cur;
-  if (!f || f->state != RUN) stop("__syncthreads outside a running block");
+namespace {
+thread_local bool one_barrier = false;
+void arrive(Fiber* f, const void* site, bool plain) {
   if (!site || block_arrived >= B.dims.x) stop("invalid block barrier arrival");
   f->barrier = site;
+  f->lane.in[0] = plain;
   record_generation(*f, block_generation);
   ++block_arrived;
   yield(BLOCK);
+}
+/* B.cur waits at another place in the source than thread 0. */
+void meet_elsewhere() {
+  if (!one_barrier) stop("threads of a block are at different barriers");
+  if (!B.cur->lane.in[0] || !fibers[0]->lane.in[0]) stop("threads of a block are at different barriers, and not all of them at a __syncthreads()");
+}
+}  // namespace
+
+void block_sync(const void* site) {
+  Fiber* f = B.cur;
+  if (!f || f->state != RUN) stop("__syncthreads outside a running block");
+  arrive(f, site, false);
+}
+
+void block_barrier(const void* site) {
+  Fiber* f = B.cur;
+  if (!f || f->state != RUN) stop("__syncthreads outside a running block");
+  arrive(f, site, true);
+}
+
+void one_block_barrier(bool on) {
+  if (in_grid) stop("emu::one_block_barrier inside a kernel");
+  one_barrier = on;
 }
 
 void warp_barrier(const void* site, uint32_t mask) {
@@ -261,6 +287,66 @@ void scratch_access(const void* address, size_t width, bool store) {
 /* One scheduling step. Execute each runnable lane once, then release
  * complete rendezvous. A true return means some lanes can make further
  * progress; false means the warp's lanes are all BLOCK/DONE. */
+/* The instructions whose first operand is the mask of the lanes that take part. */
+static bool of_a_mask(WarpFn fn) {
+  constexpr WarpFn all[] = {reduce_warp<Reduce::add_u32>, reduce_warp<Reduce::add_s32>, reduce_warp<Reduce::min_u32>, reduce_warp<Reduce::min_s32>, reduce_warp<Reduce::max_u32>,
+                            reduce_warp<Reduce::max_s32>, reduce_warp<Reduce::and_b32>, reduce_warp<Reduce::or_b32>, reduce_warp<Reduce::xor_b32>,
+                            match_warp<false, 1>, match_warp<false, 2>, match_warp<true, 1>, match_warp<true, 2>};
+  return std::find(std::begin(all), std::end(all), fn) != std::end(all);
+}
+
+/* Runs each reduction and match whose lanes are all there. Other lanes can be anywhere, and like any exchange it orders no memory. */
+static bool reduce_groups(Fiber* const f[32]) {
+  uint32_t open = 0;  // the lanes that wait at one of them
+  for (uint32_t i = 0; i < 32; ++i) open |= uint32_t(f[i]->state == WARP && of_a_mask(f[i]->fn)) << i;
+  bool released = false;
+  for (uint32_t i = 0; i < 32; ++i) {
+    if (!(open & (1u << i))) continue;
+    const uint32_t mask = f[i]->lane.in[0];
+    Lane* lanes[32] = {};
+    bool there = (mask & ~open) == 0;
+    for (uint32_t j = 0; j < 32 && there; ++j) {
+      if (!(mask & (1u << j))) continue;
+      there = f[j]->fn == f[i]->fn && f[j]->lane.in[0] == mask;
+      lanes[j] = &f[j]->lane;
+    }
+    if (!there) continue;
+    f[i]->fn(lanes);
+    for (uint32_t j = 0; j < 32; ++j)
+      if (lanes[j]) f[j]->state = RUN;
+    open &= ~mask;
+    released = true;
+  }
+  return released;
+}
+
+void active_warp(Lane* const l[32]) {
+  uint32_t mask = 0;
+  for (uint32_t i = 0; i < 32; i++) mask |= uint32_t(l[i] != nullptr) << i;
+  for (uint32_t i = 0; i < 32; i++)
+    if (l[i]) l[i]->out[0] = mask;
+}
+uint32_t active_mask(const void* site) {
+  if (!B.cur || B.cur->state != RUN) stop("__activemask outside a running lane");
+  B.cur->barrier = site;
+  return warp_op(active_warp, nullptr, 0).out[0];
+}
+/* The lanes at each __activemask(). Only when nothing else goes on, so that a lane that can still come there does. */
+static bool active_groups(Fiber* const f[32]) {
+  bool released = false;
+  for (uint32_t i = 0; i < 32; ++i) {
+    if (f[i]->state != WARP || f[i]->fn != active_warp) continue;
+    Lane* lanes[32] = {};
+    for (uint32_t j = i; j < 32; ++j)
+      if (f[j]->state == WARP && f[j]->fn == active_warp && f[j]->barrier == f[i]->barrier) lanes[j] = &f[j]->lane;
+    active_warp(lanes);
+    for (uint32_t j = i; j < 32; ++j)
+      if (lanes[j]) f[j]->state = RUN;
+    released = true;
+  }
+  return released;
+}
+
 static bool step_warp(uint32_t w) {
   Fiber* f[32];
   for (uint32_t i = 0; i < 32; i++) f[i] = fibers[w * 32 + i].get();
@@ -303,7 +389,8 @@ static bool step_warp(uint32_t w) {
     released = true;
   }
   B.cur = nullptr;
-  if (released) return true;
+  released |= reduce_groups(f);
+  if (released || active_groups(f)) return true;
 
   /* No complete masked group: either all lanes finished/wait at a block
    * barrier, or a full-warp operand exchange can proceed, or there is
@@ -315,6 +402,16 @@ static bool step_warp(uint32_t w) {
     if (f[i]->state != WARP) continue;
     B.cur = f[i];
     if (f[i]->fn == sync_warp) stop("unlabelled __syncwarp; rebuild with the current emulator headers");
+    if (of_a_mask(f[i]->fn)) {
+      const uint32_t mask = f[i]->lane.in[0];
+      for (uint32_t j = 0; j < 32; ++j) {
+        if (!(mask & (1u << j))) continue;
+        if (f[j]->state != WARP) stop("a lane in the mask of a reduction or match does not take part in it");
+        if (f[j]->fn != f[i]->fn) stop("the lanes in the mask of a reduction or match are at different instructions");
+        if (f[j]->lane.in[0] != mask) stop("the lanes of a reduction or match disagree on the mask");
+      }
+      stop("a reduction or match made no progress");
+    }
     if (f[i]->fn != sync_warp_site) continue;
     const uint32_t mask = f[i]->lane.in[0];
     for (uint32_t j = 0; j < 32; ++j) {
@@ -334,7 +431,8 @@ static bool step_warp(uint32_t w) {
   }
   Lane* lanes[32];
   for (uint32_t i = 0; i < 32; i++) lanes[i] = &f[i]->lane;
-  if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f);
+  if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f, 32);
+  if (races_rows && f[0]->fn == ldmatrix_x2_warp) races_rows(f, 16);
   f[0]->fn(lanes);
   // Operand exchange (including MMA) is not a shared-memory fence.
   for (uint32_t i = 0; i < 32; i++) f[i]->state = RUN;
@@ -390,6 +488,57 @@ void vote_warp(Lane* const l[32]) {
 template void vote_warp<false>(Lane* const l[32]);
 template void vote_warp<true>(Lane* const l[32]);
 
+template <Reduce OP>
+void reduce_warp(Lane* const l[32]) {
+  constexpr bool is_signed = OP == Reduce::min_s32 || OP == Reduce::max_s32;
+  bool any = false;
+  uint32_t r = 0;
+  for (uint32_t i = 0; i < 32; i++) {
+    if (!l[i]) continue;
+    const uint32_t v = l[i]->in[1];
+    const bool less = is_signed ? int32_t(v) < int32_t(r) : v < r;
+    if (!any) r = v;
+    else if (OP == Reduce::add_u32 || OP == Reduce::add_s32) r += v;  // modulo 2^32, also for int
+    else if (OP == Reduce::min_u32 || OP == Reduce::min_s32) r = less ? v : r;
+    else if (OP == Reduce::max_u32 || OP == Reduce::max_s32) r = less ? r : v;
+    else if (OP == Reduce::and_b32) r &= v;
+    else if (OP == Reduce::or_b32) r |= v;
+    else r ^= v;
+    any = true;
+  }
+  for (uint32_t i = 0; i < 32; i++)
+    if (l[i]) l[i]->out[0] = r;
+}
+template <bool ALL, uint32_t WORDS>
+void match_warp(Lane* const l[32]) {
+  uint32_t mask = 0, least = UINT32_MAX;
+  for (uint32_t i = 0; i < 32; i++) {
+    if (!l[i]) continue;
+    mask |= 1u << i;
+    uint32_t same = 0;
+    for (uint32_t j = 0; j < 32; j++)
+      if (l[j] && !memcmp(l[i]->in + 1, l[j]->in + 1, 4 * WORDS)) same |= 1u << j;
+    l[i]->out[0] = same;
+    least &= same;
+  }
+  if (!ALL) return;
+  for (uint32_t i = 0; i < 32; i++)
+    if (l[i]) l[i]->out[0] = (least & mask) == mask ? mask : 0u;
+}
+template void match_warp<false, 1>(Lane* const l[32]);
+template void match_warp<false, 2>(Lane* const l[32]);
+template void match_warp<true, 1>(Lane* const l[32]);
+template void match_warp<true, 2>(Lane* const l[32]);
+template void reduce_warp<Reduce::add_u32>(Lane* const l[32]);
+template void reduce_warp<Reduce::add_s32>(Lane* const l[32]);
+template void reduce_warp<Reduce::min_u32>(Lane* const l[32]);
+template void reduce_warp<Reduce::min_s32>(Lane* const l[32]);
+template void reduce_warp<Reduce::max_u32>(Lane* const l[32]);
+template void reduce_warp<Reduce::max_s32>(Lane* const l[32]);
+template void reduce_warp<Reduce::and_b32>(Lane* const l[32]);
+template void reduce_warp<Reduce::or_b32>(Lane* const l[32]);
+template void reduce_warp<Reduce::xor_b32>(Lane* const l[32]);
+
 void ldmatrix_warp(Lane* const l[32]) {
   const uint8_t* row[32];
   for (uint32_t i = 0; i < 32; i++) {
@@ -399,6 +548,16 @@ void ldmatrix_warp(Lane* const l[32]) {
   }
   for (uint32_t i = 0; i < 32; i++)
     for (uint32_t r = 0; r < 4; r++) memcpy(&l[i]->out[r], row[8 * r + i / 4] + 4 * (i % 4), 4);
+}
+void ldmatrix_x2_warp(Lane* const l[32]) {
+  const uint8_t* row[16];
+  for (uint32_t i = 0; i < 16; i++) {
+    uint64_t p;
+    memcpy(&p, l[i]->in, 8);
+    row[i] = (const uint8_t*)(uintptr_t)p;
+  }
+  for (uint32_t i = 0; i < 32; i++)
+    for (uint32_t r = 0; r < 2; r++) memcpy(&l[i]->out[r], row[i / 4 + 8 * r] + 4 * (i % 4), 4);
 }
 
 template void mma_k16_warp<5, 10>(Lane* const l[32]);
@@ -616,7 +775,8 @@ void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<u
     if (block_arrived != threads) stop("block barrier rendezvous missing arrivals; rebuild with the current emulator headers");
     for (uint32_t t = 0; t < threads; t++) {
       B.cur = fibers[t].get();
-      if (B.cur->barrier != fibers[0]->barrier) stop("threads of a block are at different barriers");
+      if (B.cur->barrier != fibers[0]->barrier) meet_elsewhere();
+      if (B.cur->barrier != fibers[t & ~31u]->barrier) stop("lanes of a warp are at different barriers");
       if (generation(*B.cur) != block_generation) stop("block barrier rendezvous generation mismatch");
     }
     block_arrived = 0;
@@ -652,6 +812,7 @@ bool advance(uint3& pos, dim3 grid) {
 void run_together(uint32_t workers, BlockOrder& blocks, const std::function<void()>& body) {
   const Block launch = B;
   const uint64_t count = launches;
+  void* const races = races_launch ? races_shared() : nullptr;  // one for the launch: a race can be between two of its blocks
   Turns shared(workers, (launch.rng ^ 0xD1B54A32D192ED03ull) | 1u, together.limit);
   draw(1);  // the next launch gets other turns
   uint3 pos{};
@@ -661,9 +822,11 @@ void run_together(uint32_t workers, BlockOrder& blocks, const std::function<void
     at = blocks.index(launch.grid, pos);
     more = advance(pos, launch.grid);
   }
+  const bool sites = one_barrier;
   std::vector<std::pair<uintptr_t, size_t>> regions(workers);
   const auto work = [&, ready = &together.ready](uint32_t me) {
     in_grid = true;
+    one_barrier = sites;
     launches = count;
     B.grid = launch.grid;
     B.dims = launch.dims;
@@ -679,6 +842,7 @@ void run_together(uint32_t workers, BlockOrder& blocks, const std::function<void
     for (uint32_t i = 0; i < me; ++i)
       if (regions[i].first < regions[me].first + regions[me].second && regions[me].first < regions[i].first + regions[i].second)
         stop("two blocks have the same shared region: ready() of emu::blocks_together must give each host thread its own");
+    if (races) races_host(races);
     std::vector<uint32_t> order = ready_to_run(B.dims.x);
     WarpOrder warp_order;
     kernel = [&body] { body(); };
@@ -736,7 +900,6 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
   if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
   if (dims.x > 1024u) stop("a larger block than a device takes");
-  if (several && races_launch) stop("the race check does not follow blocks side by side");
   B.grid = grid;
   B.dims = dims;
   B.sm_size = smem;
@@ -760,13 +923,8 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
 }  // namespace emu
 
 namespace p1 {
-[[gnu::noinline, gnu::noclone]] static void mxf4_sum(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B) {
-  const int rounding = (int)l[0]->in[12]; /* p1::emu_rounding of the callers */
-  for (uint32_t t = 1; t < 32; t++)
-    if (l[t]->in[12] != l[0]->in[12]) emu::stop("the lanes of an MXFP4 mma disagree on the rounding");
-  if (rounding != 0 && rounding != 1) emu::stop("MXFP4 requires p1::emu_rounding 0 or 1");
-  int8_t a[16][64], b[8][64];
-  uint32_t ea[16][2], eb[8][2];
+static void unpack_mxf4(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B,
+                        int8_t a[16][64], int8_t b[8][64], uint32_t ea[16][2], uint32_t eb[8][2]) {
   for (uint32_t t = 0; t < 32; t++) {
     const uint32_t t0 = t % 4, t1 = t / 4, *in = l[t]->in;
     for (uint32_t v = 0; v < 32; v++) {
@@ -782,6 +940,15 @@ namespace p1 {
       if (t0 == THREAD_B) eb[t1][h] = in[11] >> (8 * (BYTE_B + h)) & 255u;
     }
   }
+}
+[[gnu::noinline, gnu::noclone]] static void mxf4_sum(emu::Lane* const l[32], uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B) {
+  const int rounding = (int)l[0]->in[12]; /* p1::emu_rounding of the callers */
+  for (uint32_t t = 1; t < 32; t++)
+    if (l[t]->in[12] != l[0]->in[12]) emu::stop("the lanes of an MXFP4 mma disagree on the rounding");
+  if (rounding != 0 && rounding != 1) emu::stop("MXFP4 requires p1::emu_rounding 0 or 1");
+  int8_t a[16][64], b[8][64];
+  uint32_t ea[16][2], eb[8][2];
+  unpack_mxf4(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B, a, b, ea, eb);
   float d[16][8];
   for (uint32_t t = 0; t < 32; t++)
     for (uint32_t r = 0; r < 4; r++) memcpy(&d[t / 4 + 8 * (r / 2)][2 * (t % 4) + r % 2], &l[t]->in[r], 4);
@@ -809,17 +976,77 @@ template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B
 void mxf4_exchange(emu::Lane* const l[32]) {
   mxf4_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
 }
-#define MXF4_THREAD_B(...) \
-  template void mxf4_exchange<__VA_ARGS__, 0>(emu::Lane* const l[32]); \
-  template void mxf4_exchange<__VA_ARGS__, 1>(emu::Lane* const l[32]); \
-  template void mxf4_exchange<__VA_ARGS__, 2>(emu::Lane* const l[32]); \
-  template void mxf4_exchange<__VA_ARGS__, 3>(emu::Lane* const l[32]);
+}  // namespace p1
+
+namespace emu {
+
+// Truncate magnitude before restoring sign. A group has at most 16 * 12 * 12
+// quarter units and shifts left by at most 33. C has 24 bits and shifts by at
+// most 12. All five aligned terms and their sum fit in a signed 64-bit word.
+static int64_t mxf4_align(int32_t value, int shift) {
+  const uint64_t mag = value < 0 ? -value : value;
+  const int64_t kept = shift >= 0 ? mag << shift : shift <= -64 ? 0 : mag >> -shift;
+  return value < 0 ? -kept : kept;
+}
+
+static uint32_t mxf4_grouped_word(uint32_t c, const int8_t a[64], const int8_t b[64],
+                                  const uint32_t sa[2], const uint32_t sb[2]) {
+  const auto acc = tensor::factor<8, 23>(c);
+  if (sa[0] == 255 || sa[1] == 255 || sb[0] == 255 || sb[1] == 255 || acc.kind == tensor::Factor::nan)
+    return kNan;
+  if (acc.kind == tensor::Factor::infinite) return c;
+
+  // A scale contributes only if its half contains a nonzero product.
+  // Nonzero products still count when they cancel within a group.
+  const int e[2] = {int(sa[0] + sb[0]) - 254, int(sa[1] + sb[1]) - 254};
+  int top = acc.mantissa ? acc.exponent : -254;
+  int32_t groups[4] = {};
+  for (int h = 0; h < 2; ++h) {
+    bool active = false;
+    for (int k = 32 * h; k < 32 * (h + 1); ++k) {
+      const int product = a[k] * b[k];
+      active |= product != 0;
+      groups[k / 16] += product;
+    }
+    if (active) top = std::max(top, e[h]);
+  }
+  const int unit = std::max(top - 35, -174);
+  int64_t sum = acc.mantissa ? mxf4_align(acc.mantissa, acc.exponent - 23 - unit) : 0;
+  // An inactive half can have an arbitrarily large shift relative to the unit.
+  for (int g = 0; g < 4; ++g)
+    if (groups[g]) sum += mxf4_align(groups[g], e[g / 2] - 2 - unit);
+  // tensor::cut expects a sum in units of 2^(top - kFraction).
+  const uint32_t word = bits<uint32_t>(tensor::cut(sum, unit + tensor::kFraction));
+  return word == 0x80000000u ? 0 : word;
+}
+
+[[gnu::noinline, gnu::noclone]] static void mxf4_grouped_sum(Lane* const l[32], uint32_t ba, uint32_t ta, uint32_t bb, uint32_t tb) {
+  int8_t a[16][64], b[8][64];
+  uint32_t ea[16][2], eb[8][2];
+  p1::unpack_mxf4(l, ba, ta, bb, tb, a, b, ea, eb);
+  for (uint32_t i = 0; i < 32; ++i)
+    for (uint32_t r = 0; r < 4; ++r) {
+      const uint32_t row = i / 4 + 8 * (r / 2), col = 2 * (i % 4) + r % 2;
+      l[i]->out[r] = mxf4_grouped_word(l[i]->in[r], a[row], b[col], ea[row], eb[col]);
+    }
+}
+
+template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
+void mxf4_grouped_warp(Lane* const l[32]) {
+  mxf4_grouped_sum(l, BYTE_A, THREAD_A, BYTE_B, THREAD_B);
+}
+}  // namespace emu
+
+#define MXF4_SELECTOR(...) \
+  template void p1::mxf4_exchange<__VA_ARGS__>(emu::Lane* const l[32]); \
+  template void emu::mxf4_grouped_warp<__VA_ARGS__>(emu::Lane* const l[32]);
+#define MXF4_THREAD_B(...) MXF4_SELECTOR(__VA_ARGS__, 0) MXF4_SELECTOR(__VA_ARGS__, 1) MXF4_SELECTOR(__VA_ARGS__, 2) MXF4_SELECTOR(__VA_ARGS__, 3)
 #define MXF4_BYTE_B(...) MXF4_THREAD_B(__VA_ARGS__, 0) MXF4_THREAD_B(__VA_ARGS__, 2)
 MXF4_BYTE_B(0, 0) MXF4_BYTE_B(0, 1)
 MXF4_BYTE_B(2, 0) MXF4_BYTE_B(2, 1)
 #undef MXF4_THREAD_B
 #undef MXF4_BYTE_B
-}  // namespace p1
+#undef MXF4_SELECTOR
 
 /* The scalar instructions by the names the kernels call them by, FP32 as its bits. */
 extern "C" {

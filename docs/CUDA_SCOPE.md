@@ -6,7 +6,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Header | Names |
 |---|---|
 | `cuda_emu.h`, launch | `emu::run_grid`, `emu::shared_region`, `emu::weights`, `emu::stop` |
-| `cuda_emu.h`, for PTX wrappers | `emu::copy_async`, `emu::copies_commit`, `emu::copies_wait`, `emu::ldmatrix_x4`, `emu::mma_fp16` |
+| `cuda_emu.h`, for PTX wrappers | `emu::copy_async`, `emu::copies_commit`, `emu::copies_wait`, `emu::ldmatrix_x4`, `emu::mma_fp16`. Outside API 1: `emu::ldmatrix_x2` |
 | `cuda_emu.h`, device | `__fmul_rn`, `__fadd_rn`, `__fmaf_rn`, `__float2int_rn`, `__uint_as_float`, `__float_as_uint`, `__byte_perm`, `__popc`, `__ldg`, `__cvta_generic_to_shared`, `min`, `max` |
 | `fdiv_rn.h`, included by `cuda_emu.h` | `emu::div_rn`, `__fdiv_rn` |
 | `fsub_rn.h`, which `cuda_emu.h` does not include | `emu::sub_rn`, `__fsub_rn` |
@@ -36,7 +36,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Checks copy alignment, shared bounds and the full registered range for `__ldg`. Ordinary global loads have no general bounds check. |
-| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). |
+| Tensor | `ldmatrix` x4 and x2 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
@@ -62,6 +62,13 @@ route weighting or normalization. In particular, host `tanhf` may differ from
 CUDA's. [CPU comparisons](../tests/w25/README.md) show that this choice changes
 both hidden and output values. They establish no whole-kernel GB10 digest.
 
+## Optional conversion and arithmetic headers
+
+The [small floating-point tests](../tests/small_float/README.md) cover the raw
+conversions in `cuda_fp4.h`, `cuda_fp6.h` and `cuda_fp8.h`, plus paired add,
+multiply and fused multiply-add in `fp32_pairs.h`. These follow CUDA 13.5
+and are outside API 1. Include the relevant header explicitly.
+
 ## Registered vector loads
 
 `__ldg` first checks that every byte belongs to the range passed to `emu::weights`.
@@ -77,11 +84,78 @@ See the [CUDA vector alignment table and low-level loads, §5.4.8.3](https://doc
 and [device memory size and alignment](https://docs.nvidia.com/cuda/archive/12.9.1/cuda-c-programming-guide/index.html#device-memory-accesses).
 These diagnostics do not model cache behavior or predict the result of a misaligned device access.
 
+## Packed FP8 capture
+
+[Six raw conversions on one GB10](../tests/fp8_gb10/README.md) match
+402,108 packed host results, including the observed NaN bits. The replay
+also checks the NaN class of each element. The sample does not establish
+a general NaN encoding rule. A separate [GB10 composition capture](../tests/e4m3x2/README.md#gb10-composition)
+checks both packed fragments and the output of block-scaled E4M3 MMA
+on dense and exceptional tiles, with two deliberately altered paths.
+
+## Opt-in packed E4M3
+
+Include `e4m3x2.h` explicitly. These raw C++ conversions are outside API 1.
+
+- `emu::cvt_rn_satfinite_e4m3x2_f32(uint32_t a, uint32_t b)` takes FP32
+  bits in instruction order, a high and b low, and returns a 16-bit pair.
+- `emu::cvt_rn_satfinite_e4m3x2_f16x2(uint32_t x)` preserves halfword order.
+- `emu::cvt_rn_f16x2_e4m3x2(uint16_t x)` expands to two halfwords.
+
+Narrowing rounds once to nearest, ties to even. Finite overflow and
+infinities saturate to signed 448. Signed zeros and subnormals are
+supported. Expansion is exact for finite inputs. NaNs stay NaNs, with
+host encodings 7f and 7fff. The separate finite-only tensor input helpers
+still reject NaNs. See [conversion and warp checks](../tests/e4m3x2/README.md).
+
+No nonsaturating narrowing, alternate rounding, scaling during conversion,
+ReLU, exceptions or inline PTX. The block-scaled MMA is unchanged.
+
+## Opt-in packed E5M2
+
+Include `e5m2x2.h` explicitly. These raw C++ conversions are outside API 1.
+
+- `emu::cvt_rn_satfinite_e5m2x2_f32(uint32_t a, uint32_t b)` returns a
+  16-bit pair directly. In PTX source order a gives the high byte and b the low byte.
+- `emu::cvt_rn_satfinite_e5m2x2_f16x2(uint32_t x)` preserves halfword order.
+- `emu::cvt_rn_f16x2_e5m2x2(uint16_t x)` expands to two halfwords in a 32-bit word.
+
+Narrowing rounds once to nearest, ties to even. Both signs of zero survive.
+Subnormal results are supported. Finite overflow and infinities clamp to
+signed 57344. Expansion is exact for finite inputs and retains infinities.
+NaNs remain NaNs. The chosen CPU encodings 7f and 7fff are host conventions,
+with no device payload guarantee. See [boundary cases and source basis](../tests/e5m2x2/README.md).
+
+No nonsaturating narrowing, alternate rounding, scaling, ReLU, exceptions,
+other source formats or inline PTX. No change to E4M3, MMA or default headers.
+
+## Opt-in UE8M0 scale conversion
+
+Include `ue8m0x2.h` explicitly. These raw C++ functions are outside API 1.
+They implement the packed forms used by NVIDIA CUDA 13.0's public FP8 headers.
+Choose exactly one of `rz` and `rp`, and either include or omit `satfinite_`.
+
+- `emu::cvt_{rz,rp}_[satfinite_]ue8m0x2_f32(uint32_t a, uint32_t b)`
+  returns a 16-bit pair. In instruction order, a produces the high byte and b the low byte.
+- `emu::cvt_{rz,rp}_[satfinite_]ue8m0x2_bf16x2(uint32_t x)` preserves halfword order.
+- `emu::cvt_rn_bf16x2_ue8m0x2(uint16_t x)` preserves byte order in the 32-bit result.
+
+Discard the sign first. Round the magnitude down (rz) or up (rp) to a power of two.
+Codes 00 through fe mean 2^(code − 127). Both zeros and magnitudes below the minimum
+give 00. Rounded overflow and either infinity give ff, or fe with finite saturation.
+Any NaN gives ff in all four cases. Expansion is exact for finite inputs, including
+00 → 0040. For ff we choose the CUDA host quiet NaN 7fff. Device NaN bits are unverified.
+
+No scalar or direct FP32 expansion instruction, nearest narrowing, alternate modifiers,
+exceptions, arbitrary rounding enums or device execution. No change to MMA or model math.
+See the [source references, witnesses and checks](../tests/ue8m0x2/README.md).
+
 ## Opt-in binary64 addition and multiplication
 
 Define `CUDA_EMU_ENABLE_DOUBLE_RN` before including `cuda_builtins.h` for `__dadd_rn` and
-`__dmul_rn` outside API 1. Each rounds once to nearest, ties to even. Finite operands only.
-NaN or infinity inputs abort. See the [limits and checks](../tests/double_rn/README.md).
+`__dmul_rn` outside API 1. Each rounds once to nearest, ties to even, with
+gradual underflow, signed zero and infinity. A NaN operand comes out quiet, with its sign and other bits, and of two the second.
+Opposite infinities and infinity times zero give fff8000000000000, as on a GB10. See the [limits and checks](../tests/double_rn/README.md).
 
 ## Opt-in packed E2M1 conversions
 
@@ -119,8 +193,8 @@ flags or other rounding modes are modeled. See the [integer proof and tests](../
 Define `CUDA_EMU_ENABLE_DDIV_RN` before including `cuda_builtins.h` for
 `double __ddiv_rn(double, double)` outside API 1. This separate switch enables
 nearest-even division with gradual underflow, signed zero and infinity.
-NaN inputs, zero over zero and infinity over infinity produce a quiet NaN.
-Its payload is local to the emulator. See the [division checks](../tests/ddiv_rn/README.md).
+A NaN operand comes out quiet, with its sign and other bits, and of two the first. Zero over zero and infinity
+over infinity give fff8000000000000, as on a GB10. See the [division checks](../tests/ddiv_rn/README.md).
 
 ## Opt-in 32-bit unsigned atomic add
 
@@ -177,8 +251,8 @@ The [race check](#fences-in-the-race-check) follows what a fence orders, and the
 ## Opt-in binary64 subtraction
 
 Define `CUDA_EMU_ENABLE_DSUB_RN` before including `cuda_builtins.h` for `__dsub_rn` outside API 1.
-The difference rounds once to nearest, ties to even. NaN inputs and same-sign infinity pairs stop
-the process because the exact NaN bits are unspecified. See the [subtraction checks](../tests/dsub_rn/README.md).
+The difference rounds once to nearest, ties to even. A NaN operand comes out quiet, with its
+sign and other bits, and of two the second. Two equal infinities give fff8000000000000, as on a GB10. See the [subtraction checks](../tests/dsub_rn/README.md).
 
 ## Alignment
 
@@ -217,7 +291,7 @@ Define `CUDA_EMU_NOINLINE` before including `cuda_builtins.h` to enable the qual
 It is a macro, and headers of the C++ library write `__attribute__((__noinline__))`. One that is read after the macro, such as `<string>`, does not compile.
 **Include the headers of the C++ library first.** See the [tests](../tests/kernel_names/README.md).
 
-## Opt-in bit casts and trap
+## Opt-in bit casts, saturation and trap
 
 Define the desired switches before including `cuda_builtins.h`. They are independent and outside API 1. Leave a switch off if the
 caller has its own definition.
@@ -226,6 +300,8 @@ caller has its own definition.
 |---|---|---|
 | `CUDA_EMU_INT_AS_FLOAT` | `float __int_as_float(int)` | Returns the 32 bits unchanged, also those of a NaN, a subnormal or a negative zero. |
 | `CUDA_EMU_LONGLONG_AS_DOUBLE` | `double __longlong_as_double(long long)` | Copies all 64 bits, including the sign and NaN payload. [CPU checks](../tests/longlong_as_double/verify.py) |
+| `CUDA_EMU_FLOAT_BITS` | `__float_as_int`, `__double_as_longlong`, `__double2hiint`, `__double2loint`, `__hiloint2double` | Preserve all bits, including signaling NaNs. The first argument to the join is the high word. |
+| `CUDA_EMU_SATURATEF` | `__saturatef` | Clamp FP32 to [0, 1]. Both zeros, negative values and all NaNs give positive zero. Positive subnormals stay. [CPU and device probes](../tests/float_bits/README.md) |
 | `CUDA_EMU_TRAP` | `void __trap()` | Stops the process and names the thread. A device ends the kernel and reports an error to the host later. |
 
 A kernel that ends the branch for an unsupported device in `__trap` compiles and links here, and stops when it runs. See the
@@ -257,9 +333,52 @@ The predicate is an `int`, as in CUDA, so 0.5f and `1LL << 32` are converted to 
 Or define `CUDA_EMU_ENABLE_BALLOT_INT` before the first include of `cuda_builtins.h`, best for the whole program: then the ballot takes an
 `int` as in CUDA, outside API 1. Without it nothing changes. See its [limits and tests](../tests/ballot_int/README.md).
 
-A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3`, `p1::mma_mxf4_fragments` or product of `mma_int.h`, `mma_s8.h` and `mma_exact.h` of a
+A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::ldmatrix_x2`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3`, `p1::mma_mxf4_fragments` or product of `mma_int.h`, `mma_s8.h` and `mma_exact.h` of a
 program and of its shared library, also one with hidden names. An `emu::mma_k16` with an E and M of your own still stops there.
 See [how to build one](../tests/ballot_library/README.md).
+
+## Opt-in warp reductions
+
+Define `CUDA_EMU_ENABLE_REDUCE_SYNC` before the first include of `cuda_builtins.h` for the nine declarations of `sm_80_rt.h`, outside API 1. Each lane of the mask gets the result over all lanes of the mask.
+
+| Function | Types |
+|---|---|
+| `__reduce_add_sync`, `__reduce_min_sync`, `__reduce_max_sync` | `unsigned`, `int` |
+| `__reduce_and_sync`, `__reduce_or_sync`, `__reduce_xor_sync` | `unsigned` |
+
+- **Any mask that has the caller** is taken, unlike in the votes and shuffles above. The groups of a warp can each have their own operation and number of calls, and the other lanes can be anywhere. A sum is modulo 2³², also for `int`.
+- **Memory:** a reduction orders none, as with the other exchanges.
+- **Stops:** a mask without the caller, a call outside a running lane, and lanes of a mask that are at another instruction, have another mask, or are at another type of the same operation. CUDA leaves the last three undefined.
+- **Not supported:** a lane of the mask that has ended. CUDA leaves it out; here the launch stops with `a lane in the mask of a reduction or match does not take part in it`, as `__syncwarp` does. Two calls of one operation at different places in the source are not told apart.
+
+See the [tests](../tests/warp_reductions/README.md).
+
+## Opt-in warp matches
+
+Define `CUDA_EMU_ENABLE_MATCH_SYNC` before the first include of `cuda_builtins.h` for the 16 declarations of `sm_70_rt.h`, outside API 1, on `unsigned`, `int`, `unsigned long`, `long`, `unsigned long long`, `long long`, `float` and `double`.
+
+| Function | Result |
+|---|---|
+| `__match_any_sync(mask, value)` | the lanes of the mask that have this lane's value |
+| `__match_all_sync(mask, value, pred)` | the mask, and 1 in `*pred`, if all lanes of the mask have the same value. If not, 0 in both |
+
+Values are compared by their bits, as in CUDA's header: `0.0f` and `-0.0f` differ, and a NaN is the same as one with its bits. The mask, what stops, and what is not supported are as for the [reductions](#opt-in-warp-reductions), except that two types of the
+same size are one instruction and meet. A match orders no memory. See the [tests](../tests/warp_match/README.md).
+
+## The architecture of kernel code
+
+`cuda_builtins.h` defines `__CUDA_ARCH__` as 1210, that of a GB10, if the build does not give another one. nvcc has it in every device compilation, and kernel code under `#ifdef __CUDA_ARCH__` was left out here without a word before. nvcc does not have it in its host
+compilation. Here a file is compiled once, so host code behind `#ifndef __CUDA_ARCH__` in a file that includes `cuda_builtins.h` is left out. `cuda_runtime.h`, `api.h` and `launch_ex.h` alone do not define it. `__CUDA_ARCH_SPECIFIC__` is up to the build.
+
+## Opt-in active lanes
+
+Define `CUDA_EMU_ENABLE_ACTIVEMASK` before the first include of `cuda_builtins.h` for `__activemask()`, outside API 1. It gives each lane the lanes of its warp that are at the same `__activemask()` of the source, when no other lane of the warp can go on. So a lane that
+has left a loop is not in the mask, and one that comes later is.
+
+CUDA does not say which lanes run together, and a device can give a smaller mask. Here it is always the largest one, so **a kernel that relies on that runs here and can fail on a device**. A kernel that gives the mask to `__match_any_sync` and
+adds up the groups is right with any split.
+
+See the [tests](../tests/partial_warp/README.md).
 
 ## Warp instructions where no lane runs
 
@@ -288,6 +407,19 @@ A caller of `emu::run_grid` that can have nothing to do must leave out the launc
 the other limits of `emu::run_grid`, and `emu::run_grid` by itself tells them last. In a program with the race check, these sizes are told before anything that the race check says at the start of a launch.
 See the [tests](../tests/launch_limits/README.md).
 
+## One barrier for a block
+
+A block whose warps wait at different `__syncthreads()` of the source stops with `threads of a block are at different barriers`. CUDA's guide advises against such code, and most often it is a mistake. A device has one barrier for the block, though,
+so a kernel with producer and consumer warps can rely on it. For such a kernel, `emu::one_block_barrier(true)` is an opt-in outside API 1. It holds for the later launches of the calling host thread until `emu::one_block_barrier(false)`.
+
+- **Warps** then meet wherever they are in the source, and go on when all threads of the block have arrived.
+- **The lanes of a warp** must still be at the same `__syncthreads()`: `lanes of a warp are at different barriers`. The device's instruction is `bar.sync`, whose behavior is undefined otherwise.
+- **A block vote** such as `__syncthreads_or` still meets only itself.
+- **A thread that does not arrive** still stops the launch: `some threads left the kernel, others wait at a barrier`.
+- **Not found:** warps that meet at the wrong pair of places. If each arrives as often as the others, the launch goes on, as on a device.
+
+See the [tests](../tests/barrier_sites/README.md).
+
 ## Blocks side by side
 
 `emu::blocks_together(blocks, ready, limit)` is opt-in and outside API 1. It holds for the later launches of the calling host thread, by `emu::run_grid` or `cudaLaunchKernelEx`, until it is called again. Up to `blocks` blocks, 256 at most,
@@ -305,9 +437,11 @@ emu::run_grid(48, 768, 4 * kWords, [&] { k_ring(args); });
 - **Turns:** one block runs at a time, so nothing in the kernel needs a lock. A turn ends at every block barrier, and now and then between two warp instructions or at a fence. The next block is drawn, and the same `emu::B.rng` gives the same turns.
   Blocks start in the [block order](#adversarial-scheduling-and-byte-comparison), and the next one starts when one has ended.
 - **A cycle of waits** stops when `limit` turns, 1,000,000 by default, go by and no block ends: `no block of the launch ended within the limit of turns`. That is a limit and no proof: a very long kernel can need a higher one.
-  It also stops there if a block waits for one that has not started, because `blocks` is too low.
+  It also stops there if a block waits for one that has not started, because `blocks` is too low. In a queue of work no block ends before the queue is empty, so the limit has to be above all the turns of the launch.
+- **Blocks stay in step:** the turns are drawn evenly. A kernel whose waits are for work long done may then never wait. To try such a wait, hold a block back: one thread that calls `emu::fence()` in a loop passes turns on and changes no value.
+  [The test of a ring of blocks](../tests/k07_ring/README.md) does that.
 - **Not found:** a lane that waits in a loop without a barrier, a warp instruction or a fence never lets another one run, so it never ends, and no limit stops it. A turn is no time, and a run that ends is no proof that a device's blocks cannot block each other.
-- **The race check** has the clocks of one block. A launch with more stops: `the race check does not follow blocks side by side`.
+- **The race check** follows them, also from one block to another ([rules](#fences-in-the-race-check)). `emu::shared_accesses_checked()` and `emu::global_accesses_checked()` then count for all blocks of the launch.
 
 See the [tests](../tests/blocks_together/README.md).
 
@@ -378,7 +512,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 |---|---|
 | Loads, stores and copies in dynamic shared memory and explicitly registered global ranges | Unregistered global memory, and `__shared__` arrays with a size of their own |
 | `memcpy`, `memmove` and `memset`, also of a fixed size | Other library functions, such as `memcmp`. `__builtin_memcpy` and its like by that name, inline assembly, and functions marked `no_sanitize` |
-| The rows of `emu::ldmatrix_x4`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
+| The rows of `emu::ldmatrix_x4`, and the 16 of `emu::ldmatrix_x2`, each as a load by the lane that gives its address | What another function given to `emu::warp_op` loads |
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
@@ -408,7 +542,7 @@ not have seen the update. That this also holds through a chain of atomics is tak
 - **The word itself:** a `volatile` load does not race with an atomic on the same object. An update that a lane has read, also through later atomics, is before what the lane does next, so the last block can clear a count that it has read. That needs no fence, and
   it orders this word alone. A `volatile` store still counts as a plain store, so a flag that is raised by one is reported as a race.
 - **An atomic whose result is not used** can be a `red` on a device, which reads nothing for its lane. The check does not know that and takes it as a read. So a missing order there is not found.
-- **Blocks side by side** are still refused. One after the other, a block can only wait for blocks before it.
+- **Which blocks:** one after the other, a block can only wait for blocks before it, so a fence that matters when two wait for each other needs [blocks side by side](#blocks-side-by-side).
 
 See the [tests](../tests/race_fence/README.md).
 
@@ -515,12 +649,39 @@ It does not find a missing wait for the kernel before, a missing dependency betw
 `__launch_bounds__`, shared memory over 48 KiB without `cudaFuncSetAttribute`, or parameters over the device's size limit.
 [Its check](../tests/launch_ex/README.md) has the details.
 
-## Finite tensor inputs
+## Tensor inputs
 
-[tensor_inputs.h](../emu/tensor_inputs.h) provides opt-in finite E4M3 pair
-conversion and a bounds-checked 16-byte load from a caller-supplied allocation.
+[tensor_inputs.h](../emu/tensor_inputs.h) provides opt-in E4M3 pair conversion
+and a bounds-checked 16-byte load from a caller-supplied allocation.
+The FP16 path uses the packed conversion measured on GB10, including
+`0x7fff` for both NaN codes. The direct BF16 helper remains finite-only.
 [Its tests](../tests/tensor_inputs/README.md) list the mappings and
 limits. These helpers are outside API 1 and do not redirect inline PTX.
+
+## FP16 and BF16 numbers and pairs
+
+Include [half.h](../emu/half.h) for 197 more functions of `cuda_fp16.h`, the type `half2` and the operators. Include `cuda_bf16.h`, as with CUDA, for the same functions of
+`__nv_bfloat16` and `__nv_bfloat162`: 201 with their conversions, such as `__float2bfloat16_rz`. Outside API 1. Subnormals stay. The names below are those of FP16.
+
+| Names | What they do |
+|---|---|
+| `__hadd`, `__hsub`, `__hmul` and their `_rn` and `_sat`, `__hfma`, `__hfma_sat`, `__hfma_relu`, and the same for a pair, such as `__hadd2_sat` | One rounding to nearest, ties to even. `_sat` ends at 0 and 1 and makes a NaN 0. `_relu` makes what is below 0 a 0 and keeps a NaN |
+| `__hcmadd` | a · b + c as complex numbers, with four roundings |
+| `__hneg`, `__habs`, `__hmax`, `__hmin`, `__hmax_nan`, `__hmin_nan`, and for a pair | +0 is larger than −0. With one NaN, `__hmax` and `__hmin` give the other number and those with `_nan` a NaN |
+| `__hdiv`, `hrcp`, `hsqrt`, `hrsqrt`, `hlog`, `hlog2`, `hlog10`, `hexp`, `hexp2`, `hexp10`, `hsin`, `hcos`, `htanh`, and for a pair, such as `__h2div` and `h2exp` | The exact answer, rounded once. A GB10 gives that for every number of both types. The host's FP64 functions are on the way of all but `__hdiv`, `hrcp` and `hsqrt` |
+| `htanh_approx`, `h2tanh_approx` | tanh cut off toward zero, not the nearest number: 14,736 FP16 and 2,086 BF16 numbers are one place nearer to zero than with `htanh`. These are the bits of a GB10 for all 65,536 numbers of each type ([test](../tests/tanh_approx/README.md)); another GPU may give other bits |
+| `htrunc`, `hceil`, `hfloor`, `hrint`, and `h2trunc` to `h2rint` | A whole number, with the sign kept on a zero |
+| `__heq`, `__hne`, `__hle`, `__hge`, `__hlt`, `__hgt`, each with a `u`, as a `bool`; with `2`, `2_mask`, and as `__hbeq2` | For a pair: 1 or 0 in each half, all bits or none in each half, and whether both are true. A NaN makes a comparison false, and one with a `u` true |
+| `__hisnan`, `__hisnan2`, `__hisinf` | |
+| `__half2` to and from `int`, `uint`, `short`, `ushort`, `ll`, `ull` | `_rn`, `_rz`, `_ru`, `_rd`. To `char` and `uchar` only `_rz` |
+| `__float2half`, `__float2half_rz`, `_ru`, `_rd`, `__double2half`, and `__float2half2_rn`, `__floats2half2_rn`, `__float22half2_rn`, `__half22float2`, `__low2float`, `__high2float` | One rounding, from FP64 too |
+| `make_half2`, `__halves2half2` and the others that move halves | |
+
+A NaN comes out as 0x7fff, and as 0x7fffffff from FP16 to FP32. `__double2half` and `__double2bfloat16` keep the sign and the first bits of an FP64 NaN and make it quiet, and BF16 to FP32 keeps all 16 bits. A number past the ends of an integer gives that end; a NaN gives 0, or 2⁶³ where the integer has 64 bits. The rules are those of IEEE 754 and of PTX,
+and the answers those of a GB10 for the 65,536 inputs of each function in the [tests](../tests/half/README.md).
+
+What is absent does not compile: loads and stores with a cache hint, shuffles of these types, and `atomicAdd` on BF16.
+The numbers are plain structs: write `__float2half(1.5f)` for `half(1.5f)`, and `__half2float(h)` for a conversion.
 
 ## Rounding with a direction, and conversions between numbers
 

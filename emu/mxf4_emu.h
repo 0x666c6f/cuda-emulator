@@ -52,4 +52,27 @@ inline void cp_async8(void* dst, const void* src) { emu::copy_async(dst, src, 8u
 
 }  // namespace p1
 
+namespace emu {
+
+/* Same fragments and scale selectors as p1::mma_mxf4_fragments, with the integer sum
+ * of four exact 16-product groups. Independent of p1::emu_rounding.
+ * Each selector has a distinct warp callback in the library. Outside API 1. */
+template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
+void mxf4_grouped_warp(Lane* const l[32]);
+
+template <uint32_t BYTE_A = 0, uint32_t THREAD_A = 0, uint32_t BYTE_B = 0, uint32_t THREAD_B = 0>
+void mma_mxf4_grouped(float c[4], const uint32_t a[4], const uint32_t b[2], uint32_t sa, uint32_t sb) {
+  static_assert((BYTE_A == 0 || BYTE_A == 2) && THREAD_A < 2 && (BYTE_B == 0 || BYTE_B == 2) && THREAD_B < 4, "selectors of scale_vec::2X");
+  running_lane();
+  uint32_t in[12];
+  memcpy(in, c, 16);
+  memcpy(in + 4, a, 16);
+  memcpy(in + 8, b, 8);
+  in[10] = sa;
+  in[11] = sb;
+  memcpy(c, warp_op(mxf4_grouped_warp<BYTE_A, THREAD_A, BYTE_B, THREAD_B>, in, 12).out, 16);
+}
+
+}  // namespace emu
+
 #endif
