@@ -11,6 +11,7 @@
 #define __device__
 #define __forceinline__ inline __attribute__((always_inline))
 #define __launch_bounds__(...)
+#define __align__(n) __attribute__((aligned(n)))
 #define __global__ static
 #define __shared__ thread_local /* one block at a time per host thread, all its fibers on that thread */
 

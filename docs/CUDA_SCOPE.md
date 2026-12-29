@@ -93,6 +93,28 @@ Define `CUDA_EMU_ENABLE_DSUB_RN` before including `cuda_builtins.h` for `__dsub_
 The difference rounds once to nearest, ties to even. NaN inputs and same-sign infinity pairs stop
 the process because the exact NaN bits are unspecified. See the [subtraction checks](../tests/dsub_rn/README.md).
 
+## Alignment
+
+`cuda_runtime.h` has `__align__(n)`, with the text that CUDA has for GNU C++. A caller that defines the same text itself gets no warning. Outside API 1.
+See the [test](../tests/align/check.cpp).
+
+## Integer functions
+
+Include [integer.h](../emu/integer.h) for CUDA's integer functions that have one exact answer for every input. They are outside API 1,
+and a file that does not include the header keeps its own definitions.
+
+| Group | Names |
+|---|---|
+| Bits | `__ffs`, `__ffsll`, `__popcll`, `__clzll`, `__brev`, `__brevll`, `__fns`, `__nv_bswap16`, `__nv_bswap32`, `__nv_bswap64` |
+| Products | `__mulhi`, `__umulhi`, `__mul64hi`, `__umul64hi`, `__mul24`, `__umul24` |
+| Sums | `__sad`, `__usad`, `__hadd`, `__rhadd`, `__uhadd`, `__urhadd`, and `__dp4a`, `__dp2a_lo`, `__dp2a_hi` with packed `int` or `unsigned` |
+| Shifts | `__funnelshift_l`, `__funnelshift_lc`, `__funnelshift_r`, `__funnelshift_rc` |
+| Two parts of 16 bits, four of 8 | `__vadd2` and `__vadd4`, and all others of that form: absolute values, sums, differences, averages, minimum, maximum, `__vcmp…`, `__vset…`, `__vsad…` |
+| Two or three operands | `__vimax3_…`, `__vimin3_…`, `__viaddmax_…`, `__viaddmin_…`, `__vibmax_…`, `__vibmin_…`, and the `_relu` forms |
+
+`__fns` stops for a base above 31, which CUDA does not define. The dot products with `char4`, `uchar4`, `short2` or `ushort2` are not there.
+See the [tests](../tests/integer/README.md). They follow CUDA's documented rules, and are not compared with a GPU yet.
+
 ## Opt-in unsigned vector constructor
 
 Define `CUDA_EMU_MAKE_UINT4` before the first emulator include to enable
