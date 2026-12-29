@@ -242,6 +242,21 @@ if(BUILD_TESTING)
     endforeach()
   endforeach()
 
+  # The functions of <math.h> with an operand that is no float, or a result that is none, for two CUDA toolkits.
+  foreach(toolkit 13.0 13.5)
+    foreach(mode keep ftz)
+      set(test device_math_${toolkit}_${mode})
+      add_executable(${test} tests/device_math/check.cpp)
+      target_link_libraries(${test} PRIVATE cuda_emulator::cuda_emulator)
+      target_compile_options(${test} PRIVATE -Werror)
+      target_compile_definitions(${test} PRIVATE
+        TOOLKIT=$<IF:$<STREQUAL:${toolkit},13.0>,13000,13050> $<$<STREQUAL:${mode},ftz>:CUDA_EMU_FTZ>)
+      add_test(NAME ${test} COMMAND python3 -IB
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_math/check.py" "$<TARGET_FILE:${test}>" ${toolkit} ${mode})
+      set_tests_properties(${test} PROPERTIES TIMEOUT 180)
+    endforeach()
+  endforeach()
+
   add_executable(rounding_functions tests/rounding/check.cpp)
   target_link_libraries(rounding_functions PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME rounding_functions COMMAND python3 -IB
