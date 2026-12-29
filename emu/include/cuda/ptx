@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+// In front of <cuda/ptx> of libcu++: its functions, each with the statement of inline PTX that CUDA has in it. Behind nvcc.h, and for tools/inline_ptx.py, which makes the emulator's calls of them.
+// Without the two, <cuda/ptx> is empty here, as for any compiler that is not CUDA's. docs/INLINE_PTX.md.
+#ifndef CUDA_EMU_CUDA_PTX_H
+#define CUDA_EMU_CUDA_PTX_H
+
+#if !__has_include_next(<cuda/ptx>)
+#error "libcu++ is not on the include path: add the toolkit's include/cccl behind the emulator's include"
+#endif
+
+#if defined(CUDA_EMU_NVCC) && defined(CUDA_EMULATOR_TRANSLATE_PTX)
+// All that has asm statements of the host comes first, also what the header itself includes.
+#include "ptx_inline.h"
+#include "ptx_tensor.h"
+#include "ptx_bulk.h"
+#include "ptx_tile.h"
+#include_next <cuda/std/__cccl/ptx_isa.h>
+#include_next <cuda/std/__type_traits/enable_if.h>
+#include_next <cuda/std/__type_traits/integral_constant.h>
+#include_next <cuda/std/cstddef>
+#include_next <cuda/std/cstdint>
+
+#pragma push_macro("_CCCL_CUDA_COMPILATION")
+#pragma push_macro("__cccl_ptx_isa")
+#pragma push_macro("asm")
+#undef _CCCL_CUDA_COMPILATION
+#undef __cccl_ptx_isa
+#undef asm
+#define _CCCL_CUDA_COMPILATION() 1
+#define __cccl_ptx_isa 950ULL  // of CUDA 13.5
+#define asm cuda_emu_ptx_asm
+#endif
+
+#include_next <cuda/ptx>
+
+#if defined(CUDA_EMU_NVCC) && defined(CUDA_EMULATOR_TRANSLATE_PTX)
+#pragma pop_macro("asm")
+#pragma pop_macro("__cccl_ptx_isa")
+#pragma pop_macro("_CCCL_CUDA_COMPILATION")
+#endif
+
+#endif
