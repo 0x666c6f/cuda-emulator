@@ -11,6 +11,6 @@ env -u CPATH -u CPLUS_INCLUDE_PATH -u C_INCLUDE_PATH -u CMAKE_PREFIX_PATH -u cud
     -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF
 cmake --build "$out"
 obj="$out/CMakeFiles/reduce_replay.dir"
-rg -Fq "$prefix/include/cuda-emulator/api.h" "$obj/replay.cpp.o.d"
-rg -Fq "$prefix/lib/libcuda_emulator_sim.a" "$obj/link.txt"
+grep -Fq -- "$prefix/include/cuda-emulator/api.h" "$obj/replay.cpp.o.d"
+grep -Fq -- "$prefix/lib/libcuda_emulator_sim.a" "$obj/link.txt"
 ctest --test-dir "$out" --no-tests=error --output-on-failure -V

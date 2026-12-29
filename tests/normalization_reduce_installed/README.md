@@ -21,7 +21,7 @@ output agrees. Each clean build checks 15,360 lane sums, 480 warp
 partials and 75,264 BF16 words. CMake registers the installed replay
 when `CUDA_EMULATOR_FIXTURES=ON`.
 
-Use a little-endian Linux CPU with CMake, GCC, GNU Make, Python 3 and ripgrep.
+Use a little-endian Linux CPU with CMake, GCC, GNU Make and Python 3.
 For each emulator package, use a fresh consumer directory.
 
 ```sh
