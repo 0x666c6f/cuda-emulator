@@ -27,6 +27,12 @@ static unsigned draw(unsigned n) { return state = state * 1664525u + 1013904223u
 /* From -1 to 1 in 1/2^20, times 2^e: no product or sum here is rounded, so every compiler makes the same reads. */
 static float number(int e) { return ldexpf((float)((int)draw(2097153) - 1048576), e - 20); }
 
+/* Near one edge of a face or the other. */
+static float near_edge() {
+  const int side = draw(2) ? 1 : -1;
+  return side * (1 - fabsf(number(-3)));
+}
+
 struct Read {
   float at[3], dx[3], dy[3];
   int layer;
@@ -47,7 +53,7 @@ static std::vector<Read> reads() {
     r.at[m] = face & 1 ? -1.0f : 1.0f;
     for (const int k : axes) {
       const unsigned where = draw(8);
-      r.at[k] = where < 3 ? number(0) : where < 6 ? (draw(2) ? 1 : -1) * (1 - fabsf(number(-3))) : where == 6 ? (float)((int)draw(33) - 16) / 16 : r.at[m];
+      r.at[k] = where < 3 ? number(0) : where < 6 ? near_edge() : where == 6 ? (float)((int)draw(33) - 16) / 16 : r.at[m];
     }
     const int size = 1 - (int)draw(9), thin = size - (int)draw(6);
     for (const int k : axes) r.dx[k] = number(size), r.dy[k] = number(thin);

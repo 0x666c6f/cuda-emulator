@@ -28,6 +28,11 @@ static unsigned draw(unsigned n) { return state = state * 1664525u + 1013904223u
 /* From -1 to 1 in 1/2^20, times 2^e: no product or sum here is rounded, so every compiler makes the same reads. */
 static float number(int e) { return ldexpf((float)((int)draw(2097153) - 1048576), e - 20); }
 
+static float near_edge() {
+  const float edge = (float)draw(2);
+  return edge + number(-4);
+}
+
 struct Read {
   float at[2], dx[2], dy[2];
   int layer;
@@ -46,7 +51,7 @@ static std::vector<Read> reads() {
     Read& r = all[i];
     for (int a = 0; a < 2; a++) {
       const unsigned kind = draw(16);
-      r.at[a] = kind < 7 ? fabsf(number(0)) : kind < 12 ? (float)draw(2) + number(-4) : kind < 14 ? number(2) : kind == 14 ? number(6) : (float)(int)draw(9) / 4 - 1;
+      r.at[a] = kind < 7 ? fabsf(number(0)) : kind < 12 ? near_edge() : kind < 14 ? number(2) : kind == 14 ? number(6) : (float)(int)draw(9) / 4 - 1;
       if (draw(64) == 0) r.at[a] = strange[draw(8)];
     }
     const int size = -(int)draw(9), thin = size - (int)draw(6), kind = (int)draw(16);

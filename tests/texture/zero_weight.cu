@@ -37,11 +37,15 @@ static void ok(cudaError_t e, const char* what) {
   exit(3);
 }
 static unsigned state = ZERO_SEED;
+/* One draw to a statement: in one expression, compilers take them in any order. */
 static unsigned draw(unsigned n) { return state = state * 1664525u + 1013904223u, (state >> 8) % n; }
 /* From 0 to 1 over a side: near the middle of a texel, where weights are small, anywhere, or at an edge. No number here is rounded: sides are 1, 2 and 4. */
 static float place(int side) {
   const unsigned where = draw(4);
-  if (where < 2) return ((float)draw(side + 1) + 0.5f + (float)((int)draw(9) - 4) / 256) / side;
+  if (where < 2) {
+    const int texel = (int)draw(side + 1), off = (int)draw(9) - 4;
+    return ((float)texel + 0.5f + (float)off / 256) / side;
+  }
   if (where == 2) return (float)draw(1025) / 1024;
   const float in = (float)draw(9) / 512 / side;
   return draw(2) ? 1 - in : in;
@@ -82,7 +86,8 @@ int main(int argc, char** argv) {
     ok(cudaCreateTextureObject(&object, &of, &t, 0), "cudaCreateTextureObject");
     std::vector<Read> reads(kReads);
     for (Read& r : reads) {
-      r.d = ldexpf(1 + (float)draw(8) / 8, 1 - (int)draw(3));
+      const int eighths = (int)draw(8), down = (int)draw(3);
+      r.d = ldexpf(1 + (float)eighths / 8, 1 - down);
       for (int k = 0; k < 3; k++) r.at[k] = place(side);
       if (shape != CUBE) continue;
       const int face = (int)draw(6);
