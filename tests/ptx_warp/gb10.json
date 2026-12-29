@@ -1,0 +1,16 @@
+{
+  "sha256": {
+    "groups.in": "6b9ef18d8c8531b92d2325a047742fea8bc616f7c255098784020e8f45b49a07",
+    "groups.out": "1591674c4d6a4cdf9629b8d5139a0d8464593d524f7ea28d7073c4fcfcc121ba",
+    "native.in": "6b9ef18d8c8531b92d2325a047742fea8bc616f7c255098784020e8f45b49a07",
+    "native.out": "1591674c4d6a4cdf9629b8d5139a0d8464593d524f7ea28d7073c4fcfcc121ba",
+    "shuffle.in": "d38095ec9ffe742fe42c239a38245cf8ff00a7b5359a812e7e36b17dbfc8c695",
+    "shuffle.out": "663d4c385c99c401bbf2dc11cb9761d4b83554dbaf199404b86aafe15417fcac"
+  },
+  "source": {
+    "capture.h": "34f6909d864f1b280bd23e54e02609809a0e6d4481f220ec710489746a796280",
+    "groups.cu": "039a90dbf7ed2ee632af03430847037791154121d21e5e4710ba0a386207ebf5",
+    "shuffle.cu": "91c52d6e451a572995be903f3507c160d76de8916d7e13cabdecd8f4369707fe"
+  },
+  "target": "GB10 sm_121a, CUDA 13.5, little-endian"
+}

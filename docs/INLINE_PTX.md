@@ -136,6 +136,8 @@ when retaining the sign of a negative sum smaller than the least subnormal.
 The rule above and the translated replay both matched every word. These are
 observations for the specified forms, not an assertion about other tensor shapes.
 
+See [masked warp instructions](PTX_WARP.md) for shuffles, votes, comparisons, reductions and lane registers.
+
 ## Reproducing the evidence
 
 `inline_ptx_underflow` compares the additional input and output digests for this holdout.

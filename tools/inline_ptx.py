@@ -140,8 +140,30 @@ class Register:
     written: bool = False
 
 
-TYPES = dict(b='::uint8_t', h='::uint16_t', r='::uint32_t', l='::uint64_t', f='float', d='double')
-LOCAL = {'.b8': 'b', '.b16': 'h', '.b32': 'r', '.b64': 'l', '.f32': 'f', '.f64': 'd'}
+# Full register names in a GNU extended asm have a doubled percent.
+SPECIAL = {'%%' + name + '.' + d: '::emu::B.' + field + '.' + d
+           for name, field in [('tid', 'cur->tid'), ('ntid', 'dims'), ('ctaid', 'idx'), ('nctaid', 'grid')]
+           for d in 'xyz'}
+LANE = '::emu::ptx::lane_id()'
+SPECIAL['%%laneid'] = LANE
+SPECIAL.update({'%%lanemask_' + name: expr for name, expr in [
+    ('eq', f'(1u << {LANE})'), ('lt', f'((1u << {LANE}) - 1u)'),
+    ('le', f'(~0u >> (31u - {LANE}))'), ('ge', f'(~0u << {LANE})'),
+    ('gt', f'~(~0u >> (31u - {LANE}))')]})
+REDUX = {f'redux.sync.{name}.{ty}': f'{name}_{ty}'
+         for names, types in [(('add', 'min', 'max'), ('s32', 'u32')), (('and', 'or', 'xor'), ('b32',))]
+         for name in names for ty in types}
+SHUFFLE = {f'shfl.sync.{name}.b32': name for name in ('idx', 'up', 'down', 'bfly')}
+VOTE = {f'vote.sync.{mode}.pred': mode for mode in ('any', 'all', 'uni')}
+VOTE['vote.sync.ballot.b32'] = 'ballot'
+MATCH = {f'match.{mode}.sync.b{width}': (mode, kind) for mode in ('all', 'any')
+         for width, kind in [(32, 'r'), (64, 'l')]}
+WARP = set(REDUX) | set(SHUFFLE) | set(VOTE) | set(MATCH) | {
+    'mov.u32', 'setp.ne.u32', 'selp.u32', 'activemask.b32', 'bar.warp.sync'}
+
+
+TYPES = dict(p='bool', b='::uint8_t', h='::uint16_t', r='::uint32_t', l='::uint64_t', f='float', d='double')
+LOCAL = {'.pred': 'p', '.b8': 'b', '.b16': 'h', '.b32': 'r', '.b64': 'l', '.f32': 'f', '.f64': 'd'}
 # Output register, then source registers. Arguments stay in PTX order.
 SCALAR = {
     'ex2.approx.ftz.f32': ('ff', '::emu::ptx::measured<0>'),
@@ -280,6 +302,74 @@ class Program:
         reg.readable = True
         reg.written = True
 
+    def word(self, token):
+        if re.fullmatch(r'0|[1-9][0-9]{0,9}|0[xX][0-9a-fA-F]{1,8}', token):
+            value = int(token, 0)
+            require(value <= 0xffffffff, 'immediate past one word')
+            return str(value) + 'u'
+        reg = self.regs.get(token)
+        if reg and reg.kind == 'n':
+            return f'::emu::ptx::immediate<{self.read(token, "n")}>()'
+        return self.read(token, 'r')
+
+    def warp(self, args):
+        op = self.op
+        if op == 'mov.u32':
+            require(len(args) == 2 and args[1] in SPECIAL, f'unsupported special register or operand {args[1:]}')
+            self.code.append('::emu::running_lane();')
+            self.write(args[0], 'r', SPECIAL[args[1]])
+            return
+        if op == 'setp.ne.u32':
+            require(len(args) == 3, 'expected predicate and two words')
+            self.write(args[0], 'p', f'{self.word(args[1])} != {self.word(args[2])}')
+            return
+        if op == 'selp.u32':
+            require(len(args) == 4, 'expected destination, two words and predicate')
+            self.write(args[0], 'r', f'{self.read(args[3], "p")} ? {self.word(args[1])} : {self.word(args[2])}')
+            return
+        site = self.prefix + 'site' + str(len(self.opcodes))
+        self.code.append(f'static char {site};')
+        if op == 'activemask.b32':
+            require(len(args) == 1, 'expected a destination')
+            self.write(args[0], 'r', f'::emu::ptx::active(&{site})')
+            return
+        if op == 'bar.warp.sync':
+            require(len(args) == 1, 'expected a member mask')
+            self.code.append(f'if (!({self.word(args[0])} >> ::emu::ptx::lane_id() & 1u)) '
+                             '::emu::stop("bar.warp.sync: missing calling lane");')
+            self.code.append(f'::emu::warp_barrier(&{site}, {self.word(args[0])});')
+            return
+        require(len(args) == (5 if op in SHUFFLE else 3), 'wrong operand count')
+        dest = args[0].split('|')
+        optional = op in SHUFFLE or (op in MATCH and MATCH[op][0] == 'all')
+        require(len(dest) == 1 or (len(dest) == 2 and optional), 'unexpected predicate output')
+        mask = self.word(args[-1])
+        self.code.append(f'::emu::ptx::members({mask}, &{site}, "{op}: wrong member mask or site");')
+        if op in VOTE:
+            negate = args[1].startswith('!')
+            p = self.read(args[1][int(negate):], 'p')
+            kind = 'r' if VOTE[op] == 'ballot' else 'p'
+            fn = f'::emu::ptx::vote<::emu::ptx::Vote::{VOTE[op]}>'
+            self.write(dest[0], kind, f'{fn}({mask}, {"!" if negate else ""}{p})')
+        elif op in REDUX:
+            fn = f'::emu::ptx::reduction<::emu::Reduce::{REDUX[op]}>'
+            self.write(dest[0], 'r', f'{fn}({mask}, {self.read(args[1], "r")})')
+        else:
+            result = site + '_value'
+            if op in SHUFFLE:
+                inputs = ', '.join([mask, self.read(args[1], 'r'), self.word(args[2]), self.word(args[3])])
+                fn = f'::emu::ptx::exchange<::emu::ptx::Shuffle::{SHUFFLE[op]}>'
+                self.code.append(f'const auto {result} = {fn}({inputs}, "{op}: source outside mask");')
+                value, predicate = result + '.word', result + '.valid'
+            else:
+                mode, kind = MATCH[op]
+                fn = '::emu::ptx::matching<' + ('true' if mode == 'all' else 'false') + '>'
+                self.code.append(f'const auto {result} = {fn}({mask}, {self.read(args[1], kind)});')
+                value, predicate = result, result + ' != 0'
+            self.write(dest[0], 'r', value)
+            if len(dest) == 2:
+                self.write(dest[1], 'p', predicate)
+
     def address(self, token, kind):
         require(token.startswith('[') and token.endswith(']'), 'expected [address]')
         return self.read(token[1:-1].strip(), kind)
@@ -387,6 +477,8 @@ class Program:
                 dst, src = self.address(args[0], 'r'), self.address(args[1], 'l')
                 count = ', ' + self.read(args[3], 'r') if len(args) == 4 else ''
                 self.code.append(f'::emu::ptx::copy<{args[2]}>({dst}, {src}{count});')
+        elif op in WARP:
+            self.warp(args)
         elif op == 'cp.async.wait_group':
             require(len(args) == 1, 'expected an immediate')
             n = args[0] if re.fullmatch('[0-7]', args[0]) else self.read(args[0], 'n')
