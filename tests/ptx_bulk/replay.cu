@@ -183,7 +183,11 @@ std::vector<Copy_> cases() {
       for (U y = 0; y < 16; y++)
         if (x + y < n) to(2, n, x, y, 16, 32);
   Random r{77};
-  for (U i = 0; i < 640; i++) to(7, 16 * (1 + r.below(14)), i < 16 ? 1u << i : i == 16 ? 0 : i == 17 ? 65535 : r.below(65536), 0, 0, 0);
+  for (U i = 0; i < 640; i++) {
+    const U bytes = 16 * (1 + r.below(14));  // drawn first: the order of the arguments of a call is up to the compiler
+    const U mask = i < 16 ? 1u << i : i == 16 ? 0 : i == 17 ? 65535 : r.below(65536);
+    to(7, bytes, mask, 0, 0, 0);
+  }
   return all;
 }
 
