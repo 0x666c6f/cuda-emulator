@@ -397,6 +397,30 @@ static inline constexpr uint32_t __clz(uint32_t v) noexcept { return emu::clz(v)
 static inline float __int_as_float(int v) { return emu::bits<float>(v); }
 #endif
 
+// Copy object representations even for signaling NaNs. Extract and join the
+// words numerically so the high argument is always bits 63 through 32.
+#ifdef CUDA_EMU_FLOAT_BITS
+static_assert(sizeof(int) == 4 && sizeof(long long) == 8 && sizeof(float) == 4 && sizeof(double) == 8 &&
+              FLT_RADIX == 2 && FLT_MANT_DIG == 24 && DBL_MANT_DIG == 53, "FP32 and FP64 required");
+static inline int __float_as_int(float x) { return emu::bits<int>(x); }
+static inline long long __double_as_longlong(double x) { return emu::bits<long long>(x); }
+static inline int __double2hiint(double x) { return emu::bits<int>(uint32_t(emu::bits<uint64_t>(x) >> 32)); }
+static inline int __double2loint(double x) { return emu::bits<int>(uint32_t(emu::bits<uint64_t>(x))); }
+static inline double __hiloint2double(int hi, int lo) {
+  return emu::bits<double>((uint64_t(uint32_t(hi)) << 32) | uint32_t(lo));
+}
+#endif
+
+#ifdef CUDA_EMU_SATURATEF
+// All negative encodings and both signs of NaN go to positive zero.
+// Compare positive encodings as integers to retain subnormals.
+static inline float __saturatef(float x) {
+  const uint32_t u = emu::bits<uint32_t>(x);
+  if (u > 0x7f800000u) return 0.0f;
+  return u >= 0x3f800000u ? 1.0f : x;
+}
+#endif
+
 #ifdef CUDA_EMU_LONGLONG_AS_DOUBLE
 static inline double __longlong_as_double(long long v) {
   static_assert(sizeof(long long) == 8 && sizeof(double) == 8 && FLT_RADIX == 2 &&

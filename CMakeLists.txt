@@ -624,6 +624,12 @@ if(BUILD_TESTING)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
 
+  add_executable(float_bits tests/float_bits/check.cpp)
+  target_link_libraries(float_bits PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME float_bits COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/float_bits/check.py" "$<TARGET_FILE:float_bits>")
+  set_tests_properties(float_bits PROPERTIES TIMEOUT 30)
+
   add_executable(cast_and_trap tests/cast_and_trap/check.cpp)
   target_link_libraries(cast_and_trap PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME int_as_float COMMAND cast_and_trap int_as_float)
