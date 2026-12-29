@@ -20,7 +20,7 @@ CORE = set("""
     emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h
     emu/cluster.h
     emu/nvcc.h
-    emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/driver_types.h
+    emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_core_types.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/dim3.h emu/include/driver_types.h
     emu/integer.h emu/launch_ex.h emu/mma_exact.h emu/mma_gb10.h emu/mma_int.h emu/mma_s8.h
     emu/mxf4_emu.h emu/ptx_inline.h emu/ptx_traps.h emu/runtime_core.cpp emu/runtime_state.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tanh_approx.h emu/tensor_inputs.h emu/tensor_sum.h emu/include/cooperative_groups.h
     emu/include/cooperative_groups/details/invoke.h
@@ -43,7 +43,10 @@ CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
 CORE |= {'emu/bulk.h', 'emu/ptx_bulk.h', 'emu/ptx_tile.h'}  # bulk copies, tiles of tensors and the transactions of an mbarrier
+CORE.add('emu/ptx_texture.h')  # tex and tld4 from inline PTX
+CORE.add('emu/include/cuda/ptx')  # the functions of <cuda/ptx>, from CUDA's own header
 SYSTEM.add('time.h')  # clock_t, for clock()
+SYSTEM.add('new')  # std::bad_alloc when storing compiler launch configurations
 
 
 def includes(root):
@@ -76,7 +79,7 @@ def roster(root):
 
 
 def package(root, prefix):
-    want = {f'include/cuda-emulator/{f.relative_to(root / "emu")}': f for f in (root / 'emu').rglob('*') if f.is_file() and (f.suffix == '.h' or f.name == 'target')}
+    want = {f'include/cuda-emulator/{f.relative_to(root / "emu")}': f for f in (root / 'emu').rglob('*') if f.is_file() and (f.suffix == '.h' or f.name in ('target', 'ptx'))}
     want.update({f'share/licenses/cuda-emulator/{n}': root / ('LICENSES' if n.startswith('BSD') else '') / n for n in LICENSES})
     have = {str(f.relative_to(prefix)): f for f in prefix.rglob('*') if f.is_file()}
     wrong = [f'the package lacks {n}' for n in sorted(want.keys() - have.keys())]

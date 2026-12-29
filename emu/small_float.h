@@ -4,7 +4,11 @@
 #define CUDA_EMU_SMALL_FLOAT_H
 
 #include "arith.h"
+#ifdef CUDA_EMU_CORE_TYPES_ONLY
+#include "cuda_core_types.h"
+#else
 #include "cuda_runtime.h"
+#endif
 #include "fp16_raw.h"
 
 enum cudaRoundMode { cudaRoundNearest, cudaRoundZero, cudaRoundPosInf, cudaRoundMinInf };

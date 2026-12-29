@@ -1,0 +1,6 @@
+ipc dev=0 man=1 host=1 open_same=201 close_bad=1
+peer d2d=0,0,0,0 cu=0,0,0,0 rt=0,0,101,0,0,101 hash=578bc3b5e3e7cd5d
+batch_cu 1d=1,1,0,0 3d=1,0,0
+batch_rt 1d=1,0 3d=1,0 hash=a45460f6457b6445
+mops_cu pref=1,0,0,1 disc=1,0,0,1 dpref=1,0
+mops_rt pref=1,0 disc=1,0 dpref=1,0
