@@ -34,6 +34,7 @@ LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 SYSTEM.add('string_view')
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
+CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 SYSTEM.add('time.h')  # clock_t, for clock()
 
