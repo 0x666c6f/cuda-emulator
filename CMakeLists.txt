@@ -1271,6 +1271,14 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
+    target_compile_features(device_ordinal_job526_probe PRIVATE cxx_std_17)
+    target_compile_options(device_ordinal_job526_probe PRIVATE -Wall -Wextra -Werror -pedantic)
+    add_test(NAME device_ordinal_job526 COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_ordinal_job526/check.py"
+      "$<TARGET_FILE:device_ordinal_job526_probe>")
+    set_tests_properties(device_ordinal_job526 PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_executable(layout_prefix tests/layout_prefix/check.cpp)
     target_link_libraries(layout_prefix PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME layout_prefix COMMAND layout_prefix)
