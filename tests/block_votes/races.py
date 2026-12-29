@@ -24,7 +24,7 @@ FAULTS = {
     "a block starts with the order of the one before": (
         "shared_races.cpp", "", "  std::fill(S.block_clock.begin(), S.block_clock.end(), 0);\n", "", 32),
     "a launch starts with the global accesses of the one before": (
-        "shared_races.cpp", "", "    r.pages.clear();", "", 12),
+        "shared_races.cpp", "", " r.pages.clear();", " (void)r;", 12),
 }
 
 

@@ -25,6 +25,15 @@ The waits are as a kernel has them: one thread reads the count as `volatile`, tw
 | the limit | counts from the last block that ended |
 | refusals | one region for two blocks, also if only the 4,096 bytes behind it overlap; no region; a small one; no `ready()`; no turns; 257 blocks; the setting and a launch from inside a kernel or `ready()`; an empty grid; a stop and a write past the shared memory name their block |
 
-`races.cpp` has the race check: it refuses blocks side by side, and one block after the other runs as before. CTest starts both behind [`launch_inside/source.py`](../launch_inside/source.py), as they launch from inside a kernel.
+`races.cpp` has the race check, with 2, 5 and 16 blocks at once and three seeds each, 130 cases:
+
+- **A ring:** the turn goes round all blocks twice, and each reads what the one before it wrote. It passes with both fences and is a race without either, with a block fence for either, and if only the first lap has them.
+- **A chain** of more blocks than there are at once.
+- **What the blocks do between each other:** a block fence still counts when other blocks have updated the word since, a write behind two reads is a race if one of them is another block's, and a copy of what another block wrote needs the fence before it starts.
+- **Launches before and behind**, one block after the other or not, take nothing over.
+
+`races 48` runs the kernels with 48 blocks. CTest starts both behind [`launch_inside/source.py`](../launch_inside/source.py), as they launch from inside a kernel.
 
 `python3 -IB tests/blocks_together/falsify.py` builds the emulator as it is and eight copies with one fault each. Each copy must have its own number of wrong cases. CTest does not run it.
+
+`python3 -IB tests/blocks_together/falsify_races.py` does the same for the race check, with four copies.

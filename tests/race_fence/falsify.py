@@ -25,18 +25,18 @@ FAULTS = {
         "const Clock seen = other_blocks ? both(mine.got_block, mine.got_grid) : mine.got_block;", "const Clock seen = both(mine.got_block, mine.got_grid);",
         ["a block fence of the reader", "all lanes: block fences of the readers"]),
     "a barrier passes no fence on": (
-        "  if (!S.words_used) return;\n  const auto included", "  return;\n  const auto included",
+        "  if (!S.all->words_used) return;\n  const auto included", "  return;\n  const auto included",
         ["passed on in the block by a barrier", "all lanes: fence, barrier, count", "all lanes: the one that counts has the fence, behind the barrier",
          "a warp barrier passes the fence on", "a warp barrier of some lanes",
          "seen by one lane, cleared by another behind a barrier"]),
     "one read answers for those of later blocks": (
-        "!S.fenced.count(r->block) && ", "", ["a store behind two reads, one of them not published"]),
+        "!S.all->fenced.count(r->block) && ", "", ["a store behind two reads, one of them not published"]),
     "a fence hides a copy that began before": (
         "    check_issued(t & ~31u, (t & ~31u) + 32u, 1u << (t % 32u)); // as at a barrier\n", "", ["a cp.async that began before the fence"]),
     "a flag in shared memory lasts longer than its block": (
-        "reinterpret_cast<uintptr_t>(B.sm), B.sm_size)) w = S.words.erase(w);", "reinterpret_cast<uintptr_t>(B.sm), 0)) w = S.words.erase(w);",
+        "reinterpret_cast<uintptr_t>(B.sm), B.sm_size)) w = S.all->words.erase(w);", "reinterpret_cast<uintptr_t>(B.sm), 0)) w = S.all->words.erase(w);",
         ["a flag in shared memory is no flag for the next block"]),
-    "a flag lasts longer than its launch": ("  S.words.clear();\n", "", ["a race behind a launch with fences"]),
+    "a flag lasts longer than its launch": ("  all.words.clear();\n", "", ["a race behind a launch with fences"]),
     "an atomic that was seen is not before the lane": (
         "a.turn <= seen(S.lanes[thread], a.base)", "false",
         ["a plain store behind an atomic that was seen", "seen by one lane, cleared by another behind a barrier",
@@ -49,6 +49,14 @@ FAULTS = {
     "only the last atomics seen are kept": ("if (mine.recent.size() >= 32u) settle(mine);", "if (mine.recent.size() >= 32u) mine.recent.clear();",
         ["forty atomics seen, then all cleared"]),
     "the first look at a word is the last": ("      last = turns;\n", "", ["a second atomic seen, by a lane that saw the first"]),
+    "a long list of reads takes no more": ("    b.more.push_back(n);\n    return;", "    return;",
+        ["twenty reads, and a store that is behind all but the last"]),
+    "one plain read is taken for a volatile one": ("strong(n->kind) && !b.mixed && ", "strong(n->kind) && ",
+        ["a volatile read, a plain read and an atomic"]),
+    "a read looks at no atomic": ("b.updated |= writes(n->kind);", "",
+        ["a plain read and an atomic", "two volatile reads, an atomic and a plain read"]),
+    "shared memory is looked at behind a barrier alone": ("b.phase == uint32_t(S.phase)", "b.phase != uint32_t(S.phase)",
+        ["a published word of shared memory, and one that is not", "a read and a store in shared memory, behind a barrier"]),
     "a fence is not told what it has seen before it": (
         "  if (seen) {\n", "  if (false) {\n", None),
 }

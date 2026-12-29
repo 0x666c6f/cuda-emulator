@@ -78,6 +78,8 @@ static void resume(Fiber* f) {
 
 /* In shared_races.cpp, and null in a program that does not link cuda_emulator::races. */
 __attribute__((weak)) void races_launch();
+__attribute__((weak)) void* races_shared();
+__attribute__((weak)) void races_host(void* launch);
 __attribute__((weak)) void races_block();
 __attribute__((weak)) void races_fence(bool other_blocks);
 __attribute__((weak)) void races_block_start();
@@ -652,6 +654,7 @@ bool advance(uint3& pos, dim3 grid) {
 void run_together(uint32_t workers, BlockOrder& blocks, const std::function<void()>& body) {
   const Block launch = B;
   const uint64_t count = launches;
+  void* const races = races_launch ? races_shared() : nullptr;  // one for the launch: a race can be between two of its blocks
   Turns shared(workers, (launch.rng ^ 0xD1B54A32D192ED03ull) | 1u, together.limit);
   draw(1);  // the next launch gets other turns
   uint3 pos{};
@@ -679,6 +682,7 @@ void run_together(uint32_t workers, BlockOrder& blocks, const std::function<void
     for (uint32_t i = 0; i < me; ++i)
       if (regions[i].first < regions[me].first + regions[me].second && regions[me].first < regions[i].first + regions[i].second)
         stop("two blocks have the same shared region: ready() of emu::blocks_together must give each host thread its own");
+    if (races) races_host(races);
     std::vector<uint32_t> order = ready_to_run(B.dims.x);
     WarpOrder warp_order;
     kernel = [&body] { body(); };
@@ -736,7 +740,6 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
   if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
   if (dims.x > 1024u) stop("a larger block than a device takes");
-  if (several && races_launch) stop("the race check does not follow blocks side by side");
   B.grid = grid;
   B.dims = dims;
   B.sm_size = smem;

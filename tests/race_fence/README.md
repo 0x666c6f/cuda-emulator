@@ -2,7 +2,7 @@
 
 CPU test of what `__threadfence`, `__threadfence_block` and `__threadfence_system` order under [the race check](../../docs/CUDA_SCOPE.md#fences-in-the-race-check). It is synthetic. The rule is from the text of the PTX memory model, and no device was asked.
 
-`check.cpp` runs at `-O0` and `-O3`: 69 kernels with three seeds and two pairs of launches, 209 cases. Each is a process of its own for at most 20 seconds, and must run to its end or stop with the race.
+`check.cpp` runs at `-O0` and `-O3`: 75 kernels with three seeds and two pairs of launches, 227 cases. Each is a process of its own for at most 20 seconds, and must run to its end or stop with the race.
 
 | Kernels | What |
 |---|---|
@@ -12,6 +12,7 @@ CPU test of what `__threadfence`, `__threadfence_block` and `__threadfence_syste
 | one block | block fences are enough there. A flag in shared memory ends with its block. A `cp.async` that began before the fence still races |
 | the flag | a `volatile` load and an atomic do not race. Plain and `volatile` stores and plain loads do |
 | an update that was seen | a lane may clear a count that it has read, as the last block of a launch does, and so may a lane behind a barrier with it. Not if it has not read it, if another update came behind, or for another word. The same after forty other words, and when it has read the count twice |
+| what is not looked at | twenty lanes read a word and another one writes it, behind all of them or all but the last. Plain and `volatile` reads and an atomic, in both orders. Shared memory before and behind a barrier |
 | two launches | a launch takes nothing over from the one before |
 
-`python3 -IB tests/race_fence/falsify.py` builds the race check as it is and thirteen copies with one fault each. Twelve must have exactly the named cases wrong, and in the last one, where no fence takes in what was seen, all published words must be races. CTest does not run it.
+`python3 -IB tests/race_fence/falsify.py` builds the race check as it is and seventeen copies with one fault each. Sixteen must have exactly the named cases wrong, and in the last one, where no fence takes in what was seen, all published words must be races. CTest does not run it.
