@@ -54,12 +54,14 @@ static int operators(const std::vector<Input>& in) {
     const One a = A.x, b = B.x, one = {uint16_t(ONE)};
     const Two ones = {one, one};
 #define SAME(x, y) wrong += word(x) != word(y);
+#define DIV __hdiv
+#define DIV2 __h2div
 #define BOTH(T, n, a, b, one, q)                                                                                                 \
   {                                                                                                                              \
-    SAME(a + b, __hadd##n(a, b)) SAME(a - b, __hsub##n(a, b)) SAME(a * b, __hmul##n(a, b)) SAME(-a, __hneg##n(a)) SAME(+a, a)   \
+    SAME(a + b, __hadd##n(a, b)) SAME(a - b, __hsub##n(a, b)) SAME(a * b, __hmul##n(a, b)) SAME(a / b, DIV##n(a, b)) SAME(-a, __hneg##n(a)) SAME(+a, a)   \
     SAME(a == b, __h##q##eq##n(a, b)) SAME(a != b, __h##q##neu##n(a, b)) SAME(a < b, __h##q##lt##n(a, b))                        \
     SAME(a > b, __h##q##gt##n(a, b)) SAME(a <= b, __h##q##le##n(a, b)) SAME(a >= b, __h##q##ge##n(a, b))                         \
-    T v = a; SAME(v += b, a + b) SAME(v, a + b) v = a; SAME(v -= b, a - b) SAME(v, a - b) v = a; SAME(v *= b, a * b) SAME(v, a * b) \
+    T v = a; SAME(v += b, a + b) SAME(v, a + b) v = a; SAME(v -= b, a - b) SAME(v, a - b) v = a; SAME(v *= b, a * b) SAME(v, a * b) v = a; SAME(v /= b, a / b) SAME(v, a / b) \
     v = a; SAME(++v, a + one) SAME(v, a + one) v = a; SAME(--v, a - one) SAME(v, a - one)                                         \
     v = a; SAME(v++, a) SAME(v, a + one) v = a; SAME(v--, a) SAME(v, a - one)                                                    \
   }

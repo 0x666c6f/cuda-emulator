@@ -2,7 +2,7 @@
 
 `half.h` and `include/cuda_bf16.h` against two things that share nothing with it:
 
-| What | Inputs of each of the 173 functions of a type | Where |
+| What | Inputs of each of the 199 functions of a type | Where |
 |---|---:|---|
 | the answers of a GB10, by CUDA's own functions | 65,536 | `golden_half.txt` and `golden_bf16.txt`, a SHA-256 for each function |
 | the rules of IEEE 754 and PTX on Python's integers, with no rounding before the last | 5,085 | `rules.py` |
@@ -25,6 +25,10 @@ nvcc -std=c++17 -arch=sm_121 device.o check.o emu/cuda_emu.cpp emu/api.cpp -Iemu
 ./gpu 0 65536 > answers && python3 -IB tests/half/check.py --freeze answers > tests/half/golden_half.txt
 ./gpu 1000000 2000000 > /dev/null
 ```
+
+`hexp`, `hsin` and the others that no rule of IEEE 754 settles are the exact answer rounded once on a GB10, for all 65,536 numbers of each type. `rules.py` has them from Python's decimals of 110 digits.
+
+Every quotient of two numbers was compared as well, 2³² of each type by `__hdiv` and by `__h2div` in both halves, once on that GB10 and not in CTest: all equal.
 
 The digests are of one GPU and one toolkit, and say nothing about speed.
 

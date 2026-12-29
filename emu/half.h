@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-// CUDA's FP16 functions for one number and for a pair, from cuda_fp16.h: conversions, whole numbers, packing, arithmetic, comparisons, maximum and minimum.
+// CUDA's FP16 functions for one number and for a pair, from cuda_fp16.h: conversions, whole numbers, packing, arithmetic, curves, comparisons, maximum and minimum.
 // Outside API 1: a file has them when it includes this header. Subnormals stay. All but __float2half and the _rn from FP32, which are API 1's __float2half_rn,
-// is worked out in integers, so the rounding of the host has no part in it.
+// is worked out in integers, so the rounding of the host has no part in it. hrsqrt, the logarithms, the exponentials, hsin, hcos and htanh go through the
+// host's FP64 functions and are rounded in integers.
 //
-// Absent, so that a kernel with one does not compile: __hdiv and __h2div, square root, reciprocal, exponential, logarithm, sine, cosine and tanh, which a GPU
-// approximates; loads and stores with a cache hint; shuffles of FP16. `half` stays the struct of API 1: write __float2half(1.5f), not half(1.5f).
+// Absent, so that a kernel with one does not compile: loads and stores with a cache hint; shuffles of FP16. `half` stays the struct of API 1: write __float2half(1.5f), not half(1.5f).
 #ifndef CUDA_EMULATOR_HALF_H
 #define CUDA_EMULATOR_HALF_H
+
+#include <math.h>
 
 #include "cuda_fp16.h"
 #include "cuda_runtime.h"
 #include "rounding.h"
+#include "tanh_approx.h"
 
 struct alignas(4) half2 {
   half x, y;  // x is the low half of a register
@@ -52,6 +55,8 @@ template <class To, class F, rounding::Mode mode> inline typename To::Value narr
   }
   return a.kind == rounding::Number::infinite ? rounding::special<To>(a.negative, true) : rounding::rounded<To, mode>(a.negative, a.m, a.e);
 }
+// The exact answer rounded once, which is what a GB10 gives for every number of both types. FP64 is close enough on the way: tests/half has all of them.
+template <class T> inline T settled(double v) { return v != v ? T{0x7FFF} : narrow<Format<T>, rounding::F64, rn>(v); }
 // What has a fraction is below 2^11 in FP16, and below 2^8 in BF16. The sign stays on a zero.
 template <rounding::Mode mode, class T> inline T whole(T a) {
   typedef Format<T> F;

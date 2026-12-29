@@ -21,6 +21,20 @@ CUDA_EMU_ONE(hfloor, h2floor, whole<rd>(a))
 CUDA_EMU_ONE(hrint, h2rint, whole<rn>(a))
 CUDA_EMU_ONE(__hneg, __hneg2, quiet(CUDA_EMU_T{uint16_t(a.code ^ 0x8000)}))
 CUDA_EMU_ONE(__habs, __habs2, quiet(CUDA_EMU_T{uint16_t(a.code & 0x7FFF)}))
+CUDA_EMU_ONE(hsqrt, h2sqrt, (emu::rounding::sqrt<CUDA_EMU_F, rn>(a)))
+CUDA_EMU_ONE(hrsqrt, h2rsqrt, settled<CUDA_EMU_T>(1.0 / ::sqrt(double(wide(a)))))
+CUDA_EMU_ONE(hrcp, h2rcp, (emu::rounding::div<CUDA_EMU_F, rn>(CUDA_EMU_T{unity<CUDA_EMU_F>}, a)))
+CUDA_EMU_ONE(hlog, h2log, settled<CUDA_EMU_T>(::log(double(wide(a)))))
+CUDA_EMU_ONE(hlog2, h2log2, settled<CUDA_EMU_T>(::log2(double(wide(a)))))
+CUDA_EMU_ONE(hlog10, h2log10, settled<CUDA_EMU_T>(::log10(double(wide(a)))))
+CUDA_EMU_ONE(hexp, h2exp, settled<CUDA_EMU_T>(::exp(double(wide(a)))))
+CUDA_EMU_ONE(hexp2, h2exp2, settled<CUDA_EMU_T>(::exp2(double(wide(a)))))
+CUDA_EMU_ONE(hexp10, h2exp10, settled<CUDA_EMU_T>(::pow(10.0, double(wide(a)))))
+CUDA_EMU_ONE(hsin, h2sin, settled<CUDA_EMU_T>(::sin(double(wide(a)))))
+CUDA_EMU_ONE(hcos, h2cos, settled<CUDA_EMU_T>(::cos(double(wide(a)))))
+CUDA_EMU_ONE(htanh, h2tanh, settled<CUDA_EMU_T>(::tanh(double(wide(a)))))
+CUDA_EMU_ONE(htanh_approx, h2tanh_approx, CUDA_EMU_T{CUDA_EMU_F::M == 10 ? emu::tanh_approx_f16(a.code) : emu::tanh_approx_bf16(a.code)})
+CUDA_EMU_TWO(__hdiv, __h2div, (emu::rounding::div<CUDA_EMU_F, rn>(a, b)))
 CUDA_EMU_TWO(__hadd, __hadd2, (emu::rounding::add<CUDA_EMU_F, rn>(a, b)))
 CUDA_EMU_TWO(__hsub, __hsub2, (emu::rounding::sub<CUDA_EMU_F, rn>(a, b)))
 CUDA_EMU_TWO(__hmul, __hmul2, (emu::rounding::mul<CUDA_EMU_F, rn>(a, b)))
@@ -66,11 +80,13 @@ CUDA_EMU_COMPARE(gt, >)
 #undef CUDA_EMU_TWO
 #undef CUDA_EMU_ONE
 
-// The operators of cuda_fp16.h and cuda_bf16.h but for division. Of a pair, == and the others ask for both halves.
-#define CUDA_EMU_OPERATORS(T, n, one, eq, neu, lt, gt, le, ge) \
+// The operators of cuda_fp16.h and cuda_bf16.h. Of a pair, == and the others ask for both halves.
+#define CUDA_EMU_OPERATORS(T, n, one, div, eq, neu, lt, gt, le, ge) \
   static inline T operator+(const T& a, const T& b) { return __hadd##n(a, b); } \
   static inline T operator-(const T& a, const T& b) { return __hsub##n(a, b); } \
   static inline T operator*(const T& a, const T& b) { return __hmul##n(a, b); } \
+  static inline T operator/(const T& a, const T& b) { return div(a, b); } \
+  static inline T& operator/=(T& a, const T& b) { return a = a / b; } \
   static inline T& operator+=(T& a, const T& b) { return a = a + b; } \
   static inline T& operator-=(T& a, const T& b) { return a = a - b; } \
   static inline T& operator*=(T& a, const T& b) { return a = a * b; } \
@@ -86,8 +102,8 @@ CUDA_EMU_COMPARE(gt, >)
   static inline bool operator>(const T& a, const T& b) { return gt(a, b); } \
   static inline bool operator<=(const T& a, const T& b) { return le(a, b); } \
   static inline bool operator>=(const T& a, const T& b) { return ge(a, b); }
-CUDA_EMU_OPERATORS(CUDA_EMU_T, , (CUDA_EMU_T{emu::half_detail::unity<CUDA_EMU_F>}), __heq, __hneu, __hlt, __hgt, __hle, __hge)
-CUDA_EMU_OPERATORS(CUDA_EMU_T2, 2, (CUDA_EMU_T2{{emu::half_detail::unity<CUDA_EMU_F>}, {emu::half_detail::unity<CUDA_EMU_F>}}), __hbeq2, __hbneu2, __hblt2, __hbgt2, __hble2, __hbge2)
+CUDA_EMU_OPERATORS(CUDA_EMU_T, , (CUDA_EMU_T{emu::half_detail::unity<CUDA_EMU_F>}), __hdiv, __heq, __hneu, __hlt, __hgt, __hle, __hge)
+CUDA_EMU_OPERATORS(CUDA_EMU_T2, 2, (CUDA_EMU_T2{{emu::half_detail::unity<CUDA_EMU_F>}, {emu::half_detail::unity<CUDA_EMU_F>}}), __h2div, __hbeq2, __hbneu2, __hblt2, __hbgt2, __hble2, __hbge2)
 #undef CUDA_EMU_OPERATORS
 #undef CUDA_EMU_T
 #undef CUDA_EMU_T2
