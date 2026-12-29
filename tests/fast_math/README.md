@@ -10,6 +10,7 @@ answers of a GB10, by CUDA's own functions. `golden.txt` has two digests for eac
 
 CTest also compares 0, -0, 1, -1 and the infinities with values that follow from the definitions, and requires that the C library's `sinf`, `expf` and the others,
 put in their place, miss every digest. Left out of that are those with one right answer, such as `sqrtf` and `floorf`.
+It has 20 inputs of `erfcf` by name, where its results become subnormal and 0 and where `erfcf(-x)` becomes 2: the sample would not show a cut to 0 that comes a few words early.
 For `fmaxf` and `fminf` the program checks pairs with signaling NaNs and with both zeros by name.
 The Bessel functions have a file of digests for each toolkit, `bessel-13.0.txt` and `bessel-13.5.txt`, made by its own `nvcc`.
 `accurate-13.5.txt` has `expm1f` and `erff` of CUDA 13.5. Its test also requires that these two names give the digests of 13.0, and that those miss.
