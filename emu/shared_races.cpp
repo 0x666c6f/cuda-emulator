@@ -656,11 +656,11 @@ void activate_dense() {
 }
 
 // Join only the actual barrier participants; overlapping masks propagate happens-before transitively.
-void join(uint32_t begin, uint32_t end, uint32_t mask) {
+template <class Included>
+void join_those(uint32_t begin, uint32_t end, const Included& included) {
   uint64_t* const joined = S.joined.data(); // read once: a look at the thread-local S can cost a call
   const uint32_t threads = S.threads;
   std::fill_n(joined, threads, 0);
-  const auto included = [&](uint32_t t) { return mask & (1u << (t - begin)); };
   for (uint32_t t = begin; t < end; ++t) {
     if (!included(t)) continue;
     const uint64_t* c = clock(t);
@@ -670,11 +670,14 @@ void join(uint32_t begin, uint32_t end, uint32_t mask) {
     if (included(t)) std::copy_n(joined, threads, clock(t));
   }
 }
+void join(uint32_t begin, uint32_t end, uint32_t mask) {
+  join_those(begin, end, [&](uint32_t t) { return mask & (1u << (t - begin)); });
+}
 
 // The same for what the participants know through fences.
-void join_fences(uint32_t begin, uint32_t end, uint32_t mask) {
+template <class Included>
+void join_fences_of(uint32_t begin, uint32_t end, const Included& included) {
   if (!S.all->words_used) return;
-  const auto included = [&](uint32_t t) { return end - begin > 32u || mask & (1u << (t - begin)); };
   Sum past, block, cluster, grid, got_block, got_cluster, got_grid;
   for (uint32_t t = begin; t < end; ++t) {
     if (!included(t)) continue;
@@ -693,6 +696,9 @@ void join_fences(uint32_t begin, uint32_t end, uint32_t mask) {
   const Fences all{past.all(), {}, block.all(), cluster.all(), grid.all(), got_block.all(), got_cluster.all(), got_grid.all()};
   for (uint32_t t = begin; t < end; ++t)
     if (included(t)) S.lanes[t] = all;
+}
+void join_fences(uint32_t begin, uint32_t end, uint32_t mask) {
+  join_fences_of(begin, end, [&](uint32_t t) { return end - begin > 32u || mask & (1u << (t - begin)); });
 }
 
 }  // namespace
@@ -956,6 +962,16 @@ void races_warp_mask(uint32_t warp, uint32_t mask) {
   join(begin, begin + 32u, mask);
 }
 void races_warp(uint32_t warp) { races_warp_mask(warp, UINT32_MAX); }
+/* Those who met at a barrier with a number: a mask for each warp. They are in order, and nobody else is. */
+void races_met(const std::vector<uint32_t>& lanes) {
+  if (std::all_of(lanes.begin(), lanes.end(), [](uint32_t mask) { return mask == UINT32_MAX; })) return races_block();
+  const auto included = [&](uint32_t t) { return lanes[t / 32u] >> (t % 32u) & 1u; };
+  for (uint32_t w = 0; w < lanes.size(); ++w)
+    if (lanes[w]) check_issued(32u * w, 32u * w + 32u, lanes[w]);
+  join_fences_of(0, S.threads, included);
+  activate_dense();
+  join_those(0, S.threads, included);
+}
 /* cp.async, where it is issued and where the thread waits. The compiler may write its 16 bytes without a call. */
 void races_store(const void* p, size_t n) {
   access(p, n, WRITE, __builtin_return_address(0));
