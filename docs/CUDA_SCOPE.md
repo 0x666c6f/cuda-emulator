@@ -279,7 +279,9 @@ emu::run_grid(48, 768, 4 * kWords, [&] { k_ring(args); });
 - **Turns:** one block runs at a time, so nothing in the kernel needs a lock. A turn ends at every block barrier, and now and then between two warp instructions or at a fence. The next block is drawn, and the same `emu::B.rng` gives the same turns.
   Blocks start in the [block order](#adversarial-scheduling-and-byte-comparison), and the next one starts when one has ended.
 - **A cycle of waits** stops when `limit` turns, 1,000,000 by default, go by and no block ends: `no block of the launch ended within the limit of turns`. That is a limit and no proof: a very long kernel can need a higher one.
-  It also stops there if a block waits for one that has not started, because `blocks` is too low.
+  It also stops there if a block waits for one that has not started, because `blocks` is too low. In a queue of work no block ends before the queue is empty, so the limit has to be above all the turns of the launch.
+- **Blocks stay in step:** the turns are drawn evenly. A kernel whose waits are for work long done may then never wait. To try such a wait, hold a block back: one thread that calls `emu::fence()` in a loop passes turns on and changes no value.
+  [The test of a ring of blocks](../tests/k07_ring/README.md) does that.
 - **Not found:** a lane that waits in a loop without a barrier, a warp instruction or a fence never lets another one run, so it never ends, and no limit stops it. A turn is no time, and a run that ends is no proof that a device's blocks cannot block each other.
 - **The race check** has the clocks of one block. A launch with more stops: `the race check does not follow blocks side by side`.
 
