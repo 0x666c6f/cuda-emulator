@@ -8101,7 +8101,7 @@ cudaError_t CUDARTAPI cudaGraphNodeSetParams(cudaGraphNode_t node, struct cudaGr
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cudaGraphExternalSemaphoresWaitNodeSetParams(node, &wp);
     }
-    default: return rt_ret(cudaErrorNotSupported);
+    default: return rt_ret(cudaErrorInvalidValue);
   }
 }
 
@@ -8361,7 +8361,7 @@ cudaError_t CUDARTAPI cudaGraphExecNodeSetParams(cudaGraphExec_t graphExec, cuda
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cudaGraphExecExternalSemaphoresWaitNodeSetParams(graphExec, node, &wp);
     }
-    default: return rt_ret(cudaErrorNotSupported);
+    default: return rt_ret(cudaErrorInvalidValue);
   }
 }
 
@@ -9491,7 +9491,7 @@ CUresult CUDAAPI cuGraphNodeSetParams(CUgraphNode hNode, CUgraphNodeParams* node
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cuGraphExternalSemaphoresWaitNodeSetParams(hNode, &wp);
     }
-    default: return CUDA_ERROR_NOT_SUPPORTED;
+    default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
 
@@ -9639,7 +9639,7 @@ CUresult CUDAAPI cuGraphExecNodeSetParams(CUgraphExec hGraphExec, CUgraphNode hN
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cuGraphExecExternalSemaphoresWaitNodeSetParams(hGraphExec, hNode, &wp);
     }
-    default: return CUDA_ERROR_NOT_SUPPORTED;
+    default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
 
