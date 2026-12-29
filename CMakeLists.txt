@@ -172,6 +172,13 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp8x2_e8m0_packed PROPERTIES TIMEOUT 90)
 
+  add_executable(fp8x2_ue5m3_packed tests/fp8x2_ue5m3_packed/packed.cpp)
+  target_link_libraries(fp8x2_ue5m3_packed PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp8x2_ue5m3_packed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8x2_ue5m3_packed/check.py" "$<TARGET_FILE:fp8x2_ue5m3_packed>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp8x2_ue5m3_packed PROPERTIES TIMEOUT 90)
+
   add_executable(fp8x4_e4m3_packed tests/fp8x4_e4m3_packed/packed.cpp)
   target_link_libraries(fp8x4_e4m3_packed PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME fp8x4_e4m3_packed COMMAND python3 -IB
