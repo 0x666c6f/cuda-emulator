@@ -16,7 +16,7 @@ ROOT = HERE.parents[1]
 GOLD = json.loads((HERE / 'gb10.json').read_text())
 TOOL = [sys.executable, '-IB', ROOT / 'tools' / 'inline_ptx.py']
 FLAGS = ['-std=c++17', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-ffp-contract=off',
-         '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
+         '-DCUDA_EMU_CORE_TYPES_ONLY', '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
 GEN = runpy.run_path(str(HERE / 'generate.py'))
 CASES = list(GEN['variants']())
 
