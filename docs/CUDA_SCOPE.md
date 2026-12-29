@@ -819,6 +819,18 @@ python3 tools/check_schedules.py --report evidence.json -- ./my_fixture '{output
 
 The tool runs 15 fixed block/warp combinations in fresh processes, rejects failures, timeouts, missing/empty output and any byte or length difference, and records the output sizes, hashes and first differing offset. The comparison is not an independent numeric oracle: a fixture still needs an expected result or independent reference. These CPU schedules are neither exhaustive nor physical GPU performance/race certification.
 
+## Cooperative launches
+
+`emu::run_cooperative_grid(grid, block, smem, body)` launches a grid whose blocks are all there together and can meet at one barrier, outside API 1. `grid_group` of `cooperative_groups.h` does not use it yet.
+
+- **It needs `emu::blocks_together` for as many blocks as the grid has,** up to 256. Otherwise it stops before the first block runs. Only this launch is cooperative, and the next `run_grid` is not.
+- **The barrier:** `emu::grid_sync()`, or `emu::grid_arrive()` and `emu::grid_wait(arrival)` with work between them. Each part is also a barrier of the block, barrier 0, as in CUDA's own.
+- **In an ordinary launch** the barrier stops at the first thread that comes to it, so nothing behind it is done. What threads did before it, they did. `emu::cooperative()` says which launch it is.
+- **Stops too:** a block that ends while others wait for it, a block whose thread 0 has ended before it arrives or waits, a second arrival before the wait, and a wait without an arrival or for an old one.
+- **The race check** orders all before an arrival with all behind a wait, and nothing between the two.
+
+See the [tests](../tests/grid_barrier/README.md).
+
 ## Opt-in race check for shared memory
 
 Explicitly registered global memory is also supported; see the scope and registration rules below.

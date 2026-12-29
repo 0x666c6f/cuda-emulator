@@ -810,6 +810,11 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim> $<TARGET_FILE:cuda_emulator_races>)
   set_tests_properties(address_back PROPERTIES TIMEOUT 240)
 
+  # The barrier of all blocks of a cooperative launch, against a GB10 with CUDA's this_grid().
+  add_test(NAME grid_barrier COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/grid_barrier/check.py"
+    "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim> $<TARGET_FILE:cuda_emulator_races>)
+  set_tests_properties(grid_barrier PROPERTIES TIMEOUT 240)
+
   # The block votes and the plain barrier as an order of memory. Without the race check nothing stops.
   foreach(kind O0 O3 off)
     add_executable(block_vote_races_${kind} tests/block_votes/races.cpp)

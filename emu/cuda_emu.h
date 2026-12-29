@@ -183,6 +183,16 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
  * shared region of its own by shared_region(), and set what else the kernel reads of the host thread, such as p1::emu_rounding. The launch stops when `limit`
  * turns go by and no block ends. */
 void blocks_together(uint32_t blocks, std::function<void()> ready = {}, uint64_t limit = 1000000);
+/* A cooperative launch, outside API 1: all blocks of the grid are there together and can meet at the barrier below. It needs blocks_together() for as many blocks as the grid
+ * has, or stops before the first one runs. Only this launch is one, and the next run_grid() is not. */
+void run_cooperative_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
+/* Whether the running launch is one. The barrier stops in another, before the lane does anything else. */
+bool cooperative();
+/* The barrier of all threads of a cooperative grid, in two parts or in one. Each part is also a barrier of the block, as in CUDA's cooperative_groups: barrier 0. What is before
+ * the arrival of a thread is before what any thread does behind its wait. grid_wait() takes what grid_arrive() gave. */
+uint64_t grid_arrive();
+void grid_wait(uint64_t arrival);
+void grid_sync();
 /* Grids this thread has started: every launch, by whatever name the source calls it, ends in run_grid. Who keeps a log by
  * wrapping the names of launches compares its length with this one, and sees a name that was not wrapped. */
 uint64_t launch_count();
