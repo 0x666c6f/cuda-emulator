@@ -392,6 +392,16 @@ With `CUDA_EMU_ENABLE_ADDRESS_SPACES` or `nvcc.h`, the number that `__cvta_gener
 
 `CUDA_EMU_ENABLE_SYNCTHREADS_NAMES`, beside the three switches of the [block votes](../tests/block_votes/README.md), gives them their old names `syncthreads_count`, `syncthreads_and` and `syncthreads_or`, which take a `bool`. See the [tests](../tests/address_back/README.md).
 
+## Waiting in libcu++
+
+A lane that waits in `cuda::atomic::wait`, `cuda::latch`, `cuda::counting_semaphore` or `cuda::barrier` lets the others run, also in `cuda::std`. There is no switch: it is enough that `emu/include` is in front of the toolkit's `include/cccl`.
+
+- **Tried** at block scope against a GB10, in 15 orders of the warps, where the last thread of a block releases all others ([test](../tests/libcu_wait/README.md)).
+- **When nobody comes,** the launch stops with "what they wait for never comes". With [blocks side by side](#blocks-side-by-side) it is their limit of turns that stops it.
+- **A wait for another block** needs blocks side by side.
+- **Times are not a device's.** A wait with a time limit, `try_acquire_for`, looks at the clock of the host.
+- **Not with the race check:** a program with libcu++'s atomics does not link with `cuda_emulator::races`, which lacks some of the compiler's calls for them.
+
 ## Asynchronous copies and barriers in shared memory
 
 `#include <cuda_pipeline.h>` and `<cuda_awbarrier.h>` work without a change to the kernel, outside API 1. They have the toolkit's names, types and answers: `__pipeline_memcpy_async`, `__pipeline_commit`, `__pipeline_wait_prior`, `__pipeline_arrive_on`, the

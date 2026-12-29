@@ -1378,7 +1378,13 @@ if(BUILD_TESTING)
   add_test(NAME atomics_fence COMMAND atomics_fence)
 
   set(CUDA_EMULATOR_LIBCUDACXX "" CACHE PATH "Path to CCCL / libcu++ include directory (e.g. /usr/local/cuda-13.5/include/cccl)")
+  # Lanes that wait in libcu++ for a later one. The first test needs no libcu++.
+  add_test(NAME libcu_wait_header COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcu_wait/check.py" header "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim>)
+  set_tests_properties(libcu_wait_header PROPERTIES TIMEOUT 120)
   if(CUDA_EMULATOR_LIBCUDACXX)
+    add_test(NAME libcu_wait COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcu_wait/check.py" replay "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim> "${CUDA_EMULATOR_LIBCUDACXX}")
+    set_tests_properties(libcu_wait PROPERTIES TIMEOUT 420)
+
     set(libcudacxx_pcg_discard_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_pcg_discard/check.py")
     foreach(target libcudacxx_pcg_discard libcudacxx_pcg_discard_wrong_state)
       add_executable(${target} tests/libcudacxx_pcg_discard/check.cpp)
