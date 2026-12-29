@@ -1,7 +1,8 @@
-"""python3 -IB check.py PROGRAM fast|accurate|several keep|ftz [JOBS]            compares the program's sample with golden.txt and with the special values below
-python3 -IB check.py PROGRAM fast|accurate|several keep|ftz --every [JOBS]    compares its answers for every input with golden.txt
-python3 -IB check.py PROGRAM fast|accurate|several keep|ftz --freeze [JOBS]   prints the lines of golden.txt from a program that asks the GPU
+"""python3 -IB check.py PROGRAM KIND keep|ftz [JOBS]            compares the program's sample with golden.txt and with the special values below
+python3 -IB check.py PROGRAM KIND keep|ftz --every [JOBS]    compares its answers for every input with golden.txt
+python3 -IB check.py PROGRAM KIND keep|ftz --freeze [JOBS]   prints the lines of golden.txt from a program that asks the GPU
 
+KIND is fast, accurate, several, bessel-13.0 or bessel-13.5. The last two have files of their own in the place of golden.txt, one for each CUDA toolkit.
 A line of golden.txt has the mode, the function, the SHA-256 of a GB10's answers for the 2^20 inputs of the sample, and the one for all 2^32 inputs:
 of the 256 digests, as text, of 2^24 answers each. The words are little-endian, as on every host that the emulator supports."""
 import hashlib, math, os, pathlib, struct, subprocess, sys
@@ -12,6 +13,7 @@ ACCURATE = """sinf cosf tanf sinpif cospif expf exp2f exp10f expm1f sinhf coshf 
     erff erfcf erfcxf normcdff erfinvf erfcinvf normcdfinvf lgammaf tgammaf sqrtf floorf ceilf truncf rintf nearbyintf roundf""".split()
 SEVERAL = """powf atan2f fmodf remainderf remquof remquof_quo hypotf rhypotf norm3df rnorm3df norm4df rnorm4df fmaf fdimf fmaxf fminf copysignf nextafterf ldexpf scalbnf scalblnf
     frexpf frexpf_exp modff modff_whole sincosf_sin sincosf_cos sincospif_sin sincospif_cos""".split()
+BESSEL = "j0f j1f y0f y1f cyl_bessel_i0f cyl_bessel_i1f".split()
 EXACT = "logbf sqrtf floorf ceilf truncf rintf nearbyintf roundf".split()  # one right answer, so the C library has it too
 # What the functions give at 0, -0, 1, -1, inf, -inf: from the definitions, but for the ones that a comment names. NaN is one word.
 SPECIAL = {
@@ -33,6 +35,9 @@ SPECIAL |= {name[2:]: v for name, v in SPECIAL.items() if name[2:] in ACCURATE} 
 SPECIAL |= {name: SPECIAL["roundf"] for name in ("floorf", "ceilf", "truncf", "rintf", "nearbyintf")}
 SPECIAL |= {"sincosf_sin": SPECIAL["sinf"], "sincosf_cos": SPECIAL["cosf"], "sincospif_sin": SPECIAL["sinpif"], "sincospif_cos": SPECIAL["cospif"], "modff_whole": SPECIAL["roundf"],
     "modff": (0.0, -0.0, 0.0, -0.0, 0.0, -0.0), "frexpf": (0.0, -0.0, 0.5, -0.5, INF, -INF), "frexpf_exp": (0.0, 0.0, 1.0, 1.0, 0.0, 0.0)}
+SPECIAL |= {"j0f": (1.0, 1.0, None, None, 0.0, 0.0), "j1f": (0.0, -0.0, None, None, 0.0, -0.0), "y0f": (-INF, -INF, None, NAN, 0.0, NAN), "y1f": (-INF, -INF, None, NAN, 0.0, NAN),
+    "cyl_bessel_i0f": (1.0, 1.0, None, None, INF, INF), "cyl_bessel_i1f": (0.0, -0.0, None, None, INF, -INF)}
+J0_OF_13_0 = (0x3F800001, 0x3F800001) + SPECIAL["j0f"][2:]  # its polynomial about the first zero is one place too large at 0; 13.5 returns 1 there
 WHERE = (0, 0x80000000, 0x3F800000, 0xBF800000, 0x7F800000, 0xFF800000)
 
 
@@ -68,16 +73,18 @@ def every(program, names, jobs):
 
 def main():
     program, kind, mode, *rest = sys.argv[1:]
-    names = {"fast": FAST, "accurate": ACCURATE, "several": SEVERAL}[kind]
+    names = {"fast": FAST, "accurate": ACCURATE, "several": SEVERAL, "bessel-13.0": BESSEL, "bessel-13.5": BESSEL}[kind]
+    file = f"{kind}.txt" if names is BESSEL else "golden.txt"
     options = [a for a in rest if a.startswith("--")]
     jobs = int(next((a for a in rest if not a.startswith("--")), os.cpu_count()))
-    lines = [line.split() for line in pathlib.Path(__file__).with_name("golden.txt").read_text().splitlines()]
+    path = pathlib.Path(__file__).with_name(file)
+    lines = [line.split() for line in (path.read_text() if path.exists() else "").splitlines()]
     golden = {name: (a, b) for m, name, a, b in lines if m == mode and name in names}
     if options == ["--freeze"]:
         sample, full = sampled(program, "sample"), every(program, names, jobs)
         for name in names: print(mode, name, hashlib.sha256(sample[name]).hexdigest(), full[name])
         return 0
-    if set(golden) != set(names): return print(f"golden.txt lacks functions for {mode}") or 1
+    if set(golden) != set(names): return print(f"{file} lacks functions for {mode}") or 1
     if options == ["--every"]:
         full = every(program, names, jobs)
         wrong = [f"{name}: not the answers of the GPU" for name in names if full[name] != golden[name][1]]
@@ -87,7 +94,7 @@ def main():
     if list(sample) != names: wrong.append(f"other functions: {list(sample)}")
     for name, words in sample.items():
         if hashlib.sha256(words).hexdigest() != golden[name][0]: wrong.append(f"{name}: not the answers of the GPU")
-        for x, want in zip(WHERE, SPECIAL.get(name, ())):
+        for x, want in zip(WHERE, J0_OF_13_0 if (kind, name) == ("bessel-13.0", "j0f") else SPECIAL.get(name, ())):
             if want is None: continue
             is_ = struct.unpack_from("<I", words, 4 * place(x))[0]
             special += 1
