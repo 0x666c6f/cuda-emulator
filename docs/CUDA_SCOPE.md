@@ -29,7 +29,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Part | Supported | Limits |
 |---|---|---|
 | Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, at most 1,024 threads, with y and z 1. At most 101,376 bytes of shared memory. See [the size of a launch](#the-size-of-a-launch). |
-| Blocks | One after the other, in configurable order | Blocks never overlap in time, so a kernel whose blocks wait for each other is not supported. |
+| Blocks | One after the other, in configurable order | By default blocks never overlap in time, and a kernel whose blocks wait for each other does not end. For that there are [blocks side by side](#blocks-side-by-side). |
 | Threads | Fibers on one host thread. The default warp order is drawn anew at block barriers; opt-in fixed, seeded and interleaved orders are available. | A wrong order can be found, but one run does not show that there is no race. See [adversarial scheduling](#adversarial-scheduling-and-byte-comparison) and the [shared/registered-global race check](#opt-in-race-check-for-shared-memory). |
 | Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
 | Block count and all-true vote | Opt-in `__syncthreads_count(int)` returns how many threads of the block have a nonzero predicate. Opt-in `__syncthreads_and(int)` returns 1 if all have one and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_COUNT` or `CUDA_EMU_ENABLE_SYNCTHREADS_AND` before `cuda_builtins.h`. Outside API 1. All threads must take part: a kernel in which a thread ends before the vote stops. Same site limits as block barriers. They are macros of one argument, as `__syncthreads_or` is: put a predicate with a comma outside round brackets, such as `pick<1, 2>(x)`, in brackets of its own, or it does not compile. See [tests](../tests/block_votes/README.md). |
@@ -150,8 +150,8 @@ The access and ordering limits of the 32-bit add apply, and a call from a callba
 ## Opt-in memory fences
 
 Define `CUDA_EMU_THREADFENCE` before including `cuda_builtins.h` for `__threadfence_block()`, `__threadfence()` and `__threadfence_system()`, outside API 1.
-A fence changes no value here. Blocks run one after the other and a store is seen at once, as if each access had a fence, so **a fence that is missing or in the wrong place is not found**.
-It is not a barrier: no lane waits. A kernel whose block waits for a later block still never ends. A fence outside a running fiber stops.
+A fence changes no value here. One lane runs at a time and a store is seen at once, as if each access had a fence, so **a fence that is missing or in the wrong place is not found**.
+It is not a barrier: no lane waits. Another block can go on there if there are [blocks side by side](#blocks-side-by-side). A fence outside a running fiber stops.
 
 With the race check, the first fence stops with `the race check does not follow what a fence orders`. A fence orders two lanes only through a word that one of them has read, and the check has no record of that.
 
@@ -261,6 +261,29 @@ A caller of `emu::run_grid` that can have nothing to do must leave out the launc
 `cudaLaunchKernelEx` has the same limits and words. Only when a launch has a second fault can the two differ in which one they tell: `cudaLaunchKernelEx` tells these sizes before
 the other limits of `emu::run_grid`, and `emu::run_grid` by itself tells them last. In a program with the race check, these sizes are told before anything that the race check says at the start of a launch.
 See the [tests](../tests/launch_limits/README.md).
+
+## Blocks side by side
+
+`emu::blocks_together(blocks, ready, limit)` is opt-in and outside API 1. It holds for the later launches of the calling host thread, by `emu::run_grid` or `cudaLaunchKernelEx`, until it is called again. Up to `blocks` blocks, 256 at most,
+are then there at once and take turns, so that one can wait for a word that another writes. 0 or 1 is the default: one block after the other, in the order and with the random numbers as if it was never called.
+
+```cpp
+extern __shared__ uint32_t smem[];                                          // the kernel's
+alignas(16) thread_local uint32_t smem[kWords + 1024];                      // the test's: one for each host thread, with 4,096 bytes behind it
+emu::blocks_together(48, [] { emu::shared_region(smem, sizeof smem); });
+emu::run_grid(48, 768, 4 * kWords, [&] { k_ring(args); });
+```
+
+- **Shared memory:** each of these blocks has a host thread of its own, so it also has its own `__shared__` variables and block votes. `ready()` runs once on each of these threads. It must give the thread a shared region of its own, and set what else
+  the kernel reads of its host thread, such as `p1::emu_rounding`. Two regions that overlap stop the launch. A `thread_local` variable that the kernel uses as global memory is another one in each of them: use one that all threads have.
+- **Turns:** one block runs at a time, so nothing in the kernel needs a lock. A turn ends at every block barrier, and now and then between two warp instructions or at a fence. The next block is drawn, and the same `emu::B.rng` gives the same turns.
+  Blocks start in the [block order](#adversarial-scheduling-and-byte-comparison), and the next one starts when one has ended.
+- **A cycle of waits** stops when `limit` turns, 1,000,000 by default, go by and no block ends: `no block of the launch ended within the limit of turns`. That is a limit and no proof: a very long kernel can need a higher one.
+  It also stops there if a block waits for one that has not started, because `blocks` is too low.
+- **Not found:** a lane that waits in a loop without a barrier, a warp instruction or a fence never lets another one run, so it never ends, and no limit stops it. A turn is no time, and a run that ends is no proof that a device's blocks cannot block each other.
+- **The race check** has the clocks of one block. A launch with more stops: `the race check does not follow blocks side by side`.
+
+See the [tests](../tests/blocks_together/README.md).
 
 ## A launch inside a launch
 

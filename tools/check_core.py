@@ -6,7 +6,7 @@ With --package: that the installed package has the core's headers and licenses, 
 import argparse, re, sys
 from pathlib import Path
 
-SYSTEM = set('algorithm array bitset float.h functional link.h math.h memory setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h type_traits ucontext.h unordered_map utility vector'.split())
+SYSTEM = set('algorithm array bitset condition_variable float.h functional link.h math.h memory mutex setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h system_error thread type_traits ucontext.h unordered_map utility vector'.split())
 CORE = set("""
     emu/add_bf16x2.h emu/e2m1x2.h
     emu/api.cpp emu/api.h emu/arith.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
