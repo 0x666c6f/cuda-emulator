@@ -26,8 +26,10 @@ gone. All other names in the headers are internal: they can change without a new
 
 An explicit include of `approx_ftz.h` adds three internal FP32 helpers outside API 1.
 `emu::ex2_approx_ftz`, `emu::rcp_approx_ftz` and `emu::rsqrt_approx_ftz` model the
-flush-to-zero forms. Their portable results may differ from a GPU. For a measured GB10 result, include
-`gb10_approx_ftz.h` and load the supplied table into `emu::Gb10ApproxFtz`.
+flush-to-zero forms using GB10 integer coefficients. They need no capture
+at runtime. The previous algorithms are available under `emu::portable_approx`.
+For a separate measured reference, include `gb10_approx_ftz.h` and load the
+supplied table into `emu::Gb10ApproxFtz`.
 All three operations matched every binary32 input word in one complete capture,
 including NaN results. This is specific to the measured device and instructions.
 See [replay interfaces and limits](../tests/approx_ftz/README.md).
@@ -37,7 +39,7 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 | Part | Supported | Limits |
 |---|---|---|
 | Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, at most 1,024 threads, with y and z 1. At most 101,376 bytes of shared memory. See [the size of a launch](#the-size-of-a-launch). |
-| Blocks | One after the other, in configurable order | By default blocks never overlap in time, and a kernel whose blocks wait for each other does not end. For that there are [blocks side by side](#blocks-side-by-side). |
+| Blocks | One after the other, in configurable order. Opt-in [clusters](#clusters-and-distributed-shared-memory). | By default blocks never overlap in time, and a kernel whose blocks wait for each other does not end. For that there are [blocks side by side](#blocks-side-by-side). |
 | Threads | Fibers on one host thread. The default warp order is drawn anew at block barriers; opt-in fixed, seeded and interleaved orders are available. | A wrong order can be found, but one run does not show that there is no race. See [adversarial scheduling](#adversarial-scheduling-and-byte-comparison) and the [shared/registered-global race check](#opt-in-race-check-for-shared-memory). |
 | Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
 | Block count and all-true vote | Opt-in `__syncthreads_count(int)` returns how many threads of the block have a nonzero predicate. Opt-in `__syncthreads_and(int)` returns 1 if all have one and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_COUNT` or `CUDA_EMU_ENABLE_SYNCTHREADS_AND` before `cuda_builtins.h`. Outside API 1. All threads must take part: a kernel in which a thread ends before the vote stops. Same site limits as block barriers. They are macros of one argument, as `__syncthreads_or` is: put a predicate with a comma outside round brackets, such as `pick<1, 2>(x)`, in brackets of its own, or it does not compile. See [tests](../tests/block_votes/README.md). |
@@ -530,6 +532,40 @@ emu::run_grid(48, 768, 4 * kWords, [&] { k_ring(args); });
 
 See the [tests](../tests/blocks_together/README.md).
 
+## Clusters and distributed shared memory
+
+Define `CUDA_EMU_ENABLE_CLUSTER` before including `cuda_builtins.h` for the cluster names of CUDA's `sm_90_rt.h`, outside API 1. The atomics of that header are not among them.
+
+| Group | Names |
+|---|---|
+| Where a block is | `__clusterDim`, `__clusterIdx`, `__clusterGridDimInClusters`, `__clusterRelativeBlockIdx`, `__clusterRelativeBlockRank`, `__clusterSizeInBlocks`, `__clusterDimIsSpecified` |
+| Shared memory of another block | `__cluster_map_shared_rank`, `__cluster_query_shared_rank`, `__cluster_map_shared_multicast`, `__isClusterShared`, `__isCtaShared` |
+| Order | `__cluster_barrier_arrive`, `__cluster_barrier_arrive_relaxed`, `__cluster_barrier_wait`, `__threadfence_cluster` |
+
+```cpp
+emu::blocks_together(16, [] { emu::shared_region(smem, sizeof smem); });  // two clusters of 8 at once
+cudaLaunchAttribute at[1];
+at[0].id = cudaLaunchAttributeClusterDimension;                           // then cudaLaunchKernelEx, unchanged
+at[0].val.clusterDim.x = 8, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
+```
+
+`emu::run_grid(grid, block, cluster, smem, body)` of [cluster.h](../emu/cluster.h) does the same without a configuration. **The answers are those of a GB10** for 58 launches and 157,030 words: see the [tests](../tests/cluster/README.md).
+
+- **A launch** has clusters of up to 8 blocks, and of up to 12 with `cudaLaunchPortableClusterModeAllowNonPortable`, which is what one GB10 runs. A cluster that does not divide the grid, a larger one and one zero among the three stop. Three zeros, or no attribute, are a
+  launch without clusters: each block is then a cluster of its own, and all names work. A scheduling policy changes nothing.
+- **The blocks of a cluster** are there at once, so a cluster of more than one needs [blocks side by side](#blocks-side-by-side), with at least as many as it has. A host thread takes a block of the next cluster when all of this one have ended.
+- **The barrier** counts threads that have not ended, and all of these of a warp must be at the same instruction, as PTX says. A wait without an arrival and a second arrival before the wait stop. So does a barrier that can never complete, at once: `a cluster barrier that some threads of the cluster do not arrive at`.
+- **An address in another block** is an ordinary address: load, store and use an atomic on it. `cp.async` and `ldmatrix` take only the block's own. A floating-point `atomicAdd` there still follows the rule for global memory, which takes subnormal FP32 numbers as zeros; a GB10 follows the one for shared memory. `__shared__` variables of the kernel can be mapped too. Those of a library opened with `dlopen` must have been used in `ready()`.
+- **A block that has ended:** its shared memory then has the bytes 0xDD until its cluster has ended, and a write there stops. A write before a block has started is lost, as `run_grid` sets its memory at the start. On a device neither is defined.
+- **An address outside shared memory** stops in the three functions that need one, and so does a rank that the cluster does not have. A GB10 gives a number without a meaning there.
+- **`__cluster_map_shared_multicast`** gives the words of a GB10 for dynamic shared memory of a kernel without `__shared__` variables. Where nvcc puts such variables is not modeled, so with them the first word is another one. A wrapper of `cp.async.bulk` or another instruction
+  that takes the address asks `emu::cluster_multicast_target(address, rank)` where it writes.
+- **All orders:** `emu::choose_turns(f)` lets a test decide which block goes on wherever that is open, and so go through every order of the blocks of a small launch. The order of warps and lanes stays the one that is set.
+- **The [race check](#opt-in-race-check-for-shared-memory)** looks at accesses to shared memory of all blocks of the cluster. The barrier orders what is before the arrival with what is behind the wait, and nothing between them. A cluster fence is one of the
+  [fences](#fences-in-the-race-check) and counts between blocks of one cluster. PTX says that a relaxed arrival orders nothing. The check takes a cluster fence before it as part of it, as it does for a write behind a fence; that is our reading. It does not find a read in another block of the destination of a `cp.async` in flight.
+
+Not there: `cudaLaunchAttributePreferredClusterDimension`, which stops; `__cluster_dims__`, which does not compile; the function attributes for clusters; and barrier objects (`mbarrier`).
+
 ## A launch inside a launch
 
 `emu::run_grid` and `cudaLaunchKernelEx` stop with `a launch from inside a kernel` when a grid of the same host thread is running, before they change anything and before they look at their own arguments.
@@ -826,3 +862,22 @@ The `sqrt_bf16_rn_values` test uses exact integer distances on a grid with step 
 
 The emulator does not model time, caches, occupancy or the memory order of a device. Equal bytes here show what the
 kernel computed on the CPU. They do not show what a GPU computes.
+
+## Surface object access
+
+`cuda_builtins.h` includes the seven surface read and write pairs, outside API 1. Both pointer and value reads use
+byte offsets in x. A [GB10 replay](../tests/surface/README.md) checks 1D, 2D, 3D, layered 1D and 2D, cubemaps and
+layered cubemaps. The last coordinate of a layered cubemap is the combined face index, six faces per cube.
+Zero mode discards out-of-range stores and returns zero bits on loads. Clamp selects the closest valid coordinate
+on each axis. The GB10 treats layer and face indices as unsigned 16-bit values before this check. Ordinary 3D depth
+is signed. Trap (the default) stops the emulator with a diagnostic.
+
+The CPU launcher binds caller-owned packed storage with `emu::Surface` from `surface.h` and passes its `object()`
+to the kernel. Keep both alive through the launch. The constructor takes a cudaSurfaceType constant, storage pointer,
+capacity in bytes, bytes per element, width, height and depth. Omitted dimensions are one. Array allocation and
+CUDA runtime creation and destruction of objects are separate from this binding.
+
+Payloads are char, signed and unsigned char, signed and unsigned short, int and long long (both signs), float,
+uint2, uint4, float2, float4 and short2 with CUDA_EMU_SHORT2. Other vector types are unavailable in this build.
+Access must be aligned to the element size and transfer one full element. Use separate launches for writing and
+reading. Cache visibility within a launch, conflicting writes, sparse arrays and format conversion are outside this test.

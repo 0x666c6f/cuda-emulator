@@ -13,7 +13,9 @@ struct Triple { U e, r, s; };
 
 Triple eval(U word) {
   const float x = bits<float>(word);
-  return {bits<U>(emu::ex2_approx_ftz(x)), bits<U>(emu::rcp_approx_ftz(x)), bits<U>(emu::rsqrt_approx_ftz(x))};
+  return {bits<U>(emu::portable_approx::ex2_approx_ftz(x)),
+          bits<U>(emu::portable_approx::rcp_approx_ftz(x)),
+          bits<U>(emu::portable_approx::rsqrt_approx_ftz(x))};
 }
 }  // namespace
 

@@ -10,6 +10,8 @@
  *   - Order: the grid is complete when the call returns. Launches run in the order of the calls, whatever their streams.
  *     The programmatic serialization and priority attributes permit a device to overlap or reorder; here they are
  *     accepted and change nothing. A missing wait or stream dependency is therefore not found.
+ *   - Clusters: the cluster dimension groups the blocks (cluster.h). The scheduling policy says where a device places them and
+ *     changes nothing here. More than 8 blocks need the mode that allows a size that is not portable.
  *   - Refusals: a launch that cannot run stops the process. It does not return an error, because launchers may
  *     discard the result. The call returns 0 (`cudaSuccess`) or not at all. */
 #ifndef CUDA_EMU_LAUNCH_EX_H
@@ -21,6 +23,8 @@
 
 namespace emu {
 
+void run_grid(dim3 grid, dim3 dims, dim3 cluster, size_t smem, std::function<void()> body, bool non_portable); /* of cluster.h, without its device names */
+
 inline void launch_config(const cudaLaunchConfig_t* config, bool kernel, std::function<void()> body) {
   if (B.cur || launching()) stop("a launch from inside a kernel");
   B.idx = {0, 0, 0}; /* a refusal names no block of the launch before */
@@ -30,13 +34,28 @@ inline void launch_config(const cudaLaunchConfig_t* config, bool kernel, std::fu
   const auto& [grid, block, smem, stream, attrs, count] = *config;
   (void)stream;
   if (count && !attrs) stop("launch attributes are counted and not given");
-  for (unsigned i = 0; i < count; i++)
-    if (attrs[i].id != cudaLaunchAttributeProgrammaticStreamSerialization && attrs[i].id != cudaLaunchAttributePriority)
-      stop("a launch attribute the emulator does not have");
+  dim3 cluster(0, 0, 0);
+  bool non_portable = false;
+  for (unsigned i = 0; i < count; i++) {
+    const auto& val = attrs[i].val;
+    switch (attrs[i].id) {
+      case cudaLaunchAttributeProgrammaticStreamSerialization:
+      case cudaLaunchAttributePriority: break;
+      case cudaLaunchAttributeClusterDimension: cluster = dim3(val.clusterDim.x, val.clusterDim.y, val.clusterDim.z); break;
+      case cudaLaunchAttributeClusterSchedulingPolicyPreference:
+        if (unsigned(val.clusterSchedulingPolicyPreference) > cudaClusterSchedulingPolicyLoadBalancing) stop("a cluster scheduling policy the emulator does not have");
+        break;
+      case cudaLaunchAttributePortableClusterSizeMode:
+        if (unsigned(val.portableClusterSizeMode) > cudaLaunchPortableClusterModeAllowNonPortable) stop("a portable cluster mode that CUDA does not have");
+        non_portable = val.portableClusterSizeMode == cudaLaunchPortableClusterModeAllowNonPortable;
+        break;
+      default: stop("a launch attribute the emulator does not have");
+    }
+  }
   if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
   if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
   if (block.x > 1024u) stop("a larger block than a device takes");
-  run_grid(grid, block, smem, std::move(body)); /* checks the rest of the block, and the shared memory */
+  run_grid(grid, block, cluster, smem, std::move(body), non_portable); /* checks the cluster, the rest of the block, and the shared memory */
 }
 
 }  // namespace emu

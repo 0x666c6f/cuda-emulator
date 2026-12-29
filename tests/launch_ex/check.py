@@ -44,7 +44,7 @@ CALLS = {
     "a parameter with a destructor": ("struct D { ~D() {} }; void k(D) {}", "D()", "a kernel's parameters are plain values"),
     "an argument of another type": ("void k(int*) {}", "2.0", "no match for call to"),
 }
-RUN = "run_grid(grid, block, smem, std::move(body));"
+RUN = "run_grid(grid, block, cluster, smem, std::move(body), non_portable);"
 # Name: the text, its replacement, and the mode that must find it. run_grid refuses these sizes with the same words, so only the modes that end in
 # _first find a check that is gone. No copy gets as far as a kernel there.
 FAULTS = {
