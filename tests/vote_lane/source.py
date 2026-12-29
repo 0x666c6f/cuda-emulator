@@ -23,7 +23,7 @@ VOTES = (
     ("emu/cuda_emu.h", "inline T shuffle_down(",
      "constexpr bool listed = " + " || ".join(f"std::is_same_v<T, {t}>" for t in
      ("int", "uint32_t", "float", "long", "unsigned long", "long long", "unsigned long long", "double")) + "; "
-     'static_assert(listed || (std::is_class_v<T> && std::is_trivially_copyable_v<T> && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type"); '
+     'static_assert(listed || (std::is_class_v<T> && (std::is_trivially_copyable_v<T> || pair_class<T>) && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type"); '
      'if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp"); if (width != 32) stop("a down shuffle of another width than the warp"); '
      'if (o > 31u) stop("a down shuffle by more than 31 lanes"); uint32_t words[2] = {}, in[2]; memcpy(words, &v, sizeof v); '
      "for (uint32_t k = 0; 4u * k < sizeof(T); ++k) { in[0] = words[k]; in[1] = o; memcpy(&words[k], warp_op("),

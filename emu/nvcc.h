@@ -75,7 +75,7 @@ inline T shuffle_words(T v, int width, F shuffle_word) {
   uint32_t words[2] = {};
   memcpy(words, &v, sizeof v);
   for (uint32_t k = 0; 4u * k < sizeof(T); ++k) words[k] = shuffle_word(words[k]);
-  memcpy(&v, words, sizeof v);
+  memcpy(static_cast<void*>(&v), words, sizeof v);
   return v;
 }
 }  // namespace emu
