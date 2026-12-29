@@ -1175,6 +1175,11 @@ if(BUILD_TESTING)
       "${CMAKE_CXX_COMPILER}" 1 ${libraries})
     set_tests_properties(inline_ptx_bulk_${part} PROPERTIES TIMEOUT 420)
   endforeach()
+  foreach(part real whole casts shapes types stops faults refused) # CUDA Tile C++, which needs C++20
+    add_test(NAME tile_cxx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/tile_cxx/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(tile_cxx_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
   foreach(part reads faults stops statements) # tex and tld4, over the cases of the C++ texture test
     add_test(NAME inline_ptx_texture_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_texture/check.py" ${part}
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
