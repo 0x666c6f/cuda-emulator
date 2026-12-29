@@ -27,7 +27,7 @@ target_link_libraries(cuda_emulator_races PUBLIC cuda_emulator_sim)
 target_compile_options(cuda_emulator_races
   PUBLIC -fno-lto # with it the compiler leaves its calls to the link, which makes none
   PRIVATE -fno-sanitize=thread
-  INTERFACE -fsanitize=thread -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
+  INTERFACE -fsanitize=thread --param=tsan-distinguish-volatile=1 -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
 target_compile_definitions(cuda_emulator_races INTERFACE CUDA_EMU_SHARED_RACES)
 
 include(GNUInstallDirs)
@@ -57,6 +57,14 @@ install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
 
 include(CTest)
 if(BUILD_TESTING)
+  foreach(part IN ITEMS finite pairs expand narrow)
+    add_executable(small_${part} tests/small_float/${part}.cpp)
+    target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME small_${part} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/small_float/check.py" ${part} "$<TARGET_FILE:small_${part}>")
+    set_tests_properties(small_${part} PROPERTIES TIMEOUT 90)
+  endforeach()
+
   add_executable(e2m1x2_values tests/e2m1x2/check.cpp)
   target_link_libraries(e2m1x2_values PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME e2m1x2_values COMMAND e2m1x2_values)
@@ -339,6 +347,10 @@ if(BUILD_TESTING)
     target_link_libraries(atomics_fence_races_O${level} PRIVATE cuda_emulator::races)
     target_compile_options(atomics_fence_races_O${level} PRIVATE -O${level})
     add_test(NAME atomics_fence_races_O${level} COMMAND atomics_fence_races_O${level})
+    add_executable(race_fence_O${level} tests/race_fence/check.cpp)
+    target_link_libraries(race_fence_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(race_fence_O${level} PRIVATE -O${level})
+    add_test(NAME race_fence_O${level} COMMAND race_fence_O${level})
   endforeach()
   # The block votes and the plain barrier as an order of memory. Without the race check nothing stops.
   foreach(kind O0 O3 off)
@@ -528,6 +540,26 @@ if(BUILD_TESTING)
     add_abort_test(dsub_rn_${mode} "dsub_rn has no exact NaN encoding" dsub_rn)
   endforeach()
 
+  # Replay measured words on the CPU. The capture kernel is manual only.
+  add_executable(fp8_gb10 tests/fp8_gb10/check.cpp)
+  target_link_libraries(fp8_gb10 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp8_gb10_words COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8_gb10/check.py" "$<TARGET_FILE:fp8_gb10>")
+  set_tests_properties(fp8_gb10_words PROPERTIES TIMEOUT 60)
+
+  foreach(format e4m3x2 e5m2x2 ue8m0x2)
+    add_executable(${format}_values tests/${format}/check.cpp)
+    target_link_libraries(${format}_values PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME ${format}_values COMMAND ${format}_values)
+    set_tests_properties(${format}_values PROPERTIES TIMEOUT 60)
+  endforeach()
+  add_executable(e4m3x2_warp tests/e4m3x2/warp.cpp)
+  target_link_libraries(e4m3x2_warp PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME e4m3x2_warp COMMAND e4m3x2_warp "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3x2/gb10.txt")
+  add_test(NAME ue8m0x2_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ue8m0x2/replay.py" "$<TARGET_FILE:ue8m0x2_values>")
+  set_tests_properties(e4m3x2_warp ue8m0x2_gb10 PROPERTIES TIMEOUT 60)
+
   add_executable(sqrt_bf16_rn tests/sqrt_bf16_rn/check.cpp)
   target_link_libraries(sqrt_bf16_rn PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME sqrt_bf16_rn_values COMMAND python3 -IB
@@ -623,6 +655,14 @@ if(BUILD_TESTING)
   add_executable(atomics_fence tests/atomics_fence/check.cpp)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
+
+  add_executable(kernel_names tests/kernel_names/check.cpp)
+  target_link_libraries(kernel_names PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_definitions(kernel_names PRIVATE CUDA_EMU_MAKE_FLOAT4 CUDA_EMU_NOINLINE)
+  add_test(NAME kernel_names COMMAND kernel_names)
+  add_test(NAME kernel_names_switches COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/kernel_names/verify.py" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(kernel_names_switches PROPERTIES TIMEOUT 90)
 
   add_executable(float_bits tests/float_bits/check.cpp)
   target_link_libraries(float_bits PRIVATE cuda_emulator::cuda_emulator)

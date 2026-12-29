@@ -43,6 +43,13 @@ gone. All other names in the headers are internal: they can change without a new
 Only unsigned 32-bit add, OR, AND, XOR and maximum and unsigned 64-bit add and XOR are supported among atomics. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
+## Optional conversion and arithmetic headers
+
+The [small floating-point tests](../tests/small_float/README.md) cover the raw
+conversions in `cuda_fp4.h`, `cuda_fp6.h` and `cuda_fp8.h`, plus paired add,
+multiply and fused multiply-add in `fp32_pairs.h`. These follow CUDA 13.5
+and are outside API 1. Include the relevant header explicitly.
+
 ## Registered vector loads
 
 `__ldg` first checks that every byte belongs to the range passed to `emu::weights`.
@@ -57,6 +64,72 @@ an explicit template argument. Scalar loads retain their existing type rules.
 See the [CUDA vector alignment table and low-level loads, §5.4.8.3](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/cpp-language-extensions.html)
 and [device memory size and alignment](https://docs.nvidia.com/cuda/archive/12.9.1/cuda-c-programming-guide/index.html#device-memory-accesses).
 These diagnostics do not model cache behavior or predict the result of a misaligned device access.
+
+## Packed FP8 capture
+
+[Six raw conversions on one GB10](../tests/fp8_gb10/README.md) match
+402,108 packed host results, including the observed NaN bits. The replay
+also checks the NaN class of each element. The sample does not establish
+a general NaN encoding rule. A separate [GB10 composition capture](../tests/e4m3x2/README.md#gb10-composition)
+checks both packed fragments and the output of block-scaled E4M3 MMA
+on dense and exceptional tiles, with two deliberately altered paths.
+
+## Opt-in packed E4M3
+
+Include `e4m3x2.h` explicitly. These raw C++ conversions are outside API 1.
+
+- `emu::cvt_rn_satfinite_e4m3x2_f32(uint32_t a, uint32_t b)` takes FP32
+  bits in instruction order, a high and b low, and returns a 16-bit pair.
+- `emu::cvt_rn_satfinite_e4m3x2_f16x2(uint32_t x)` preserves halfword order.
+- `emu::cvt_rn_f16x2_e4m3x2(uint16_t x)` expands to two halfwords.
+
+Narrowing rounds once to nearest, ties to even. Finite overflow and
+infinities saturate to signed 448. Signed zeros and subnormals are
+supported. Expansion is exact for finite inputs. NaNs stay NaNs, with
+host encodings 7f and 7fff. The separate finite-only tensor input helpers
+still reject NaNs. See [conversion and warp checks](../tests/e4m3x2/README.md).
+
+No nonsaturating narrowing, alternate rounding, scaling during conversion,
+ReLU, exceptions or inline PTX. The block-scaled MMA is unchanged.
+
+## Opt-in packed E5M2
+
+Include `e5m2x2.h` explicitly. These raw C++ conversions are outside API 1.
+
+- `emu::cvt_rn_satfinite_e5m2x2_f32(uint32_t a, uint32_t b)` returns a
+  16-bit pair directly. In PTX source order a gives the high byte and b the low byte.
+- `emu::cvt_rn_satfinite_e5m2x2_f16x2(uint32_t x)` preserves halfword order.
+- `emu::cvt_rn_f16x2_e5m2x2(uint16_t x)` expands to two halfwords in a 32-bit word.
+
+Narrowing rounds once to nearest, ties to even. Both signs of zero survive.
+Subnormal results are supported. Finite overflow and infinities clamp to
+signed 57344. Expansion is exact for finite inputs and retains infinities.
+NaNs remain NaNs. The chosen CPU encodings 7f and 7fff are host conventions,
+with no device payload guarantee. See [boundary cases and source basis](../tests/e5m2x2/README.md).
+
+No nonsaturating narrowing, alternate rounding, scaling, ReLU, exceptions,
+other source formats or inline PTX. No change to E4M3, MMA or default headers.
+
+## Opt-in UE8M0 scale conversion
+
+Include `ue8m0x2.h` explicitly. These raw C++ functions are outside API 1.
+They implement the packed forms used by NVIDIA CUDA 13.0's public FP8 headers.
+Choose exactly one of `rz` and `rp`, and either include or omit `satfinite_`.
+
+- `emu::cvt_{rz,rp}_[satfinite_]ue8m0x2_f32(uint32_t a, uint32_t b)`
+  returns a 16-bit pair. In instruction order, a produces the high byte and b the low byte.
+- `emu::cvt_{rz,rp}_[satfinite_]ue8m0x2_bf16x2(uint32_t x)` preserves halfword order.
+- `emu::cvt_rn_bf16x2_ue8m0x2(uint16_t x)` preserves byte order in the 32-bit result.
+
+Discard the sign first. Round the magnitude down (rz) or up (rp) to a power of two.
+Codes 00 through fe mean 2^(code − 127). Both zeros and magnitudes below the minimum
+give 00. Rounded overflow and either infinity give ff, or fe with finite saturation.
+Any NaN gives ff in all four cases. Expansion is exact for finite inputs, including
+00 → 0040. For ff we choose the CUDA host quiet NaN 7fff. Device NaN bits are unverified.
+
+No scalar or direct FP32 expansion instruction, nearest narrowing, alternate modifiers,
+exceptions, arbitrary rounding enums or device execution. No change to MMA or model math.
+See the [source references, witnesses and checks](../tests/ue8m0x2/README.md).
 
 ## Opt-in binary64 addition and multiplication
 
@@ -150,10 +223,10 @@ The access and ordering limits of the 32-bit add apply, and a call from a callba
 ## Opt-in memory fences
 
 Define `CUDA_EMU_THREADFENCE` before including `cuda_builtins.h` for `__threadfence_block()`, `__threadfence()` and `__threadfence_system()`, outside API 1.
-A fence changes no value here. One lane runs at a time and a store is seen at once, as if each access had a fence, so **a fence that is missing or in the wrong place is not found**.
+A fence changes no value here. One lane runs at a time and a store is seen at once, as if each access had a fence, so without the race check **a fence that is missing or in the wrong place is not found**.
 It is not a barrier: no lane waits. Another block can go on there if there are [blocks side by side](#blocks-side-by-side). A fence outside a running fiber stops.
 
-With the race check, the first fence stops with `the race check does not follow what a fence orders`. A fence orders two lanes only through a word that one of them has read, and the check has no record of that.
+The [race check](#fences-in-the-race-check) follows what a fence orders, and there a missing one is found.
 
 ## Opt-in binary64 subtraction
 
@@ -183,13 +256,20 @@ and a file that does not include the header keeps its own definitions.
 `__fns` stops for a base above 31, which CUDA does not define. The dot products with `char4`, `uchar4`, `short2` or `ushort2` are not there.
 The answers are those of a GB10 for the inputs of the [tests](../tests/integer/README.md).
 
-## Opt-in unsigned vector constructor
+## Opt-in vector constructors
 
-Define `CUDA_EMU_MAKE_UINT4` before the first emulator include to enable
-`make_uint4(x, y, z, w)` in `cuda_emu.h`. The four 32-bit unsigned words go into
-the corresponding fields unchanged. The result has size and alignment 16.
-Leave this switch off for translation units with their own constructor. It
-is independent of the indexed shuffle switch and outside API 1.
+Define `CUDA_EMU_MAKE_UINT4` or `CUDA_EMU_MAKE_FLOAT4` before the first emulator
+include to enable `make_uint4(x, y, z, w)` or `make_float4(x, y, z, w)` in
+`cuda_emu.h`. The four 32-bit words go into the corresponding fields unchanged,
+also those of a NaN. The result has size and alignment 16.
+Leave a switch off for translation units with their own constructor. The switches
+are independent of each other and of the indexed shuffle switch, and outside API 1.
+
+## Opt-in `__noinline__`
+
+Define `CUDA_EMU_NOINLINE` before including `cuda_builtins.h` to enable the qualifier `__noinline__`, outside API 1.
+It is a macro, and headers of the C++ library write `__attribute__((__noinline__))`. One that is read after the macro, such as `<string>`, does not compile.
+**Include the headers of the C++ library first.** See the [tests](../tests/kernel_names/README.md).
 
 ## Opt-in bit casts, saturation and trap
 
@@ -281,9 +361,11 @@ emu::run_grid(48, 768, 4 * kWords, [&] { k_ring(args); });
 - **Turns:** one block runs at a time, so nothing in the kernel needs a lock. A turn ends at every block barrier, and now and then between two warp instructions or at a fence. The next block is drawn, and the same `emu::B.rng` gives the same turns.
   Blocks start in the [block order](#adversarial-scheduling-and-byte-comparison), and the next one starts when one has ended.
 - **A cycle of waits** stops when `limit` turns, 1,000,000 by default, go by and no block ends: `no block of the launch ended within the limit of turns`. That is a limit and no proof: a very long kernel can need a higher one.
-  It also stops there if a block waits for one that has not started, because `blocks` is too low.
+  It also stops there if a block waits for one that has not started, because `blocks` is too low. In a queue of work no block ends before the queue is empty, so the limit has to be above all the turns of the launch.
+- **Blocks stay in step:** the turns are drawn evenly. A kernel whose waits are for work long done may then never wait. To try such a wait, hold a block back: one thread that calls `emu::fence()` in a loop passes turns on and changes no value.
+  [The test of a ring of blocks](../tests/k07_ring/README.md) does that.
 - **Not found:** a lane that waits in a loop without a barrier, a warp instruction or a fence never lets another one run, so it never ends, and no limit stops it. A turn is no time, and a run that ends is no proof that a device's blocks cannot block each other.
-- **The race check** has the clocks of one block. A launch with more stops: `the race check does not follow blocks side by side`.
+- **The race check** follows them, also from one block to another ([rules](#fences-in-the-race-check)). `emu::shared_accesses_checked()` and `emu::global_accesses_checked()` then count for all blocks of the launch.
 
 See the [tests](../tests/blocks_together/README.md).
 
@@ -343,7 +425,7 @@ the library. A program that links only `cuda_emulator::cuda_emulator` has no par
 The process then stops at the second of two unordered accesses to the same checked byte if two device threads make them and
 at least one is a store (except compatible supported relaxed atomics on the same aligned object). Same-lane program order,
 completed block barriers, and actual participants of `__syncwarp(mask)` establish ordering, including transitive ordering across
-overlapping masks. A relaxed atomic operation does not order other memory. Two stores of the same value are a race too.
+overlapping masks. A relaxed atomic operation does not order other memory, but [with fences](#fences-in-the-race-check) it does. Two stores of the same value are a race too.
 `addr2line -i -e PROGRAM CODE` gives the reported code locations' lines if the file was compiled with `-g`.
 
 The check adds no wait, changes no value and leaves the order of the lanes as it is. On the path that a run takes, whether
@@ -358,7 +440,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
-| The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | Fences: `__threadfence` and its variants stop the launch, and a file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
+| The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | A file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
 
 A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
 update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store
@@ -367,6 +449,26 @@ and not always the first: it can be the atomic update ([rule](../tests/async_pen
 
 Accesses that the host compiler removes are not seen, nor are paths that the run does not take. So a run without a stop is no
 proof that a kernel has no race, and a stop does not say what a device would compute.
+
+### Fences in the race check
+
+`__threadfence`, `__threadfence_block` and `__threadfence_system` order two lanes, also of two blocks, through a word between them:
+
+1. A lane passes a fence. Then it, or a lane behind a barrier with it, updates the word with an atomic.
+2. A lane reads the word by a `volatile` load or an atomic, and gets that update or a later one.
+3. Then it, or a lane behind a barrier with it, passes a fence.
+
+All that is before the first fence is then before all that is behind the second. Without one of the fences, or if the reader did not look at the word, the accesses are unordered, and a race stops the launch. `__threadfence_block` counts only between
+lanes of one block. This is the order of `fence.sc` in the [PTX memory model](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html), section 8.9, which `membar` is on a device: if the second fence came first, the reader could
+not have seen the update. That this also holds through a chain of atomics is taken from the coherence rule of C++.
+
+- **What was seen counts:** a run tells only of the order that it had. Two fences with nothing read between them do have some order on a device, and the check takes them as unordered.
+- **The word itself:** a `volatile` load does not race with an atomic on the same object. An update that a lane has read, also through later atomics, is before what the lane does next, so the last block can clear a count that it has read. That needs no fence, and
+  it orders this word alone. A `volatile` store still counts as a plain store, so a flag that is raised by one is reported as a race.
+- **An atomic whose result is not used** can be a `red` on a device, which reads nothing for its lane. The check does not know that and takes it as a read. So a missing order there is not found.
+- **Which blocks:** one after the other, a block can only wait for blocks before it, so a fence that matters when two wait for each other needs [blocks side by side](#blocks-side-by-side).
+
+See the [tests](../tests/race_fence/README.md).
 
 A launch stops instead of running unchecked in these cases:
 

@@ -40,6 +40,9 @@
 #ifdef CUDA_EMU_MAKE_UINT4
 static inline uint4 make_uint4(uint32_t x, uint32_t y, uint32_t z, uint32_t w) { return {x, y, z, w}; }
 #endif
+#ifdef CUDA_EMU_MAKE_FLOAT4
+static inline float4 make_float4(float x, float y, float z, float w) { return {x, y, z, w}; }
+#endif
 
 // Define CUDA_EMU_SHORT2 before the first include. In the packed word
 // x occupies bits 0..15 and y bits 16..31, both signed two's-complement.
@@ -180,8 +183,9 @@ uint64_t launch_count();
 /* Whether a grid of this thread is running, also where the scheduler has no current lane. Another launch then stops. Outside API 1. */
 bool launching();
 void yield(State s);
-/* Every __threadfence. It changes no value: one lane runs at a time, and a store is seen at once. Outside API 1. */
-void fence();
+/* Every __threadfence. It changes no value: one lane runs at a time, and a store is seen at once. The race check follows what it orders: with
+ * other blocks too, or in the block alone. Outside API 1. */
+void fence(bool other_blocks = true);
 /* The scheduler owns generation/participant state outside the public ABI layout. */
 void block_sync(const void* barrier);
 void warp_barrier(const void* site, uint32_t mask);

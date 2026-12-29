@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 FLAGS = ["-std=c++17", "-O2", "-ffp-contract=off", "-fno-strict-aliasing", "-fno-extern-tls-init", "-U_FORTIFY_SOURCE", "-fno-lto", "-fno-ipa-icf", "-pthread"]
 # What cuda_emulator::races gives the files of a program.
-CHECKED = ["-fsanitize=thread", "-fno-builtin-memcpy", "-fno-builtin-memmove", "-fno-builtin-memset", "-DCUDA_EMU_SHARED_RACES"]
+CHECKED = ["-fsanitize=thread", "--param=tsan-distinguish-volatile=1", "-fno-builtin-memcpy", "-fno-builtin-memmove", "-fno-builtin-memset", "-DCUDA_EMU_SHARED_RACES"]
 CASES = 107
 GUARD = '  if (!B.cur || B.cur->state != RUN) stop("a warp instruction outside a running lane");\n'
 COPY = "  if (n) memcpy(f->lane.in, in, 4 * n);\n"
