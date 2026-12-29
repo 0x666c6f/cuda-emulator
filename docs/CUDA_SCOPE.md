@@ -40,7 +40,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-Only unsigned 32-bit add, OR, AND, XOR and maximum and unsigned 64-bit add and XOR are supported among atomics. The emulator does not support textures, streams,
+Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
 ## Optional conversion and arithmetic headers
@@ -220,6 +220,28 @@ Each has a name to define before including `cuda_builtins.h`, and all are outsid
 A running fiber gets the old word, and the add is modulo 2⁶⁴. A word of 64 bits must be aligned to 8 bytes. A value of another type does not compile.
 The access and ordering limits of the 32-bit add apply, and a call from a callback of the scheduler stops too. See the [tests](../tests/atomics_fence/README.md).
 
+## Opt-in atomic functions
+
+Define `CUDA_EMU_ATOMICS` before including `cuda_builtins.h` for all of these, outside API 1. Each has a form ending in `_block` and one ending in `_system`, except the `atomicCAS` of 16 bits. The switches above then add nothing.
+
+| Function | Types |
+|---|---|
+| `atomicAdd` | `int`, `unsigned`, `unsigned long long`, `float`, `double` |
+| `atomicSub` | `int`, `unsigned` |
+| `atomicExch` | `int`, `unsigned`, `unsigned long long`, `float` |
+| `atomicMin`, `atomicMax`, `atomicAnd`, `atomicOr`, `atomicXor` | `int`, `unsigned`, `long long`, `unsigned long long` |
+| `atomicInc`, `atomicDec` | `unsigned` |
+| `atomicCAS` | `int`, `unsigned`, `unsigned long long`, `unsigned short` |
+
+- **Arguments** convert as in CUDA, so `atomicAdd(&word, 1)` compiles for a word of any of the types.
+- **Values:** they are held to the answers of a GB10, in global and in shared memory. **The two add differently:** in global memory `atomicAdd` on `float` takes subnormal numbers as zeros and gives none, and on `double` it keeps a NaN as it is, the added one before the one
+  that was there. In shared memory subnormal numbers count, and the NaN that was there comes first and is made quiet.
+- **Access:** a null or misaligned word, registered weights and the unused part of the shared region stop the launch, and so does a call outside a running lane.
+- **Scope:** under the [race check](#fences-in-the-race-check), a function ending in `_block` holds between the lanes of one block alone. If another block has an atomic or `volatile` access to the word, and nothing orders the two, that is a race.
+  An `atomicCAS` that finds another value reads the word and writes nothing.
+
+See the [tests](../tests/atomics/README.md).
+
 ## Opt-in memory fences
 
 Define `CUDA_EMU_THREADFENCE` before including `cuda_builtins.h` for `__threadfence_block()`, `__threadfence()` and `__threadfence_system()`, outside API 1.
@@ -373,9 +395,9 @@ This does not validate the caller's argument expressions or pointers in a runnin
 Define `CUDA_EMU_SHFL_DOWN_SYNC` before the first include of any emulator header to enable `__shfl_down_sync` in
 `cuda_emu.h`. The switch is independent of the others, and the name is outside API 1.
 
-Lane i receives the 32 bits of lane i + delta, or keeps its own where that is past lane 31. All 32 lanes must take part
-with the full mask, width 32 and the same delta from 0 to 31; anything else stops. Only `int`, `unsigned` and `float`
-compile. See the [tests](../tests/shfl_down_sync/README.md).
+Lane i receives the value of lane i + delta, or keeps its own where that is past lane 31. All 32 lanes must take part
+with the full mask, width 32 and the same delta from 0 to 31; anything else stops. It takes `int`, `unsigned` and `float`,
+the integers of 64 bits and `double`, which go as two words, and structs of 16 or 32 bits such as `half`. See the [tests](../tests/shfl_down_sync/README.md).
 
 ## The size of a launch
 
@@ -496,7 +518,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
-| The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | A file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
+| The supported relaxed atomics above, with same-object atomic pairs exempted | A file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
 
 A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
 update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store

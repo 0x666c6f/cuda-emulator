@@ -203,7 +203,7 @@ inline constexpr uint32_t clz(uint32_t v) noexcept {
 }  // namespace emu
 
 // One fiber runs through the whole update. No warp rendezvous or device fence.
-#ifdef CUDA_EMU_ATOMIC_ADD_U32
+#if defined(CUDA_EMU_ATOMIC_ADD_U32) && !defined(CUDA_EMU_ATOMICS)
 template <class T>
 static uint32_t atomicAdd(uint32_t*, T) = delete;
 
@@ -221,7 +221,7 @@ static inline uint32_t atomicAdd(uint32_t* word, uint32_t increment) {
 }
 #endif
 
-#ifdef CUDA_EMU_ATOMIC_OR_U32
+#if defined(CUDA_EMU_ATOMIC_OR_U32) && !defined(CUDA_EMU_ATOMICS)
 template <class T>
 static uint32_t atomicOr(uint32_t*, T) = delete;
 
@@ -239,7 +239,7 @@ static inline uint32_t atomicOr(uint32_t* word, uint32_t mask) {
 }
 #endif
 
-#ifdef CUDA_EMU_ATOMIC_AND_U32
+#if defined(CUDA_EMU_ATOMIC_AND_U32) && !defined(CUDA_EMU_ATOMICS)
 template <class T>
 static uint32_t atomicAnd(uint32_t*, T) = delete;
 
@@ -257,7 +257,7 @@ static inline uint32_t atomicAnd(uint32_t* word, uint32_t mask) {
 }
 #endif
 
-#ifdef CUDA_EMU_ATOMIC_MAX_U32
+#if defined(CUDA_EMU_ATOMIC_MAX_U32) && !defined(CUDA_EMU_ATOMICS)
 template <class T>
 static uint32_t atomicMax(uint32_t*, T) = delete;
 
@@ -297,7 +297,7 @@ static inline void atomic_word(const T* word, const char* lane, const char* alig
 }  // namespace emu
 #endif
 
-#ifdef CUDA_EMU_ATOMIC_XOR_U32
+#if defined(CUDA_EMU_ATOMIC_XOR_U32) && !defined(CUDA_EMU_ATOMICS)
 template <class T>
 static uint32_t atomicXor(uint32_t*, T) = delete;
 
@@ -308,7 +308,7 @@ static inline uint32_t atomicXor(uint32_t* word, uint32_t mask) {
 }
 #endif
 
-#ifdef CUDA_EMU_ATOMIC_XOR_U64
+#if defined(CUDA_EMU_ATOMIC_XOR_U64) && !defined(CUDA_EMU_ATOMICS)
 template <class T>
 static unsigned long long atomicXor(unsigned long long*, T) = delete;
 
@@ -319,7 +319,7 @@ static inline unsigned long long atomicXor(unsigned long long* word, unsigned lo
 }
 #endif
 
-#ifdef CUDA_EMU_ATOMIC_ADD_U64
+#if defined(CUDA_EMU_ATOMIC_ADD_U64) && !defined(CUDA_EMU_ATOMICS)
 template <class T>
 static unsigned long long atomicAdd(unsigned long long*, T) = delete;
 
@@ -328,6 +328,11 @@ static inline unsigned long long atomicAdd(unsigned long long* word, unsigned lo
                    "atomicAdd to read-only weights");
   return __atomic_fetch_add(word, increment, __ATOMIC_RELAXED);
 }
+#endif
+
+// All atomic functions of CUDA's headers on integers, float and double, with the conversions of their arguments. The switches above then add nothing.
+#ifdef CUDA_EMU_ATOMICS
+#include "atomics.h"
 #endif
 
 #ifdef CUDA_EMU_THREADFENCE
