@@ -7,6 +7,8 @@
 #include "cuda_builtins.h"
 #include "launch_ex.h"
 
+#include <sys/prctl.h>
+
 #include <cstdio>
 #include <string>
 
@@ -15,6 +17,7 @@
 alignas(128) thread_local uint32_t smem[(64 + 4096) / 4 + 32];
 
 int main(int count, char** args) {
+  prctl(PR_SET_DUMPABLE, 0); // preferred.py starts this for each refusal: no crash report
   const std::vector<Preferred> all = preferred_launches();
   if (count != 6 || size_t(atoi(args[2])) >= all.size()) return 2;
   const Preferred launch = all[size_t(atoi(args[2]))];
