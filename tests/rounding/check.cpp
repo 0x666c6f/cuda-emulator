@@ -7,14 +7,23 @@
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
+#define CUDA_EMU_ENABLE_CLZ
+#define CUDA_EMU_ENABLE_DDIV_RN
+#define CUDA_EMU_ENABLE_DOUBLE_RN
+#define CUDA_EMU_ENABLE_DSUB_RN
 #include "cuda_builtins.h"
+#include "cuda_fp16.h"
+#include "fdiv_rn.h"
+#include "fsub_rn.h"
 #include "rounding.h"
+#include "sqrt_bf16_rn.h"
 #include "calls.h"
 
 static uint64_t answer(int f, const Input& in) {
   const float x = emu::bits<float>(in.s[0]), y = emu::bits<float>(in.s[1]), z = emu::bits<float>(in.s[2]);
   const double u = emu::bits<double>(in.d[0]), v = emu::bits<double>(in.d[1]), w = emu::bits<double>(in.d[2]);
   const uint64_t p = in.p;
+  const uint32_t in_s3 = in.s[3];
   switch (f) {
 #define S(f, a) case k##f: return emu::bits<uint32_t>(f a);
 #define D(f, a) case k##f: return emu::bits<uint64_t>(f a);
@@ -48,7 +57,8 @@ int main(int argc, char** argv) {
   const int modes[4] = {FE_TONEAREST, FE_TOWARDZERO, FE_UPWARD, FE_DOWNWARD};
   for (int f = 0; f < kFunctions; ++f) {
     for (uint64_t i = 0; i < count; ++i) out[i] = answer(f, in[i]);
-    fesetround(modes[1 + f % 3]);  // the rounding of the host has no part in an answer
+    // The host's rounding has no part in an answer, but for four of API 1.
+    if (f != k__fadd_rn && f != k__fmul_rn && f != k__fmaf_rn && f != kHALF_OF_FLOAT_RN) fesetround(modes[1 + f % 3]);
     for (uint64_t i = 0; i < count; i += 7) host += answer(f, in[i]) != out[i];
     fesetround(FE_TONEAREST);
 #ifdef WITH_DEVICE

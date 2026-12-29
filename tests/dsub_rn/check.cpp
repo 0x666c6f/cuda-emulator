@@ -13,7 +13,7 @@ struct Case {
 };
 
 constexpr Word neg = 1ull << 63, tiny = 1ull << 52, one = 0x3ff0000000000000ull;
-constexpr Word inf = 0x7ff0000000000000ull, largest = inf - 1, tie = 0x3c90000000000000ull;
+constexpr Word inf = 0x7ff0000000000000ull, nan = 1ull << 51, largest = inf - 1, tie = 0x3c90000000000000ull;
 constexpr Case cases[] = {
     {0, 0, 0}, {neg, neg, 0}, {0, neg, 0}, {neg, 0, neg},
     {one, one, 0}, {neg | one, neg | one, 0}, {largest, largest, 0}, {1, 1, 0},
@@ -26,6 +26,9 @@ constexpr Case cases[] = {
     {neg | largest, largest, neg | inf}, {largest, neg | largest, inf},
     {inf, one, inf}, {neg | inf, one, neg | inf}, {one, inf, neg | inf}, {one, neg | inf, inf},
     {inf, neg | inf, inf}, {neg | inf, inf, neg | inf},
+    // The NaNs of a GB10: a NaN of the second operand goes first, and equal infinities give one of their own.
+    {inf | nan | 7, one, inf | nan | 7}, {0, neg | (inf + 1), neg | inf | nan | 1}, {inf + 5, inf | nan | 9, inf | nan | 9}, {inf + 5, inf, inf | nan | 5},
+    {inf, inf, neg | inf | nan}, {neg | inf, neg | inf, neg | inf | nan},
 };
 constexpr unsigned n = sizeof cases / sizeof *cases;
 
@@ -72,10 +75,6 @@ bool edges() {
 int main(int argc, char** argv) {
   if (argc != 2) return 2;
   if (!std::strcmp(argv[1], "edges")) return edges() ? 0 : 1;
-  if (!std::strcmp(argv[1], "dsub_rn_qnan")) sub(inf | (1ull << 51) | 7, one);
-  if (!std::strcmp(argv[1], "dsub_rn_snan")) sub(0, neg | (inf + 1));
-  if (!std::strcmp(argv[1], "dsub_rn_pos_inf_pair")) sub(inf, inf);
-  if (!std::strcmp(argv[1], "dsub_rn_neg_inf_pair")) sub(neg | inf, neg | inf);
   if (!std::strcmp(argv[1], "vectors")) {
     Case c{};
     unsigned count = 0;

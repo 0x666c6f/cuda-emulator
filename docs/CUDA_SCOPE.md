@@ -134,8 +134,9 @@ See the [source references, witnesses and checks](../tests/ue8m0x2/README.md).
 ## Opt-in binary64 addition and multiplication
 
 Define `CUDA_EMU_ENABLE_DOUBLE_RN` before including `cuda_builtins.h` for `__dadd_rn` and
-`__dmul_rn` outside API 1. Each rounds once to nearest, ties to even. Finite operands only.
-NaN or infinity inputs abort. See the [limits and checks](../tests/double_rn/README.md).
+`__dmul_rn` outside API 1. Each rounds once to nearest, ties to even, with
+gradual underflow, signed zero and infinity. A NaN operand comes out quiet, with its sign and other bits, and of two the second.
+Opposite infinities and infinity times zero give fff8000000000000, as on a GB10. See the [limits and checks](../tests/double_rn/README.md).
 
 ## Opt-in packed E2M1 conversions
 
@@ -173,8 +174,8 @@ flags or other rounding modes are modeled. See the [integer proof and tests](../
 Define `CUDA_EMU_ENABLE_DDIV_RN` before including `cuda_builtins.h` for
 `double __ddiv_rn(double, double)` outside API 1. This separate switch enables
 nearest-even division with gradual underflow, signed zero and infinity.
-NaN inputs, zero over zero and infinity over infinity produce a quiet NaN.
-Its payload is local to the emulator. See the [division checks](../tests/ddiv_rn/README.md).
+A NaN operand comes out quiet, with its sign and other bits, and of two the first. Zero over zero and infinity
+over infinity give fff8000000000000, as on a GB10. See the [division checks](../tests/ddiv_rn/README.md).
 
 ## Opt-in 32-bit unsigned atomic add
 
@@ -231,8 +232,8 @@ The [race check](#fences-in-the-race-check) follows what a fence orders, and the
 ## Opt-in binary64 subtraction
 
 Define `CUDA_EMU_ENABLE_DSUB_RN` before including `cuda_builtins.h` for `__dsub_rn` outside API 1.
-The difference rounds once to nearest, ties to even. NaN inputs and same-sign infinity pairs stop
-the process because the exact NaN bits are unspecified. See the [subtraction checks](../tests/dsub_rn/README.md).
+The difference rounds once to nearest, ties to even. A NaN operand comes out quiet, with its
+sign and other bits, and of two the second. Two equal infinities give fff8000000000000, as on a GB10. See the [subtraction checks](../tests/dsub_rn/README.md).
 
 ## Alignment
 

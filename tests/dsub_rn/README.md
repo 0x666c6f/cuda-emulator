@@ -8,8 +8,9 @@ specifies nearest-even subtraction without contraction. Finite cancellation
 gives positive zero, including equal signed zeros. Only negative zero minus
 positive zero gives negative zero. A single infinite operand determines
 the result sign after negating the subtrahend. Opposite infinities give the
-sign of the first operand. A NaN input or equal infinities would yield NaN
-with unspecified payload bits, so those cases abort here. The result
+sign of the first operand. CUDA leaves the bits of a NaN open. Here they
+are those of a GB10, which `tests/rounding` holds: a NaN operand made
+quiet, of two the second, and fff8000000000000 for equal infinities. The result
 contract excludes exception flags and evaluation of operand expressions.
 
 For finite magnitudes the larger significand shifts by at most 54 places
@@ -29,12 +30,12 @@ Run with GNU C++17 and Python 3 from the repository root.
 python3 -IB tests/dsub_rn/verify.py
 cmake -S . -B build-dsub -DCMAKE_BUILD_TYPE=Release
 cmake --build build-dsub --target dsub_rn --parallel 1
-ctest --test-dir build-dsub -R '^(reject_)?dsub_rn_' --output-on-failure --no-tests=error
+ctest --test-dir build-dsub -R '^dsub_rn_' --output-on-failure --no-tests=error
 ```
 
 The Python check tests opt-in isolation and compares 3,473 finite pairs
 against exact rational differences rounded once. Seed `0xd5b62` makes
 the first case sensitive to dropping a term exactly 54 places below one.
 The private mutation must return one instead of the preceding binary64
-word. CTest covers 32 literal triples, the two reduction steps, four host
-rounding modes, a 64-lane CPU launch and four refusal diagnostics.
+word. CTest covers 38 literal triples, the two reduction steps, four host
+rounding modes and a 64-lane CPU launch.

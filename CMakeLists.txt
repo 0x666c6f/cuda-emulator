@@ -575,9 +575,6 @@ if(BUILD_TESTING)
   add_executable(dsub_rn tests/dsub_rn/check.cpp)
   target_link_libraries(dsub_rn PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME dsub_rn_edges COMMAND dsub_rn edges)
-  foreach(mode qnan snan pos_inf_pair neg_inf_pair)
-    add_abort_test(dsub_rn_${mode} "dsub_rn has no exact NaN encoding" dsub_rn)
-  endforeach()
 
   # Replay measured words on the CPU. The capture kernel is manual only.
   add_executable(fp8_gb10 tests/fp8_gb10/check.cpp)
@@ -724,8 +721,6 @@ if(BUILD_TESTING)
   add_executable(double_rn tests/double_rn/check.cpp)
   target_link_libraries(double_rn PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME double_rn_edges COMMAND double_rn edges)
-  add_abort_test(double_rn_inf "double RN requires finite operands" double_rn)
-  add_abort_test(double_rn_nan "double RN requires finite operands" double_rn)
 
   add_executable(ddiv_rn tests/ddiv_rn/check.cpp)
   target_compile_definitions(ddiv_rn PRIVATE CUDA_EMU_ENABLE_DDIV_RN)
