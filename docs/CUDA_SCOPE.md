@@ -440,6 +440,7 @@ caller has its own definition.
 | `CUDA_EMU_FLOAT_BITS` | `__float_as_int`, `__double_as_longlong`, `__double2hiint`, `__double2loint`, `__hiloint2double` | Preserve all bits, including signaling NaNs. The first argument to the join is the high word. |
 | `CUDA_EMU_SATURATEF` | `__saturatef` | Clamp FP32 to [0, 1]. Both zeros, negative values and all NaNs give positive zero. Positive subnormals stay. [CPU and device probes](../tests/float_bits/README.md) |
 | `CUDA_EMU_TRAP` | `void __trap()` | Stops the process and names the thread. A device ends the kernel and reports an error to the host later. |
+| `CUDA_EMU_DEBUG_NAMES` | `void __brkpt()`, `void __prof_trigger(int)` | Without a debugger `__brkpt` does what `__trap` does. The events 0 to 15 have no effect, and any other stops the process: a device ends the kernel there. With the switch `__pm0` to `__pm3` do not compile, since their values are those of hardware counters. They count as absent. [Checks](../tests/debug_names/README.md) |
 
 A kernel that ends the branch for an unsupported device in `__trap` compiles and links here, and stops when it runs. See the
 [tests](../tests/cast_and_trap/README.md).

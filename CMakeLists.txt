@@ -889,6 +889,13 @@ if(BUILD_TESTING)
   add_abort_test(trap_kernel "the kernel called __trap" cast_and_trap)
   add_abort_test(trap_host "the kernel called __trap" cast_and_trap)
 
+  # What a GB10 does at __brkpt and each event of __prof_trigger, and what the switch of these names declares.
+  add_executable(debug_names tests/debug_names/check.cpp)
+  target_link_libraries(debug_names PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME debug_names COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/debug_names/verify.py" "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:debug_names>")
+  set_tests_properties(debug_names PROPERTIES TIMEOUT 120)
+
   add_executable(double_rn tests/double_rn/check.cpp)
   target_link_libraries(double_rn PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME double_rn_edges COMMAND double_rn edges)

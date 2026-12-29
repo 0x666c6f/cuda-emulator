@@ -575,6 +575,34 @@ static inline double __dsub_rn(double x, double y) {
 [[noreturn]] static inline void __trap() { emu::stop("the kernel called __trap"); }
 #endif
 
+// CUDA's names for a debugger and a profiler, as a GB10 has them when neither is there.
+#ifdef CUDA_EMU_DEBUG_NAMES
+// The same instruction as __trap.
+[[noreturn]] static inline void __brkpt() { emu::stop("the kernel called __brkpt, and there is no debugger"); }
+// Nobody counts the events 0 to 15, and a program cannot tell that they happened. The device ends the kernel at any other.
+static inline void __prof_trigger(int event) {
+  if (event < 0 || event > 15) emu::stop("the kernel called __prof_trigger with an event outside 0 to 15");
+}
+// Hardware counters, whose values nothing here could give. A call does not compile, and the compiler says why; GCC before 12 only that they are deleted.
+#if defined(__has_attribute)
+#if __has_attribute(unavailable)
+#define CUDA_EMU_NO_COUNTER __attribute__((unavailable("cuda_emu: there are no hardware performance counters to read")))
+#endif
+#endif
+#ifdef CUDA_EMU_NO_COUNTER
+CUDA_EMU_NO_COUNTER unsigned int __pm0(void);
+CUDA_EMU_NO_COUNTER unsigned int __pm1(void);
+CUDA_EMU_NO_COUNTER unsigned int __pm2(void);
+CUDA_EMU_NO_COUNTER unsigned int __pm3(void);
+#undef CUDA_EMU_NO_COUNTER
+#else
+unsigned int __pm0(void) = delete;
+unsigned int __pm1(void) = delete;
+unsigned int __pm2(void) = delete;
+unsigned int __pm3(void) = delete;
+#endif
+#endif
+
 // The qualifier of CUDA. A macro of this name breaks a C++ library header that is read after it and has __attribute__((__noinline__)):
 // include those first. The ones that cuda_emu.h needs are above.
 #ifdef CUDA_EMU_NOINLINE
