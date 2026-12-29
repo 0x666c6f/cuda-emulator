@@ -3,6 +3,11 @@
 
 #include "cuda_emu.h"
 
+/* nvcc has this in every device compilation, and code under `#ifdef __CUDA_ARCH__` would be left out without a word. A GB10's, unless the build gives another one. */
+#ifndef __CUDA_ARCH__
+#define __CUDA_ARCH__ 1210
+#endif
+
 /* ---- the names device code uses ------------------------------------------------------------------------------ */
 
 #define threadIdx (emu::B.cur->tid)
@@ -105,6 +110,43 @@ static inline int __any_sync(uint32_t mask, int predicate) { return emu::warp_vo
 static inline int __all_sync(uint32_t mask, int predicate) { return emu::warp_vote<true>(mask, predicate); }
 #endif
 
+#ifdef CUDA_EMU_ENABLE_ACTIVEMASK
+#define __activemask()              \
+  ([] {                              \
+    static char here;                \
+    return emu::active_mask(&here);  \
+  }())
+#endif
+#ifdef CUDA_EMU_ENABLE_MATCH_SYNC
+namespace emu {
+/* By the bits of the value, so 0.0f and -0.0f are two, and a NaN is the same as one with its bits. Over the lanes of the mask alone, and no order of memory. */
+template <bool ALL, class T>
+inline uint32_t match(uint32_t mask, T value) {
+  if (!B.cur || B.cur->state != RUN) stop("a match outside a running lane");
+  static_assert(sizeof(T) == 4 || sizeof(T) == 8, "a match takes 32 or 64 bits");
+  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a match does not have the calling lane");
+  uint32_t in[1 + sizeof(T) / 4] = {mask};
+  memcpy(in + 1, &value, sizeof value);
+  return warp_op(match_warp<ALL, sizeof(T) / 4>, in, 1 + sizeof(T) / 4).out[0];
+}
+}  // namespace emu
+#define CUDA_EMU_MATCH(T)                                                                                               \
+  static inline unsigned __match_any_sync(unsigned mask, T value) { return emu::match<false>(mask, value); }             \
+  static inline unsigned __match_all_sync(unsigned mask, T value, int* pred) {                                           \
+    const unsigned all = emu::match<true>(mask, value);                                                                  \
+    *pred = all != 0;                                                                                                    \
+    return all;                                                                                                          \
+  }
+CUDA_EMU_MATCH(unsigned)
+CUDA_EMU_MATCH(int)
+CUDA_EMU_MATCH(unsigned long)
+CUDA_EMU_MATCH(long)
+CUDA_EMU_MATCH(unsigned long long)
+CUDA_EMU_MATCH(long long)
+CUDA_EMU_MATCH(float)
+CUDA_EMU_MATCH(double)
+#undef CUDA_EMU_MATCH
+#endif
 #ifdef CUDA_EMU_ENABLE_REDUCE_SYNC
 namespace emu {
 /* Over the lanes of the mask alone, unlike the exchanges above, so the groups of a warp can each have one. No order of memory. */

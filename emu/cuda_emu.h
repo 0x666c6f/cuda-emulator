@@ -284,10 +284,17 @@ void ballot_warp(Lane* const l[32]);
 template <bool ALL> /* any or all */
 void vote_warp(Lane* const l[32]);
 void ldmatrix_warp(Lane* const l[32]);
+void ldmatrix_x2_warp(Lane* const l[32]);
+/* __activemask(): the lanes of a warp that wait at this place in the source when no lane of the warp can do anything else. */
+void active_warp(Lane* const l[32]);
+uint32_t active_mask(const void* site);
 /* redux.sync over the lanes of a mask, which are what l has: null for any other. The scheduler has them meet when all of them are here with that mask. */
 enum class Reduce { add_u32, add_s32, min_u32, min_s32, max_u32, max_s32, and_b32, or_b32, xor_b32 };
 template <Reduce OP>
 void reduce_warp(Lane* const l[32]);
+/* match.any.sync and match.all.sync in the same way: the lanes of the mask that have the bits of this one, or the mask if all have the same bits, and 0 if not. */
+template <bool ALL, uint32_t WORDS>
+void match_warp(Lane* const l[32]);
 /* The old, unlabelled marker is retained so stale direct callers fail closed.
  * The current builtin uses the distinct marker and records its site/mask/generation. */
 inline void sync_warp(Lane* const[32]) { stop("unlabelled __syncwarp; rebuild with the current emulator headers"); }
@@ -348,6 +355,15 @@ inline void ldmatrix_x4(uint32_t r[4], const void* p) {
   uint32_t in[2];
   memcpy(in, &a, 8);
   memcpy(r, warp_op(ldmatrix_warp, in, 2).out, 16);
+}
+/* The same with .x2: two matrices, whose rows lanes 0 to 15 give. The address of another lane is not looked at. */
+inline void ldmatrix_x2(uint32_t r[2], const void* p) {
+  running_lane();
+  if (B.cur->tid.x % 32u < 16u) check_shared(p, 16, 16, "ldmatrix: a row is outside shared memory or not aligned");
+  const uint64_t a = (uint64_t)(uintptr_t)p;
+  uint32_t in[2];
+  memcpy(in, &a, 8);
+  memcpy(r, warp_op(ldmatrix_x2_warp, in, 2).out, 8);
 }
 
 /* mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32, by the fragment maps of WEIGHT_FORMAT.md §6.2. The sum is that of

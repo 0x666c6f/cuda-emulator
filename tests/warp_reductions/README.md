@@ -20,5 +20,5 @@ says what is supported. The test runs on the CPU, and no device was asked.
 | a mask without the caller | stops | undefined |
 | the same operation at different places in the source | runs: not told apart | |
 
-`python3 -IB tests/warp_reductions/falsify.py` runs all of this with nine copies of the emulator that have one fault each. Each must be found where it is meant to. Then one half of a warp reduces in a program and the other half in its shared library,
+`python3 -IB tests/warp_reductions/falsify.py` runs all of this with nine copies of the emulator that have one fault each, and the [matches](../warp_match/README.md) with four. Each must be found where it is meant to. Then one half of a warp reduces in a program and the other half in its shared library,
 with shown names, with hidden names and with `-Bsymbolic`. CTest does not run it.

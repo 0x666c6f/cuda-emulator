@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Run check.py with the emulator, and with copies of it that have one fault each. Every copy must be noticed where it is meant to.
+"""Run check.py of the reductions and of the matches with the emulator, and with copies of it that have one fault each. Every copy must be noticed where it is meant to.
 Then half of a warp reduces in the program and half in its shared library, whose names are shown, hidden, or bound to itself.
 
     python3 -IB tests/warp_reductions/falsify.py"""
@@ -32,6 +32,14 @@ FAULTS = {
     "a reduction orders memory": ("cuda_emu.cpp", "    f[i]->fn(lanes);\n", "    f[i]->fn(lanes);\n    if (races_warp_mask) races_warp_mask(f[i]->tid.x / 32u, mask);\n", set(),
                                   {"a reduction between a write and a read", "one of a part"}),
 }
+ALL = {f"{what} {of}" for what in ("all", "pred") for of in ("double", "float", "int", "long", "long long", "unsigned", "unsigned long", "unsigned long long")}
+WIDE = {f"{what} {of}" for what in ("any", "all", "pred") for of in ("double", "long", "long long", "unsigned long", "unsigned long long")}
+MATCHES = {
+    "one half of 64 bits is compared": ("cuda_emu.cpp", "l[j]->in + 1, 4 * WORDS)", "l[j]->in + 1, 4)", WIDE, set()),
+    "all gives the lanes that match": ("cuda_emu.cpp", "(least & mask) == mask ? mask : 0u", "(least & mask) == mask ? mask : l[i]->out[0]", ALL, {"any of one group and all of another"}),
+    "pred is always set": ("cuda_builtins.h", "*pred = all != 0; ", "*pred = 1; ", {n for n in ALL if n.startswith("pred")}, {"any of one group and all of another"}),
+    "any and all are one instruction": ("cuda_emu.cpp", "there = f[j]->fn == f[i]->fn && f[j]->lane.in[0] == mask;", "there = f[j]->lane.in[0] == mask;", set(), {"any and all", "32 and 64 bits"}),
+}
 LIBRARY = """#define CUDA_EMU_ENABLE_REDUCE_SYNC
 #include "cuda_builtins.h"
 #define ALL(m, v) (__reduce_add_sync(m, v) + 3u * __reduce_min_sync(m, v) + 5u * __reduce_max_sync(m, v) + 7u * unsigned(__reduce_add_sync(m, int(v))) + 11u * unsigned(__reduce_min_sync(m, int(v))) + \\
@@ -53,8 +61,8 @@ int main() {
 """
 
 
-def judged(work, i, name, file, old, new, declarations, cases):
-    folder = work / str(i)
+def judged(work, test, i, name, file, old, new, declarations, cases):
+    folder = work / f"{test}{i}"
     shutil.copytree(EMU, folder / "emu")
     if file:
         path = folder / "emu" / file
@@ -63,10 +71,10 @@ def judged(work, i, name, file, old, new, declarations, cases):
             sys.exit(f"FAIL {file} has not one place for the fault: {name}")
         path.write_text(text.replace(old, new))
     build = ["g++", *FLAGS, "-I", folder / "emu", "-I", folder / "emu/include"]
-    subprocess.run([*build, *CHECKED, "-c", HERE / "check.cpp", "-o", folder / "check.o"], check=True, timeout=300)
+    subprocess.run([*build, *CHECKED, "-c", HERE.parent / test / "check.cpp", "-o", folder / "check.o"], check=True, timeout=300)
     subprocess.run([*build, folder / "check.o", folder / "emu/shared_races.cpp", folder / "emu/cuda_emu.cpp", "-o", folder / "check"], check=True, timeout=300)
-    out = subprocess.run([sys.executable, "-IB", HERE / "check.py", folder / "check"], capture_output=True, text=True, timeout=300).stdout
-    words = set(re.findall(r"(?m)^\w+(?::\d)?: (\w+(?: \w+)?): \d+ words", out))
+    out = subprocess.run([sys.executable, "-IB", HERE.parent / test / "check.py", folder / "check"], capture_output=True, text=True, timeout=300).stdout
+    words = set(re.findall(r"(?m)^\w+(?::\d)?: (\w+(?: \w+)*): \d+ words", out))
     wrong = re.findall(r"(?m)^WRONG (.*?), (?:legacy|ascending|descending|interleaved:3): want", out)
     ok = (words == declarations if declarations is not None else len(words) > 4) and (sorted(wrong) == sorted(4 * list(cases)) if cases is not None else bool(wrong))
     if not ok:
@@ -91,7 +99,8 @@ def shared(work, kind, options, link):
 def main():
     with tempfile.TemporaryDirectory(prefix="reductions-") as temp, ThreadPoolExecutor(6) as pool:
         work = Path(temp)
-        jobs = [pool.submit(judged, work, i, *entry) for i, entry in enumerate([("the emulator", None, None, None, set(), set()), *((name, *entry) for name, entry in FAULTS.items())])]
+        jobs = [pool.submit(judged, work, test, i, *entry) for test, faults in (("warp_reductions", FAULTS), ("warp_match", MATCHES))
+                for i, entry in enumerate([("the emulator", None, None, None, set(), set()), *((name, *entry) for name, entry in faults.items())])]
         jobs += [pool.submit(shared, work, *entry) for entry in (("shown", [], []), ("hidden", ["-fvisibility=hidden", "-fvisibility-inlines-hidden"], []), ("symbolic", [], ["-Wl,-Bsymbolic"]))]
         for job in jobs:
             job.result()

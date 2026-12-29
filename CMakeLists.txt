@@ -295,16 +295,26 @@ if(BUILD_TESTING)
     target_compile_options(warp_votes_O${level} PRIVATE -O${level})
   endforeach()
 
-  # The reductions of a warp, or of some of its lanes: against words worked out in Python, and what must stop.
-  foreach(kind plain O0 O3)
-    add_executable(warp_reductions_${kind} tests/warp_reductions/check.cpp)
-    add_test(NAME warp_reductions_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/warp_reductions/check.py" "$<TARGET_FILE:warp_reductions_${kind}>")
-    set_tests_properties(warp_reductions_${kind} PROPERTIES TIMEOUT 120)
+  # The reductions and matches of a warp, or of some of its lanes: against words worked out in Python, and what must stop.
+  foreach(test warp_reductions warp_match)
+    foreach(kind plain O0 O3)
+      add_executable(${test}_${kind} tests/${test}/check.cpp)
+      add_test(NAME ${test}_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/${test}/check.py" "$<TARGET_FILE:${test}_${kind}>")
+      set_tests_properties(${test}_${kind} PROPERTIES TIMEOUT 120)
+    endforeach()
+    target_link_libraries(${test}_plain PRIVATE cuda_emulator::cuda_emulator)
+    foreach(level 0 3)
+      target_link_libraries(${test}_O${level} PRIVATE cuda_emulator::races)
+      target_compile_options(${test}_O${level} PRIVATE -O${level})
+    endforeach()
   endforeach()
-  target_link_libraries(warp_reductions_plain PRIVATE cuda_emulator::cuda_emulator)
-  foreach(level 0 3)
-    target_link_libraries(warp_reductions_O${level} PRIVATE cuda_emulator::races)
-    target_compile_options(warp_reductions_O${level} PRIVATE -O${level})
+
+  # __activemask, the histogram that a kernel makes with it and a match, and ldmatrix with two matrices.
+  foreach(library cuda_emulator races)
+    add_executable(partial_warp_${library} tests/partial_warp/check.cpp)
+    target_link_libraries(partial_warp_${library} PRIVATE cuda_emulator::${library})
+    add_test(NAME partial_warp_${library} COMMAND partial_warp_${library})
+    set_tests_properties(partial_warp_${library} PROPERTIES TIMEOUT 120)
   endforeach()
 
   # The votes where no lane runs. Without the check in the emulator such a call has no defined end, so its text is read first.

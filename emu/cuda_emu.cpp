@@ -85,7 +85,7 @@ __attribute__((weak)) void races_fence(bool other_blocks);
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
-__attribute__((weak)) void races_rows(Fiber* const lanes[32]);
+__attribute__((weak)) void races_rows(Fiber* const lanes[32], uint32_t rows);
 
 /* Blocks side by side. Each worker is a host thread with one block, and only the one whose turn it is runs. The others wait here, also from inside a lane. */
 namespace {
@@ -290,13 +290,14 @@ void scratch_access(const void* address, size_t width, bool store) {
 /* The instructions whose first operand is the mask of the lanes that take part. */
 static bool of_a_mask(WarpFn fn) {
   constexpr WarpFn all[] = {reduce_warp<Reduce::add_u32>, reduce_warp<Reduce::add_s32>, reduce_warp<Reduce::min_u32>, reduce_warp<Reduce::min_s32>, reduce_warp<Reduce::max_u32>,
-                            reduce_warp<Reduce::max_s32>, reduce_warp<Reduce::and_b32>, reduce_warp<Reduce::or_b32>, reduce_warp<Reduce::xor_b32>};
+                            reduce_warp<Reduce::max_s32>, reduce_warp<Reduce::and_b32>, reduce_warp<Reduce::or_b32>, reduce_warp<Reduce::xor_b32>,
+                            match_warp<false, 1>, match_warp<false, 2>, match_warp<true, 1>, match_warp<true, 2>};
   return std::find(std::begin(all), std::end(all), fn) != std::end(all);
 }
 
-/* Runs each reduction whose lanes are all there. Other lanes can be anywhere, and like any exchange it orders no memory. */
+/* Runs each reduction and match whose lanes are all there. Other lanes can be anywhere, and like any exchange it orders no memory. */
 static bool reduce_groups(Fiber* const f[32]) {
-  uint32_t open = 0;  // the lanes that wait at a reduction
+  uint32_t open = 0;  // the lanes that wait at one of them
   for (uint32_t i = 0; i < 32; ++i) open |= uint32_t(f[i]->state == WARP && of_a_mask(f[i]->fn)) << i;
   bool released = false;
   for (uint32_t i = 0; i < 32; ++i) {
@@ -314,6 +315,33 @@ static bool reduce_groups(Fiber* const f[32]) {
     for (uint32_t j = 0; j < 32; ++j)
       if (lanes[j]) f[j]->state = RUN;
     open &= ~mask;
+    released = true;
+  }
+  return released;
+}
+
+void active_warp(Lane* const l[32]) {
+  uint32_t mask = 0;
+  for (uint32_t i = 0; i < 32; i++) mask |= uint32_t(l[i] != nullptr) << i;
+  for (uint32_t i = 0; i < 32; i++)
+    if (l[i]) l[i]->out[0] = mask;
+}
+uint32_t active_mask(const void* site) {
+  if (!B.cur || B.cur->state != RUN) stop("__activemask outside a running lane");
+  B.cur->barrier = site;
+  return warp_op(active_warp, nullptr, 0).out[0];
+}
+/* The lanes at each __activemask(). Only when nothing else goes on, so that a lane that can still come there does. */
+static bool active_groups(Fiber* const f[32]) {
+  bool released = false;
+  for (uint32_t i = 0; i < 32; ++i) {
+    if (f[i]->state != WARP || f[i]->fn != active_warp) continue;
+    Lane* lanes[32] = {};
+    for (uint32_t j = i; j < 32; ++j)
+      if (f[j]->state == WARP && f[j]->fn == active_warp && f[j]->barrier == f[i]->barrier) lanes[j] = &f[j]->lane;
+    active_warp(lanes);
+    for (uint32_t j = i; j < 32; ++j)
+      if (lanes[j]) f[j]->state = RUN;
     released = true;
   }
   return released;
@@ -362,7 +390,7 @@ static bool step_warp(uint32_t w) {
   }
   B.cur = nullptr;
   released |= reduce_groups(f);
-  if (released) return true;
+  if (released || active_groups(f)) return true;
 
   /* No complete masked group: either all lanes finished/wait at a block
    * barrier, or a full-warp operand exchange can proceed, or there is
@@ -378,11 +406,11 @@ static bool step_warp(uint32_t w) {
       const uint32_t mask = f[i]->lane.in[0];
       for (uint32_t j = 0; j < 32; ++j) {
         if (!(mask & (1u << j))) continue;
-        if (f[j]->state != WARP) stop("a lane in the mask of a reduction does not take part in it");
-        if (f[j]->fn != f[i]->fn) stop("the lanes in the mask of a reduction are at different instructions");
-        if (f[j]->lane.in[0] != mask) stop("the lanes of a reduction disagree on the mask");
+        if (f[j]->state != WARP) stop("a lane in the mask of a reduction or match does not take part in it");
+        if (f[j]->fn != f[i]->fn) stop("the lanes in the mask of a reduction or match are at different instructions");
+        if (f[j]->lane.in[0] != mask) stop("the lanes of a reduction or match disagree on the mask");
       }
-      stop("a reduction made no progress");
+      stop("a reduction or match made no progress");
     }
     if (f[i]->fn != sync_warp_site) continue;
     const uint32_t mask = f[i]->lane.in[0];
@@ -403,7 +431,8 @@ static bool step_warp(uint32_t w) {
   }
   Lane* lanes[32];
   for (uint32_t i = 0; i < 32; i++) lanes[i] = &f[i]->lane;
-  if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f);
+  if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f, 32);
+  if (races_rows && f[0]->fn == ldmatrix_x2_warp) races_rows(f, 16);
   f[0]->fn(lanes);
   // Operand exchange (including MMA) is not a shared-memory fence.
   for (uint32_t i = 0; i < 32; i++) f[i]->state = RUN;
@@ -480,6 +509,26 @@ void reduce_warp(Lane* const l[32]) {
   for (uint32_t i = 0; i < 32; i++)
     if (l[i]) l[i]->out[0] = r;
 }
+template <bool ALL, uint32_t WORDS>
+void match_warp(Lane* const l[32]) {
+  uint32_t mask = 0, least = UINT32_MAX;
+  for (uint32_t i = 0; i < 32; i++) {
+    if (!l[i]) continue;
+    mask |= 1u << i;
+    uint32_t same = 0;
+    for (uint32_t j = 0; j < 32; j++)
+      if (l[j] && !memcmp(l[i]->in + 1, l[j]->in + 1, 4 * WORDS)) same |= 1u << j;
+    l[i]->out[0] = same;
+    least &= same;
+  }
+  if (!ALL) return;
+  for (uint32_t i = 0; i < 32; i++)
+    if (l[i]) l[i]->out[0] = (least & mask) == mask ? mask : 0u;
+}
+template void match_warp<false, 1>(Lane* const l[32]);
+template void match_warp<false, 2>(Lane* const l[32]);
+template void match_warp<true, 1>(Lane* const l[32]);
+template void match_warp<true, 2>(Lane* const l[32]);
 template void reduce_warp<Reduce::add_u32>(Lane* const l[32]);
 template void reduce_warp<Reduce::add_s32>(Lane* const l[32]);
 template void reduce_warp<Reduce::min_u32>(Lane* const l[32]);
@@ -499,6 +548,16 @@ void ldmatrix_warp(Lane* const l[32]) {
   }
   for (uint32_t i = 0; i < 32; i++)
     for (uint32_t r = 0; r < 4; r++) memcpy(&l[i]->out[r], row[8 * r + i / 4] + 4 * (i % 4), 4);
+}
+void ldmatrix_x2_warp(Lane* const l[32]) {
+  const uint8_t* row[16];
+  for (uint32_t i = 0; i < 16; i++) {
+    uint64_t p;
+    memcpy(&p, l[i]->in, 8);
+    row[i] = (const uint8_t*)(uintptr_t)p;
+  }
+  for (uint32_t i = 0; i < 32; i++)
+    for (uint32_t r = 0; r < 2; r++) memcpy(&l[i]->out[r], row[i / 4 + 8 * r] + 4 * (i % 4), 4);
 }
 
 template void mma_k16_warp<5, 10>(Lane* const l[32]);
