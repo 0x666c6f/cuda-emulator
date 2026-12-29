@@ -39,6 +39,14 @@ target_include_directories(cuda_emulator_sim PUBLIC
   "$<INSTALL_INTERFACE:${package_include}/include>"
 )
 
+# Standalone opt-in device error-text support for synchronous emulator lanes.
+add_library(cuda_emulator_device_error_text STATIC emu/device_error_text.cpp)
+add_library(cuda_emulator::device_error_text ALIAS cuda_emulator_device_error_text)
+target_link_libraries(cuda_emulator_device_error_text PUBLIC cuda_emulator_sim)
+target_link_options(cuda_emulator_device_error_text INTERFACE
+  -Wl,--wrap=cudaGetErrorName,--wrap=cudaGetErrorString)
+set_target_properties(cuda_emulator_device_error_text PROPERTIES EXPORT_NAME device_error_text)
+
 # The package is the core alone: headers, archives, CMake files and licenses.
 include(CMakePackageConfigHelpers)
 set(package_cmake "${CMAKE_INSTALL_LIBDIR}/cmake/cuda_emulator")
@@ -46,17 +54,19 @@ set_target_properties(cuda_emulator_sim PROPERTIES EXPORT_NAME sim)
 set_target_properties(cuda_emulator_races PROPERTIES EXPORT_NAME races)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/cuda_emulator-config-version.cmake"
   COMPATIBILITY SameMinorVersion)
-install(TARGETS cuda_emulator cuda_emulator_sim cuda_emulator_races EXPORT cuda_emulator ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+install(TARGETS cuda_emulator cuda_emulator_sim cuda_emulator_races cuda_emulator_device_error_text EXPORT cuda_emulator ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 install(EXPORT cuda_emulator NAMESPACE cuda_emulator:: FILE cuda_emulator-targets.cmake
   DESTINATION "${package_cmake}")
 install(FILES cmake/cuda_emulator-config.cmake
   "${CMAKE_CURRENT_BINARY_DIR}/cuda_emulator-config-version.cmake" DESTINATION "${package_cmake}")
 install(DIRECTORY emu/ DESTINATION "${package_include}" FILES_MATCHING PATTERN "*.h")
+install(FILES emu/fixtures/inputs.inc DESTINATION "${package_include}/fixtures")
 install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
   DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/cuda-emulator")
 
 include(CTest)
 if(BUILD_TESTING)
+  add_subdirectory(tests/device_error_text)
   add_executable(approx_ftz tests/approx_ftz/check.cpp)
   target_link_libraries(approx_ftz PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME approx_ftz_values COMMAND python3 -IB
