@@ -74,13 +74,16 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/approx_ftz/gb10.py" "$<TARGET_FILE:approx_gb10>")
   set_tests_properties(approx_ftz_gb10 PROPERTIES TIMEOUT 240)
 
-  foreach(part IN ITEMS finite pairs expand narrow)
+  foreach(part IN ITEMS finite pairs expand narrow specials)
     add_executable(small_${part} tests/small_float/${part}.cpp)
     target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME small_${part} COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/small_float/check.py" ${part} "$<TARGET_FILE:small_${part}>")
     set_tests_properties(small_${part} PROPERTIES TIMEOUT 90)
   endforeach()
+  # This exhaustive sweep alone makes over two billion conversion calls.
+  # Keep the regular conversion probes at the selected build optimization.
+  target_compile_options(small_specials PRIVATE $<$<CONFIG:Debug>:-O2>)
 
   add_executable(e2m1x2_values tests/e2m1x2/check.cpp)
   target_link_libraries(e2m1x2_values PRIVATE cuda_emulator::cuda_emulator)
