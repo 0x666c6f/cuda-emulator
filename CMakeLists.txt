@@ -1805,6 +1805,12 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_test(NAME w25_contraction_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/check-package.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(w25_contraction_installed PROPERTIES
+      LABELS standalone_fixture TIMEOUT 240 RUN_SERIAL TRUE)
+
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
     target_compile_features(device_ordinal_job526_probe PRIVATE cxx_std_17)
     target_compile_options(device_ordinal_job526_probe PRIVATE -Wall -Wextra -Werror -pedantic)
