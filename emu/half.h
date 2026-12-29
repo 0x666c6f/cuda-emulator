@@ -4,7 +4,8 @@
 // is worked out in integers, so the rounding of the host has no part in it. hrsqrt, the logarithms, the exponentials, hsin, hcos and htanh go through the
 // host's FP64 functions and are rounded in integers.
 //
-// Absent, so that a kernel with one does not compile: loads and stores with a cache hint; shuffles of FP16. `half` stays the struct of API 1: write __float2half(1.5f), not half(1.5f).
+// Absent, so that a kernel with one does not compile: loads and stores with a cache hint; shuffles of FP16.
+// `half` is the struct of API 1: write __float2half(1.5f), not half(1.5f). With CUDA_EMU_ENABLE_HALF_CLASSES it is CUDA's class, and both are right.
 #ifndef CUDA_EMULATOR_HALF_H
 #define CUDA_EMULATOR_HALF_H
 
@@ -15,11 +16,13 @@
 #include "rounding.h"
 #include "tanh_approx.h"
 
+#ifndef CUDA_EMU_ENABLE_HALF_CLASSES
 struct alignas(4) half2 {
   half x, y;  // x is the low half of a register
 };
 typedef half __half;
 typedef half2 __half2;
+#endif
 
 namespace emu {
 namespace half_detail {
@@ -45,35 +48,35 @@ template <class T> using Format = typename Of<T>::Format;
 inline float wide(half a) { return __half2float(a); }
 
 template <class T> inline bool nan(T a) { return (a.code & 0x7FFF) > infinity<Format<T>>; }
-template <class T> inline T quiet(T a) { return nan(a) ? T{0x7FFF} : a; }
+template <class T> inline T quiet(T a) { return nan(a) ? of_word<T>(0x7FFF) : a; }
 template <class To, class F, rounding::Mode mode> inline typename To::Value narrow(typename F::Value v) {
   const rounding::Number a = rounding::number<F>(v);
-  if (a.kind == rounding::Number::nan) {  // as on a GB10: one NaN from FP32, and from FP64 the sign and the first bits of the operand's, made quiet
-    if (sizeof v == 4) return {To::kNan};
+  if (a.kind == rounding::Number::nan) {  // as on a GB10: one NaN from FP32 and from the other type of 16 bits, and from FP64 the sign and the first bits of the operand's, made quiet
+    if (sizeof v != 8) return of_word<typename To::Value>(To::kNan);
     const uint64_t code = bits<uint64_t>(double(v));
-    return {uint16_t((code >> 63) << 15 | infinity<To> | 1 << (To::M - 1) | (code >> (52 - To::M) & ((1 << To::M) - 1)))};
+    return of_word<typename To::Value>(uint16_t((code >> 63) << 15 | infinity<To> | 1 << (To::M - 1) | (code >> (52 - To::M) & ((1 << To::M) - 1))));
   }
   return a.kind == rounding::Number::infinite ? rounding::special<To>(a.negative, true) : rounding::rounded<To, mode>(a.negative, a.m, a.e);
 }
 // The exact answer rounded once, which is what a GB10 gives for every number of both types. FP64 is close enough on the way: tests/half has all of them.
-template <class T> inline T settled(double v) { return v != v ? T{0x7FFF} : narrow<Format<T>, rounding::F64, rn>(v); }
+template <class T> inline T settled(double v) { return v != v ? of_word<T>(0x7FFF) : narrow<Format<T>, rounding::F64, rn>(v); }
 // What has a fraction is below 2^11 in FP16, and below 2^8 in BF16. The sign stays on a zero.
 template <rounding::Mode mode, class T> inline T whole(T a) {
   typedef Format<T> F;
   if (nan(a) || (a.code & 0x7FFF) >= unity<F> + (F::M << F::M)) return quiet(a);
-  return {uint16_t(rounding::from<F, int, mode>(rounding::integer<F, int, mode>(a)).code | (a.code & 0x8000))};
+  return of_word<T>(uint16_t(rounding::from<F, int, mode>(rounding::integer<F, int, mode>(a)).code | (a.code & 0x8000)));
 }
 template <class T> inline T fma(T a, T b, T c) { return rounding::fma<Format<T>, rn>(a, b, c); }
 // Less than 0 and a NaN are 0, more than 1 is 1.
-template <class T> inline T unit(T a) { return nan(a) || a.code >> 15 ? T{0} : a.code > unity<Format<T>> ? T{unity<Format<T>>} : a; }
+template <class T> inline T unit(T a) { return nan(a) || a.code >> 15 ? of_word<T>(0) : a.code > unity<Format<T>> ? of_word<T>(unity<Format<T>>) : a; }
 // Of two zeros the positive one is the larger. One NaN gives the other operand.
 template <class T> inline int place(T a) { return a.code >> 15 ? -int(a.code & 0x7FFF) - 1 : a.code; }
 template <class T> inline T larger(T a, T b) { return nan(a) ? quiet(b) : nan(b) || place(a) >= place(b) ? a : b; }
 template <class T> inline T smaller(T a, T b) { return nan(a) ? quiet(b) : nan(b) || place(a) <= place(b) ? a : b; }
-template <class T> inline T either(T a, T b, T r) { return nan(a) || nan(b) ? T{0x7FFF} : r; }
+template <class T> inline T either(T a, T b, T r) { return nan(a) || nan(b) ? of_word<T>(0x7FFF) : r; }
 
 inline uint32_t mask(bool x, bool y) { return (x ? 0xFFFFu : 0u) | (y ? 0xFFFF0000u : 0u); }
-template <class F> inline typename F::Pair ones(uint32_t m) { return {{uint16_t(m & unity<F>)}, {uint16_t(m >> 16 & unity<F>)}}; }
+template <class F> inline typename F::Pair ones(uint32_t m) { return {of_word<typename F::Value>(m & unity<F>), of_word<typename F::Value>(m >> 16 & unity<F>)}; }
 
 }  // namespace half_detail
 }  // namespace emu
@@ -95,7 +98,7 @@ CUDA_EMU_FN(half2, __high2half2, (half2 a), (half2{a.y, a.y}))
 CUDA_EMU_FN(half2, __lows2half2, (half2 a, half2 b), (half2{a.x, b.x}))
 CUDA_EMU_FN(half2, __highs2half2, (half2 a, half2 b), (half2{a.y, b.y}))
 CUDA_EMU_FN(short, __half_as_short, (half a), short(a.code))
-CUDA_EMU_FN(half, __short_as_half, (short i), (half{uint16_t(i)}))
+CUDA_EMU_FN(half, __short_as_half, (short i), emu::of_word<half>(uint16_t(i)))
 
 // Conversions
 CUDA_EMU_FN(half, __float2half, (float v), __float2half_rn(v))
@@ -127,6 +130,9 @@ CUDA_EMU_INTEGERS(rd)
 #define CUDA_EMU_T2 half2
 #define CUDA_EMU_F emu::half_detail::F16
 #include "fp16_family.h"
+#ifdef CUDA_EMU_ENABLE_HALF_CLASSES
+CUDA_EMU_FP16_MEMBERS(__half, half)
+#endif
 
 #undef CUDA_EMU_FN
 

@@ -1,11 +1,13 @@
-/* cuda_runtime.h — in place of the toolkit's, which a machine without CUDA does not have: the types and qualifiers that
- * the kernels, their launchers and shim/rt_internal.h name. There is no runtime behind it: nothing here can be called,
- * and a file that needs more of CUDA does not compile. */
+/* cuda_runtime.h — in place of the toolkit's, which a machine without CUDA does not have:
+ * API 1 qualifiers, vector/launch types, the host runtime core (cuda_runtime_api.h),
+ * and CUDA's C++ typed allocation wrappers. */
 #ifndef CUDA_EMU_CUDA_RUNTIME_H
 #define CUDA_EMU_CUDA_RUNTIME_H
 
 #include <stddef.h>
 #include <stdint.h>
+
+#include "cuda_runtime_api.h"
 
 #define __host__
 #define __device__
@@ -24,17 +26,17 @@ struct uint3 { uint32_t x, y, z; };
 struct alignas(16) uint4 { uint32_t x, y, z, w; };
 struct float2 { float x, y; };
 struct alignas(16) float4 { float x, y, z, w; };
-static inline uint2 make_uint2(uint32_t x, uint32_t y) { return {x, y}; }
-static inline float2 make_float2(float x, float y) { return {x, y}; }
+static inline struct uint2 make_uint2(uint32_t x, uint32_t y) { struct uint2 v = {x, y}; return v; }
+static inline struct float2 make_float2(float x, float y) { struct float2 v = {x, y}; return v; }
 
 struct dim3 {
   uint32_t x, y, z;
+#ifdef __cplusplus
   constexpr dim3(uint32_t x_ = 1, uint32_t y_ = 1, uint32_t z_ = 1) : x(x_), y(y_), z(z_) {}
+#endif
 };
 #endif
 
-typedef struct CUstream_st* cudaStream_t;
-typedef struct CUevent_st* cudaEvent_t;
 /* The numbers are CUDA's. */
 enum {
   cudaLaunchAttributeClusterDimension = 4,
@@ -60,11 +62,43 @@ struct cudaLaunchAttribute {
   } val;
 };
 struct cudaLaunchConfig_t {
-  dim3 gridDim, blockDim;
+  struct dim3 gridDim, blockDim;
   size_t dynamicSmemBytes;
   cudaStream_t stream;
-  cudaLaunchAttribute* attrs;
+  struct cudaLaunchAttribute* attrs;
   unsigned numAttrs;
 };
+
+#ifdef __cplusplus
+template <class T>
+static inline cudaError_t cudaMalloc(T** devPtr, size_t size) {
+  return ::cudaMalloc((void**)(void*)devPtr, size);
+}
+
+template <class T>
+static inline cudaError_t cudaMallocHost(T** ptr, size_t size, unsigned int flags = 0) {
+  return flags == 0 ? ::cudaMallocHost((void**)(void*)ptr, size) : ::cudaHostAlloc((void**)(void*)ptr, size, flags);
+}
+
+template <class T>
+static inline cudaError_t cudaHostAlloc(T** ptr, size_t size, unsigned int flags) {
+  return ::cudaHostAlloc((void**)(void*)ptr, size, flags);
+}
+
+template <class T>
+static inline cudaError_t cudaMallocManaged(T** devPtr, size_t size, unsigned int flags = cudaMemAttachGlobal) {
+  return ::cudaMallocManaged((void**)(void*)devPtr, size, flags);
+}
+
+template <class T>
+static inline cudaError_t cudaMallocPitch(T** devPtr, size_t* pitch, size_t width, size_t height) {
+  return ::cudaMallocPitch((void**)(void*)devPtr, pitch, width, height);
+}
+
+template <class T>
+static inline cudaError_t cudaMallocAsync(T** ptr, size_t size, cudaStream_t stream) {
+  return ::cudaMallocAsync((void**)(void*)ptr, size, stream);
+}
+#endif
 
 #endif
