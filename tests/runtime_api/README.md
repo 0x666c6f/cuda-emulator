@@ -107,6 +107,23 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   alignment of byte arrays, exact floating-point hex literals (signed zero, subnormal, infinity, NaN
   sign and payload), and decimal binary64-to-binary32 rounding. Eight negative controls catch corrupted
   values and offsets. Initializer expressions requiring symbol relocation fail closed in the CPU loader.
+- `runtime_driver_gb10_parity_module_lifetime` (`gb10_parity_module_lifetime.cpp`,
+  `gb10_golden_module_lifetime.txt`): Verifies that a Driver module remains queryable with a different
+  current context while the loading context exists. Destroying the loading context invalidates the
+  module without affecting modules loaded by another context. The fixture compares return codes and
+  global memory readback against GB10 `sm_121a` (gpuq gate 582).
+- `runtime_driver_gb10_parity_library_context` (`gb10_parity_library_context.cpp`,
+  `gb10_golden_library_context.txt`, `check_parity_library_context.py`): Verifies context-independent
+  `CUlibrary`/`CUkernel` handles, per-context `CUmodule`/`CUfunction`/mutable `.global` materialization,
+  `cuModuleUnload` rejection on library-owned modules, two-level `CUkernel` vs `CUfunction` dynamic
+  shared-memory attributes, primary-context reset isolation, and contextless `cuLibraryUnload`
+  bit-for-bit against GB10 `sm_121a` with four negative controls.
+- `runtime_driver_gb10_parity_library_managed` (`gb10_parity_library_managed.cpp`,
+  `gb10_golden_library_managed.txt`, `check_parity_library_managed.py`): Verifies PTX
+  `.attribute(.managed)` global parsing, contextless `cuLibraryGetManaged` and `cudaLibraryGetManaged`
+  lookup, shared library-scoped managed backing across contexts and context destruction,
+  `cuLibraryGetGlobal` pointer identity, and `CU_POINTER_ATTRIBUTE_IS_MANAGED` / `MEMORY_TYPE`
+  bit-for-bit against GB10 `sm_121a` (`gpuq` gate 654) with four negative controls.
 - `runtime_func_link_occ_check` / `runtime_func_link_occ_check_races` (`check_func_link_occ.cpp`):
   Exercises all 5 Driver `cuLink*` JIT Linker APIs, all 12 Driver `cuFunc*` metadata APIs, all 7 Driver
   `cuOccupancy*` GB10 `sm_121a` occupancy APIs, all 7 Driver `cuGraph*KernelNode*` and 5 Runtime

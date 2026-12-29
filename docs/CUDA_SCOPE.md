@@ -98,6 +98,14 @@ See the [CUDA vector alignment table and low-level loads, §5.4.8.3](https://doc
 and [device memory size and alignment](https://docs.nvidia.com/cuda/archive/12.9.1/cuda-c-programming-guide/index.html#device-memory-accesses).
 These diagnostics do not model cache behavior or predict the result of a misaligned device access.
 
+## Kernel files without the runtime API
+
+Define `CUDA_EMU_CORE_TYPES_ONLY`, and `cuda_emu.h`, `half.h`, `small_float.h` and `fp32_pairs.h` take only
+qualifiers, vector types and `dim3`, from `cuda_core_types.h`. A file that calls the host's runtime API includes
+`cuda_runtime.h` itself, before or after them. The types and the compiled code are the same, so files with and
+without the switch can be linked. The tests here use it: a new API function then compiles about a quarter of them
+again, not nearly all. Without the switch nothing changes. Outside API 1.
+
 ## Opt-in vector types
 
 Define `CUDA_EMU_ENABLE_VECTORS` for the whole build, and `cuda_runtime.h` has all 58 vector
@@ -140,6 +148,9 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
 - **sRGB** codes become floats of 8 digits, and a filtered result has 11.
 - **Normalized integers** are blended as integers and divided once.
 - **NaN** coordinates are 0. So are infinite ones with wrap or mirror. Without normalized coordinates, wrap and mirror act as clamp.
+- **Sizes** have the limits of a GB10: 131,072 texels for a line, 131,072 x 65,536 for a plane, 131,072 x 65,000 and a pitch of 2,097,120 bytes for pitched
+  memory, 16,384 on each side of a volume, or 8,192 x 8,192 x 32,768, and 32,768 with layers, levels, gather or six faces. Layers end at 2,048, those of
+  cubemaps at 2,046 faces. More gives `cudaErrorInvalidValue`. See [what was measured](../tests/texture/README.md#long-sides).
 - **`tex1D`** reads a plane at height 0. If `addressMode[1]` is border, half of the border color is in every linear read.
 - **`tex1Dfetch`** gives 0 out of range. Other functions give 0 on linear memory, and `tex1Dfetch` gives 0 on an array.
 
@@ -153,7 +164,7 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
   or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
 Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
-except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views, a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views, derivatives on a cubemap with a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes

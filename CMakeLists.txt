@@ -182,6 +182,13 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp8x2_e8m0_packed PROPERTIES TIMEOUT 90)
 
+  add_executable(fp8x2_ue5m3_packed tests/fp8x2_ue5m3_packed/packed.cpp)
+  target_link_libraries(fp8x2_ue5m3_packed PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp8x2_ue5m3_packed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8x2_ue5m3_packed/check.py" "$<TARGET_FILE:fp8x2_ue5m3_packed>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp8x2_ue5m3_packed PROPERTIES TIMEOUT 90)
+
   add_executable(fp8x4_e4m3_packed tests/fp8x4_e4m3_packed/packed.cpp)
   target_link_libraries(fp8x4_e4m3_packed PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME fp8x4_e4m3_packed COMMAND python3 -IB
@@ -202,6 +209,13 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8x4_e5m2_packed/check.py" "$<TARGET_FILE:fp8x4_e5m2_packed>"
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp8x4_e5m2_packed PROPERTIES TIMEOUT 90)
+
+  add_executable(fp8x4_ue5m3_packed tests/fp8x4_ue5m3_packed/packed.cpp)
+  target_link_libraries(fp8x4_ue5m3_packed PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp8x4_ue5m3_packed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8x4_ue5m3_packed/check.py" "$<TARGET_FILE:fp8x4_ue5m3_packed>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp8x4_ue5m3_packed PROPERTIES TIMEOUT 90)
 
   add_executable(fp6_e3m2_scalar tests/fp6_e3m2_scalar/scalar.cpp)
   target_link_libraries(fp6_e3m2_scalar PRIVATE cuda_emulator::cuda_emulator)
@@ -400,6 +414,16 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_math/check.py" "$<TARGET_FILE:${test}>" ${toolkit} ${mode})
       set_tests_properties(${test} PROPERTIES TIMEOUT 180)
     endforeach()
+  endforeach()
+
+  # powf and __powf on both sides of the constants at which they go over to another method, and the same with each expected word made wrong.
+  foreach(mode keep ftz)
+    add_executable(pow_edges_${mode} tests/pow_edges/check.cpp)
+    target_link_libraries(pow_edges_${mode} PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_options(pow_edges_${mode} PRIVATE -Werror)
+    target_compile_definitions(pow_edges_${mode} PRIVATE $<$<STREQUAL:${mode},ftz>:CUDA_EMU_FTZ>)
+    add_test(NAME pow_edges_${mode} COMMAND pow_edges_${mode} "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_edges/pairs.txt")
+    add_test(NAME pow_edges_${mode}_wrong_words COMMAND pow_edges_${mode} "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_edges/pairs.txt" wrong)
   endforeach()
 
   add_executable(rounding_functions tests/rounding/check.cpp)
@@ -1546,11 +1570,29 @@ if(BUILD_TESTING)
   set_tests_properties(texture_aniso_cube PROPERTIES TIMEOUT 300)
   set_tests_properties(texture_aniso_level texture_aniso_samples texture_aniso_diagonal texture_aniso_leaning PROPERTIES TIMEOUT 120)
   add_test(NAME texture_calls COMMAND texture_refuse calls)
+  # Sides around 16,384 and at CUDA's limits: which textures are made and bound, and reads of them, also with a filter. The first is a reference without the
+  # emulator.
+  add_executable(texture_long_sides tests/texture/long_sides.cpp)
+  target_compile_options(texture_long_sides PRIVATE -ffp-contract=off)
+  add_test(NAME texture_long_sides COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/long_sides.py" "$<TARGET_FILE:texture_long_sides>")
+  set_tests_properties(texture_long_sides PROPERTIES TIMEOUT 60)
+  set(long_reads_flag TEXTURE_LONG)
+  set(side_limits_flag TEXTURE_LIMITS)
+  set(long_filter_flag TEXTURE_LONG_FILTER)
+  foreach(kind long_reads side_limits long_filter)
+    add_executable(texture_${kind} tests/texture/emulator.cpp)
+    target_compile_definitions(texture_${kind} PRIVATE ${${kind}_flag})
+    target_link_libraries(texture_${kind} PRIVATE cuda_emulator::cuda_emulator)
+  endforeach()
+  add_test(NAME texture_long_reads COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_long_reads>" long_sides)
+  add_test(NAME texture_side_limits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_side_limits>" side_limits)
+  add_test(NAME texture_long_filter COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_long_filter>" long_filter)
+  set_tests_properties(texture_long_reads texture_side_limits texture_long_filter PROPERTIES TIMEOUT 120)
   add_abort_test(dead "a read of a texture object that does not live" texture_refuse)
   add_abort_test(shape "a texture read with another number of dimensions than its array" texture_refuse)
   add_abort_test(layers "a texture read with another number of dimensions than its array" texture_refuse)
   add_abort_test(cube "a texture read with another number of dimensions than its array" texture_refuse)
-  add_abort_test(wide "a texture with a side over 16,384 is not there" texture_refuse)
+  add_abort_test(wide_cube "a gradient read of a cubemap with a side over 16,384 is not there" texture_refuse)
   add_abort_test(view "cudaCreateTextureObject: resource views are not there" texture_refuse)
   add_abort_test(aniso "a gradient read with maxAnisotropy over 1 is not there" texture_refuse)
   add_abort_test(aniso_line "a gradient read with maxAnisotropy over 1 is not there" texture_refuse)
@@ -1803,6 +1845,30 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_mem_advice_ptr_pool.txt")
   set_tests_properties(runtime_driver_gb10_parity_mem_advice_ptr_pool PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_gb10_parity_module_lifetime tests/runtime_api/gb10_parity_module_lifetime.cpp)
+  target_link_libraries(runtime_gb10_parity_module_lifetime PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_module_lifetime COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_module_lifetime.py"
+    "$<TARGET_FILE:runtime_gb10_parity_module_lifetime>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_module_lifetime.txt")
+  set_tests_properties(runtime_driver_gb10_parity_module_lifetime PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_library_context tests/runtime_api/gb10_parity_library_context.cpp)
+  target_link_libraries(runtime_gb10_parity_library_context PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_library_context COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_library_context.py"
+    "$<TARGET_FILE:runtime_gb10_parity_library_context>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_library_context.txt")
+  set_tests_properties(runtime_driver_gb10_parity_library_context PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_library_managed tests/runtime_api/gb10_parity_library_managed.cpp)
+  target_link_libraries(runtime_gb10_parity_library_managed PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_library_managed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_library_managed.py"
+    "$<TARGET_FILE:runtime_gb10_parity_library_managed>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_library_managed.txt")
+  set_tests_properties(runtime_driver_gb10_parity_library_managed PROPERTIES TIMEOUT 60)
+
   add_executable(runtime_gb10_parity_mem_vmm_pool_2d3d tests/runtime_api/gb10_parity_mem_vmm_pool_2d3d.cpp)
   target_link_libraries(runtime_gb10_parity_mem_vmm_pool_2d3d PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME runtime_driver_gb10_parity_mem_vmm_pool_2d3d COMMAND python3 -IB
@@ -1813,6 +1879,11 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_test(NAME installed_device_runtime_version COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_device_runtime_version/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(installed_device_runtime_version PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
     target_compile_features(device_ordinal_job526_probe PRIVATE cxx_std_17)
     target_compile_options(device_ordinal_job526_probe PRIVATE -Wall -Wextra -Werror -pedantic)
@@ -1839,6 +1910,10 @@ if(BUILD_TESTING)
     add_test(NAME batch_router COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/batch_router/check.py")
 
     add_test(NAME e4m3_pack COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3_pack/check.py")
+
+    # It builds its own programs with g++, as Debug and Release.
+    add_test(NAME norm_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm_edges/check.py")
+    set_tests_properties(norm_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
     add_test(NAME bf16_activation_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/bf16_activation_installed/check-package.sh"
@@ -1941,4 +2016,16 @@ if(BUILD_TESTING)
   add_test(NAME shared_races_absent COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}"
     "-DPLAIN=${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/plain_programs.txt" "-DCHECKED=$<TARGET_FILE:cp_async_checked>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_races/absent.cmake")
+
+  # A program that does not include cuda_runtime.h itself does not read the host's runtime API, so that a new function there does not compile
+  # it again. tests/api.cpp takes the API from the emulator's own headers, as a user can.
+  add_test(NAME core_types COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_types/check.py" "${CMAKE_CXX_COMPILER}")
+  get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  list(REMOVE_ITEM targets api other_layout other_abi_number fused_sums)
+  foreach(target IN LISTS targets)
+    get_target_property(type ${target} TYPE)
+    if(type MATCHES "^(EXECUTABLE|STATIC_LIBRARY)$")
+      target_compile_definitions(${target} PRIVATE CUDA_EMU_CORE_TYPES_ONLY)
+    endif()
+  endforeach()
 endif()

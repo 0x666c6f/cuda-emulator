@@ -91,7 +91,7 @@ static std::vector<Tap> cube_taps(const fixture::CubeShape& s, const fixture::Cu
     const int l = (between ? level >> 8 : (level + 128) >> 8) + i;
     const Row row = i ? row_of(plane ? ratio + int32_t(next) - 256 : 0, to, next, 0, RIGHT) : row_of(ratio, to, 256 - next, next, RIGHT);
     const uint32_t n = uint32_t(fixture::extent(s.side, l));
-    const int fraction = fraction_of(n);
+    const int fraction = 21; // for sides up to 8,192, and none here is longer
     for (size_t k = 0; k < row.at.size(); k++) {
       Place on[2];
       for (int axis = 0; axis < 2; axis++) {

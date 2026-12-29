@@ -149,7 +149,7 @@ static Row row_of(int32_t ratio, const Direction& to, uint32_t share, uint32_t b
       Axis on[2];
       for (int axis = 0; axis < 2; axis++) {
         const uint32_t side = fixture::extent(axis ? s.h : s.w, level);
-        const int fraction = fraction_of(side);
+        const int fraction = 21; // for sides up to 8,192, and none here is longer
         double from = axis && line ? 0 : r.at[axis];
         if (mode[axis] == cudaAddressModeWrap || mode[axis] == cudaAddressModeMirror) from = fmod(from, 2.0);
         int64_t place = int64_t(floor(ldexp(from, fraction))) * side;

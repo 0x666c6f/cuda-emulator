@@ -485,6 +485,40 @@ struct alignas(2) __nv_fp8x2_e8m0 {
 #endif
 };
 
+// Two UE5M3 unsigned values packed into two bytes: low byte holds lane x, high
+// byte holds lane y. All four constructors saturate to finite values with
+// cudaRoundNearest; widening uses BF16 -> float2 and direct UE5M3x2 -> half2.
+struct alignas(2) __nv_fp8x2_ue5m3 {
+  __nv_fp8x2_storage_t __x;
+  __nv_fp8x2_ue5m3() = default;
+
+#ifndef __CUDA_NO_FP8_CONVERSIONS__
+  explicit __nv_fp8x2_ue5m3(__half2 x)
+      : __x(__nv_cvt_half2raw_to_ue5m3x2({__half_as_ushort(x.x), __half_as_ushort(x.y)}, __NV_SATFINITE,
+                                         cudaRoundNearest)) {}
+  explicit __nv_fp8x2_ue5m3(__nv_bfloat162 x)
+      : __x(__nv_cvt_bfloat162raw_to_ue5m3x2({__bfloat16_as_ushort(x.x), __bfloat16_as_ushort(x.y)}, __NV_SATFINITE,
+                                             cudaRoundNearest)) {}
+  explicit __nv_fp8x2_ue5m3(float2 x) : __x(__nv_cvt_float2_to_ue5m3x2(x, __NV_SATFINITE, cudaRoundNearest)) {}
+  explicit __nv_fp8x2_ue5m3(double2 x) : __x(__nv_cvt_double2_to_ue5m3x2(x, __NV_SATFINITE, cudaRoundNearest)) {}
+
+#ifndef __CUDA_NO_FP8_CONVERSION_OPERATORS__
+  explicit operator __nv_bfloat162() const {
+    const __nv_bfloat162_raw r = __nv_cvt_ue5m3x2_to_bf162raw(__x);
+    return __nv_bfloat162{__ushort_as_bfloat16(r.x), __ushort_as_bfloat16(r.y)};
+  }
+  explicit operator float2() const {
+    const __nv_bfloat162 b = static_cast<__nv_bfloat162>(*this);
+    return float2{__bfloat162float(b.x), __bfloat162float(b.y)};
+  }
+  explicit operator __half2() const {
+    const __half2_raw r = __nv_cvt_ue5m3x2_to_halfraw2(__x);
+    return __half2{__ushort_as_half(r.x), __ushort_as_half(r.y)};
+  }
+#endif
+#endif
+};
+
 // Four E4M3 values packed into four bytes: bytes 0..3 hold lanes x, y, z, w.
 // A default-initialized object leaves its storage untouched, while value
 // initialization zeroes all four bytes.
@@ -653,6 +687,67 @@ struct alignas(4) __nv_fp8x4_e5m2 {
     const __half2_raw hi = __nv_cvt_fp8x2_to_halfraw2(static_cast<__nv_fp8x2_storage_t>(__x >> 16), __NV_E5M2);
     return float4{__half2float(__ushort_as_half(lo.x)), __half2float(__ushort_as_half(lo.y)),
                   __half2float(__ushort_as_half(hi.x)), __half2float(__ushort_as_half(hi.y))};
+  }
+#endif
+#endif
+};
+
+// Four UE5M3 unsigned values packed into four bytes: bytes 0..3 hold lanes
+// x, y, z, w. All six constructors saturate to finite values with
+// cudaRoundNearest; widening flows through BF16 -> float4.
+struct alignas(4) __nv_fp8x4_ue5m3 {
+  __nv_fp8x4_storage_t __x;
+  __nv_fp8x4_ue5m3() = default;
+
+#ifndef __CUDA_NO_FP8_CONVERSIONS__
+  explicit __nv_fp8x4_ue5m3(__half2 flo, __half2 fhi)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_half2raw_to_ue5m3x2({__half_as_ushort(flo.x), __half_as_ushort(flo.y)}, __NV_SATFINITE,
+                                         cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_half2raw_to_ue5m3x2({__half_as_ushort(fhi.x), __half_as_ushort(fhi.y)},
+                                                                __NV_SATFINITE, cudaRoundNearest))
+             << 16))) {}
+  explicit __nv_fp8x4_ue5m3(__nv_bfloat162 flo, __nv_bfloat162 fhi)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_bfloat162raw_to_ue5m3x2({__bfloat16_as_ushort(flo.x), __bfloat16_as_ushort(flo.y)},
+                                             __NV_SATFINITE, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_bfloat162raw_to_ue5m3x2(
+                 {__bfloat16_as_ushort(fhi.x), __bfloat16_as_ushort(fhi.y)}, __NV_SATFINITE, cudaRoundNearest))
+             << 16))) {}
+  explicit __nv_fp8x4_ue5m3(float4 f)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_float2_to_ue5m3x2(float2{f.x, f.y}, __NV_SATFINITE, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_float2_to_ue5m3x2(float2{f.z, f.w}, __NV_SATFINITE, cudaRoundNearest))
+             << 16))) {}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+  explicit __nv_fp8x4_ue5m3(double4 f)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_double2_to_ue5m3x2(double2{f.x, f.y}, __NV_SATFINITE, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_ue5m3x2(double2{f.z, f.w}, __NV_SATFINITE, cudaRoundNearest))
+             << 16))) {}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+  explicit __nv_fp8x4_ue5m3(double4_16a f)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_double2_to_ue5m3x2(double2{f.x, f.y}, __NV_SATFINITE, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_ue5m3x2(double2{f.z, f.w}, __NV_SATFINITE, cudaRoundNearest))
+             << 16))) {}
+  explicit __nv_fp8x4_ue5m3(double4_32a f)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_double2_to_ue5m3x2(double2{f.x, f.y}, __NV_SATFINITE, cudaRoundNearest) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_ue5m3x2(double2{f.z, f.w}, __NV_SATFINITE, cudaRoundNearest))
+             << 16))) {}
+
+#ifndef __CUDA_NO_FP8_CONVERSION_OPERATORS__
+  explicit operator float4() const {
+    const __nv_bfloat162_raw lo = __nv_cvt_ue5m3x2_to_bf162raw(static_cast<__nv_fp8x2_storage_t>(__x));
+    const __nv_bfloat162_raw hi = __nv_cvt_ue5m3x2_to_bf162raw(static_cast<__nv_fp8x2_storage_t>(__x >> 16));
+    return float4{__bfloat162float(__ushort_as_bfloat16(lo.x)), __bfloat162float(__ushort_as_bfloat16(lo.y)),
+                  __bfloat162float(__ushort_as_bfloat16(hi.x)), __bfloat162float(__ushort_as_bfloat16(hi.y))};
   }
 #endif
 #endif
