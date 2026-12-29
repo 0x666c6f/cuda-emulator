@@ -43,6 +43,25 @@ gone. All other names in the headers are internal: they can change without a new
 Only unsigned 32-bit add, OR, AND, XOR and maximum and unsigned 64-bit add and XOR are supported among atomics. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
+## FP32 contraction in W25 expert sums
+
+In a host translation of Sparkplug's `k_expert<X_W25, STAGE, 1>`, the four updates
+`total += scale * c` round the FP32 product and then the sum. The supported build
+uses `-ffp-contract=off`. A CUDA build can instead issue one FFMA per update,
+rounding the exact product plus the previous total once. The emulator cannot
+infer that choice from C++ source. Keep contraction off and select the operation
+at the affected site. Use `__fmaf_rn(scale, c, total)` for one rounding or
+`__fadd_rn(total, __fmul_rn(scale, c))` for two.
+
+For a complete 64-column group, [w25.h](../emu/w25.h) provides both choices
+explicitly, outside API 1. Its four FP16 matrix instructions keep their own
+[accumulation rule](#the-sum-inside-an-mma). The choice affects only the FP32
+scale and add after the fourth instruction. It leaves the order of the four W2
+partial sums to the caller. The helper does not cover the activation, rotation,
+route weighting or normalization. In particular, host `tanhf` may differ from
+CUDA's. [CPU comparisons](../tests/w25/README.md) show that this choice changes
+both hidden and output values. They establish no whole-kernel GB10 digest.
+
 ## Registered vector loads
 
 `__ldg` first checks that every byte belongs to the range passed to `emu::weights`.

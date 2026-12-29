@@ -187,6 +187,11 @@ if(BUILD_TESTING)
   add_test(NAME launch_limits COMMAND launch_limits)
   set_tests_properties(launch_limits PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED launch_inside)
 
+  add_executable(w25_groups tests/w25/check.cpp)
+  target_link_libraries(w25_groups PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME w25_groups COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/check.py" $<TARGET_FILE:w25_groups>)
+  set_tests_properties(w25_groups PROPERTIES TIMEOUT 30)
+
   # Two rows of a slot reduction as a GB10 wrote them.
   add_executable(slot_reduce_gb10 tests/slot_reduce_gb10/check.cpp)
   target_link_libraries(slot_reduce_gb10 PRIVATE cuda_emulator::cuda_emulator)
