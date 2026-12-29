@@ -4,7 +4,7 @@
 // is worked out in integers, so the rounding of the host has no part in it. hrsqrt, the logarithms, the exponentials, hsin, hcos and htanh go through the
 // host's FP64 functions and are rounded in integers.
 //
-// Absent, so that a kernel with one does not compile: shuffles of FP16.
+// The shuffles of FP16 come with emu/nvcc.h.
 // `half` is the struct of API 1: write __float2half(1.5f), not half(1.5f). With CUDA_EMU_ENABLE_HALF_CLASSES it is CUDA's class, and both are right.
 #ifndef CUDA_EMULATOR_HALF_H
 #define CUDA_EMULATOR_HALF_H

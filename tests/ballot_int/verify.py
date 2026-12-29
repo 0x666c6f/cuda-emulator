@@ -43,8 +43,8 @@ FAULTS = {
                                 "5760 words, 512 unlike, first in block 0 round 11 thread 0, int: 0, not 2147483648"),
     "an int without the switch": (BOOL, BOOL, BOOL.replace("bool p", "int p"), 6,
                                   "5760 words, 672 unlike, first in block 0 round 0 thread 32, bool: 0, not 2147483648"),
-    "a part of the mask passes": (INT, "if (mask != 0xFFFFFFFFu)", "if (mask == 0)", 3, ""),
-    "an exchange of its own": (INT, "emu::ballot_warp, &in", "[](emu::Lane* const l[32]) { emu::ballot_warp(l); }, &in", 1, ""),
+    "a part of the mask is the whole": (INT, "if (mask != 0xFFFFFFFFu)", "if (false)", 5, ""),
+    "an exchange of its own": (INT, "emu::ballot_warp, &in", "[](emu::Lane* const l[32]) { emu::ballot_warp(l); }, &in", 3, ""),
 }
 
 

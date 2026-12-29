@@ -44,7 +44,7 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 | Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
 | Block count and all-true vote | Opt-in `__syncthreads_count(int)` returns how many threads of the block have a nonzero predicate. Opt-in `__syncthreads_and(int)` returns 1 if all have one and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_COUNT` or `CUDA_EMU_ENABLE_SYNCTHREADS_AND` before `cuda_builtins.h`. Outside API 1. All threads must take part: a kernel in which a thread ends before the vote stops. Same site limits as block barriers. They are macros of one argument, as `__syncthreads_or` is: put a predicate with a comma outside round brackets, such as `pick<1, 2>(x)`, in brackets of its own, or it does not compile. See [tests](../tests/block_votes/README.md). |
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
-| Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
+| Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | Also over [a part of a warp](#shuffles-of-a-part-of-a-warp). |
 | Memory | Shared and global memory, `cp.async` with groups and waits, [also by CUDA's own headers and with barriers in shared memory](#asynchronous-copies-and-barriers-in-shared-memory), `__ldg` from the registered weights | Checks copy alignment, shared bounds and the full registered range for `__ldg`. Ordinary global loads have no general bounds check. |
 | Tensor | `ldmatrix` x4 and x2 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). Opt-in: [every matrix product of a GB10 by its PTX name](#every-matrix-product-by-its-ptx-name). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
@@ -544,9 +544,30 @@ A kernel that ends the branch for an unsupported device in `__trap` compiles and
 Define `CUDA_EMU_SHFL_SYNC` before the first include of any emulator header to enable `__shfl_sync` in
 `cuda_emu.h`. Leave it undefined if the caller provides its own implementation. This opt-in name is outside API 1.
 
-Each lane selects its own source lane (0–31) in the same warp. All 32 lanes must participate with the full mask
-(`0xffffffff`) and width 32. The emulator aborts on any other mask or width or an out-of-range source. It does
-not wrap the source. Only 32-bit values compile.
+Each lane selects its own source lane, modulo the width, in its own part of the warp.
+
+## Shuffles of a part of a warp
+
+`__shfl_sync`, `__shfl_up_sync`, `__shfl_down_sync` and `__shfl_xor_sync` take any mask that has the caller, and a width of 1, 2, 4, 8, 16 or 32. They take values of 32 bits, and integers of 64 bits and `double`, which go as two words.
+All of it is as on [a GB10](../tests/partial_shuffles/README.md):
+
+- **Each lane has its own operand,** of which the low five bits count. The lanes of one up, down or xor shuffle can have different ones.
+- **A lane that would read past its part** keeps its own value. An xor that leaves its part downwards does read the lower part.
+- **A lane that has ended** is left out of the mask.
+- **Stops:** reading a lane that is not in the mask or has ended, whose value CUDA does not define; a mask without the caller; another width; and lanes that wait for each other.
+
+A shuffle orders no memory.
+
+## Opt-in named barriers
+
+Define `CUDA_EMU_ENABLE_NAMED_BARRIERS` before the first include of `cuda_builtins.h` for `__barrier_sync(id)` and `__barrier_sync_count(id, count)`, outside API 1. A block has 16 barriers, told apart by their number and not by the place in the source.
+
+- **Without a count** a barrier waits for all warps that have not ended. **With one** it waits for as many warps as have that many threads, and the others go on.
+- **Barrier 0 is `__syncthreads()`:** warps at the one meet warps at the other.
+- **Stops:** a number above 15; a count that is 0, no multiple of 32 or more than the block has; lanes of a warp at different barriers or with different counts; warps that give different counts at one barrier, or only some of them one, which ends the kernel on a GB10; and warps whose barrier nobody can complete.
+- **The race check** orders those who met, and nobody else.
+
+The answers of nine kernels are [those of a GB10](../tests/named_barriers/README.md). Where all are at a `__syncthreads()`, its own rules hold as before: one place in the source, and no thread that has ended.
 
 ## Opt-in named barriers
 
@@ -561,12 +582,12 @@ The answers of nine kernels are [those of a GB10](../tests/named_barriers/README
 
 ## Opt-in warp votes
 
-Define `CUDA_EMU_ENABLE_ANY_SYNC` for `__any_sync` or `CUDA_EMU_ENABLE_ALL_SYNC` for `__all_sync` before the first include of
+Define `CUDA_EMU_ENABLE_ANY_SYNC` for `__any_sync`, `CUDA_EMU_ENABLE_ALL_SYNC` for `__all_sync` or `CUDA_EMU_ENABLE_UNI_SYNC` for `__uni_sync` before the first include of
 `cuda_builtins.h`. The switches are independent of each other, and the names are outside API 1.
 
-Each gives every lane 1 or 0: whether any lane, or every lane, has a nonzero predicate. **All 32 lanes must take part with the full
-mask.** CUDA also takes a mask of some lanes, and leaves out threads that have ended; here both stop. A call on the host or in a callback of
-the scheduler stops before it looks at the mask. Lanes at different votes stop, also where the answers agree. Two calls of the
+Each gives the lanes of the mask 1 or 0: whether any of them, all of them, or all or none of them have a nonzero predicate. **Any mask that has the caller** is taken, here and by `__ballot_sync`,
+so the groups of a warp can each vote. All lanes of the mask must make the same call with the same mask, and those that have ended are left out, as on [a GB10](../tests/partial_votes/README.md). Lanes that wait for each other stop.
+A call on the host or in a callback of the scheduler stops before it looks at the mask. Lanes at different votes stop, also where the answers agree. Two calls of the
 same vote at different places in the source are not told apart, as with the ballot. A vote orders no memory: see
 [the race check](#opt-in-race-check-for-shared-memory) and the [tests](../tests/warp_votes/README.md).
 
@@ -589,10 +610,10 @@ Define `CUDA_EMU_ENABLE_REDUCE_SYNC` before the first include of `cuda_builtins.
 | `__reduce_add_sync`, `__reduce_min_sync`, `__reduce_max_sync` | `unsigned`, `int` |
 | `__reduce_and_sync`, `__reduce_or_sync`, `__reduce_xor_sync` | `unsigned` |
 
-- **Any mask that has the caller** is taken, unlike in the votes and shuffles above. The groups of a warp can each have their own operation and number of calls, and the other lanes can be anywhere. A sum is modulo 2³², also for `int`.
+- **Any mask that has the caller** is taken. The groups of a warp can each have their own operation and number of calls, and the other lanes can be anywhere. A sum is modulo 2³², also for `int`.
 - **Memory:** a reduction orders none, as with the other exchanges.
 - **Stops:** a mask without the caller, a call outside a running lane, and lanes of a mask that are at another instruction, have another mask, or are at another type of the same operation. CUDA leaves the last three undefined.
-- **Not supported:** a lane of the mask that has ended. CUDA leaves it out; here the launch stops with `a lane in the mask of a reduction or match does not take part in it`, as `__syncwarp` does. Two calls of one operation at different places in the source are not told apart.
+- **A lane of the mask that has ended** is left out, also when it ends while the others wait for it. At `__syncwarp` such a lane still stops the launch. Two calls of one operation at different places in the source are not told apart.
 
 See the [tests](../tests/warp_reductions/README.md).
 
@@ -636,8 +657,7 @@ This does not validate the caller's argument expressions or pointers in a runnin
 Define `CUDA_EMU_SHFL_DOWN_SYNC` before the first include of any emulator header to enable `__shfl_down_sync` in
 `cuda_emu.h`. The switch is independent of the others, and the name is outside API 1.
 
-Lane i receives the value of lane i + delta, or keeps its own where that is past lane 31. All 32 lanes must take part
-with the full mask, width 32 and the same delta from 0 to 31; anything else stops. It takes `int`, `unsigned` and `float`,
+Lane i receives the value of lane i + delta, or keeps its own where that is past the last lane of [its part](#shuffles-of-a-part-of-a-warp). It takes `int`, `unsigned` and `float`,
 the integers of 64 bits and `double`, which go as two words, and structs of 16 or 32 bits such as `half`. See the [tests](../tests/shfl_down_sync/README.md).
 
 ## The size of a launch
@@ -1093,7 +1113,7 @@ Include [half.h](../emu/half.h) for 197 more functions of `cuda_fp16.h`, the typ
 A NaN comes out as 0x7fff, and as 0x7fffffff from FP16 to FP32. `__double2half` and `__double2bfloat16` keep the sign and the first bits of an FP64 NaN and make it quiet, and BF16 to FP32 keeps all 16 bits. A number past the ends of an integer gives that end; a NaN gives 0, or 2⁶³ where the integer has 64 bits. The rules are those of IEEE 754 and of PTX,
 and the answers those of a GB10 for the 65,536 inputs of each function in the [tests](../tests/half/README.md).
 
-What is absent does not compile: and shuffles of these types.
+The shuffles of these types come with `emu/nvcc.h`.
 The numbers are plain structs: write `__float2half(1.5f)` for `half(1.5f)`, and `__half2float(h)` for a conversion.
 
 ## Rounding with a direction, and conversions between numbers

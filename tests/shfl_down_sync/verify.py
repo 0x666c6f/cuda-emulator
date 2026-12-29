@@ -19,32 +19,24 @@ ON = "-DCUDA_EMU_SHFL_DOWN_SYNC"
 TYPES, THREADS, SEEDS = ("int", "unsigned", "float"), 128, "123"
 FROZEN = "917a83e86c1baf92c167cc89a84ae6b1673821b9459e71cff76a1196c24dc33a"
 STOPS = {
-    "part": "a down shuffle over part of a warp",
-    "half": "a down shuffle over part of a warp",
-    "width": "a down shuffle of another width than the warp",
-    "far": "a down shuffle by more than 31 lanes",
-    "far33": "a down shuffle by more than 31 lanes",
-    "negative": "a down shuffle by more than 31 lanes",
-    "disagree": "a down shuffle's lanes disagree on the offset",
-    "absent": "a warp instruction this lane does not take part in",
+    "part": "the mask of a shuffle does not have the calling lane",
+    "width": "the width of a shuffle is no power of two up to 32",
+    "absent": "a shuffle reads a lane that does not take part in it",
     "mixed": "the lanes of a warp are at different instructions",
 }
-RULE = "l[i + o <= 31u ? i + o : i]->in[0]"
+RULE = "read(l, i + o <= 31u ? i + o : i)->in[0]"
 # {fault: (text of cuda_emu.h or cuda_emu.cpp, instead, the first wrong word as (type, delta, thread), or the refusal that is lost)}
 FAULTS = {
-    "past the end wraps": (RULE, "l[(i + o) & 31u]->in[0]", ("int", 1, 31)),
-    "past the end gives 0": (RULE, "(i + o <= 31u ? l[i + o]->in[0] : 0u)", ("int", 1, 31)),
-    "past the end takes lane 31": (RULE, "l[i + o <= 31u ? i + o : 31u]->in[0]", ("int", 2, 30)),
-    "one lane short": (RULE, "l[i + o < 31u ? i + o : i]->in[0]", ("int", 1, 30)),
-    "up instead of down": (RULE, "l[i >= o ? i - o : i]->in[0]", ("int", 1, 0)),
-    "one lane too far": (RULE, "l[i + o < 31u ? i + o + 1u : i]->in[0]", ("int", 0, 0)),
+    "past the end wraps": (RULE, "read(l, (i + o) & 31u)->in[0]", ("int", 1, 31)),
+    "past the end gives 0": (RULE, "(i + o <= 31u ? read(l, i + o)->in[0] : 0u)", ("int", 1, 31)),
+    "past the end takes lane 31": (RULE, "read(l, i + o <= 31u ? i + o : 31u)->in[0]", ("int", 2, 30)),
+    "one lane short": (RULE, "read(l, i + o < 31u ? i + o : i)->in[0]", ("int", 1, 30)),
+    "up instead of down": (RULE, "read(l, i >= o ? i - o : i)->in[0]", ("int", 1, 0)),
+    "one lane too far": (RULE, "read(l, i + o < 31u ? i + o + 1u : i)->in[0]", ("int", 0, 0)),
     "converts the value": ("in[0] = words[k];", "in[0] = k ? words[k] : (uint32_t)(int64_t)v;", ("float", 0, 0)),
     "64 bits have one word": ("4u * k < sizeof(T); ++k) {\n    in[0] = words[k];", "k < 1u; ++k) {\n    in[0] = words[k];", {"wide"}),
-    "no mask check": ('if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp");', "(void)mask;", {"half", "part"}),
-    "no width check": ('if (width != 32) stop("a down shuffle of another width than the warp");', "(void)width;", {"width"}),
-    "no offset check": ('if (o > 31u) stop("a down shuffle by more than 31 lanes");', "", {"far", "far33", "negative"}),
-    "only rejects endpoints": ('if (o > 31u) stop("a down shuffle by more than 31 lanes");', 'if (o == 32u || o == 0xffffffffu) stop("a down shuffle by more than 31 lanes");', {"far33"}),
-    "no agreement check": ('if (o != l[0]->in[1]) stop("a down shuffle\'s lanes disagree on the offset");', "", {"disagree"}),
+    "no mask check": ("if (mask != 0xFFFFFFFFu || width != 32) return", "if (width != 32) return", {"part"}),
+    "no width check": ("if (mask != 0xFFFFFFFFu || width != 32) return", "if (mask != 0xFFFFFFFFu) return", {"width"}),
 }
 
 

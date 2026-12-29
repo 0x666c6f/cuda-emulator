@@ -8,8 +8,8 @@ answer, nonzero if one or more, or all, are not zero. All threads in the mask th
 
 | | CUDA | Here |
 |---|---|---|
-| Mask | the threads that take part | all 32 lanes, else it stops |
-| A thread of the mask that has ended | is left out | stops |
+| Mask | the threads that take part | the same: see [partial votes](../partial_votes/README.md) |
+| A thread of the mask that has ended | is left out | is left out |
 | Answer | zero or nonzero | 0 or 1 |
 | Lanes at different votes | undefined | stops, also where the answers agree |
 | Lanes at the same vote at different places in the source | | runs: not told apart, as with the ballot |
@@ -19,7 +19,8 @@ answer, nonzero if one or more, or all, are not zero. All threads in the mask th
 | Cases | What |
 |---:|---|
 | 5 | two blocks of three warps in five warp orders. Eight sets of lanes vote yes, in each round another one in each warp, with nonzero numbers of both signs. 5,184 words: both answers and the ballot, one evaluation for each call, and a number of calls that differs from warp to warp |
-| 28 | calls that stop. On the host, there with a wrong mask too, behind a launch, and in a callback of the scheduler; with four other masks. These stop before the lane changes. A lane that has ended, or is at the block barrier, the other vote (all yes, and all no), the ballot or `__syncwarp` |
+| 24 | calls that stop. On the host, there with a wrong mask too, behind a launch, in a callback of the scheduler, and with a mask without the lane: these stop before the lane changes. A lane with another mask than the others. A lane at the block barrier, the other vote (all yes, and all no), the ballot or `__syncwarp` |
+| 4 | a lane that has ended, or that votes alone and then ends: the others go on without it |
 | 2 | the same vote at two places runs |
 | 16 | one lane writes and one of its warp reads, in shared or registered global memory: a vote alone between them, in both directions, and a vote with `__syncwarp` before or behind it |
 

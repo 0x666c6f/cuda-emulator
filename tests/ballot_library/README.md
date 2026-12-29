@@ -43,7 +43,7 @@ these 176 functions must be undefined, and the program must have them.
 | 5 | each of the six, with five sets of lanes that call the library's, in five warp orders | 34,560 words are right. The floats are NaN with a payload |
 | 84 | one lane at another of the six or the ballot than the rest, and on the other side | stops: different instructions |
 | 14 | each of the library's with a part of the mask, and on the host | stops with the message it has in a program |
-| 3 | an xor, up or down shuffle of both sides with two offsets | stops: the lanes disagree |
+| 3 | an xor, up or down shuffle of both sides with two offsets | runs: each lane has its own |
 | 12 | a lane writes, each of the six on both sides, a lane reads, without `__syncwarp` and with it | the first stops with the race check, else they run |
 
 `rows_*` has the row load on both sides, and 58 cases. All rows are in shared memory, aligned, and written before:

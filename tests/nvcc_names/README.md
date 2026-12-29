@@ -14,6 +14,7 @@
 | the questions in which memory an address is, the conversions back, and `syncthreads_count`, `_and` and `_or` | [address_back](../address_back/README.md), [async_pipeline](../async_pipeline/README.md) |
 | `atomicAdd` on FP16, BF16 | [atomics_wide](../atomics_wide/README.md) |
 | the nine loads and stores with a cache hint, on 34 types | [cache_hints](../cache_hints/device.cu) |
+| `__uni_sync` | [partial_votes](../partial_votes/README.md) |
 | `__barrier_sync`, `__barrier_sync_count` | [named_barriers](../named_barriers/README.md) |
 
 The inputs are every pair of 24 words with special numbers of all formats, then words of a fixed sequence. 52 of the results are the four shuffles of 13 types.

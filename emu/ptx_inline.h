@@ -970,7 +970,9 @@ inline uint32_t matching(uint32_t mask, T value) {
 // two paths at different vote instructions cannot supply one another's bits.
 inline void members(uint32_t mask, const void* site, const char* error) {
   if (!(mask >> lane_id() & 1u)) stop(error);
-  if (matching<true>(mask, uintptr_t(site)) != mask) stop(error);
+  const uint32_t here = matching<true>(mask, uintptr_t(site));
+  if (!here) stop(error);
+  if (here != mask) stop("a lane in the member mask has ended and does not take part");
 }
 
 template <Reduce Op>

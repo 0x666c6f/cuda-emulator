@@ -327,9 +327,17 @@ template <int KIND> /* 0 xor, 1 up */
 void shuffle_warp(Lane* const l[32]);
 void shuffle_index_warp(Lane* const l[32]);
 void shuffle_down_warp(Lane* const l[32]);
+/* The same over the lanes of a mask, or of parts of a warp: in[0] the mask, then the operand, the width and the word of the lane. The scheduler has them meet as the reductions below. */
+enum class Way { index, up, down, exclusive };
+template <Way WAY>
+void shuffle_part_warp(Lane* const l[32]);
 void ballot_warp(Lane* const l[32]);
 template <bool ALL> /* any or all */
 void vote_warp(Lane* const l[32]);
+/* The same votes over the lanes of a mask, in the way of the reductions below, and uni: all of them or none. */
+enum class Vote { any, all, uni, ballot };
+template <Vote OP>
+void vote_part_warp(Lane* const l[32]);
 void ldmatrix_warp(Lane* const l[32]);
 void ldmatrix_x2_warp(Lane* const l[32]);
 /* __activemask(): the lanes of a warp that wait at this place in the source when no lane of the warp can do anything else. */
@@ -347,52 +355,67 @@ void match_warp(Lane* const l[32]);
 inline void sync_warp(Lane* const[32]) { stop("unlabelled __syncwarp; rebuild with the current emulator headers"); }
 inline void sync_warp_site(Lane* const[32]) { stop("__syncwarp requires a scheduler rendezvous"); }
 
-/* An up shuffle takes the low five bits of its offset, as shfl.sync.up does. An xor shuffle by more than 31 stops. */
-template <int KIND, class T>
-inline T shuffle(uint32_t mask, T v, uint32_t o) {
-  static_assert(sizeof(T) == 4, "32-bit shuffles");
-  if (mask != 0xFFFFFFFFu) stop("a shuffle over part of a warp");
-  uint32_t in[2];
-  memcpy(in, &v, 4);
-  in[1] = KIND == 1 ? o & 31u : o;
-  T r;
-  memcpy(&r, warp_op(shuffle_warp<KIND>, in, 2).out, 4);
-  return r;
+/* shfl.sync over a part of a warp. Each lane has its own operand, of which the low five bits count. A lane that has ended or is not in the mask gives no word: who reads one stops. */
+template <Way WAY, class T>
+inline T shuffle_part(uint32_t mask, T v, uint32_t operand, uint32_t width) {
+  static_assert(sizeof(T) <= 8);
+  if (!B.cur || B.cur->state != RUN) stop("a shuffle outside a running lane");
+  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a shuffle does not have the calling lane");
+  if (!width || width > 32u || (width & (width - 1u))) stop("the width of a shuffle is no power of two up to 32");
+  uint32_t words[2] = {}, in[4] = {mask, operand, width};
+  memcpy(words, &v, sizeof v);
+  for (uint32_t k = 0; 4u * k < sizeof(T); ++k) {  // 64 bits go in two shuffles, as on a device
+    in[3] = words[k];
+    words[k] = warp_op(shuffle_part_warp<WAY>, in, 4).out[0];
+  }
+  memcpy(static_cast<void*>(&v), words, sizeof v);
+  return v;
 }
-
-/* Each lane names the lane it reads. The checks come before the yield, while the current fiber is the lane at fault. A
- * device takes the source modulo 32; here a source past the warp stops, as in the xor shuffle above. */
-template <class T>
-inline T shuffle_index(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
-  static_assert(sizeof(T) == 4, "32-bit shuffles");
-  if (mask != 0xFFFFFFFFu) stop("a shuffle over part of a warp");
-  if (width != 32u) stop("a shuffle of another width than the warp");
-  if (from > 31u) stop("a shuffle reads past the warp");
-  uint32_t in[2];
-  memcpy(in, &v, 4);
-  in[1] = from;
-  T r;
-  memcpy(&r, warp_op(shuffle_index_warp, in, 2).out, 4);
-  return r;
-}
-
 /* CUDA's own classes for the pairs of FP16 and BF16 (fp16_class.h), which are not trivially copyable, there neither. */
 template <class T, class = void>
 inline constexpr bool pair_class = false;
 template <class T>
 inline constexpr bool pair_class<T, std::void_t<typename T::cuda_emu_pair>> = std::is_same_v<T, typename T::cuda_emu_pair>;
 
-/* shfl.sync.down.b32: lane i takes the value of lane i + o, or keeps its own where that is past lane 31. A device takes o
- * modulo 32, and one from each lane; here an o above 31, or lanes that disagree, stop. */
+/* A number of 16 bits or a pair of them, which have headers of their own. */
+template <class T>
+inline constexpr bool short_class = std::is_class_v<T> && (std::is_trivially_copyable_v<T> || pair_class<T>) && (sizeof(T) == 2 || sizeof(T) == 4);
+template <class T>
+inline constexpr bool shuffled_type = short_class<T> || (std::is_enum_v<T> && sizeof(T) == 4) || (std::is_arithmetic_v<T> && (sizeof(T) == 4 || sizeof(T) == 8));
+
+/* As shfl.sync, both take the low five bits of the operand of each lane. */
+template <int KIND, class T>
+inline T shuffle(uint32_t mask, T v, uint32_t o, uint32_t width = 32) {
+  static_assert(shuffled_type<T>, "shuffles of 32 or 64 bits, FP16 and BF16");
+  if (sizeof(T) > 4 || mask != 0xFFFFFFFFu || width != 32u) return shuffle_part<KIND == 0 ? Way::exclusive : Way::up>(mask, v, o, width);
+  uint32_t in[2] = {};
+  memcpy(in, &v, sizeof v);
+  in[1] = o;
+  T r;
+  memcpy(static_cast<void*>(&r), warp_op(shuffle_warp<KIND>, in, 2).out, sizeof r);
+  return r;
+}
+
+/* Each lane names the lane it reads, modulo the width. */
+template <class T>
+inline T shuffle_index(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
+  static_assert(shuffled_type<T>, "shuffles of 32 or 64 bits, FP16 and BF16");
+  if (sizeof(T) > 4 || mask != 0xFFFFFFFFu || width != 32u) return shuffle_part<Way::index>(mask, v, from, width);
+  uint32_t in[2] = {};
+  memcpy(in, &v, sizeof v);
+  in[1] = from;
+  T r;
+  memcpy(static_cast<void*>(&r), warp_op(shuffle_index_warp, in, 2).out, sizeof r);
+  return r;
+}
+
+/* shfl.sync.down.b32: lane i takes the value of lane i + o, or keeps its own where that is past the last lane. Each lane has its own o, modulo 32. */
 template <class T>
 inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
   constexpr bool listed = std::is_same_v<T, int> || std::is_same_v<T, uint32_t> || std::is_same_v<T, float> || std::is_same_v<T, long> || std::is_same_v<T, unsigned long> ||
                           std::is_same_v<T, long long> || std::is_same_v<T, unsigned long long> || std::is_same_v<T, double>;
-  // And the numbers of 16 bits and the pairs of them, which have headers of their own.
-  static_assert(listed || (std::is_class_v<T> && (std::is_trivially_copyable_v<T> || pair_class<T>) && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type");
-  if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp");
-  if (width != 32) stop("a down shuffle of another width than the warp");
-  if (o > 31u) stop("a down shuffle by more than 31 lanes");
+  static_assert(listed || short_class<T>, "__shfl_down_sync does not take this type");
+  if (mask != 0xFFFFFFFFu || width != 32) return shuffle_part<Way::down>(mask, v, o, uint32_t(width));
   // 64 bits go in two shuffles, as on a device.
   uint32_t words[2] = {}, in[2];
   memcpy(words, &v, sizeof v);
