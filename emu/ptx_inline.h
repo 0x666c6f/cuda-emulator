@@ -472,18 +472,8 @@ inline void copy(uint32_t dst, uint64_t src, uint32_t count = N) {
   if (count > N) stop("cp.async: source size exceeds copy size");
   if (count && !src) stop("cp.async: null source");
   if (count && touches(src, count, B.sm, B.sm_cap)) stop("cp.async: shared source");
-  alignas(16) static constexpr uint8_t zeros[16] = {};
-  uint8_t* to = shared(dst, N);
-  copy_async(to, count ? reinterpret_cast<const void*>(src) : zeros, N);
-  // A partial copy is two disjoint pieces of the *same* pending group.
-  // Never read beyond src-size, never keep a pointer to a lane's stack and
-  // never publish the zero tail before wait_group. Preserve the core's
-  // poison, alignment, race checks and store accounting for both pieces.
-  if (count && count < N) {
-    auto& pending = B.cur->copies;
-    pending.back().bytes = count;
-    pending.push_back({to + count, zeros, N - count, B.cur->group});
-  }
+  // The ignore-source form carries no address to validate or dereference.
+  copy_async_filled(shared(dst, N), count ? reinterpret_cast<const void*>(src) : nullptr, N, count);
 }
 
 // These helpers use the existing masked scheduler rendezvous. No operand
@@ -571,6 +561,29 @@ inline Exchange exchange(uint32_t mask, uint32_t x, uint32_t b, uint32_t c, cons
     wanted &= wanted - 1;
   }
   return {answer, valid};
+}
+
+// One object at each translated full-CTA site, private to the host thread
+// executing the block. The final arrival publishes the total. No later
+// generation can overwrite it until all fibers have consumed this result.
+struct BlockReduction {
+  uint32_t arrived, id, pending, result;
+};
+
+inline uint32_t rendezvous(BlockReduction& state, uint32_t id, uint32_t count,
+                           bool predicate, const char* error) {
+  running_lane();
+  if (id > 15 || count != B.dims.x || (state.arrived && state.id != id)) stop(error);
+  state.id = id;
+  state.pending += predicate;
+  if (++state.arrived == count) {
+    state.result = state.pending;
+    state.pending = state.arrived = 0;
+  }
+  // Even the opt-in rule for merging distinct __syncthreads() call sites
+  // must never collapse independent named PTX barriers.
+  block_sync(&state);
+  return state.result;
 }
 
 inline void commit() {

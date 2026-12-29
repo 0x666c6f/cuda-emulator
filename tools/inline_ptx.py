@@ -232,9 +232,20 @@ for hint in ('', '.L2::cache_hint'):
     LOADS[f'ld.global.L1::no_allocate{hint}.L2::256B.v4.u32'] = ('r', 4)
 POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
             'createpolicy.fractional.L2::evict_last.b64': 'evict_last'}
-COPIES = {'cp.async.ca.shared.global': ('4', '8', '16'),
-          'cp.async.cg.shared.global': ('16',),
-          'cp.async.cg.shared.global.L2::cache_hint': ('16',)}
+# Full-CTA barrier, optionally with a voting predicate.
+BARRIER = {}
+for family in ('bar', 'bar.cta', 'barrier', 'barrier.cta'):
+    for align in (('', '.aligned') if family.startswith('barrier') else ('',)):
+        BARRIER[f'{family}.sync{align}'] = 'sync'
+        BARRIER[f'{family}.red.popc{align}.u32'] = 'popc'
+        for name in ('and', 'or'):
+            BARRIER[f'{family}.red.{name}{align}.pred'] = name
+
+LOADS['ld.global.L2::cache_hint.b32'] = ('r', 1)
+COPIES = {f'cp.async.{mode}.shared{scope}.global{hint}{size}': widths
+          for mode, widths in [('ca', ('4', '8', '16')), ('cg', ('16',))]
+          for scope in ('', '::cta') for hint in ('', '.L2::cache_hint')
+          for size in ('', '.L2::64B', '.L2::128B', '.L2::256B')}
 
 
 
@@ -410,6 +421,36 @@ class Program:
             if len(dest) == 2:
                 self.write(dest[1], 'p', predicate)
 
+    def barrier(self, args):
+        mode = BARRIER[self.op]
+        name = self.prefix + 'cta' + str(len(self.opcodes))
+        predicate = 'false'
+        if mode != 'sync':
+            require(len(args) in (3, 4), 'expected result, id, optional count and predicate')
+            token = args.pop()
+            negate = token.startswith('!')
+            predicate = ('!' if negate else '') + self.read(token[int(negate):], 'p')
+            dest = args.pop(0)
+        require(len(args) in (1, 2), 'expected id and optional count')
+        index = self.word(args[0])
+        count = self.word(args[1]) if len(args) == 2 else '::emu::B.dims.x'
+        self.code.append(f'static thread_local ::emu::ptx::BlockReduction {name}{{}};')
+        call = (f'::emu::ptx::rendezvous({name}, {index}, {count}, {predicate}, '
+                f'"{self.op}: expected a single id in 0..15 and full-block count")')
+        if mode == 'sync':
+            self.code.append(call + ';')
+        elif mode == 'popc':
+            self.write(dest, 'r', call)
+        else:
+            condition = ' == ::emu::B.dims.x' if mode == 'and' else ' != 0'
+            self.write(dest, 'p', call + condition)
+
+    def extent(self, token, width):
+        reg = self.regs.get(token)
+        if reg and reg.kind == 'p':
+            return f'({self.read(token, "p")} ? 0u : {width}u)'
+        return self.word(token)
+
     def address(self, token, kind):
         require(token.startswith('[') and token.endswith(']'), 'expected [address]')
         return self.read(token[1:-1].strip(), kind)
@@ -539,10 +580,15 @@ class Program:
             else:
                 require(len(args) in (3, 4) and args[2] in COPIES[op], 'unsupported copy size or arity')
                 dst, src = self.address(args[0], 'r'), self.address(args[1], 'l')
-                count = ', ' + self.read(args[3], 'r') if len(args) == 4 else ''
+                count = ', ' + self.extent(args[3], args[2]) if len(args) == 4 else ''
                 self.code.append(f'::emu::ptx::copy<{args[2]}>({dst}, {src}{count});')
         elif op in WARP:
             self.warp(args)
+        elif op in BARRIER:
+            self.barrier(args)
+        elif op == 'cp.async.wait_all':
+            require(not args, 'unexpected operands')
+            self.code.append('::emu::ptx::commit(); ::emu::ptx::wait<0>();')
         elif op == 'cp.async.wait_group':
             require(len(args) == 1, 'expected an immediate')
             n = args[0] if re.fullmatch('[0-7]', args[0]) else self.read(args[0], 'n')
