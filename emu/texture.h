@@ -29,6 +29,8 @@ struct Texel {
 };
 /* The four registers of the instruction. A name that does not live stops the process. */
 Texel read_texture(cudaTextureObject_t object, const TextureRead& read);
+/* cudaMemcpy3D where one side or both are CUDA arrays. The runtime has checked the direction, and records the error. */
+cudaError_t copy_with_arrays(const cudaMemcpy3DParms* p);
 
 } // namespace emu
 

@@ -6,6 +6,7 @@
 
 #include "cuda_emu.h"
 #include "cuda_builtins.h"
+#include "runtime_state.h"
 
 static cudaArray_t array(cudaExtent e, unsigned flags, cudaChannelFormatDesc f) {
   cudaArray_t a = nullptr;
@@ -86,6 +87,7 @@ int main(int argc, char** argv) {
   WANT(cudaMemcpy3D(&p) == cudaSuccess);
   p.dstPos = {3, 1, 0};
   WANT(cudaMemcpy3D(&p) == cudaErrorInvalidValue); // over the edge
+  WANT(emu::rt::take_last_error() == cudaErrorInvalidValue && emu::rt::peek_last_error() == cudaSuccess);
   p = {};
   p.srcArray = a, p.dstPtr = make_cudaPitchedPtr(out, sizeof out[0], 5, 3), p.extent = {5, 3, 1}, p.kind = cudaMemcpyDeviceToHost;
   WANT(cudaMemcpy3D(&p) == cudaSuccess);
@@ -98,7 +100,7 @@ int main(int argc, char** argv) {
   WANT(cudaGetTextureObjectTextureDesc(&t, o) == cudaSuccess && t.addressMode[1] == cudaAddressModeWrap);
   WANT(tex2D<float>(o, 2.5f, 1.5f) == 1 && tex2D<float1>(o, 4.0f, 2.0f).x == 6);
   WANT(cudaDestroyTextureObject(o) == cudaSuccess);
-  WANT(cudaGetTextureObjectTextureDesc(&t, o) == cudaErrorInvalidValue);
+  WANT(cudaGetTextureObjectTextureDesc(&t, o) == cudaErrorInvalidValue && emu::rt::take_last_error() == cudaErrorInvalidValue);
   WANT(cudaFreeArray(a) == cudaSuccess);
   cudaMipmappedArray_t m = nullptr;
   WANT(cudaMallocMipmappedArray(&m, &f, {8, 3, 0}, 99) == cudaSuccess);

@@ -1,23 +1,9 @@
-// capture.cu on the emulator: the calls of the runtime that it needs besides textures and arrays, and the launch.
+// capture.cu and aniso.cu on the emulator: the launch, which stands for <<<>>>.
 #define CUDA_EMU_ENABLE_TEXTURES
 #include <cuda_runtime.h>
 
 #include "cuda_emu.h"
 #include "cuda_builtins.h"
-
-static cudaError_t cudaMalloc(void** p, size_t n) {
-  *p = aligned_alloc(256, (n + 255) / 256 * 256);
-  return *p ? cudaSuccess : cudaErrorMemoryAllocation;
-}
-static cudaError_t cudaFree(void* p) {
-  free(p);
-  return cudaSuccess;
-}
-static cudaError_t cudaMemcpy(void* to, const void* from, size_t n, cudaMemcpyKind) {
-  memcpy(to, from, n);
-  return cudaSuccess;
-}
-static cudaError_t cudaDeviceSynchronize() { return cudaSuccess; }
 
 static struct Region {
   alignas(64) char bytes[65536 + 4096];

@@ -2,7 +2,7 @@
 
 `emu/texture.cpp` reads CUDA arrays through texture objects as a GB10 does. Here an unchanged CUDA program, `capture.cu`,
 makes 3,408 textures and reads each at 64 to 1,536 places. The GB10 ran it as nvcc's program, and its digests are in `golden.txt`. CTest
-runs the same file on the emulator (`emulator.cpp` has the few calls that the emulator lacks). Every digest must be equal.
+runs the same file on the emulator (`emulator.cpp` has the launch that the emulator lacks). Every digest must be equal.
 
 | Cases of [cases.h](cases.h) | What they read |
 |---|---|

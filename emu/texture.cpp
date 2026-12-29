@@ -12,6 +12,7 @@
 
 #include "approx_unit.h"
 #include "arith.h"
+#include "runtime_state.h"
 
 namespace emu {
 [[noreturn]] void stop(const char* what);
@@ -697,62 +698,9 @@ cudaError_t make_array(std::unique_ptr<cudaArray>* out, const cudaChannelFormatD
 }
 } // namespace
 
-extern "C" {
-
-cudaChannelFormatDesc cudaCreateChannelDesc(int x, int y, int z, int w, enum cudaChannelFormatKind f) { return {x, y, z, w, f}; }
-
-cudaError_t cudaMalloc3DArray(cudaArray_t* array, const cudaChannelFormatDesc* desc, cudaExtent extent, unsigned int flags) {
-  if (!array) return cudaErrorInvalidValue;
-  std::unique_ptr<cudaArray> a;
-  const cudaError_t e = make_array(&a, desc, extent, flags);
-  if (!e) *array = a.release();
-  return e;
-}
-cudaError_t cudaMallocArray(cudaArray_t* array, const cudaChannelFormatDesc* desc, size_t width, size_t height, unsigned int flags) {
-  return cudaMalloc3DArray(array, desc, {width, height, 0}, flags);
-}
-cudaError_t cudaFreeArray(cudaArray_t array) {
-  if (array && array->of_mipmap) return cudaErrorInvalidValue;
-  delete array;
-  return cudaSuccess;
-}
-cudaError_t cudaMallocMipmappedArray(cudaMipmappedArray_t* out, const cudaChannelFormatDesc* desc, cudaExtent e, unsigned int levels,
-                                     unsigned int flags) {
-  if (!out) return cudaErrorInvalidValue;
-  const bool stack = flags & (cudaArrayLayered | cudaArrayCubemap);
-  unsigned most = 1;
-  for (size_t side = std::max({e.width, e.height, stack ? size_t(0) : e.depth}); side > 1; side >>= 1) most++;
-  auto m = std::make_unique<cudaMipmappedArray>();
-  const auto half = [](size_t n, unsigned l) { return n ? std::max<size_t>(n >> l, 1) : 0; };
-  for (unsigned l = 0; l < std::min(std::max(levels, 1u), most); l++) {
-    std::unique_ptr<cudaArray> a;
-    if (const cudaError_t r = make_array(&a, desc, {half(e.width, l), half(e.height, l), stack ? e.depth : half(e.depth, l)}, flags)) return r;
-    a->of_mipmap = true;
-    m->levels.push_back(std::move(a));
-  }
-  *out = m.release();
-  return cudaSuccess;
-}
-cudaError_t cudaGetMipmappedArrayLevel(cudaArray_t* out, cudaMipmappedArray_const_t m, unsigned int level) {
-  if (!out || !m || level >= m->levels.size()) return cudaErrorInvalidValue;
-  *out = m->levels[level].get();
-  return cudaSuccess;
-}
-cudaError_t cudaFreeMipmappedArray(cudaMipmappedArray_t m) {
-  delete m;
-  return cudaSuccess;
-}
-cudaError_t cudaArrayGetInfo(cudaChannelFormatDesc* desc, cudaExtent* extent, unsigned int* flags, cudaArray_t a) {
-  if (!a) return cudaErrorInvalidValue;
-  if (desc) *desc = a->desc;
-  if (extent) *extent = a->extent;
-  if (flags) *flags = a->flags;
-  return cudaSuccess;
-}
-
 /* One side of a copy: an array, whose units are texels, or memory with a pitch. */
-cudaError_t cudaMemcpy3D(const cudaMemcpy3DParms* p) {
-  if (!p || !p->srcArray == !p->srcPtr.ptr || !p->dstArray == !p->dstPtr.ptr) return cudaErrorInvalidValue;
+cudaError_t emu::copy_with_arrays(const cudaMemcpy3DParms* p) {
+  if (!p->srcArray == !p->srcPtr.ptr || !p->dstArray == !p->dstPtr.ptr) return cudaErrorInvalidValue;
   if (p->srcArray && p->dstArray && p->srcArray->texel() != p->dstArray->texel()) return cudaErrorInvalidValue;
   const size_t unit = p->srcArray ? p->srcArray->texel() : p->dstArray ? p->dstArray->texel() : 1, row = p->extent.width * unit;
   struct Side {
@@ -779,16 +727,71 @@ cudaError_t cudaMemcpy3D(const cudaMemcpy3DParms* p) {
   return cudaSuccess;
 }
 
+static cudaError_t fail(cudaError_t e) { return emu::rt::record_error(e); } // for cudaGetLastError
+
+extern "C" {
+
+cudaChannelFormatDesc cudaCreateChannelDesc(int x, int y, int z, int w, enum cudaChannelFormatKind f) { return {x, y, z, w, f}; }
+
+cudaError_t cudaMalloc3DArray(cudaArray_t* array, const cudaChannelFormatDesc* desc, cudaExtent extent, unsigned int flags) {
+  if (!array) return fail(cudaErrorInvalidValue);
+  std::unique_ptr<cudaArray> a;
+  const cudaError_t e = make_array(&a, desc, extent, flags);
+  if (!e) *array = a.release();
+  return fail(e);
+}
+cudaError_t cudaMallocArray(cudaArray_t* array, const cudaChannelFormatDesc* desc, size_t width, size_t height, unsigned int flags) {
+  return cudaMalloc3DArray(array, desc, {width, height, 0}, flags);
+}
+cudaError_t cudaFreeArray(cudaArray_t array) {
+  if (array && array->of_mipmap) return fail(cudaErrorInvalidValue);
+  delete array;
+  return cudaSuccess;
+}
+cudaError_t cudaMallocMipmappedArray(cudaMipmappedArray_t* out, const cudaChannelFormatDesc* desc, cudaExtent e, unsigned int levels,
+                                     unsigned int flags) {
+  if (!out) return fail(cudaErrorInvalidValue);
+  const bool stack = flags & (cudaArrayLayered | cudaArrayCubemap);
+  unsigned most = 1;
+  for (size_t side = std::max({e.width, e.height, stack ? size_t(0) : e.depth}); side > 1; side >>= 1) most++;
+  auto m = std::make_unique<cudaMipmappedArray>();
+  const auto half = [](size_t n, unsigned l) { return n ? std::max<size_t>(n >> l, 1) : 0; };
+  for (unsigned l = 0; l < std::min(std::max(levels, 1u), most); l++) {
+    std::unique_ptr<cudaArray> a;
+    if (const cudaError_t r = make_array(&a, desc, {half(e.width, l), half(e.height, l), stack ? e.depth : half(e.depth, l)}, flags)) return fail(r);
+    a->of_mipmap = true;
+    m->levels.push_back(std::move(a));
+  }
+  *out = m.release();
+  return cudaSuccess;
+}
+cudaError_t cudaGetMipmappedArrayLevel(cudaArray_t* out, cudaMipmappedArray_const_t m, unsigned int level) {
+  if (!out || !m || level >= m->levels.size()) return fail(cudaErrorInvalidValue);
+  *out = m->levels[level].get();
+  return cudaSuccess;
+}
+cudaError_t cudaFreeMipmappedArray(cudaMipmappedArray_t m) {
+  delete m;
+  return cudaSuccess;
+}
+cudaError_t cudaArrayGetInfo(cudaChannelFormatDesc* desc, cudaExtent* extent, unsigned int* flags, cudaArray_t a) {
+  if (!a) return fail(cudaErrorInvalidValue);
+  if (desc) *desc = a->desc;
+  if (extent) *extent = a->extent;
+  if (flags) *flags = a->flags;
+  return cudaSuccess;
+}
+
 cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResourceDesc* resource, const cudaTextureDesc* d,
                                     const cudaResourceViewDesc* view) {
   if (view) stop("cudaCreateTextureObject: resource views are not there");
-  if (!object || !resource || !d || resource->flags) return cudaErrorInvalidValue;
+  if (!object || !resource || !d || resource->flags) return fail(cudaErrorInvalidValue);
   auto t = std::make_shared<Texture>();
   t->resource = *resource, t->desc = *d;
   for (const auto mode : d->addressMode)
-    if (unsigned(mode) > cudaAddressModeBorder) return cudaErrorInvalidValue;
+    if (unsigned(mode) > cudaAddressModeBorder) return fail(cudaErrorInvalidValue);
   if (unsigned(d->filterMode) > cudaFilterModeLinear || unsigned(d->mipmapFilterMode) > cudaFilterModeLinear || unsigned(d->readMode) > cudaReadModeNormalizedFloat)
-    return cudaErrorInvalidValue;
+    return fail(cudaErrorInvalidValue);
   cudaChannelFormatDesc f;
   const auto add = [&](const cudaArray& a) {
     const size_t row = a.texel() * a.width();
@@ -800,34 +803,34 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
   };
   switch (resource->resType) {
     case cudaResourceTypeArray:
-      if (!resource->res.array.array) return cudaErrorInvalidValue;
+      if (!resource->res.array.array) return fail(cudaErrorInvalidValue);
       whole(*resource->res.array.array);
       add(*resource->res.array.array);
       break;
     case cudaResourceTypeMipmappedArray:
-      if (!resource->res.mipmap.mipmap) return cudaErrorInvalidValue;
+      if (!resource->res.mipmap.mipmap) return fail(cudaErrorInvalidValue);
       whole(*resource->res.mipmap.mipmap->levels[0]);
       for (const auto& a : resource->res.mipmap.mipmap->levels) add(*a);
       break;
     case cudaResourceTypeLinear: f = resource->res.linear.desc; break;
     case cudaResourceTypePitch2D: f = resource->res.pitch2D.desc; break;
-    default: return cudaErrorInvalidValue;
+    default: return fail(cudaErrorInvalidValue);
   }
   Format& m = t->format;
-  if (!format_of(f, &m.channels, &m.bits)) return cudaErrorInvalidChannelDescriptor;
+  if (!format_of(f, &m.channels, &m.bits)) return fail(cudaErrorInvalidChannelDescriptor);
   const size_t texel = m.channels * (m.bits / 8);
   if (resource->resType == cudaResourceTypeLinear) {
     const auto& l = resource->res.linear;
-    if (!l.devPtr) return cudaErrorInvalidValue;
+    if (!l.devPtr) return fail(cudaErrorInvalidValue);
     t->levels.push_back({static_cast<const unsigned char*>(l.devPtr), uint32_t(l.sizeInBytes / texel), 1, 1, l.sizeInBytes, l.sizeInBytes});
   } else if (resource->resType == cudaResourceTypePitch2D) {
     const auto& l = resource->res.pitch2D;
-    if (!l.devPtr || !l.width || !l.height || l.pitchInBytes < l.width * texel || l.pitchInBytes % 32) return cudaErrorInvalidValue;
+    if (!l.devPtr || !l.width || !l.height || l.pitchInBytes < l.width * texel || l.pitchInBytes % 32) return fail(cudaErrorInvalidValue);
     t->levels.push_back({static_cast<const unsigned char*>(l.devPtr), uint32_t(l.width), uint32_t(l.height), 1, l.pitchInBytes, l.pitchInBytes * l.height});
   }
   const bool number = f.f == cudaChannelFormatKindFloat;
-  if (d->readMode == cudaReadModeNormalizedFloat && (number || m.bits == 32)) return cudaErrorInvalidNormSetting;
-  if (d->filterMode == cudaFilterModeLinear && !number && d->readMode == cudaReadModeElementType) return cudaErrorInvalidFilterSetting;
+  if (d->readMode == cudaReadModeNormalizedFloat && (number || m.bits == 32)) return fail(cudaErrorInvalidNormSetting);
+  if (d->filterMode == cudaFilterModeLinear && !number && d->readMode == cudaReadModeElementType) return fail(cudaErrorInvalidFilterSetting);
   const bool sign = f.f == cudaChannelFormatKindSigned;
   m.kind = number ? (m.bits == 16 ? Class::F16 : Class::F32) : d->readMode == cudaReadModeNormalizedFloat ? (sign ? Class::Snorm : Class::Unorm) : sign ? Class::RawSigned : Class::Raw;
   for (const Level& l : t->levels)
@@ -840,17 +843,17 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
 }
 cudaError_t cudaDestroyTextureObject(cudaTextureObject_t object) {
   const std::lock_guard<std::mutex> hold(lock);
-  return objects.erase(object) || !object ? cudaSuccess : cudaErrorInvalidValue;
+  return objects.erase(object) || !object ? cudaSuccess : fail(cudaErrorInvalidValue);
 }
 cudaError_t cudaGetTextureObjectResourceDesc(cudaResourceDesc* resource, cudaTextureObject_t object) {
   const auto t = find(object);
-  if (!t || !resource) return cudaErrorInvalidValue;
+  if (!t || !resource) return fail(cudaErrorInvalidValue);
   *resource = t->resource;
   return cudaSuccess;
 }
 cudaError_t cudaGetTextureObjectTextureDesc(cudaTextureDesc* texture, cudaTextureObject_t object) {
   const auto t = find(object);
-  if (!t || !texture) return cudaErrorInvalidValue;
+  if (!t || !texture) return fail(cudaErrorInvalidValue);
   *texture = t->desc;
   return cudaSuccess;
 }

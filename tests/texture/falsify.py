@@ -77,7 +77,7 @@ def main():
     programs, defines = ('reads', 'aniso'), {'aniso': ['-DTEXTURE_ANISO']}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        parts = [(name, 'tests/texture/emulator.cpp') for name in programs] + [('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp')]
+        parts = [(name, 'tests/texture/emulator.cpp') for name in programs] + [('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp'), ('runtime', 'emu/runtime_core.cpp')]
         for name, path in parts:
             subprocess.run(['g++', *FLAGS, f'-I{ROOT}/emu', f'-I{ROOT}/emu/include', *defines.get(name, []), '-c', str(ROOT / path), '-o', str(d / f'{name}.o')], check=True)
 
@@ -88,7 +88,7 @@ def main():
                 return f'{name}: its place is not in the source once', False
             f = d / f'fault{k}.cpp'
             f.write_text(source.replace(old, new) if k >= 0 else source)
-            build(d / f'run{k}', f, [d / f'{n}.o' for n in (programs[which], 'core', 'api')])
+            build(d / f'run{k}', f, [d / f'{n}.o' for n in (programs[which], 'core', 'api', 'runtime')])
             run = subprocess.run([str(d / f'run{k}')], capture_output=True, text=True)
             lines = run.stdout.splitlines()
             if run.returncode or len(lines) != len(golden[which]):
