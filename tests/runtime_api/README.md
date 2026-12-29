@@ -152,3 +152,9 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   with offset/OOB/FNV-1a hash, Driver & Runtime external memory and external semaphore lifecycle/errors,
   `cuMulticastBindMem` GB10 `801` fail-closed behavior, `cuTensorMapEncodeIm2colWide` swizzle validation, and
   `cudaLogsDumpToMemory`) bit-for-bit against GB10 `sm_121a` with five planted negative controls.
+- `gb10_parity_streams_events.cpp` + `gb10_golden_streams_events.txt` + `check_parity_streams_events.py`:
+  GB10 parity fixture covering 47 `streams_events` entries (Driver & Runtime stream priorities/flags/IDs/attributes/
+  callbacks/managed-attach/query, event recording + `CU_EVENT_RECORD_EXTERNAL` `401` outside capture vs `0` inside
+  capture, elapsed time, IPC event handles, stream capture & `CaptureToGraph`, graph event record/wait nodes,
+  `cudaLogsRegisterCallback`/`UnregisterCallback`, and `cudaStreamGetDevResource`) bit-for-bit against GB10 `sm_121a`
+  with five planted negative controls.
