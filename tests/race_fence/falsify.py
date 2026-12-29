@@ -19,10 +19,10 @@ SEEDS = 3
 # The fault: the text of shared_races.cpp with its replacement, and the cases that are wrong then, with each seed.
 FAULTS = {
     "a block fence of the writer counts in other blocks": (
-        "  if (other_blocks) mine.grid = both(mine.grid, now);", "  mine.grid = both(mine.grid, now);",
+        "  if (scope >= 2u) mine.grid = both(mine.grid, now);", "  mine.grid = both(mine.grid, now);",
         ["a block fence of the writer", "all lanes: block fences of the writers"]),
     "a block fence of the reader counts in other blocks": (
-        "const Clock seen = other_blocks ? both(mine.got_block, mine.got_grid) : mine.got_block;", "const Clock seen = both(mine.got_block, mine.got_grid);",
+        "if (scope >= 2u) seen = both(", "seen = both(",
         ["a block fence of the reader", "all lanes: block fences of the readers"]),
     "a barrier passes no fence on": (
         "  if (!S.all->words_used) return;\n  const auto included", "  return;\n  const auto included",
@@ -32,7 +32,7 @@ FAULTS = {
     "one read answers for those of later blocks": (
         "!S.all->fenced.count(r->block) && ", "", ["a store behind two reads, one of them not published"]),
     "a fence hides a copy that began before": (
-        "    check_issued(t & ~31u, (t & ~31u) + 32u, 1u << (t % 32u)); // as at a barrier\n", "", ["a cp.async that began before the fence"]),
+        "  check_issued(begin, begin + 32u, lanes); // as at a barrier\n", "", ["a cp.async that began before the fence"]),
     "a flag in shared memory lasts longer than its block": (
         "reinterpret_cast<uintptr_t>(B.sm), B.sm_size)) w = S.all->words.erase(w);", "reinterpret_cast<uintptr_t>(B.sm), 0)) w = S.all->words.erase(w);",
         ["a flag in shared memory is no flag for the next block"]),
@@ -58,7 +58,7 @@ FAULTS = {
     "shared memory is looked at behind a barrier alone": ("b.phase == uint32_t(S.phase)", "b.phase != uint32_t(S.phase)",
         ["a published word of shared memory, and one that is not", "a read and a store in shared memory, behind a barrier"]),
     "a fence is not told what it has seen before it": (
-        "  if (seen) {\n", "  if (false) {\n", None),
+        "  if (seen) learn(", "  if (false) learn(", None),
 }
 
 

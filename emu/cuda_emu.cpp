@@ -1,6 +1,7 @@
 /* cuda_emu.cpp — the scheduler and scalar instruction exports. */
 #define CUDA_EMU_NO_KERNEL
 #include "cuda_emu.h"
+#include "cluster.h"
 #include "mma_exact.h"
 #include "mma_gb10.h"
 #include "mma_int.h"
@@ -8,9 +9,11 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <link.h>
 #include <mutex>
 #include <system_error>
 #include <thread>
+#include <unordered_set>
 
 namespace emu {
 
@@ -35,6 +38,7 @@ struct InGrid {
 }  // namespace
 
 constexpr size_t kStack = 96u << 10;
+constexpr size_t kGuard = 4096;
 
 [[noreturn]] void stop(const char* what) {
   const Fiber* f = B.cur;
@@ -44,11 +48,14 @@ constexpr size_t kStack = 96u << 10;
   abort();
 }
 
+static void cluster_exit();
+
 /* A fiber's stack is reused by the next block: it runs a body, says so, and waits for the next one. */
 static void fiber_main() {
   for (;;) {
     kernel();
     if (!B.cur->copies.empty()) stop("a thread ends with a cp.async it never waited for");
+    cluster_exit();
     yield(DONE);
   }
 }
@@ -81,8 +88,12 @@ __attribute__((weak)) void races_launch();
 __attribute__((weak)) void* races_shared();
 __attribute__((weak)) void races_host(void* launch);
 __attribute__((weak)) void races_block();
-__attribute__((weak)) void races_fence(bool other_blocks);
 __attribute__((weak)) void races_block_atomic();
+__attribute__((weak)) void races_fence(uint32_t scope);
+__attribute__((weak)) void races_cluster(const std::vector<void*>* blocks, uint64_t instance);
+__attribute__((weak)) void* races_state();
+__attribute__((weak)) void races_cluster_arrive(uint32_t warp, uint32_t lanes, uint32_t relaxed, uint64_t generation);
+__attribute__((weak)) void races_cluster_wait(uint32_t warp, uint32_t lanes, uint64_t generation);
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
@@ -96,6 +107,7 @@ struct Turns {
   std::vector<uint32_t> live;  // the workers that have a block
   uint32_t now = UINT32_MAX;
   uint64_t rng, limit, since = 0;  // turns since a block ended
+  std::function<uint32_t(uint32_t)> choose;  // of emu::choose_turns, in place of the random numbers
 
   Turns(uint32_t workers, uint64_t seed, uint64_t most) : wake(workers), rng(seed), limit(most) {
     for (uint32_t i = 0; i < workers; ++i) live.push_back(i);
@@ -103,6 +115,14 @@ struct Turns {
   uint32_t draw(uint32_t n) {
     rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
     return uint32_t((rng >> 32) % n);
+  }
+  /* The worker that goes on. */
+  uint32_t next() {
+    const uint32_t n = uint32_t(live.size());
+    if (!choose || n < 2) return live[draw(n)];
+    const uint32_t i = choose(n);
+    if (i >= n) stop("the function of emu::choose_turns chose a block that is not there");
+    return live[i];
   }
   void wait(uint32_t me) {
     std::unique_lock<std::mutex> held(lock);
@@ -117,15 +137,22 @@ struct Turns {
   void pass(uint32_t me) {
     if (++since > limit)
       stop("no block of the launch ended within the limit of turns: blocks wait for each other in a cycle, or for one that has not started, or the limit of emu::blocks_together is too low");
-    const uint32_t to = live[draw(uint32_t(live.size()))];
+    const uint32_t to = next();
     if (to == me) return;
     give(to);
     wait(me);
   }
   void leave(uint32_t me) {
     live.erase(std::find(live.begin(), live.end(), me));
-    if (!live.empty()) give(live[draw(uint32_t(live.size()))]);
+    if (!live.empty()) give(next());
   }
+  /* A block of a cluster that can do nothing until another one does something. That one calls back(). */
+  void park(uint32_t me) {
+    if (live.size() < 2) stop("no block of the launch can go on");
+    leave(me);
+    wait(me);
+  }
+  void back(uint32_t who) { live.insert(std::lower_bound(live.begin(), live.end(), who), who); }
 };
 struct Together {
   uint32_t blocks = 1;
@@ -133,11 +160,12 @@ struct Together {
   uint64_t limit = 0;
 };
 thread_local Together together;
+thread_local std::function<uint32_t(uint32_t)> chooser;
 thread_local Turns* turns = nullptr;  // only on a worker
 thread_local uint32_t worker = 0;
 /* Between two steps of a warp, and at a fence: now and then another block goes on here. At a block barrier always. */
 void may_pass() {
-  if (turns && !turns->draw(16)) turns->pass(worker);
+  if (turns && (turns->choose || !turns->draw(16))) turns->pass(worker);
 }
 }  // namespace
 
@@ -285,6 +313,294 @@ void scratch_access(const void* address, size_t width, bool store) {
   }
 }
 
+/* ---- clusters ---------------------------------------------------------------------------------------------- */
+
+namespace {
+struct Window {
+  uint8_t* base;  // null: this host thread has not used the variables of that library
+  size_t size;
+};
+/* The `__shared__` variables of this host thread: the thread-local ones of the program and of each library, in one order for all threads. */
+std::vector<Window> shared_variables() {
+  std::vector<Window> all;
+  dl_iterate_phdr([](dl_phdr_info* object, size_t, void* out) {
+    for (int i = 0; i < object->dlpi_phnum; ++i)
+      if (object->dlpi_phdr[i].p_type == PT_TLS)
+        static_cast<std::vector<Window>*>(out)->push_back({static_cast<uint8_t*>(object->dlpi_tls_data), object->dlpi_phdr[i].p_memsz});
+    return 0;
+  }, &all);
+  return all;
+}
+
+struct Member {
+  uint32_t worker = 0;
+  bool stuck = false, ended = false;  // it can do nothing before the cluster barrier completes; it has no thread left
+  Window region = {};
+  size_t used = 0;
+  std::vector<Window> variables;
+};
+/* A cluster whose blocks run now. Each block has a host thread, and one of them runs at a time, so this needs no lock. */
+struct Cluster {
+  std::vector<Member> members;    // by rank. None for a block that is a cluster of its own
+  std::vector<void*> races;       // of each, for the race check
+  uint32_t live = 0, arrived = 0; // threads that have not ended, and those of them that have arrived
+  uint64_t generation = 1;        // of the barrier. It never goes back, also from one cluster to the next
+  uint64_t instance = 0;          // which cluster of the launch, from 1
+  uint3 index = {};
+  bool over = false;              // and there is no other one for these host threads
+};
+struct Arrival {
+  bool open = false;  // the warp has arrived and not waited
+  uint64_t generation = 0;
+};
+struct Shape {
+  bool given = false;
+  dim3 dims{1, 1, 1};
+  uint32_t size() const { return dims.x * dims.y * dims.z; }
+};
+thread_local Cluster alone;
+thread_local Cluster* several_blocks = nullptr;  // only on a worker of a launch with clusters
+thread_local std::vector<Arrival> arrivals;      // by warp
+thread_local Shape shape;
+thread_local ClusterPlace place;
+Cluster& cluster() { return several_blocks ? *several_blocks : alone; }
+
+/* Every thread that has not ended has arrived: the next arrival is for the next barrier, also before the others have looked. */
+void cluster_met(Cluster& c) {
+  if (!c.live || c.arrived != c.live) return;
+  c.arrived = 0;
+  advance_generation(c.generation);
+  for (Member& m : c.members)
+    if (m.stuck) {
+      m.stuck = false;
+      turns->back(m.worker);
+    }
+}
+
+void cluster_begin(Cluster& c, uint32_t threads) {
+  c.live = threads;
+  c.arrived = 0;
+  for (Member& m : c.members) m.stuck = m.ended = false;
+}
+
+/* A block starts on this host thread. */
+void cluster_block(uint3 idx, uint32_t threads) {
+  const dim3 d = shape.dims;
+  place.given = shape.given;
+  place.dims = d;
+  place.grid = dim3(B.grid.x / d.x, B.grid.y / d.y, B.grid.z / d.z);
+  place.index = {idx.x / d.x, idx.y / d.y, idx.z / d.z};
+  place.block = {idx.x % d.x, idx.y % d.y, idx.z % d.z};
+  place.rank = place.block.x + d.x * (place.block.y + d.y * place.block.z);
+  place.size = d.x * d.y * d.z;
+  arrivals.assign(threads / 32u, Arrival{});
+  if (!several_blocks) cluster_begin(alone, threads);
+}
+
+constexpr char kNeverMet[] = "a cluster barrier that some threads of the cluster do not arrive at: they wait for something else";
+bool others_cannot_go_on(const Cluster& c) {
+  for (uint32_t r = 0; r < c.members.size(); ++r)
+    if (r != place.rank && !c.members[r].stuck && !c.members[r].ended) return false;
+  return true;
+}
+
+/* In place of a function of the warp: the scheduler has the lanes that have not ended meet there. */
+void arrive_warp(Lane* const[32]) { stop("__cluster_barrier_arrive requires a scheduler rendezvous"); }
+void wait_warp(Lane* const[32]) { stop("__cluster_barrier_wait requires a scheduler rendezvous"); }
+
+enum class Met { no, on, waits };
+/* PTX: a barrier.cluster instruction also waits for all threads of the warp that have not ended. */
+Met cluster_step(uint32_t w, Fiber* const f[32]) {
+  WarpFn at = nullptr;
+  uint32_t lanes = 0, releasing = 0;
+  for (uint32_t i = 0; i < 32; ++i) {
+    if (f[i]->state == DONE) continue;
+    if (f[i]->state != WARP || (f[i]->fn != arrive_warp && f[i]->fn != wait_warp) || (at && f[i]->fn != at)) return Met::no;
+    at = f[i]->fn;
+    lanes |= 1u << i;
+    if (!f[i]->lane.in[0]) releasing |= 1u << i;
+  }
+  if (!at) return Met::no;
+  Cluster& c = cluster();
+  Arrival& mine = arrivals[w];
+  if (at == arrive_warp) {
+    mine = {true, c.generation};
+    c.arrived += uint32_t(__builtin_popcount(lanes));
+    if (races_cluster_arrive) races_cluster_arrive(w, releasing, lanes & ~releasing, c.generation);
+    cluster_met(c);
+  } else {
+    if (mine.generation == c.generation) return Met::waits;
+    mine.open = false;
+    if (races_cluster_wait) races_cluster_wait(w, lanes, mine.generation);
+  }
+  for (uint32_t i = 0; i < 32; ++i)
+    if (lanes & (1u << i)) f[i]->state = RUN;
+  return Met::on;
+}
+
+/* No warp of the block can go on. Whether one waits for the cluster. If so it can go on when this returns. */
+bool cluster_waits(uint32_t warps) {
+  Cluster& c = cluster();
+  Fiber* waits = nullptr;
+  for (uint32_t w = 0; w < warps; ++w)
+    for (uint32_t i = 0; i < 32; ++i) {
+      Fiber* const f = fibers[32 * w + i].get();
+      if (f->state == DONE) continue;
+      if (f->state != WARP) break;
+      if (arrivals[w].generation != c.generation) return true;  // a later warp of the block was the last one
+      waits = f;
+      break;
+    }
+  if (!waits) return false;
+  if (others_cannot_go_on(c)) {
+    B.cur = waits;
+    stop(kNeverMet);
+  }
+  c.members[place.rank].stuck = true;
+  turns->park(worker);
+  return true;
+}
+
+/* The block of this host thread has ended. True for the last one of its cluster. Until then its shared memory stays, with another pattern. */
+bool cluster_block_ended(Cluster& c) {
+  Member& mine = c.members[place.rank];
+  mine.ended = true;
+  memset(B.sm, 0xDD, mine.used);
+  for (const Member& m : c.members)
+    if (m.stuck && others_cannot_go_on(c)) stop(kNeverMet);
+  for (const Member& m : c.members)
+    if (!m.ended) return false;
+  for (const Member& m : c.members) {
+    for (size_t i = 0; i < m.used; ++i)
+      if (m.region.base[i] != 0xDD) stop("a write to the shared memory of a block that had ended");
+    for (size_t i = 0; i < kGuard; ++i)
+      if (m.region.base[m.used + i] != 0x5A) stop("a write past the shared memory of another block of the cluster");
+  }
+  return true;
+}
+
+/* Of an address in shared memory: whose, in which window (0 the region, then the variables), and how far in. */
+struct Spot {
+  uint32_t rank, window;
+  size_t offset;
+};
+constexpr uint32_t kNobody = UINT32_MAX;
+bool in(const Window& w, const void* p, size_t& offset) {
+  offset = uintptr_t(p) - uintptr_t(w.base);
+  return w.base && offset < w.size;
+}
+Spot spot(const void* p) {
+  if (!B.cur || B.cur->state != RUN) stop("a cluster function outside a running lane");
+  size_t at;
+  if (in({B.sm, B.sm_cap}, p, at)) return {place.rank, 0, at};
+  const auto variables = [&](const std::vector<Window>& all, uint32_t rank) {
+    for (uint32_t i = 0; i < all.size(); ++i)
+      if (in(all[i], p, at)) return Spot{rank, i + 1, at};
+    return Spot{kNobody, 0, 0};
+  };
+  const std::vector<Member>& members = cluster().members;
+  for (uint32_t r = 0; r < members.size(); ++r) {
+    if (in(members[r].region, p, at)) return {r, 0, at};
+    const Spot s = variables(members[r].variables, r);
+    if (s.rank != kNobody) return s;
+  }
+  return variables(shared_variables(), place.rank);
+}
+Spot shared_spot(const void* p, const char* what) {
+  const Spot s = spot(p);
+  if (s.rank == kNobody) stop(what);
+  return s;
+}
+void* address(Spot s, uint32_t rank) {
+  const std::vector<Member>& members = cluster().members;
+  if (s.window == 0) return (members.empty() ? B.sm : members[rank].region.base) + s.offset;
+  const std::vector<Window> own = members.empty() ? shared_variables() : std::vector<Window>{};
+  const std::vector<Window>& all = members.empty() ? own : members[rank].variables;
+  if (s.window > all.size() || !all[s.window - 1].base) stop("a __shared__ variable of a library that the other block has not used yet: use one in ready() of emu::blocks_together");
+  return all[s.window - 1].base + s.offset;
+}
+}  // namespace
+
+static void cluster_exit() {
+  Cluster& c = cluster();
+  const Arrival& mine = arrivals[B.cur->tid.x / 32u];
+  if (mine.open && mine.generation == c.generation) --c.arrived;
+  --c.live;
+  cluster_met(c);
+}
+
+const ClusterPlace& cluster_place() {
+  if (!B.cur || B.cur->state != RUN) stop("a cluster function outside a running lane");
+  return place;
+}
+bool cluster_shared(const void* p, bool own_block_only) {
+  const uint32_t rank = spot(p).rank;
+  return own_block_only ? rank == place.rank : rank != kNobody;
+}
+uint32_t cluster_rank_of(const void* p) { return shared_spot(p, "__cluster_query_shared_rank of an address outside shared memory").rank; }
+void* cluster_map(const void* p, uint32_t rank) {
+  const Spot s = shared_spot(p, "__cluster_map_shared_rank of an address outside shared memory");
+  if (rank >= place.size) stop("__cluster_map_shared_rank to a block that the cluster does not have");
+  return address(s, rank);
+}
+/* A GB10 has 16 MiB for each block, and dynamic shared memory starts at byte 1024 if the kernel has no `__shared__` variable of its own.
+ * Where such a variable is there is up to nvcc. Here those of library i start at (i + 1) MiB. */
+constexpr uint32_t kDynamic = 0x400, kLibrary = 1u << 20, kBlock = 1u << 24;
+uint2 cluster_multicast(const void* p, uint32_t mask) {
+  const Spot s = shared_spot(p, "__cluster_map_shared_multicast of an address outside shared memory");
+  const size_t at = s.offset + (s.window ? 0u : kDynamic);
+  if (at >= kLibrary || s.window >= kBlock / kLibrary) stop("__cluster_map_shared_multicast of a __shared__ variable too far from the first one");
+  return {s.rank * kBlock + s.window * kLibrary + uint32_t(at), mask};
+}
+void* cluster_multicast_target(uint2 to, uint32_t rank) {
+  if (!B.cur || B.cur->state != RUN) stop("a cluster function outside a running lane");
+  if (rank >= place.size || uint64_t(to.y) >> place.size) stop("a multicast to a block that the cluster does not have");
+  const uint32_t window = to.x % kBlock / kLibrary, at = to.x % kLibrary;
+  if (to.x / kBlock >= place.size || (!window && (at < kDynamic || at - kDynamic >= B.sm_size))) stop("not an address of __cluster_map_shared_multicast");
+  if (!(to.y >> rank & 1u)) return nullptr;
+  return address({rank, window, window ? at : at - kDynamic}, rank);
+}
+
+void cluster_arrive(bool relaxed) {
+  running_lane();
+  if (arrivals[B.cur->tid.x / 32u].open) stop("__cluster_barrier_arrive again before __cluster_barrier_wait");
+  const uint32_t in = relaxed;
+  warp_op(arrive_warp, &in, 1);
+}
+void cluster_wait() {
+  running_lane();
+  if (!arrivals[B.cur->tid.x / 32u].open) stop("__cluster_barrier_wait without __cluster_barrier_arrive before it");
+  const uint32_t in = 0;
+  warp_op(wait_warp, &in, 1);
+}
+namespace {
+struct Allowed {
+  std::mutex lock;
+  std::unordered_set<const void*> kernels;
+};
+Allowed& allowed_kernels() {
+  static Allowed all;  // made at the first use, which can be in a constructor of the program
+  return all;
+}
+}  // namespace
+void non_portable_clusters(const void* kernel, bool allowed) {
+  if (in_grid) stop("emu::non_portable_clusters inside a kernel");
+  if (!kernel) stop("emu::non_portable_clusters without a kernel");
+  Allowed& all = allowed_kernels();
+  std::lock_guard<std::mutex> held(all.lock);
+  if (allowed) all.kernels.insert(kernel);
+  else all.kernels.erase(kernel);
+}
+bool non_portable_clusters(const void* kernel) {
+  Allowed& all = allowed_kernels();
+  std::lock_guard<std::mutex> held(all.lock);
+  return all.kernels.count(kernel) != 0;
+}
+void choose_turns(std::function<uint32_t(uint32_t)> choose) {
+  if (in_grid) stop("emu::choose_turns inside a kernel");
+  chooser = std::move(choose);
+}
+
 /* One scheduling step. Execute each runnable lane once, then release
  * complete rendezvous. A true return means some lanes can make further
  * progress; false means the warp's lanes are all BLOCK/DONE. */
@@ -391,6 +707,8 @@ static bool step_warp(uint32_t w) {
   }
   B.cur = nullptr;
   released |= reduce_groups(f);
+  const Met met = released ? Met::no : cluster_step(w, f);
+  if (met != Met::no) return met == Met::on;
   if (released || active_groups(f)) return true;
 
   /* No complete masked group: either all lanes finished/wait at a block
@@ -741,24 +1059,25 @@ struct WarpOrder {
 
 uint64_t launch_count() { return launches; }
 
-void fence(bool other_blocks) {
+static void fence_of(uint32_t scope) {
   if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");
-  if (races_fence) races_fence(other_blocks);
+  if (races_fence) races_fence(scope);
   may_pass();
 }
+void fence(bool other_blocks) { fence_of(other_blocks ? 2u : 0u); }
+void fence_cluster() { fence_of(1u); }
 
 void block_atomic() {
   if (races_block_atomic) races_block_atomic();
 }
 
 namespace {
-constexpr size_t kGuard = 4096;
-
 /* One block from its start to its end, on this host thread. */
 void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<uint32_t>& order) {
   const uint32_t warps = threads / 32u;
   const size_t smem = B.sm_size;
   B.idx = idx;
+  cluster_block(idx, threads);
   scratch.clear();
   reset_barriers(warps);
   memset(B.sm, 0xCD, smem);
@@ -769,10 +1088,12 @@ void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<u
     f->state = RUN;
     f->group = 0;
   }
+  if (races_cluster) races_cluster(several_blocks ? &several_blocks->races : nullptr, several_blocks ? several_blocks->instance : 0);
   if (races_block_start) races_block_start();
   else if (races_block) races_block();
   for (;;) {
     warp_order.run(order);
+    if (cluster_waits(warps)) continue;
     uint32_t waiting = 0, done = 0;
     for (uint32_t t = 0; t < threads; t++) (fibers[t]->state == BLOCK ? waiting : done)++;
     if (waiting == 0) break;
@@ -813,29 +1134,46 @@ bool advance(uint3& pos, dim3 grid) {
   return ++pos.z < grid.z;
 }
 
-/* All launch checks have passed, and B is that of the launch. */
-void run_together(uint32_t workers, BlockOrder& blocks, const std::function<void()>& body) {
+/* All launch checks have passed, and B is that of the launch. The blocks of a cluster are on neighbouring workers, by rank. They start together, and the next
+ * cluster starts there when all of them have ended. Without clusters each block is one. */
+void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const std::function<void()>& body) {
+  const Shape of = shape;
+  const uint32_t size = of.size(), threads = B.dims.x;
   const Block launch = B;
   const uint64_t count = launches;
   void* const races = races_launch ? races_shared() : nullptr;  // one for the launch: a race can be between two of its blocks
   Turns shared(workers, (launch.rng ^ 0xD1B54A32D192ED03ull) | 1u, together.limit);
+  shared.choose = chooser;
   draw(1);  // the next launch gets other turns
   uint3 pos{};
   bool more = true;
-  std::vector<uint3> first(workers);
-  for (uint3& at : first) {
-    at = blocks.index(launch.grid, pos);
-    more = advance(pos, launch.grid);
+  uint64_t instances = 0;
+  std::vector<Cluster> groups(workers / size);
+  const auto next_cluster = [&](Cluster& c) {
+    c.index = blocks.index(clusters, pos);
+    more = advance(pos, clusters);
+    c.instance = ++instances;
+    cluster_begin(c, size * threads);
+  };
+  for (Cluster& c : groups) {
+    if (size > 1) c.members.resize(size), c.races.resize(size);
+    next_cluster(c);
   }
   const bool sites = one_barrier;
   std::vector<std::pair<uintptr_t, size_t>> regions(workers);
   const auto work = [&, ready = &together.ready](uint32_t me) {
+    Cluster& mine = groups[me / size];
+    const uint32_t rank = me % size;
+    const auto position = [&]() -> uint3 {
+      return {mine.index.x * of.dims.x + rank % of.dims.x, mine.index.y * of.dims.y + rank / of.dims.x % of.dims.y, mine.index.z * of.dims.z + rank / of.dims.x / of.dims.y};
+    };
     in_grid = true;
     one_barrier = sites;
+    shape = of;
     launches = count;
     B.grid = launch.grid;
     B.dims = launch.dims;
-    B.idx = first[me];
+    B.idx = position();
     B.rng = (launch.rng + 0x9E3779B97F4A7C15ull * (me + 1u)) | 1u;
     B.weights = launch.weights;
     B.weight_bytes = launch.weight_bytes;
@@ -848,20 +1186,42 @@ void run_together(uint32_t workers, BlockOrder& blocks, const std::function<void
       if (regions[i].first < regions[me].first + regions[me].second && regions[me].first < regions[i].first + regions[i].second)
         stop("two blocks have the same shared region: ready() of emu::blocks_together must give each host thread its own");
     if (races) races_host(races);
+    if (size > 1) {
+      several_blocks = &mine;
+      Member& m = mine.members[rank];
+      m.worker = me;
+      m.region = {B.sm, B.sm_cap};
+      m.used = B.sm_size;
+      m.variables = shared_variables();
+      mine.races[rank] = races_state ? races_state() : nullptr;
+    }
     std::vector<uint32_t> order = ready_to_run(B.dims.x);
     WarpOrder warp_order;
     kernel = [&body] { body(); };
     turns = &shared;
     worker = me;
     // The workers get ready one after the other. The last one starts the turns.
-    shared.give(me + 1u < workers ? me + 1u : shared.live[shared.draw(workers)]);
+    shared.give(me + 1u < workers ? me + 1u : shared.next());
     shared.wait(me);
-    for (uint3 at = first[me];;) {
-      run_block(at, B.dims.x, warp_order, order);
+    const auto others = [&] {
+      for (const Member& m : mine.members)
+        if (m.worker != me) shared.back(m.worker);
+    };
+    for (;;) {
+      run_block(position(), threads, warp_order, order);
       shared.since = 0;
-      if (!more) break;
-      at = blocks.index(B.grid, pos);
-      more = advance(pos, B.grid);
+      if (size > 1 && !cluster_block_ended(mine)) {
+        shared.park(me);
+        if (mine.over) break;
+        continue;
+      }
+      if (!more) {
+        mine.over = true;
+        others();
+        break;
+      }
+      next_cluster(mine);
+      others();
       shared.pass(me);
     }
     shared.leave(me);
@@ -890,7 +1250,7 @@ void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limi
   together = {blocks, std::move(ready), limit};
 }
 
-void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
+static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable) {
   const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
   const uint32_t threads = dims.x * dims.y * dims.z;
   B.cur = nullptr;
@@ -899,7 +1259,17 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   if (smem > 101376u) stop("more shared memory than a block of the device may have");
   const bool several = together.blocks > 1u;
   if (!several && smem + kGuard > B.sm_cap) stop("the test's shared region is too small");  // else each block's own is looked at
-  BlockOrder blocks(grid);
+  const bool given = cluster_dims.x || cluster_dims.y || cluster_dims.z;
+  const dim3 per = given ? cluster_dims : dim3(1, 1, 1);
+  if (!per.x || !per.y || !per.z) stop("a cluster without blocks in one dimension");
+  if (grid.x % per.x || grid.y % per.y || grid.z % per.z) stop("the dimensions of a cluster do not divide those of the grid");
+  const uint64_t limit = non_portable ? kLargestCluster : kPortableCluster;
+  if (per.x > limit || per.y > limit || per.z > limit || uint64_t(per.x) * per.y * per.z > limit)
+    stop(non_portable ? "a larger cluster than a GB10 runs" : "a larger cluster than the 8 blocks of a portable one");
+  const dim3 clusters(grid.x / per.x, grid.y / per.y, grid.z / per.z);
+  const uint32_t size = per.x * per.y * per.z;
+  if (size > 1u && together.blocks < size) stop("a cluster needs emu::blocks_together with at least as many blocks as it has");
+  BlockOrder blocks(clusters);
   WarpOrder warp_order;
   // Last of the checks here, so what they stop already keeps its words. launch_ex.h has these three too, before the others.
   if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
@@ -908,13 +1278,14 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   B.grid = grid;
   B.dims = dims;
   B.sm_size = smem;
+  shape = {given, per};
   kernel = std::move(body);
   std::vector<uint32_t> order = ready_to_run(several ? 0 : threads);
   if (races_launch) races_launch();
   ++launches;  // All launch checks passed. A stop inside the grid still counts.
   if (several) {
-    const uint64_t plane = uint64_t(grid.x) * grid.y;
-    run_together(uint32_t(std::min<uint64_t>(plane < together.blocks ? plane * grid.z : plane, together.blocks)), blocks, kernel);
+    const uint64_t plane = uint64_t(clusters.x) * clusters.y, room = together.blocks / size;
+    run_together(size * uint32_t(std::min<uint64_t>(plane < room ? plane * clusters.z : plane, room)), blocks, clusters, kernel);
     B.idx = {grid.x, grid.y, grid.z};
     return;
   }
@@ -923,6 +1294,10 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
     for (pos.y = 0; pos.y < grid.y; pos.y++)
       for (pos.x = 0; pos.x < grid.x; pos.x++) run_block(blocks.index(grid, pos), threads, warp_order, order);
   B.idx = pos;
+}
+void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) { launch_grid(grid, dims, {0, 0, 0}, smem, std::move(body), false); }
+void run_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable) {
+  launch_grid(grid, dims, cluster_dims, smem, std::move(body), non_portable);
 }
 
 }  // namespace emu

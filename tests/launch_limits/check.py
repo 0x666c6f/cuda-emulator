@@ -24,7 +24,7 @@ SIZES = EMPTY + GRID + BLOCK
 COUNT = "  ++launches;"
 START = "  if (races_launch) races_launch();\n"
 SHAPE = "  if (threads == 0 || threads % 32u"
-ORDER = "  BlockOrder blocks(grid);\n"
+ORDER = "  BlockOrder blocks(clusters);\n"
 # Name: the texts with their replacements, and how many cases are wrong then.
 FAULTS = {
     "an empty grid passes in x": ({"!grid.x || ": ""}, 3),
