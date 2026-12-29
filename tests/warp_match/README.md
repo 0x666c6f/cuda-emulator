@@ -1,6 +1,6 @@
 # The warp matches
 
-`__match_any_sync` and `__match_all_sync` on eight types: the 16 declarations of CUDA's `sm_70_rt.h`. The [scope page](../../docs/CUDA_SCOPE.md#opt-in-warp-matches) says what is supported. The test runs on the CPU, and no device was asked.
+`__match_any_sync` and `__match_all_sync` on eight types: the 16 declarations of CUDA's `sm_70_rt.h`. The [scope page](../../docs/CUDA_SCOPE.md#opt-in-warp-matches) says what is supported. The test runs on the CPU. A GB10 confirmed a few of these words with [`device.cu`](../partial_warp/device.cu).
 
 | What | How much |
 |---|---:|

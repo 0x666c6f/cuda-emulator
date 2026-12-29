@@ -9,14 +9,16 @@
 __global__ void answer(const Input* in, uint64_t* out, uint32_t n, int f) {
   const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n) return;
-  const float x = __uint_as_float(in[i].s[0]), y = __uint_as_float(in[i].s[1]), z = __uint_as_float(in[i].s[2]);
-  const double u = __longlong_as_double(in[i].d[0]), v = __longlong_as_double(in[i].d[1]), w = __longlong_as_double(in[i].d[2]);
-  const uint64_t p = in[i].p;
-  const uint32_t in_s3 = in[i].s[3];
+  // Numbers come from memory and go there as they are, so that no function under test is on the way of another.
+  const float *s = (const float*)in[i].s, x = s[0], y = s[1], z = s[2];
+  const double *d = (const double*)in[i].d, u = d[0], v = d[1], w = d[2];
+  const uint64_t p = in[i].p, in_d0 = word64(in[i].d[0], p);
+  const double q = *(const double*)&in_d0;
+  const uint32_t in_s0 = in[i].s[0], in_s3 = in[i].s[3];
   uint64_t r = 0;
   switch (f) {
-#define S(f, a) case k##f: r = __float_as_uint(f a); break;
-#define D(f, a) case k##f: r = (uint64_t)__double_as_longlong(f a); break;
+#define S(f, a) case k##f: *(float*)&r = f a; break;
+#define D(f, a) case k##f: *(double*)&r = f a; break;
 #define I(f, a) case k##f: r = (uint32_t)f a; break;
 #define L(f, a) case k##f: r = (uint64_t)f a; break;
     CALLS

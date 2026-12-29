@@ -7,7 +7,9 @@
 #include "round_mode.h"
 #include "cuda_runtime.h"
 
+#ifndef CUDA_EMU_ENABLE_VECTORS
 struct alignas(16) double2 { double x, y; };
+#endif
 struct __half_raw { uint16_t x; };
 struct alignas(4) __half2_raw { uint16_t x, y; };
 struct __nv_bfloat16_raw { uint16_t x; };
