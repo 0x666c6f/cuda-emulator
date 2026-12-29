@@ -127,6 +127,16 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp8_e8m0_scalar PROPERTIES TIMEOUT 90)
 
+  add_executable(fp8_ue5m3_scalar tests/fp8_ue5m3_scalar/scalar.cpp)
+  target_link_libraries(fp8_ue5m3_scalar PRIVATE cuda_emulator::cuda_emulator)
+  add_executable(fp8_ue5m3_scalar_specials tests/fp8_ue5m3_scalar/specials.cpp)
+  target_link_libraries(fp8_ue5m3_scalar_specials PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(fp8_ue5m3_scalar_specials PRIVATE $<$<CONFIG:Debug>:-O2>)
+  add_test(NAME fp8_ue5m3_scalar COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8_ue5m3_scalar/check.py" "$<TARGET_FILE:fp8_ue5m3_scalar>" "$<TARGET_FILE:fp8_ue5m3_scalar_specials>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp8_ue5m3_scalar PROPERTIES TIMEOUT 90)
+
   add_executable(e2m1x2_values tests/e2m1x2/check.cpp)
   target_link_libraries(e2m1x2_values PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME e2m1x2_values COMMAND e2m1x2_values)
@@ -1000,6 +1010,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_mbarrier COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/check.py"
     "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_mbarrier PROPERTIES TIMEOUT 420)
+  add_test(NAME inline_ptx_bits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_bits/check.py"
+    "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_bits PROPERTIES TIMEOUT 420)
   add_abort_test(volatile_ptx "an instruction the emulator does not have")
   add_test(NAME inline_ptx_extrema COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_extrema/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
@@ -1083,7 +1096,7 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_warp COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_warp/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_warp PROPERTIES TIMEOUT 420)
-  foreach(part states copies reductions cluster faults names stops races) # bulk copies and reductions, and the transactions of an mbarrier
+  foreach(part states copies reductions cluster loads stores maps tiles_cluster faults names stops races) # bulk copies and reductions, also of tensors, and the transactions of an mbarrier
     set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
     if(part STREQUAL "races")
       set(libraries "$<TARGET_FILE:cuda_emulator_races>" "$<TARGET_FILE:cuda_emulator_sim>")
@@ -1782,8 +1795,21 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_driver_launch.json")
   set_tests_properties(runtime_driver_gb10_parity_driver_launch PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_gb10_parity_mem_advice_ptr_pool tests/runtime_api/gb10_parity_mem_advice_ptr_pool.cpp)
+  target_link_libraries(runtime_gb10_parity_mem_advice_ptr_pool PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_mem_advice_ptr_pool COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_mem_advice_ptr_pool.py"
+    "$<TARGET_FILE:runtime_gb10_parity_mem_advice_ptr_pool>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_mem_advice_ptr_pool.txt")
+  set_tests_properties(runtime_driver_gb10_parity_mem_advice_ptr_pool PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_test(NAME installed_device_runtime_version COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_device_runtime_version/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(installed_device_runtime_version PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
     target_compile_features(device_ordinal_job526_probe PRIVATE cxx_std_17)
     target_compile_options(device_ordinal_job526_probe PRIVATE -Wall -Wextra -Werror -pedantic)
@@ -1861,6 +1887,18 @@ if(BUILD_TESTING)
     target_link_libraries(cluster_dsmem_bounds PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_bounds COMMAND cluster_dsmem_bounds)
     set_tests_properties(cluster_dsmem_bounds PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    add_executable(cluster_dsmem_1x3x2_zpeer tests/cluster_dsmem_1x3x2_zpeer/check.cpp)
+    target_link_libraries(cluster_dsmem_1x3x2_zpeer PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_1x3x2_zpeer COMMAND cluster_dsmem_1x3x2_zpeer
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_1x3x2_zpeer/gb10.txt")
+    add_test(NAME cluster_dsmem_1x3x2_zpeer_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_1x3x2_zpeer/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_1x3x2_zpeer/gb10.txt"
+      "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_1x3x2_zpeer cluster_dsmem_1x3x2_zpeer_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
     add_executable(cluster_multicast_2x2x1_probe tests/cluster_multicast_2x2x1_probe/check.cpp)
     target_link_libraries(cluster_multicast_2x2x1_probe PRIVATE cuda_emulator::cuda_emulator)
