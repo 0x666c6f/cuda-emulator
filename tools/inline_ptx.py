@@ -456,12 +456,27 @@ ARITHMETIC = dict(arithmetic_forms())
 SCALAR.update(ARITHMETIC)
 
 
+def shared_conversion(expr):
+    """Recognize only a cast of a complete call, not arithmetic on its low word."""
+    cast = re.match(r'\(\s*(?:uint32_t|unsigned(?:\s+int)?)\s*\)\s*(__cvta_generic_to_shared\s*\()', expr)
+    if cast:
+        depth = 1
+        for match in TOKEN.finditer(expr, cast.end()):
+            depth += (match[0] == '(') - (match[0] == ')')
+            if not depth:
+                if match.end() == len(expr):
+                    return expr[cast.start(1):]
+                return None
+    return None
+
+
 class Program:
     def __init__(self, asm):
         self.asm = asm
         self.regs = {}
         self.code = []
         self.outputs = []
+        self.shared_inputs = set()
         self.opcodes = []
         self.op = asm.template
         # A local declaration must not shadow a name in a C++ expression.
@@ -478,6 +493,14 @@ class Program:
                 self.code.append(f'auto& {name}_out = ({expr});')
                 expr = name + '_out'
                 self.outputs.append(name)
+            if constraint == 'r' and 'cp.async.' in asm.template:
+                original = shared_conversion(expr)
+                if original:
+                    # Keep pointer provenance through the input binding. The
+                    # expression may have side effects. Evaluate it exactly once.
+                    self.code.append(f'const auto {name}_full = {original};')
+                    self.shared_inputs.add(name)
+                    expr = f'::uint32_t({name}_full)'
             if kind == 'n':
                 self.code.append(f'constexpr auto {name} = ({expr});')
             else:
@@ -851,6 +874,8 @@ class Program:
                 require(len(args) in (3, 4) and args[2] in COPIES[op], 'unsupported copy size or arity')
                 dst, src = self.address(args[0], 'r'), self.address(args[1], 'l')
                 count = ', ' + self.extent(args[3], args[2]) if len(args) == 4 else ''
+                if dst in self.shared_inputs:
+                    dst = f'::emu::ptx::SharedInput{{{dst}, {dst}_full}}'
                 self.code.append(f'::emu::ptx::copy<{args[2]}>({dst}, {src}{count});')
         elif op in WARP:
             self.warp(args)
