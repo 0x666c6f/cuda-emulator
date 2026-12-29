@@ -273,6 +273,14 @@ nearest-even division with gradual underflow, signed zero and infinity.
 A NaN operand comes out quiet, with its sign and other bits, and of two the first. Zero over zero and infinity
 over infinity give fff8000000000000, as on a GB10. See the [division checks](../tests/ddiv_rn/README.md).
 
+## Inline warp reductions on GB10
+
+[PTX warp operations](PTX_WARP.md) include integer reductions. For the
+[floating-point reduction forms](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-redux-sync),
+PTX specifies sm_100a or sm_100f. CUDA 13.5 ptxas rejects all eight
+`redux.sync.{min,max}{.abs}{.NaN}.f32` spellings on sm_121a. They are
+unsupported, are reported by opcode and remain in the coverage denominator.
+
 ## Opt-in 32-bit unsigned atomic add
 
 Define `CUDA_EMU_ATOMIC_ADD_U32` before including `cuda_builtins.h` for

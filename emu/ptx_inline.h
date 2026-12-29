@@ -196,6 +196,93 @@ inline void copy(uint32_t dst, uint64_t src, uint32_t count = N) {
   }
 }
 
+// These helpers use the existing masked scheduler rendezvous. No operand
+// exchange here is a barrier or a memory fence. Only bar.warp.sync is one.
+inline uint32_t lane_id() {
+  running_lane();
+  return B.cur->tid.x % 32;
+}
+
+inline uint32_t active(const void* site) {
+  const uint32_t mask = active_mask(site);
+  if (mask != UINT32_MAX) stop("activemask.b32: a divergent active set is not reproducible");
+  return mask;
+}
+
+template <auto V>
+inline constexpr uint32_t immediate() {
+  static_assert(std::is_integral_v<decltype(V)> && sizeof(V) <= 8, "PTX: expected an integer immediate");
+  if constexpr (std::is_signed_v<decltype(V)>)
+    static_assert(int64_t(V) >= INT32_MIN && int64_t(V) <= int64_t(UINT32_MAX), "PTX: immediate outside one word");
+  else
+    static_assert(uint64_t(V) <= UINT32_MAX, "PTX: immediate outside one word");
+  return uint32_t(V);
+}
+
+template <bool All, class T>
+inline uint32_t matching(uint32_t mask, T value) {
+  uint32_t in[1 + sizeof(T) / 4] = {mask};
+  memcpy(in + 1, &value, sizeof(value));
+  return warp_op(match_warp<All, sizeof(T) / 4>, in, 1 + sizeof(T) / 4).out[0];
+}
+
+// The source location must agree before sharing any operand. In particular
+// two paths at different vote instructions cannot supply one another's bits.
+inline void members(uint32_t mask, const void* site, const char* error) {
+  if (!(mask >> lane_id() & 1u)) stop(error);
+  if (matching<true>(mask, uintptr_t(site)) != mask) stop(error);
+}
+
+template <Reduce Op>
+inline uint32_t reduction(uint32_t mask, uint32_t x) {
+  const uint32_t in[] = {mask, x};
+  return warp_op(reduce_warp<Op>, in, 2).out[0];
+}
+
+enum class Vote { ballot, any, all, uni };
+
+template <Vote Op>
+inline uint32_t vote(uint32_t mask, bool p) {
+  const uint32_t yes = reduction<Reduce::or_b32>(mask, p ? 1u << lane_id() : 0u);
+  if constexpr (Op == Vote::any) return yes != 0;
+  if constexpr (Op == Vote::all) return yes == mask;
+  if constexpr (Op == Vote::uni) return yes == 0 || yes == mask;
+  return yes;
+}
+
+enum class Shuffle { idx, up, down, bfly };
+struct Exchange { uint32_t word; bool valid; };
+
+template <Shuffle Op>
+inline Exchange exchange(uint32_t mask, uint32_t x, uint32_t b, uint32_t c, const char* error) {
+  const int lane = int(lane_id()), selector = int(b & 31u);
+  const int segment = int(c >> 8 & 31u), base = lane & segment;
+  const int limit = base | (int(c & 31u) & ~segment);
+  int from;
+  if constexpr (Op == Shuffle::idx) from = base | (selector & ~segment);
+  if constexpr (Op == Shuffle::up) from = lane - selector;
+  if constexpr (Op == Shuffle::down) from = lane + selector;
+  if constexpr (Op == Shuffle::bfly) from = lane ^ selector;
+  const bool valid = Op == Shuffle::up ? from >= limit : from <= limit;
+  if (!valid) from = lane;
+  if (!(mask >> from & 1u)) stop(error);
+  if (mask == UINT32_MAX) {
+    const uint32_t in[] = {x, uint32_t(from)};
+    return {warp_op(shuffle_index_warp, in, 2).out[0], valid};
+  }
+  // With a partial mask first agree which sources to fetch. All members
+  // then broadcast each requested word exactly once in the same order.
+  uint32_t wanted = reduction<Reduce::or_b32>(mask, 1u << from);
+  uint32_t answer = 0;
+  while (wanted) {
+    const int j = __builtin_ctz(wanted);
+    const uint32_t v = reduction<Reduce::or_b32>(mask, lane == j ? x : 0u);
+    if (from == j) answer = v;
+    wanted &= wanted - 1;
+  }
+  return {answer, valid};
+}
+
 inline void commit() {
   running_lane();
   copies_commit();
