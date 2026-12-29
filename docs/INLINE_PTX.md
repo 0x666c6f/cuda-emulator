@@ -158,6 +158,10 @@ give the host math library CUDA semantics. For example, a separate sweep of `cla
 on an Arm host exposed 126 signaling BF16 NaNs per scale for which the C++ `fmaxf(x, 0)`
 path preserved a quieted NaN instead of returning the device's positive zero. That helper
 is outside the four-kernel parity result.
+The same option enables [five more kernel definitions and a device helper sweep](PTX_KERNELS.md).
+These tests combine `device_math.h` with the inline pass and reproduce the GB10 results for
+all 1,260 previously divergent `clamp_tanh` outputs. They compare 11,758,244 output words
+including inactive values and guards and detect two injected instruction errors.
 
 To rebuild the device probes with CUDA 13.5, set `crate` to that same directory. The explicit
 code target avoids generating a generic compute pass without the architecture-specific features.
