@@ -59,8 +59,10 @@ explicitly, outside API 1. Its four FP16 matrix instructions keep their own
 scale and add after the fourth instruction. It leaves the order of the four W2
 partial sums to the caller. The helper does not cover the activation, rotation,
 route weighting or normalization. In particular, host `tanhf` may differ from
-CUDA's. [CPU comparisons](../tests/w25/README.md) show that this choice changes
-both hidden and output values. They establish no whole-kernel GB10 digest.
+CUDA's. A [separate two-stage test](../tests/w25/README.md) follows the
+measured activation instructions for two synthetic inputs. Both rounding modes
+match the corresponding GB10 outputs and the default build matches fused.
+These checks cover the routed rows before normalization, with clamp 2.5 only.
 
 ## Optional conversion and arithmetic headers
 
@@ -333,7 +335,7 @@ The predicate is an `int`, as in CUDA, so 0.5f and `1LL << 32` are converted to 
 Or define `CUDA_EMU_ENABLE_BALLOT_INT` before the first include of `cuda_builtins.h`, best for the whole program: then the ballot takes an
 `int` as in CUDA, outside API 1. Without it nothing changes. See its [limits and tests](../tests/ballot_int/README.md).
 
-A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::ldmatrix_x2`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3`, `p1::mma_mxf4_fragments` or product of `mma_int.h`, `mma_s8.h` and `mma_exact.h` of a
+A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::ldmatrix_x2`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3`, `p1::mma_mxf4_fragments`, `emu::mma_mxf4_grouped` or product of `mma_int.h`, `mma_s8.h` and `mma_exact.h` of a
 program and of its shared library, also one with hidden names. An `emu::mma_k16` with an E and M of your own still stops there.
 See [how to build one](../tests/ballot_library/README.md).
 
@@ -570,6 +572,30 @@ the last launch's number of intercepted nonempty accesses to registered buffers.
 addresses are not checked. An overlapping/invalid registration or access straddling a registered boundary is refused. This
 opt-in check does not discover all device allocations, model concurrent streams or certify hardware scheduling. See the
 [global and masked-clock tests](../tests/global_races/README.md).
+
+## MXFP4 with four groups of 16 products
+
+For grouped integer accumulation, include `mxf4_emu.h` and call
+`emu::mma_mxf4_grouped<BYTE_A, THREAD_A, BYTE_B, THREAD_B>(c, a, b, sa, sb)`.
+The selectors default to zero. A byte selector is 0 or 2. A thread selector is 0 or 1 for A
+and 0 through 3 for B. All 32 lanes must use the same operation and selectors.
+The fragments match `p1::mma_mxf4_fragments`. Each selected pair of scale bytes applies
+to the low and high halves of K, in that order. The result replaces C.
+
+The emulator adds each set of 16 consecutive products exactly. Each of the four sums
+uses the exponent SA + SB − 254 of its half of K. Include that exponent in the
+maximum T only if at least one of the 32 products is nonzero. Products that cancel
+still count. For nonzero C include its unbiased field exponent, taking −126 for
+subnormals. With finite scales, zero products throughout and zero C give +0.
+
+Truncate each group and C toward zero to multiples of 2^max(T−35,−174). Add the
+five signed integers exactly, then truncate the result to FP32. Zero results have
+positive sign, including underflow. Overflow gives signed infinity. Scale byte 255
+or a NaN in C gives 0x7fffffff. Otherwise an infinite C retains its sign.
+
+This rule matches the [GB10 captures](../tests/mxf4_selectors/README.md#gb10-results) on the tested inputs.
+It does not specify other devices. The call is outside API 1 and needs no definition
+of `p1::emu_rounding`.
 
 ## The MXFP4 `mma` needs a definition from you
 
