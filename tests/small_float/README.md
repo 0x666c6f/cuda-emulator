@@ -13,11 +13,14 @@ rounding modes is required.
 | `fp32_pairs.h` | 12 | `__fadd2`, `__fmul2`, `__ffma2` with `_rn`, `_rz`, `_ru`, `_rd` |
 
 The conversion names and types come from the corresponding CUDA headers.
+As in CUDA 13.5, `cuda_fp4.h` includes `cuda_fp6.h`, which includes
+`cuda_fp8.h`. The build of `specials.cpp` checks all 56 function types
+with only the first of these headers.
 The FP32 names come from `crt/sm_100_rt.h`. The conversion inputs are raw
 FP16 and BF16 structs, float and double, and their two-lane counterparts.
 E8M0 omits the half forms. X occupies the low nibble for FP4 or the low
-byte for FP6 and FP8. Use valid enum members and zero the unused bits in
-FP6 inputs. There are no CUDA numeric wrapper classes, operators, vector
+byte for FP6 and FP8. Use valid enum members. GB10 ignores unused high
+bits when expanding FP4 and FP6. There are no CUDA numeric wrapper classes, operators, vector
 memory operations or additional PTX parsing here. The existing emulator
 layout of `float2` stays in effect.
 
@@ -42,10 +45,11 @@ layout of `float2` stays in effect.
 ## Reproduce the comparisons
 
 Build with testing enabled, then run `ctest --test-dir build -R '^small_' --output-on-failure`.
-The four tests use 65,536 cases each. Every 16-bit source occurs in each
+Except for `small_specials`, the tests use 65,536 cases each. Every 16-bit source occurs in each
 lane. The wider sources include both signs of exact thresholds and their
 adjacent encodings, the largest finite inputs, infinities, NaNs, subnormals
-and signed zeros. Each expansion includes every legal ordered pair.
+and signed zeros. Expansion probes pass every storage pattern, including
+nonzero padding, to the conversion functions.
 The Python references use independent tables and exact dyadic midpoints
 or full integer arithmetic. The comparisons reject short and long output.
 
@@ -54,7 +58,22 @@ or full integer arithmetic. The comparisons reject short and long output.
 | small_finite | 7,077,888 | FP4 and FP6 in four rounding modes, both expansion targets |
 | small_expand | 917,504 | FP8 to raw half and BF16 where supported |
 | small_narrow | 9,437,184 | Signed and unsigned FP8, with and without saturation |
+| small_specials | 1,073,741,824 | All FP32 zero, subnormal, infinity and NaN encodings, scalar and paired |
 | small_pairs | 1,572,864 | 12 paired operations, both lanes |
+
+The four conversion tests check output lengths and SHA-256 digests in
+[`gb10.json`](gb10.json), captured on GB10 with CUDA 13.5.79 for `sm_121a`.
+Input digests cover the two generated stdin streams. The other two inputs
+are index sequences in the probes. The paired arithmetic test remains a
+separate integer-reference check.
+
+`small_specials` enumerates 2^25 FP32 patterns in each lane. The second
+lane reverses the order. Each of the 32 little-endian words per input
+stores the scalar code in the low byte and the packed pair starting at
+bit 8. To retain every bit without writing 4 GiB, the probe emits each
+changed row preceded by its starting index, then the total row count.
+Indices and count are 32-bit little-endian. The test also flips one bit
+of the first scalar result and requires the digest check to reject it.
 
 For an independent host implementation, compile each conversion probe
 with the CUDA 13.5 include directory and no emulator include directory.
@@ -63,19 +82,21 @@ in `OUT` and the toolkit root in `CUDA`.
 
 ```sh
 set -eu
-for test in finite expand narrow; do
-  g++ -O2 -std=c++17 -x c++ -I"$CUDA/include" "$test.cu" -o "$OUT/$test"
+for test in finite expand narrow specials; do
+  g++ -O2 -std=c++17 -I"$CUDA/include" "$test.cpp" -o "$OUT/$test"
   python3 -IB check.py "$test" "$OUT/$test"
 done
 ```
 
-For a GB10 comparison, compile the three conversion sources and
+For a GB10 comparison, compile the four conversion sources (`.cu`) and
 `capture.cu` with CUDA 13.5 and `nvcc -std=c++17 -arch=sm_121a -O3` instead.
 Run the executable inside a serialized GPU job. Use the same `check.py`
 invocation with part `pairs` for `capture.cu`. For a retained capture,
 feed `finite.py --generate` or `narrow.py --generate` output to the matching
 executable, save stdout and pass its filename to the matching Python
-script. Expansion takes no input. For paired arithmetic, run `samples.py`
+script. Expansion and specials take no input. Save their stdout and use
+`sha256sum` on all four outputs to compare with `gb10.json`.
+For paired arithmetic, run `samples.py`
 into `in.bin`, use that file as stdin and run `reference.py` on the saved
 output with `order` and `in.bin` in the working directory. Scripts print
 digests by operation or parameter combination in source order.

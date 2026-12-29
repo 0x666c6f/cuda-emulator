@@ -2,7 +2,7 @@
 #ifndef CUDA_EMU_CUDA_FP6_H
 #define CUDA_EMU_CUDA_FP6_H
 
-#include "../small_float.h"
+#include "cuda_fp8.h"
 
 using __nv_fp6_storage_t = uint8_t;
 using __nv_fp6x2_storage_t = uint16_t;
