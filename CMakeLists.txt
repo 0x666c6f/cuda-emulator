@@ -170,6 +170,17 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/half_classes/check.py" --switches "${CMAKE_CXX_COMPILER}")
   set_tests_properties(half_classes_switches PROPERTIES TIMEOUT 150)
 
+  # The fast FP32 functions as nvcc compiles them by default, and as with -ftz=true.
+  foreach(mode keep ftz)
+    add_executable(fast_math_${mode} tests/fast_math/check.cpp)
+    target_link_libraries(fast_math_${mode} PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_options(fast_math_${mode} PRIVATE -Werror)
+    add_test(NAME fast_math_${mode} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_math/check.py" "$<TARGET_FILE:fast_math_${mode}>" ${mode})
+    set_tests_properties(fast_math_${mode} PROPERTIES TIMEOUT 90)
+  endforeach()
+  target_compile_definitions(fast_math_ftz PRIVATE CUDA_EMU_FTZ)
+
   add_executable(rounding_functions tests/rounding/check.cpp)
   target_link_libraries(rounding_functions PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME rounding_functions COMMAND python3 -IB
@@ -244,6 +255,15 @@ if(BUILD_TESTING)
   target_link_libraries(launch_limits PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME launch_limits COMMAND launch_limits)
   set_tests_properties(launch_limits PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED launch_inside)
+
+  add_executable(w25_groups tests/w25/check.cpp)
+  target_link_libraries(w25_groups PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME w25_groups COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/check.py" $<TARGET_FILE:w25_groups>)
+  set_tests_properties(w25_groups PROPERTIES TIMEOUT 30)
+  add_executable(w25_replay tests/w25/replay.cpp)
+  target_link_libraries(w25_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME w25_replay COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/replay.py" $<TARGET_FILE:w25_replay>)
+  set_tests_properties(w25_replay PROPERTIES TIMEOUT 150)
 
   # Two rows of a slot reduction as a GB10 wrote them.
   add_executable(slot_reduce_gb10 tests/slot_reduce_gb10/check.cpp)

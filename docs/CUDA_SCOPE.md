@@ -51,6 +51,27 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
+## FP32 contraction in W25 expert sums
+
+In a host translation of Sparkplug's `k_expert<X_W25, STAGE, 1>`, the four updates
+`total += scale * c` round the FP32 product and then the sum. The supported build
+uses `-ffp-contract=off`. A CUDA build can instead issue one FFMA per update,
+rounding the exact product plus the previous total once. The emulator cannot
+infer that choice from C++ source. Keep contraction off and select the operation
+at the affected site. Use `__fmaf_rn(scale, c, total)` for one rounding or
+`__fadd_rn(total, __fmul_rn(scale, c))` for two.
+
+For a complete 64-column group, [w25.h](../emu/w25.h) provides both choices
+explicitly, outside API 1. Its four FP16 matrix instructions keep their own
+[accumulation rule](#the-sum-inside-an-mma). The choice affects only the FP32
+scale and add after the fourth instruction. It leaves the order of the four W2
+partial sums to the caller. The helper does not cover the activation, rotation,
+route weighting or normalization. In particular, host `tanhf` may differ from
+CUDA's. A [separate two-stage test](../tests/w25/README.md) follows the
+measured activation instructions for two synthetic inputs. Both rounding modes
+match the corresponding GB10 outputs and the default build matches fused.
+These checks cover the routed rows before normalization, with clamp 2.5 only.
+
 ## Optional conversion and arithmetic headers
 
 The [small floating-point tests](../tests/small_float/README.md) cover the raw
@@ -311,6 +332,18 @@ and a file that does not include the header keeps its own definitions.
 
 `__fns` stops for a base above 31, which CUDA does not define. The dot products with `char4`, `uchar4`, `short2` or `ushort2` are not there.
 The answers are those of a GB10 for the inputs of the [tests](../tests/integer/README.md).
+
+## Fast FP32 functions
+
+Include [fast_math.h](../emu/fast_math.h) for `__sinf`, `__cosf`, `__tanf`, `__sincosf`, `__expf`, `__exp10f`, `__logf`, `__log2f`, `__log10f`, `__powf` and
+`__tanhf` with CUDA's declarations. They are outside API 1. The answers have the bits of a GB10: for every FP32 input of the functions of one number, and
+for the 2^32 pairs of `__powf` in the [tests](../tests/fast_math/README.md). They do not depend on the C library.
+
+By default subnormals stay, as nvcc compiles them. Define `CUDA_EMU_FTZ` before the include for the answers under `nvcc -ftz=true`. It changes these
+functions alone, not `+` or `__fmul_rn`. A NaN comes out as 0x7fffffff, whatever its payload was.
+
+[approx_unit.h](../emu/approx_unit.h) has the unit behind them on words. It is internal, and of one GB10: another GPU may give other bits.
+The names without underscores, such as `sinf` and `expf`, are still those of the host's C library, which gives other last bits than a GB10.
 
 ## Opt-in vector constructors
 
