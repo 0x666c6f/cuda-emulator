@@ -129,21 +129,40 @@ class collectives {
 }  // namespace details
 
 class thread_group {
-  // A zero mask denotes a block. Every warp group contains its caller.
+  // Every mask bit is needed for sparse groups. Preserve the cluster
+  // operations when sliced to thread_group without downcasting the copy.
+  // The generic representation is identical with the switch on or off.
+ protected:
+  struct cluster_ops {
+    unsigned (*size)();
+    unsigned (*rank)();
+    void (*sync)();
+  };
+
+ private:
+  const cluster_ops* cluster_;
   unsigned mask_;
   friend thread_group tiled_partition(const thread_group&, unsigned);
 
  protected:
-  explicit thread_group(unsigned mask) : mask_(mask) {}
+  explicit thread_group(unsigned mask, const cluster_ops* cluster = nullptr)
+      : cluster_(cluster), mask_(mask) {}
   unsigned members() const { return mask_; }
 
  public:
-  unsigned long long size() const { return mask_ ? details::count(mask_) : blockDim.x; }
+  unsigned long long size() const {
+    if (cluster_) return cluster_->size();
+    return mask_ ? details::count(mask_) : blockDim.x;
+  }
   unsigned long long num_threads() const { return size(); }
-  unsigned long long thread_rank() const { return mask_ ? details::rank(mask_) : threadIdx.x; }
-  unsigned get_type() const { return mask_ ? 1u : 4u; }
+  unsigned long long thread_rank() const {
+    if (cluster_) return cluster_->rank();
+    return mask_ ? details::rank(mask_) : threadIdx.x;
+  }
+  unsigned get_type() const { return cluster_ ? 6u : (mask_ ? 1u : 4u); }
   void sync() const {
-    if (mask_) __syncwarp(mask_);
+    if (cluster_) cluster_->sync();
+    else if (mask_) __syncwarp(mask_);
     else __syncthreads();
   }
 };
@@ -173,7 +192,61 @@ inline thread_block this_thread_block() {
   return thread_block();
 }
 
+#ifdef CUDA_EMU_ENABLE_CLUSTER
+class cluster_group : public thread_group {
+ public:
+  static constexpr unsigned id = 6;
+  struct arrival_token {};
+
+  static arrival_token barrier_arrive() {
+    __cluster_barrier_arrive();
+    return {};
+  }
+  static void barrier_wait() { __cluster_barrier_wait(); }
+  static void barrier_wait(arrival_token&&) { barrier_wait(); }
+  static void sync() { barrier_wait(barrier_arrive()); }
+
+  static unsigned query_shared_rank(const void* addr) {
+    return __cluster_query_shared_rank(addr);
+  }
+  template <class T>
+  static T* map_shared_rank(T* addr, int rank) {
+    return static_cast<T*>(__cluster_map_shared_rank(addr, rank));
+  }
+
+  static dim3 block_index() { return __clusterRelativeBlockIdx(); }
+  static unsigned block_rank() { return __clusterRelativeBlockRank(); }
+  static dim3 dim_blocks() { return __clusterDim(); }
+  static unsigned num_blocks() { return __clusterSizeInBlocks(); }
+  static dim3 thread_index() {
+    const auto b = block_index();
+    return {b.x * blockDim.x + threadIdx.x, b.y * blockDim.y + threadIdx.y, b.z * blockDim.z + threadIdx.z};
+  }
+  static dim3 dim_threads() {
+    const auto d = dim_blocks();
+    return {d.x * blockDim.x, d.y * blockDim.y, d.z * blockDim.z};
+  }
+  // CUDA orders whole blocks by rank, even in a multidimensional cluster.
+  static unsigned thread_rank() {
+    return block_rank() * thread_block::num_threads() + thread_block::thread_rank();
+  }
+  static unsigned num_threads() { return num_blocks() * thread_block::num_threads(); }
+  static unsigned size() { return num_threads(); }
+
+ private:
+  inline static constexpr cluster_ops ops{num_threads, thread_rank, sync};
+  cluster_group() : thread_group(0, &ops) {}
+  friend cluster_group this_cluster();
+};
+
+inline cluster_group this_cluster() {
+  emu::running_lane();
+  return cluster_group();
+}
+#endif
+
 inline thread_group tiled_partition(const thread_group& parent, unsigned n) {
+  if (parent.cluster_) emu::stop("tiled_partition cannot partition a cluster group");
   details::check_width(n);
   return thread_group(parent.mask_ ? details::slice(parent.mask_, n) : details::tile_mask(n));
 }
