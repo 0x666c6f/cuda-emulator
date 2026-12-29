@@ -30,8 +30,8 @@ The last row is worked out outside the emulator, in integers from the bytes of t
 
 - **BF16.** `emu::mma_gb10::bf16` takes the rule of FP16. Kernels of two other captures have the instruction, and
   those captures have the same bytes with the old sum.
-- **MXFP4.** `mxf4_emu.h` is as it was. Two captures have the same bytes with this rule, with one rounding and with an FP32
-  addition for each product.
+- **MXFP4.** Two captures have the same bytes with this rule, with one rounding of the exact sum and with both
+  [emulator modes](../../docs/CUDA_SCOPE.md#the-mxfp4-mma-needs-a-definition-from-you).
 - **Zeros and subnormals.** Whether a product of zero has a part in step 1: the captures match either way. A subnormal
   factor counts with the exponent of the least normal one, and no capture is known to depend on it.
 - **NaN, infinity, a sum past FP32 or below 2^-126, the sign of an exact zero.** They stay as the emulator had them, except that −0

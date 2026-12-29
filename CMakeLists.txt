@@ -56,12 +56,56 @@ install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(e2m1x2_values tests/e2m1x2/check.cpp)
+  target_link_libraries(e2m1x2_values PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME e2m1x2_values COMMAND e2m1x2_values)
+  set_tests_properties(e2m1x2_values PROPERTIES TIMEOUT 20)
+
+  add_executable(e2m1x2_f32 tests/e2m1x2/f32.cpp)
+  target_link_libraries(e2m1x2_f32 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME e2m1x2_f32 COMMAND e2m1x2_f32)
+  set_tests_properties(e2m1x2_f32 PROPERTIES TIMEOUT 20)
+
+  add_executable(e2m1x2_mxf4 tests/e2m1x2/warp.cpp)
+  target_link_libraries(e2m1x2_mxf4 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME e2m1x2_mxf4 COMMAND e2m1x2_mxf4)
+  set_tests_properties(e2m1x2_mxf4 PROPERTIES TIMEOUT 20)
+
+  add_executable(add_bf16x2 tests/add_bf16x2/check.cpp)
+  target_link_libraries(add_bf16x2 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME add_bf16x2_values COMMAND add_bf16x2)
+  set_tests_properties(add_bf16x2_values PROPERTIES TIMEOUT 60)
+
   add_executable(hosttest_smoke tests/hosttest_smoke.cpp)
   target_link_libraries(hosttest_smoke PRIVATE cuda_emulator_sim)
   add_test(NAME scalar_arithmetic COMMAND hosttest_smoke scalar)
   add_test(NAME warp_block_and_async COMMAND hosttest_smoke grid)
   add_test(NAME common_barriers COMMAND hosttest_smoke barriers)
   add_test(NAME tensor_fragments COMMAND hosttest_smoke tensor)
+
+  add_executable(mxf4_selectors tests/mxf4_selectors/warp.cpp)
+  target_link_libraries(mxf4_selectors PRIVATE cuda_emulator::cuda_emulator)
+  foreach(part modes selectors)
+    add_test(NAME mxf4_${part} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/check.py" "$<TARGET_FILE:mxf4_selectors>" ${part})
+    set_tests_properties(mxf4_${part} PROPERTIES TIMEOUT 90)
+  endforeach()
+
+  add_test(NAME mxf4_rounding COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/rounding.py" "$<TARGET_FILE:mxf4_selectors>")
+  set_tests_properties(mxf4_rounding PROPERTIES TIMEOUT 60)
+  add_test(NAME mxf4_boundaries COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/boundary.py" finite "$<TARGET_FILE:mxf4_selectors>")
+  set_tests_properties(mxf4_boundaries PROPERTIES TIMEOUT 60)
+
+  add_executable(mxf4_context tests/mxf4_context/values.cpp tests/mxf4_context/refuse.cpp)
+  target_link_libraries(mxf4_context PRIVATE cuda_emulator::cuda_emulator -pthread)
+  target_link_options(mxf4_context PRIVATE "LINKER:--wrap=abort")
+  add_test(NAME mxf4_mode_lifetime COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_context/check.py" "$<TARGET_FILE:mxf4_context>" modes)
+  add_test(NAME mxf4_running_lane COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_context/check.py" "$<TARGET_FILE:mxf4_context>" context)
+  set_tests_properties(mxf4_mode_lifetime mxf4_running_lane PROPERTIES TIMEOUT 60)
 
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
@@ -144,6 +188,21 @@ if(BUILD_TESTING)
   endforeach()
 
   # The sum inside a tensor instruction, against the words of a GB10.
+  # Read the public wrappers before ever attempting a call in a suspended context.
+  set(exact_test_dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_exact")
+  add_test(NAME mma_exact_running_source COMMAND python3 -IB "${exact_test_dir}/running_source.py" "${CMAKE_CURRENT_SOURCE_DIR}")
+  set_tests_properties(mma_exact_running_source PROPERTIES TIMEOUT 15 FIXTURES_SETUP exact_running)
+  foreach(level 0 3)
+    set(name mma_exact_running_O${level})
+    add_executable(${name} tests/mma_exact/running.cpp)
+    target_link_libraries(${name} PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_options(${name} PRIVATE -O${level} -fno-fast-math)
+    target_link_options(${name} PRIVATE "LINKER:--wrap=abort")
+    add_test(NAME ${name} COMMAND python3 -IB "${exact_test_dir}/running.py"
+      "${CMAKE_CURRENT_SOURCE_DIR}" "$<TARGET_FILE:${name}>")
+    set_tests_properties(${name} PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED exact_running)
+  endforeach()
+
   add_executable(mma_gb10 tests/mma_gb10/check.cpp)
   target_link_libraries(mma_gb10 PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME mma_gb10_device COMMAND mma_gb10 device "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_gb10/gb10.txt")
@@ -268,6 +327,12 @@ if(BUILD_TESTING)
   endforeach()
   add_test(NAME global_races_interleaved COMMAND ${CMAKE_COMMAND} -E env CUDA_EMU_WARP_ORDER=interleaved:17 "$<TARGET_FILE:global_races_O2>")
   add_test(NAME global_races_reverse COMMAND ${CMAKE_COMMAND} -E env CUDA_EMU_WARP_ORDER=descending "$<TARGET_FILE:global_races_O2>")
+  foreach(level 0 3)
+    add_executable(atomics_fence_races_O${level} tests/atomics_fence/races.cpp)
+    target_link_libraries(atomics_fence_races_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(atomics_fence_races_O${level} PRIVATE -O${level})
+    add_test(NAME atomics_fence_races_O${level} COMMAND atomics_fence_races_O${level})
+  endforeach()
   # The block votes and the plain barrier as an order of memory. Without the race check nothing stops.
   foreach(kind O0 O3 off)
     add_executable(block_vote_races_${kind} tests/block_votes/races.cpp)
@@ -537,6 +602,11 @@ if(BUILD_TESTING)
   add_abort_test(atomic_max_guard "atomicMax outside launch shared memory" atomic_max_u32)
   add_abort_test(atomic_max_weights "atomicMax to read-only weights" atomic_max_u32)
   add_abort_test(atomic_max_overlap "atomicMax to read-only weights" atomic_max_u32)
+
+  # Atomic XOR, the add of 64 bits and the memory fences.
+  add_executable(atomics_fence tests/atomics_fence/check.cpp)
+  target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME atomics_fence COMMAND atomics_fence)
 
   add_executable(cast_and_trap tests/cast_and_trap/check.cpp)
   target_link_libraries(cast_and_trap PRIVATE cuda_emulator::cuda_emulator)

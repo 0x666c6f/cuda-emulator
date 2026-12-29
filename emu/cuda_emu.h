@@ -174,6 +174,8 @@ uint64_t launch_count();
 /* Whether a grid of this thread is running, also where the scheduler has no current lane. Another launch then stops. Outside API 1. */
 bool launching();
 void yield(State s);
+/* Every __threadfence. It changes no value: blocks run one after the other, and a store is seen at once. Outside API 1. */
+void fence();
 /* The scheduler owns generation/participant state outside the public ABI layout. */
 void block_sync(const void* barrier);
 void warp_barrier(const void* site, uint32_t mask);

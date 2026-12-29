@@ -73,6 +73,7 @@ static void resume(Fiber* f) {
 /* In shared_races.cpp, and null in a program that does not link cuda_emulator::races. */
 __attribute__((weak)) void races_launch();
 __attribute__((weak)) void races_block();
+__attribute__((weak)) void races_fence();
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
@@ -517,6 +518,11 @@ struct WarpOrder {
 
 uint64_t launch_count() { return launches; }
 
+void fence() {
+  if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");
+  if (races_fence) races_fence();
+}
+
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
   const uint32_t threads = dims.x * dims.y * dims.z, warps = threads / 32u;
@@ -591,6 +597,7 @@ namespace p1 {
   const int rounding = (int)l[0]->in[12]; /* p1::emu_rounding of the callers */
   for (uint32_t t = 1; t < 32; t++)
     if (l[t]->in[12] != l[0]->in[12]) emu::stop("the lanes of an MXFP4 mma disagree on the rounding");
+  if (rounding != 0 && rounding != 1) emu::stop("MXFP4 requires p1::emu_rounding 0 or 1");
   int8_t a[16][64], b[8][64];
   uint32_t ea[16][2], eb[8][2];
   for (uint32_t t = 0; t < 32; t++) {

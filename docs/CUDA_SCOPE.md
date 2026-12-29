@@ -40,7 +40,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-Only unsigned 32-bit add, OR, AND and maximum are supported among atomics. The emulator does not support textures, streams,
+Only unsigned 32-bit add, OR, AND, XOR and maximum and unsigned 64-bit add and XOR are supported among atomics. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
 ## Registered vector loads
@@ -63,6 +63,37 @@ These diagnostics do not model cache behavior or predict the result of a misalig
 Define `CUDA_EMU_ENABLE_DOUBLE_RN` before including `cuda_builtins.h` for `__dadd_rn` and
 `__dmul_rn` outside API 1. Each rounds once to nearest, ties to even. Finite operands only.
 NaN or infinity inputs abort. See the [limits and checks](../tests/double_rn/README.md).
+
+## Opt-in packed E2M1 conversions
+
+Include `e2m1x2.h` explicitly. Each function takes raw register bits.
+The binary16 functions map bits 15:0 to bits 3:0 and bits 31:16 to bits 7:4.
+
+- `emu::cvt_rn_f16x2_e2m1x2(uint8_t)` returns a `uint32_t` containing two exact binary16 values.
+- `emu::cvt_rn_satfinite_e2m1x2_f16x2(uint32_t)` returns a `uint8_t`. It rounds to nearest,
+  ties to the even E2M1 code, retains the sign of rounded zero and clamps overflow and infinities
+  to signed 6. Every NaN becomes positive 6, including a negative signaling NaN.
+- `emu::cvt_rn_satfinite_e2m1x2_f32(uint32_t a, uint32_t b)` returns a `uint8_t`.
+  It applies those narrowing rules directly to two binary32 bit patterns.
+  In PTX source order `a` gives bits 7:4 and `b` gives bits 3:0.
+  The pair `0x3e800001, 0xbf3fffff` gives `0x19`. Going through binary16 gives `0x0a`.
+
+Only these non-ReLU forms are modeled, outside API 1. See NVIDIA's
+[PTX cvt rules](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#data-movement-and-conversion-instructions-cvt)
+and the [composition tests](../tests/e2m1x2/README.md).
+
+## Opt-in packed BF16 addition
+
+Include `add_bf16x2.h` for `emu::add_rn_bf16x2(uint32_t a, uint32_t b)`.
+This models `add.rn.bf16x2` on raw register bits. It adds corresponding
+16-bit halves independently, rounding each exact sum once to BF16 with ties
+to even. Subnormal inputs and outputs are preserved. Opposite signed zeros
+and exact cancellation give positive zero. Adding two negative zeros gives
+negative zero. Overflow gives signed infinity. The emulator chooses 7fff
+for a NaN input or a sum of opposite infinities. Device payloads may differ.
+
+This header is outside API 1. No saturation, flush-to-zero variant, exception
+flags or other rounding modes are modeled. See the [integer proof and tests](../tests/add_bf16x2/README.md).
 
 ## Opt-in binary64 division
 
@@ -102,6 +133,27 @@ Define `CUDA_EMU_ATOMIC_MAX_U32` before including `cuda_builtins.h` for
 `uint32_t atomicMax(uint32_t*, uint32_t)` outside API 1. A running fiber returns the old word
 and stores the larger unsigned value. The access and ordering limits for unsigned add apply.
 See the [maximum tests](../tests/atomic_max/README.md).
+
+## Opt-in atomic XOR, and 64-bit add
+
+Each has a name to define before including `cuda_builtins.h`, and all are outside API 1:
+
+| Define | Function |
+|---|---|
+| `CUDA_EMU_ATOMIC_XOR_U32` | `uint32_t atomicXor(uint32_t*, uint32_t)` |
+| `CUDA_EMU_ATOMIC_XOR_U64` | `unsigned long long atomicXor(unsigned long long*, unsigned long long)` |
+| `CUDA_EMU_ATOMIC_ADD_U64` | `unsigned long long atomicAdd(unsigned long long*, unsigned long long)` |
+
+A running fiber gets the old word, and the add is modulo 2⁶⁴. A word of 64 bits must be aligned to 8 bytes. A value of another type does not compile.
+The access and ordering limits of the 32-bit add apply, and a call from a callback of the scheduler stops too. See the [tests](../tests/atomics_fence/README.md).
+
+## Opt-in memory fences
+
+Define `CUDA_EMU_THREADFENCE` before including `cuda_builtins.h` for `__threadfence_block()`, `__threadfence()` and `__threadfence_system()`, outside API 1.
+A fence changes no value here. Blocks run one after the other and a store is seen at once, as if each access had a fence, so **a fence that is missing or in the wrong place is not found**.
+It is not a barrier: no lane waits. A kernel whose block waits for a later block still never ends. A fence outside a running fiber stops.
+
+With the race check, the first fence stops with `the race check does not follow what a fence orders`. A fence orders two lanes only through a word that one of them has read, and the check has no record of that.
 
 ## Opt-in binary64 subtraction
 
@@ -188,7 +240,8 @@ See [how to build one](../tests/ballot_library/README.md).
 Every shuffle, ballot, `ldmatrix` and `mma` goes through `emu::warp_op`. It stops with `a warp instruction outside a running lane` on the host, and in a callback of the scheduler, where the
 current lane is suspended, before it copies an input or changes that lane. A wrong mask, width or offset of a shuffle or ballot is told first. See the [tests](../tests/vote_lane/README.md).
 
-The matrix products ask for a running lane before they read an operand. The integer ones say so in their own words, such as `mma_u8s8 outside a running fiber`. See the [tests](../tests/int_mma/README.md).
+Every matrix product checks for a running lane before reading the operand arrays, some with words of their own, such as `MXFP4 outside a running lane` or `mma_u8s8 outside a running fiber`.
+This does not validate the caller's argument expressions or pointers in a running lane. See the [tests](../tests/int_mma/README.md).
 
 ## Opt-in down shuffle
 
@@ -280,7 +333,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | `cp.async`, as a store where it is issued and one where the thread waits for it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
-| The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | Fences and other atomics: a file with one does not link; nonrelaxed atomics on checked memory are refused |
+| The supported unsigned relaxed atomics above, with same-object atomic pairs exempted | Fences: `__threadfence` and its variants stop the launch, and a file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
 
 A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
 update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store
@@ -326,18 +379,34 @@ opt-in check does not discover all device allocations, model concurrent streams 
 thread_local int p1::emu_rounding = 0;
 ```
 
-NVIDIA's instruction set leaves the rounding of this sum open. Use one of these two values and no other:
+Call `p1::mma_mxf4_fragments` only from a running lane. A host call before or after a launch, or a call
+from a warp callback while lanes are suspended, stops with `MXFP4 outside a running lane` before the
+function reads the operand arrays or starts an exchange. Arguments must still be valid for a running
+lane. All 32 lanes must reach the same instruction before the emulator checks the mode.
+
+NVIDIA's instruction set leaves the rounding of this sum open. After checking the lanes agree,
+values outside 0 and 1 stop the emulator with `MXFP4 requires p1::emu_rounding 0 or 1`,
+even with a NaN scale. The [selector and rounding tests](../tests/mxf4_selectors/README.md) cover both modes.
 
 - 0 adds the two halves of the sum and then C in FP64, and rounds the result to FP32. Each half is exact, but both
   additions can round.
-- 1 adds the 64 products to C one by one in FP32, and rounds after each.
+- 1 starts at C. In increasing K order it converts each scaled product to FP32, then adds it to the
+  running FP32 value with a separate rounding. With C = 2^-149 and one product of 2^-150, the
+  product rounds to zero. Mode 1 keeps 2^-149 while mode 0 gives 2^-148.
+
+The [boundary tests](../tests/mxf4_selectors/boundary.py) assume nearest-even rounding, gradual
+underflow and signed zeros. Integer decoding maps both E2M1 zeros to zero. A negative nonzero
+product can still round to negative zero. A selected scale byte of 255 sets the output word to
+`0x7fffffff` on this emulator. Unselected bytes have no effect. The finite regression keeps every
+conversion and FP32 addition in range, including the arithmetic before that scale override.
+The optional `profile` cases assume IEEE overflow behavior on the host. Results beyond the finite
+range are outside the portable contract.
 
 Each call reads the variable. A warp whose lanes bring two different values stops, as when a lane changes it between the calls of the others, or
 when a shared library with hidden names has a definition of its own with another value.
 
 So 0 is not always the exact sum rounded once. With C = 1 and halves of 2^-24 and 2^-60 it gives 1, because FP64
-loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23. The comment in the header that says "one
-rounding" does not mention it.
+loses the 2^-60 and leaves a tie. The exact sum rounded once is 1 + 2^-23.
 
 A GB10 adds in another way in its FP16 and E4M3 instructions (next section). Whether it does so here is not known: the captures
 at hand have the same bytes with 0, with 1 and with that rule.
