@@ -48,8 +48,10 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
-Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits. The emulator does not support textures, streams,
-events or the CUDA runtime itself.
+Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits.
+For host-side memory allocation and copies, streams, events, contexts, devices, error strings, and Driver API entry points
+(outside API 1), see [Runtime and Driver API](RUNTIME_DRIVER_API.md). Textures, surfaces, CUDA arrays, and `<<<>>>`
+launch lowering remain unsupported here (array copy paths fail closed with `cudaErrorNotSupported` / `CUDA_ERROR_NOT_SUPPORTED`).
 
 ## FP32 contraction in W25 expert sums
 
