@@ -10,7 +10,7 @@
 | `exchange` | one warp fills two buffers in turn and 96 threads read them, once for each way to wait. One thread leaves half way |
 | `spaces` | in which memory eight addresses are, and whether the clock goes up |
 
-`golden.txt` has a SHA-256 of what a GB10 gave for each. `check.py` compares it in six orders of the warps, with the race check and without. Of the 64 bits of a barrier's state the lower 43 are left out: a GB10 leaves there what a register had before.
+`golden.txt` has a SHA-256 of what a GB10 gave for each. `check.py` compares it in six orders of the warps, with the race check and without. `states` runs only without, as one thread of a block has no race. Of the 64 bits of a barrier's state the lower 43 are left out: a GB10 leaves there what a register had before.
 
 `races.cpp` has 208 cases at `-O0` and `-O3`: what PTX leaves undefined, waits that never end, and what is a race and what is not, in four orders of the warps.
 

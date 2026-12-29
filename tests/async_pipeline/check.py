@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""python3 -IB check.py PROGRAM          compares the program's answers with golden.txt, in six orders of the warps
+"""python3 -IB check.py PROGRAM [states]  compares the program's answers with golden.txt, in six orders of the warps. The program with the race check has no `states`
 python3 -IB check.py --freeze OUTPUT  prints golden.txt from the output of a run on the GPU
 
 golden.txt has a SHA-256 for each kernel, of the bytes a GB10 gave."""
@@ -22,6 +22,7 @@ if sys.argv[1] == "--freeze":
     for name, digest in digests(open(sys.argv[2]).read()).items(): print(name, digest)
     sys.exit()
 golden = dict(l.split(" ", 1) for l in (pathlib.Path(__file__).parent / "golden.txt").read_text().splitlines())
+for name in sys.argv[2:]: del golden[name]
 
 
 def run(order):

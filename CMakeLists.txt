@@ -26,7 +26,7 @@ add_library(cuda_emulator::races ALIAS cuda_emulator_races)
 target_link_libraries(cuda_emulator_races PUBLIC cuda_emulator_sim)
 target_compile_options(cuda_emulator_races
   PUBLIC -fno-lto # with it the compiler leaves its calls to the link, which makes none
-  PRIVATE -fno-sanitize=thread
+  PRIVATE -fno-sanitize=thread $<$<CONFIG:Debug>:-O1> # it runs at each access of a kernel, and without this most of the time of a Debug test is spent there
   INTERFACE -fsanitize=thread --param=tsan-distinguish-volatile=1 -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
 target_compile_definitions(cuda_emulator_races INTERFACE CUDA_EMU_SHARED_RACES)
 
@@ -784,9 +784,10 @@ if(BUILD_TESTING)
   add_abort_test(atomics_weights "atomicExch to read-only weights" atomic_functions)
 
   # cuda_pipeline.h and cuda_awbarrier.h, with the race check and without it.
+  set(without_checked states)
   foreach(kind plain checked)
     add_executable(async_pipeline_${kind} tests/async_pipeline/check.cpp)
-    add_test(NAME async_pipeline_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/async_pipeline/check.py" "$<TARGET_FILE:async_pipeline_${kind}>")
+    add_test(NAME async_pipeline_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/async_pipeline/check.py" "$<TARGET_FILE:async_pipeline_${kind}>" ${without_${kind}})
     set_tests_properties(async_pipeline_${kind} PROPERTIES TIMEOUT 120)
   endforeach()
   target_link_libraries(async_pipeline_plain PRIVATE cuda_emulator::cuda_emulator)

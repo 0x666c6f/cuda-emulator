@@ -27,7 +27,9 @@ int main() {
   for (size_t i = 0; i < words.size(); ++i) words[i] = mixed(i + 1);
   Buffer<uint32_t> p(programs.size(), programs.data()), w(words.size(), words.data());
   const uint8_t* const bytes = (const uint8_t*)w.d;
+#ifndef CUDA_EMU_SHARED_RACES  // one thread of a block runs: no race can be, and the check would take most of its time here
   answers<Step>("states", kPrograms * kSteps, [&](Step* out) { LAUNCH(states, kPrograms, 32, 32, p.d, (const uint64_t*)w.d, out); });
+#endif
   answers<uint64_t>("copies", 8 * 2 * kCopies, [&](uint64_t* out) { LAUNCH(copies, 8, 32, 16 * kCopies, bytes, out); });
   answers<uint64_t>("copies80", 8 * 2 * kCopies, [&](uint64_t* out) { LAUNCH(copies80, 8, 32, 16 * kCopies, bytes, out); });
   answers<uint8_t>("objects", kObjects * kObjectBytes, [&](uint8_t* out) { LAUNCH(objects, 1, 32, kObjects * kObjectBytes, bytes, out); });
