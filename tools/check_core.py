@@ -34,6 +34,8 @@ CORE = set("""
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 SYSTEM.add('string_view')
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
+CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
+SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX

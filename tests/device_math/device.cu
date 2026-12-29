@@ -31,5 +31,5 @@ void answers(int set, uint32_t* out, uint32_t from, uint32_t count, bool all) {
   ok(cudaMemcpy(out, d, 4ull * kWords[set] * count, cudaMemcpyDeviceToHost));
   unsigned differ;
   ok(cudaMemcpy(&differ, n, 4, cudaMemcpyDeviceToHost));
-  if (differ) fprintf(stderr, "a long function and its long long one differ\n"), exit(4);
+  if (differ) fprintf(stderr, "a long function and its long long one differ, or two names of abs\n"), exit(4);
 }
