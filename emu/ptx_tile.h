@@ -14,7 +14,7 @@ namespace emu::ptx::bulk::tensor {
 
 constexpr uint64_t kTiled = 0x544D4150;  // the upper half of word 1. Its lower half: type, rank, interleave, swizzle, two more fields, the fill, and bit 30 for im2col
 enum Word { kAddress = 0, kFields = 1, kDim = 2, kStride = 7, kBox = 11, kStep = 13 };
-enum Field { kType = 0, kRank = 8, kInterleave = 12, kSwizzle = 16, kFill = 24 };  // the lowest bit of each
+enum Field { kType = 0, kRank = 8, kInterleave = 12, kSwizzle = 16, kFill = 24, kAlloc = 28 };  // the lowest bit of each
 enum Type { u8, u16, u32, s32, u64, s64, f16, f32, f64, bf16, f32_ftz, tf32, tf32_ftz, kTypes };
 
 struct Map {
@@ -370,6 +370,26 @@ inline void replace(A address, uint64_t value, uint32_t i = 0) {
       put(kFields, kSwizzle, 0xF, 3 + value);
       break;
   }
+}
+/* The class of the allocation, small or large, by CUtensorMapAllocClass. A copy here does the same with both: it stops at whatever is not bound. */
+enum class Alloc : uint64_t { same, small, large };
+template <class A>
+inline void replace_class(A address, Alloc c) {
+  uint64_t* const d = change_at(address);
+  tiled(d);
+  if (c != Alloc::same) d[kFields] = (d[kFields] & ~(3ull << kAlloc)) | uint64_t(c) << kAlloc;
+}
+/* A new address alone makes the class small, as on a GB10. */
+template <class A>
+inline void replace_address(A address, uint64_t value, Alloc c = Alloc::small) { replace_class(address, c), replace<Part::global_address>(address, value); }
+template <class A>
+inline bool is_large(A address) {
+  const uint64_t* d;
+  if constexpr (sizeof address == 4) d = change_at(address);
+  else if (running_lane(); address && touches(address, 128, B.sm, B.sm_cap)) d = descriptor(reinterpret_cast<uint8_t*>(uintptr_t(address)));
+  else d = descriptor(outside(address, false));
+  tiled(d);
+  return (d[kFields] >> kAlloc & 3u) == uint64_t(Alloc::large);
 }
 /* All lanes of the warp are there, and one of them copies. */
 inline void copy_map(const char* site, uint64_t to, uint32_t from) {

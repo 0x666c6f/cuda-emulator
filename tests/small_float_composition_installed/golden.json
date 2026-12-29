@@ -1,0 +1,10 @@
+{
+  "reference": "CUDA 13.5.79 host headers (/usr/local/cuda-13.5/include)",
+  "modes": {
+    "0": "580dee7ae64f240cf90cf158127089903178dbf3e9b2551f6e33de40ebacb867",
+    "1": "94ba1ed8b2fb90d2f8f1f9ac9370a4772cd13ddc4db61687320bee8911b44eb5",
+    "2": "2a43ea8b3bcd7da7d044c6925a7019a17052827f632435a466b9b5fae98dff14",
+    "3": "3b5f83825a76dfd5ddfec9d2af06ba59f322280488bb6397bd233c98a85a296a",
+    "4": "3b5f83825a76dfd5ddfec9d2af06ba59f322280488bb6397bd233c98a85a296a"
+  }
+}
