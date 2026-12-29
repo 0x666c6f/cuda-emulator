@@ -133,7 +133,7 @@ struct Copy {
   uint32_t bytes, group;
 };
 
-enum State { RUN, WARP, BLOCK, DONE };
+enum State { RUN, WARP, BLOCK, DONE, LOOK }; /* LOOK: it saw that it has to wait, and looks again when others had a turn */
 
 struct Fiber {
   jmp_buf at;
@@ -196,11 +196,31 @@ void block_barrier(const void* barrier); // of __syncthreads(): the same, but fo
 void one_block_barrier(bool on);
 void warp_barrier(const void* site, uint32_t mask);
 
+/* The running lane waits for what another lane, block or copy does, and looks again when others had a turn. A launch stops when all that its lanes do is look. Outside API 1. */
+void look_again();
+/* A clock that no device has: it goes up at each look at it, and when a lane looks again. Outside API 1. */
+uint64_t clock_cycles();
+void sleep_lane(uint32_t nanoseconds);
+
+/* mbarrier.*.shared.b64 of layout v0, outside API 1. A state is what a GB10 gives: the parity of the phase in bit 63, and below it 2^20 less the arrivals that are missing. */
+void mbarrier_init(uint64_t* word, uint32_t count);
+void mbarrier_inval(uint64_t* word);
+uint64_t mbarrier_arrive(uint64_t* word, bool drop);
+enum class Touch { all, arrival, wait }; /* what an instruction does to the word, for the race check: `all` sets it up or makes it invalid */
+bool mbarrier_wait(uint64_t* word, bool parity, bool sleep); /* test_wait, or try_wait, which gives others a turn before it says no */
+constexpr uint32_t mbarrier_pending(uint64_t state) { return (0x100000u - uint32_t(state >> 43 & 0xFFFFFu)) & 0xFFFFFu; }
+/* cp.async.mbarrier.arrive.shared.b64: one more arrival, which comes when all copies are there that the lane has issued so far. They come when a lane waits for them, and not before. */
+void copies_arrive_on(uint64_t* word);
+
 /* p … p + n lies in the launch's shared memory, at a multiple of `align`. */
 inline void check_shared(const void* p, size_t n, size_t align, const char* what) {
   const uint8_t* q = (const uint8_t*)p;
   if (q < B.sm || q + n > B.sm + B.sm_size || ((uintptr_t)(q - B.sm) & (align - 1))) stop(what);
 }
+
+/* In which memory an address is: that of the block, that of the running lane, whose variables are on its stack, or else global memory. */
+inline bool in_shared(const void* p) { return uintptr_t(p) - uintptr_t(B.sm) < B.sm_cap; }
+bool in_local(const void* p);
 
 /* Opt-in checks for warp-private, word-written scratch. Instrument every access to the region.
  * A byte or halfword load consumes the word containing it. These calls never yield. */
@@ -260,6 +280,8 @@ inline void copy_async(void* dst, const void* src, uint32_t bytes) {
   memset(dst, 0xA5, bytes);
   B.cur->copies.push_back({dst, src, bytes, B.cur->group});
 }
+/* The same with fewer bytes of the source, and zeros behind them. They come as a copy of their own. */
+void copy_async_filled(void* dst, const void* src, uint32_t bytes, uint32_t from_source);
 inline void copies_commit() { B.cur->group++; }
 template <int N>
 inline void copies_wait() {
@@ -331,6 +353,12 @@ inline T shuffle_index(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
   return r;
 }
 
+/* CUDA's own classes for the pairs of FP16 and BF16 (fp16_class.h), which are not trivially copyable, there neither. */
+template <class T, class = void>
+inline constexpr bool pair_class = false;
+template <class T>
+inline constexpr bool pair_class<T, std::void_t<typename T::cuda_emu_pair>> = std::is_same_v<T, typename T::cuda_emu_pair>;
+
 /* shfl.sync.down.b32: lane i takes the value of lane i + o, or keeps its own where that is past lane 31. A device takes o
  * modulo 32, and one from each lane; here an o above 31, or lanes that disagree, stop. */
 template <class T>
@@ -338,7 +366,7 @@ inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
   constexpr bool listed = std::is_same_v<T, int> || std::is_same_v<T, uint32_t> || std::is_same_v<T, float> || std::is_same_v<T, long> || std::is_same_v<T, unsigned long> ||
                           std::is_same_v<T, long long> || std::is_same_v<T, unsigned long long> || std::is_same_v<T, double>;
   // And the numbers of 16 bits and the pairs of them, which have headers of their own.
-  static_assert(listed || (std::is_class_v<T> && std::is_trivially_copyable_v<T> && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type");
+  static_assert(listed || (std::is_class_v<T> && (std::is_trivially_copyable_v<T> || pair_class<T>) && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type");
   if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp");
   if (width != 32) stop("a down shuffle of another width than the warp");
   if (o > 31u) stop("a down shuffle by more than 31 lanes");
@@ -351,7 +379,7 @@ inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
     memcpy(&words[k], warp_op(shuffle_down_warp, in, 2).out, 4);
   }
   T r;
-  memcpy(&r, words, sizeof r);
+  memcpy(static_cast<void*>(&r), words, sizeof r);
   return r;
 }
 

@@ -1,0 +1,195 @@
+{
+ "source": "de3f4225399272efa913aab594dc5fe3c30eeeb989f85e13859fd40b7f609c26",
+ "warps": 512,
+ "masks": {
+  "full": 93,
+  "halves": 47,
+  "even and odd": 47,
+  "pairs": 47,
+  "each lane alone": 47,
+  "all but one": 47,
+  "sparse, the others absent": 92,
+  "groups at random": 46,
+  "some groups, some absent": 46
+ },
+ "words": {
+  "equal": 57,
+  "equal in each group": 114,
+  "one lane differs in one bit": 57,
+  "a few values": 57,
+  "one half of the bits differs": 57,
+  "special numbers": 113,
+  "all differ": 57
+ },
+ "absent lane": "eeeeeeee, as it was",
+ "records": [
+  {
+   "number": 0,
+   "record": "any uint",
+   "declaration": "unsigned __match_any_sync(unsigned, unsigned)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a3e050aeb65f899fe26e2b68f200e9f2d769c9605d26f682c02957176b8aa810"
+  },
+  {
+   "number": 1,
+   "record": "all uint",
+   "declaration": "unsigned __match_all_sync(unsigned, unsigned, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a928d1bc887134c71748941c7274d60763aec5d918068a103ddfb112403aed8e"
+  },
+  {
+   "number": 2,
+   "record": "predicate uint",
+   "declaration": "unsigned __match_all_sync(unsigned, unsigned, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "27b2eecb4299f0f46fcc8f14858603802cea56a2b25dc08e2a5f8688fc0d52e2"
+  },
+  {
+   "number": 3,
+   "record": "any int",
+   "declaration": "unsigned __match_any_sync(unsigned, int)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a3e050aeb65f899fe26e2b68f200e9f2d769c9605d26f682c02957176b8aa810"
+  },
+  {
+   "number": 4,
+   "record": "all int",
+   "declaration": "unsigned __match_all_sync(unsigned, int, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a928d1bc887134c71748941c7274d60763aec5d918068a103ddfb112403aed8e"
+  },
+  {
+   "number": 5,
+   "record": "predicate int",
+   "declaration": "unsigned __match_all_sync(unsigned, int, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "27b2eecb4299f0f46fcc8f14858603802cea56a2b25dc08e2a5f8688fc0d52e2"
+  },
+  {
+   "number": 6,
+   "record": "any ulong",
+   "declaration": "unsigned __match_any_sync(unsigned, unsigned long)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a8ad30ed72bde1ae0fe3179b6bbf1454a4d707bd2d34224082df9315e9a1fd51"
+  },
+  {
+   "number": 7,
+   "record": "all ulong",
+   "declaration": "unsigned __match_all_sync(unsigned, unsigned long, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "1755559de87c96669b359e50a59f99e3a6263286f3be072731b76c715c0c7cba"
+  },
+  {
+   "number": 8,
+   "record": "predicate ulong",
+   "declaration": "unsigned __match_all_sync(unsigned, unsigned long, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "f88da832ea63a71e86bb2fdf9753a7e5f69e12d690ac10cc37e76f53815f026e"
+  },
+  {
+   "number": 9,
+   "record": "any long",
+   "declaration": "unsigned __match_any_sync(unsigned, long)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a8ad30ed72bde1ae0fe3179b6bbf1454a4d707bd2d34224082df9315e9a1fd51"
+  },
+  {
+   "number": 10,
+   "record": "all long",
+   "declaration": "unsigned __match_all_sync(unsigned, long, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "1755559de87c96669b359e50a59f99e3a6263286f3be072731b76c715c0c7cba"
+  },
+  {
+   "number": 11,
+   "record": "predicate long",
+   "declaration": "unsigned __match_all_sync(unsigned, long, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "f88da832ea63a71e86bb2fdf9753a7e5f69e12d690ac10cc37e76f53815f026e"
+  },
+  {
+   "number": 12,
+   "record": "any ulonglong",
+   "declaration": "unsigned __match_any_sync(unsigned, unsigned long long)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a8ad30ed72bde1ae0fe3179b6bbf1454a4d707bd2d34224082df9315e9a1fd51"
+  },
+  {
+   "number": 13,
+   "record": "all ulonglong",
+   "declaration": "unsigned __match_all_sync(unsigned, unsigned long long, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "1755559de87c96669b359e50a59f99e3a6263286f3be072731b76c715c0c7cba"
+  },
+  {
+   "number": 14,
+   "record": "predicate ulonglong",
+   "declaration": "unsigned __match_all_sync(unsigned, unsigned long long, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "f88da832ea63a71e86bb2fdf9753a7e5f69e12d690ac10cc37e76f53815f026e"
+  },
+  {
+   "number": 15,
+   "record": "any longlong",
+   "declaration": "unsigned __match_any_sync(unsigned, long long)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a8ad30ed72bde1ae0fe3179b6bbf1454a4d707bd2d34224082df9315e9a1fd51"
+  },
+  {
+   "number": 16,
+   "record": "all longlong",
+   "declaration": "unsigned __match_all_sync(unsigned, long long, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "1755559de87c96669b359e50a59f99e3a6263286f3be072731b76c715c0c7cba"
+  },
+  {
+   "number": 17,
+   "record": "predicate longlong",
+   "declaration": "unsigned __match_all_sync(unsigned, long long, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "f88da832ea63a71e86bb2fdf9753a7e5f69e12d690ac10cc37e76f53815f026e"
+  },
+  {
+   "number": 18,
+   "record": "any float",
+   "declaration": "unsigned __match_any_sync(unsigned, float)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a3e050aeb65f899fe26e2b68f200e9f2d769c9605d26f682c02957176b8aa810"
+  },
+  {
+   "number": 19,
+   "record": "all float",
+   "declaration": "unsigned __match_all_sync(unsigned, float, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a928d1bc887134c71748941c7274d60763aec5d918068a103ddfb112403aed8e"
+  },
+  {
+   "number": 20,
+   "record": "predicate float",
+   "declaration": "unsigned __match_all_sync(unsigned, float, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "27b2eecb4299f0f46fcc8f14858603802cea56a2b25dc08e2a5f8688fc0d52e2"
+  },
+  {
+   "number": 21,
+   "record": "any double",
+   "declaration": "unsigned __match_any_sync(unsigned, double)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "a8ad30ed72bde1ae0fe3179b6bbf1454a4d707bd2d34224082df9315e9a1fd51"
+  },
+  {
+   "number": 22,
+   "record": "all double",
+   "declaration": "unsigned __match_all_sync(unsigned, double, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "1755559de87c96669b359e50a59f99e3a6263286f3be072731b76c715c0c7cba"
+  },
+  {
+   "number": 23,
+   "record": "predicate double",
+   "declaration": "unsigned __match_all_sync(unsigned, double, int *)",
+   "header": "crt/sm_70_rt.h",
+   "sha256": "f88da832ea63a71e86bb2fdf9753a7e5f69e12d690ac10cc37e76f53815f026e"
+  }
+ ]
+}

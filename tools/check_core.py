@@ -10,6 +10,7 @@ SYSTEM = set('algorithm array bitset chrono condition_variable float.h functiona
 CORE = set("""
     emu/surface.cpp emu/surface.h emu/include/surface_types.h emu/include/surface_indirect_functions.h
     emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/e2m1x2.h
+    emu/include/cuda_awbarrier.h emu/include/cuda_awbarrier_primitives.h emu/include/cuda_pipeline.h emu/include/cuda_pipeline_primitives.h
     emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
     emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
     emu/fp16_class.h emu/fp16_raw.h
@@ -32,6 +33,7 @@ SYSTEM.add('string_view')
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
+SYSTEM.add('time.h')  # clock_t, for clock()
 
 
 def includes(root):

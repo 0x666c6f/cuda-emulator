@@ -27,7 +27,7 @@ add_library(cuda_emulator::races ALIAS cuda_emulator_races)
 target_link_libraries(cuda_emulator_races PUBLIC cuda_emulator_sim)
 target_compile_options(cuda_emulator_races
   PUBLIC -fno-lto # with it the compiler leaves its calls to the link, which makes none
-  PRIVATE -fno-sanitize=thread
+  PRIVATE -fno-sanitize=thread $<$<CONFIG:Debug>:-O1> # it runs at each access of a kernel, and without this most of the time of a Debug test is spent there
   INTERFACE -fsanitize=thread --param=tsan-distinguish-volatile=1 -fno-builtin-memcpy -fno-builtin-memmove -fno-builtin-memset)
 target_compile_definitions(cuda_emulator_races INTERFACE CUDA_EMU_SHARED_RACES)
 
@@ -99,6 +99,13 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4_scalar/check.py" "$<TARGET_FILE:fp4_scalar>" "$<TARGET_FILE:fp4_scalar_specials>"
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp4_scalar PROPERTIES TIMEOUT 90)
+
+  add_executable(fp4x4_packed tests/fp4x4_packed/packed.cpp)
+  target_link_libraries(fp4x4_packed PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp4x4_packed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4x4_packed/check.py" "$<TARGET_FILE:fp4x4_packed>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp4x4_packed PROPERTIES TIMEOUT 90)
 
   add_executable(fp8_e4m3_scalar tests/fp8_e4m3_scalar/scalar.cpp)
   target_link_libraries(fp8_e4m3_scalar PRIVATE cuda_emulator::cuda_emulator)
@@ -554,7 +561,21 @@ if(BUILD_TESTING)
     target_link_libraries(atomic_functions_races_O${level} PRIVATE cuda_emulator::races)
     target_compile_options(atomic_functions_races_O${level} PRIVATE -O${level})
     add_test(NAME atomic_functions_races_O${level} COMMAND atomic_functions_races_O${level})
+    add_executable(async_pipeline_races_O${level} tests/async_pipeline/races.cpp)
+    target_link_libraries(async_pipeline_races_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(async_pipeline_races_O${level} PRIVATE -O${level})
+    add_test(NAME async_pipeline_races_O${level} COMMAND async_pipeline_races_O${level})
+    set_tests_properties(async_pipeline_races_O${level} PROPERTIES TIMEOUT 120)
   endforeach()
+  # cuda_pipeline.h and cuda_awbarrier.h, with the race check and without it.
+  set(without_checked states)
+  foreach(kind plain checked)
+    add_executable(async_pipeline_${kind} tests/async_pipeline/check.cpp)
+    add_test(NAME async_pipeline_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/async_pipeline/check.py" "$<TARGET_FILE:async_pipeline_${kind}>" ${without_${kind}})
+    set_tests_properties(async_pipeline_${kind} PROPERTIES TIMEOUT 120)
+  endforeach()
+  target_link_libraries(async_pipeline_plain PRIVATE cuda_emulator::cuda_emulator)
+  target_link_libraries(async_pipeline_checked PRIVATE cuda_emulator::races)
   # The block votes and the plain barrier as an order of memory. Without the race check nothing stops.
   foreach(kind O0 O3 off)
     add_executable(block_vote_races_${kind} tests/block_votes/races.cpp)
@@ -722,12 +743,18 @@ if(BUILD_TESTING)
   add_abort_test(shared_overrun "a write past the block's shared memory")
   add_abort_test(plain_ptx "an instruction the emulator does not have")
   add_abort_test(volatile_ptx "an instruction the emulator does not have")
+  add_test(NAME inline_ptx_extrema COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_extrema/check.py"
+    "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_extrema PROPERTIES TIMEOUT 240)
   set(inline_ptx_test python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/inline_ptx/check.py"
     "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   add_test(NAME inline_ptx_gb10 COMMAND ${inline_ptx_test})
   add_test(NAME inline_ptx_fail_closed COMMAND ${inline_ptx_test} --controls)
   add_test(NAME inline_ptx_underflow COMMAND ${inline_ptx_test} --tiny)
   set_tests_properties(inline_ptx_gb10 inline_ptx_fail_closed inline_ptx_underflow PROPERTIES TIMEOUT 180)
+  add_test(NAME inline_ptx_convert COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_convert/check.py"
+    "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_convert PROPERTIES TIMEOUT 300)
   add_test(NAME inline_ptx_cache COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_cache/check.py"
     "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_cache PROPERTIES TIMEOUT 240)
@@ -741,6 +768,9 @@ if(BUILD_TESTING)
     set_tests_properties(inline_ptx_kernels PROPERTIES TIMEOUT 300)
   endif()
 
+  add_test(NAME inline_ptx_warp COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_warp/check.py"
+    "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_warp PROPERTIES TIMEOUT 420)
   add_abort_test(null_config "a launch without a configuration" launch_ex)
   add_abort_test(null_kernel "a launch without a kernel" launch_ex)
   add_abort_test(null_attributes "launch attributes are counted and not given" launch_ex)
@@ -927,6 +957,13 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_names/check.py" values "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
   set_tests_properties(nvcc_names nvcc_kernel PROPERTIES TIMEOUT 180)
 
+  # Kernels that nvcc and this compiler both take, against what a GB10 gave.
+  foreach(fixture source ldg cvta warp_reduce warp_match)
+    add_test(NAME gb10_replay_${fixture} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/gb10_replay/replay.py" ${fixture} "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(gb10_replay_${fixture} PROPERTIES TIMEOUT 300)
+  endforeach()
+
   add_executable(float_bits tests/float_bits/check.cpp)
   target_link_libraries(float_bits PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME float_bits COMMAND python3 -IB
@@ -1010,13 +1047,16 @@ if(BUILD_TESTING)
   add_executable(texture_reads tests/texture/emulator.cpp)
   add_executable(texture_aniso tests/texture/emulator.cpp)
   target_compile_definitions(texture_aniso PRIVATE TEXTURE_ANISO)
+  add_executable(texture_copies tests/texture/emulator.cpp)
+  target_compile_definitions(texture_copies PRIVATE TEXTURE_COPIES)
   add_executable(texture_refuse tests/texture/refuse.cpp)
-  foreach(program texture_reads texture_aniso texture_refuse)
+  foreach(program texture_reads texture_aniso texture_copies texture_refuse)
     target_link_libraries(${program} PRIVATE cuda_emulator::cuda_emulator)
   endforeach()
   add_test(NAME texture_reads COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_reads>")
   add_test(NAME texture_aniso COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_aniso>" aniso)
-  set_tests_properties(texture_reads texture_aniso PROPERTIES TIMEOUT 300)
+  add_test(NAME texture_copies COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_copies>" copies)
+  set_tests_properties(texture_reads texture_aniso texture_copies PROPERTIES TIMEOUT 300)
   add_test(NAME texture_calls COMMAND texture_refuse calls)
   add_abort_test(dead "a read of a texture object that does not live" texture_refuse)
   add_abort_test(shape "a texture read with another number of dimensions than its array" texture_refuse)
@@ -1082,6 +1122,33 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:runtime_gb10_parity_ext>"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_ext.json")
   set_tests_properties(runtime_driver_gb10_parity_ext PROPERTIES TIMEOUT 60)
+
+  # CUDA Graphs, Stream Capture, Batch Memcpy, Atomic Capabilities, and Context Affinity (PR 3).
+  add_executable(runtime_api_graphs_check tests/runtime_api/check_runtime_graphs.cpp)
+  target_link_libraries(runtime_api_graphs_check PRIVATE cuda_emulator::cuda_emulator -pthread)
+  add_test(NAME runtime_api_graphs_check COMMAND runtime_api_graphs_check)
+  set_tests_properties(runtime_api_graphs_check PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_api_graphs_check_races tests/runtime_api/check_runtime_graphs.cpp)
+  target_link_libraries(runtime_api_graphs_check_races PRIVATE cuda_emulator::races -pthread)
+  add_test(NAME runtime_api_graphs_check_races COMMAND runtime_api_graphs_check_races)
+  set_tests_properties(runtime_api_graphs_check_races PROPERTIES TIMEOUT 60)
+
+  add_executable(driver_api_graphs_check tests/runtime_api/check_driver_graphs.cpp)
+  target_link_libraries(driver_api_graphs_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME driver_api_graphs_check COMMAND driver_api_graphs_check)
+  set_tests_properties(driver_api_graphs_check PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_graphs.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++;-include;launch_ex.h;-include;cuda_builtins.h")
+  add_executable(runtime_gb10_parity_graphs tests/runtime_api/gb10_parity_graphs.cu tests/runtime_api/cpu_shared_init.cpp)
+  target_link_libraries(runtime_gb10_parity_graphs PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_graphs COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_graphs.py"
+    "$<TARGET_FILE:runtime_gb10_parity_graphs>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_graphs.json")
+  set_tests_properties(runtime_driver_gb10_parity_graphs PROPERTIES TIMEOUT 60)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)

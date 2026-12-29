@@ -36,12 +36,29 @@ The emulator gives the GB10's bits in 3,848 lines. The other 2,200 are reads tha
 its own, which must stop with the name of what is missing. `check.py` counts the two apart, and holds the GB10's outcomes of both to the
 rules above.
 
+## Copies
+
+`copies.cu` copies between arrays of 7 layouts, with texels of 1, 2, 4, 8 and 16 bytes, and pitched memory of the host and of the device, in
+both directions. Its 3,116 lines in `copies.txt` have the error and a digest of the whole target, and were the same in two runs on the GB10:
+
+- With an array on one side, `srcPos.x` or `dstPos.x` of the memory counts texels, not bytes. The comment in `cuda_runtime_api.h` says bytes
+  (`unsigned char`). For texels of 1 byte the two are the same.
+- `cudaErrorInvalidPitchValue`: several rows with a pitch, in bytes, below `extent.width`, in texels; or several slices with `ysize` below
+  `extent.height`. `cudaErrorInvalidValue`: a pitch or `ysize` that is not 0 and does not hold the position and the extent together.
+- One row needs no pitch, and one slice no `ysize`: a 0 is then the position and the extent together.
+- The layers of a 1D array lie one pitch apart in memory of the device, whatever `ysize` says; the first is where `ysize` has it.
+  In memory of the host they are `ysize` rows apart.
+
+A GB10 tells the two kinds of memory in the last rule apart by the pointer. The emulator goes by `kind`, so six lines are not compared: those
+with `cudaMemcpyDefault` for memory of the device, or with a `kind` that names the wrong side, and an `ysize` that is not 1.
+
 ## Again
 
 ```sh
 nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/capture.cu -o capture && ./capture     # on a GB10
 nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/aniso.cu -o aniso && ./aniso         # the same
-python3 -B tests/texture/falsify.py                                                    # 49 faults in the rules, each must be noticed
+nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/copies.cu -o copies && ./copies      # the same
+python3 -B tests/texture/falsify.py                                                    # 57 faults in the rules, each must be noticed
 ```
 
 `refuse.cpp` shows that what is missing stops with its name, and what the calls answer. See [the limits](../../docs/CUDA_SCOPE.md#opt-in-texture-objects).

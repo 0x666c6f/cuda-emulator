@@ -11,7 +11,8 @@ OWN = ("cuda_fp16.h", "cuda_bf16.h", "cuda_fp8.h", "cuda_fp6.h", "cuda_fp4.h")  
 
 
 def absent(cxx, declared, tmp, first=("-include", "nvcc.h"), core=CORE):
-    """The declarations that are not there with their exact types: the address of a function converts to no other type, and a macro is called and gives the type that it should."""
+    """(absent, inconclusive, errors). Absent: the headers compile and the declaration is not there with its exact types. Inconclusive: a header itself is wrong, so nothing is known of any declaration behind it,
+    also if g++ says so at the end of the file, behind all probes. These are neither there nor absent. The address of a function converts to no other type, and a macro is called and gives the type that it should."""
     lines, groups = {}, collections.defaultdict(list)
     for d in declared: groups[d[0] if d[0] in OWN else ""].append(d)
 
@@ -29,13 +30,14 @@ def absent(cxx, declared, tmp, first=("-include", "nvcc.h"), core=CORE):
             if m := re.match(rf"{re.escape(str(f))}:(\d+):\d+:\s+(?:(?:fatal )?(error)|required from here|  in|note)", line):
                 last = int(m[1])
                 if m[2]: out.add(last)
+            elif re.search(r":\s+required from here", line): last = None  # asked for by a header itself and by no line of this file
             elif re.search(r"error: static assertion failed", line) and last: out.add(last)
             elif re.search(r"(?:fatal )?error: ", line) and not re.match(re.escape(str(f)), line): out.add(("elsewhere", line))
         if len(here) + 2 not in out: sys.exit(f"{header}: a name that nothing has was not refused\n{p.stderr[:1500]}")
         wrong = {here[i - 2] for i in out if isinstance(i, int) and 2 <= i < len(here) + 2}; other = [o for o in out if not isinstance(o, int) or o < 2]
-        return wrong, other
+        return (set(), set(here), other) if other else (wrong, set(), [])
     with concurrent.futures.ThreadPoolExecutor(4) as pool: parts = list(pool.map(group, groups.items()))
-    return set().union(*(p[0] for p in parts)), [o for p in parts for o in p[1]]
+    return set().union(*(p[0] for p in parts)), set().union(*(p[1] for p in parts)), [o for p in parts for o in p[2]]
 
 
 def declared(): return [tuple(l.split(" | ")) for l in (HERE / "declarations.txt").read_text().splitlines()]
@@ -46,12 +48,13 @@ def write(cxx, census, tmp):
     rows = [(h, " ".join(r.split()), n, " ".join(a.split())) for n, _, h, r, a, _ in json.loads(pathlib.Path(census).read_text())]
     TYPES = {"__CLZ_RETURN_TYPE": "unsigned int", "__CLZ_PARAMETER_TYPE": "unsigned int", "__CLZLL_PARAMETER_TYPE": "unsigned long"}  # macros of CUDA's, on Arm with GCC 11.4 or later
     rows = [(h, TYPES.get(r, r), n, TYPES.get(a, a)) for h, r, n, a in rows]
-    host = [(*r, "function") for r in rows if r[0] not in OWN]; not_host, _ = absent(cxx, host, tmp, first=("-include", "cmath"))  # __sinf and others of the C library, which are not CUDA's
+    host = [(*r, "function") for r in rows if r[0] not in OWN]; not_host, _, o = absent(cxx, host, tmp, first=("-include", "cmath"))  # __sinf and others of the C library, which are not CUDA's
+    if o: sys.exit(f"INCONCLUSIVE, nothing written: {o[:3]}")
     rows = [r for r in rows if r[0] in OWN or (*r, "function") in not_host]; keep, other = [], []
     for kind in ("function", "macro"):
-        wrong, o = absent(cxx, [(*r, kind) for r in rows], tmp); other += o
+        wrong, _, o = absent(cxx, [(*r, kind) for r in rows], tmp); other += o
         keep += [(*r, kind) for r in rows if (*r, kind) not in wrong]; rows = [r for r in rows if (*r, kind) in wrong]
-    if other: sys.exit(f"not as expected: {other[:3]}")
+    if other: sys.exit(f"INCONCLUSIVE, nothing written: {other[:3]}")
     (HERE / "declarations.txt").write_text("".join(" | ".join(r) + "\n" for r in sorted(keep))); print(f"{len(keep)} declarations there, {len(rows)} not")
 
 
@@ -61,14 +64,24 @@ def compiles(cxx, tmp, core=CORE, first=("-include", "nvcc.h"), more=""):
 
 
 def verify(cxx, tmp):
-    rows = declared(); wrong, other = absent(cxx, rows, tmp)
-    if wrong or other: sys.exit(f"not there with nvcc.h: {sorted(wrong)[:5]} {other[:3]}")
+    rows = declared(); wrong, unknown, other = absent(cxx, rows, tmp)
+    print(f"{len(rows) - len(wrong) - len(unknown)} declarations there, {len(wrong)} absent, {len(unknown)} INCONCLUSIVE")
+    if wrong or unknown: sys.exit(f"not there with nvcc.h: {sorted(wrong)[:5]}; not known, as a header is wrong: {other[:3]}")
     if not compiles(cxx, tmp): sys.exit("kernel.cu does not compile as it is")
     print(f"{len(rows)} declarations of {len({r[2] for r in rows})} names are there, each with its exact types")
     # a wrong type is noticed in every group: here the result is another one
     for header in (*OWN, "crt/device_functions.h"):
-        some = [r for r in rows if r[0] == header and r[4] == "function"][:20]; bad, _ = absent(cxx, [(h, "struct nobody *", n, a, k) for h, _, n, a, k in some], tmp)
+        some = [r for r in rows if r[0] == header and r[4] == "function"][:20]; bad, _, _ = absent(cxx, [(h, "struct nobody *", n, a, k) for h, _, n, a, k in some], tmp)
         if len(bad) != len(some): sys.exit(f"{header}: a wrong type was not noticed")
+    # behind a header that is wrong every declaration is inconclusive, and none is there or absent: one that is there, one that nothing has, and one with other types
+    some = [("", "int", "__popc", "unsigned int", "function"), ("", "int", "nothing_has_this_name_either", "int", "function"), ("", "struct nobody *", "__popc", "unsigned int", "function")]
+    late = "template <class T> int late(T) { static_assert(sizeof(T) == 8); return 0; }\ninline int uses_late() { return late(1); }\n"  # g++ reports it at the end of the file
+    BROKEN = {"at the top": "static_assert(sizeof(int) == 8);\n", "in a template that the header instantiates": "template <class T> struct needs { static_assert(sizeof(T) == 8); };\ntemplate struct needs<int>;\n", "at the end of the file": late, "in the syntax": "int broken( {;\n"}
+    if (a := absent(cxx, some, tmp)) != (set(some[1:]), set(), []): sys.exit(f"behind whole headers: {a}")
+    for what, text in BROKEN.items():
+        tree = tmp / "broken"; shutil.copytree(CORE, tree); f = tree / "nvcc.h"; f.write_text(f.read_text() + text); a = absent(cxx, some, tmp, core=tree); shutil.rmtree(tree)
+        if a[:2] != (set(), set(some)): sys.exit(f"a header wrong {what} was not inconclusive: {a}")
+    print(f"{len(BROKEN)} kinds of broken header: {len(BROKEN) * len(some)} of {len(BROKEN) * len(some)} probes INCONCLUSIVE, none there and none absent")
     # a name of a header that the file does not include is not there, and a value of the file itself can have it
     if not compiles(cxx, tmp, more="#ifdef CUDA_EMU_CUDA_FP8_H\n#error\n#endif") or compiles(cxx, tmp, first=()): sys.exit("a header is there that the file does not include, or kernel.cu needs no nvcc.h")
     f = tmp / "own.cpp"; f.write_text("struct half { int mine; };\nint hsqrt(int x) { return x; }\n")
@@ -83,8 +96,11 @@ def verify(cxx, tmp):
 
     def noticed(item):
         line, tree = item; work = pathlib.Path(tempfile.mkdtemp(dir=tmp))
-        return line if not compiles(cxx, work, tree) else None if (lost := absent(cxx, rows, work, core=tree)) == (set(), []) else line
-    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool: found = [f for f in pool.map(noticed, trees) if f]
+        if not compiles(cxx, work, tree): return line, False
+        lost, unknown, _ = absent(cxx, rows, work, core=tree); return line if lost else None, bool(unknown)
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool: seen = list(pool.map(noticed, trees))
+    found = [f for f, _ in seen if f]
+    if n := sum(u for _, u in seen): print(f"{n} of {len(lines)} lines INCONCLUSIVE for some headers: not counted as a loss")
     if unneeded := sorted(set(lines) - set(found)): sys.exit(f"nothing notices that these are gone: {unneeded}")
     print(f"each of {len(lines)} lines of nvcc.h is needed")
 
@@ -93,14 +109,24 @@ def values(cxx, library, tmp):
     """kernel.cu gives what it gave on a GB10, and faults in the header are found."""
     golden = [l.split(" ", 1) for l in (HERE / "golden.txt").read_text().splitlines()]; want = {n: d for d, n in golden}
 
-    def run(core, name):
+    def run(core, name, *more):
         exe = tmp / name
-        subprocess.run([cxx, *[f for f in FLAGS if f not in ("-fsyntax-only", "-w")], "-O1", "-Wall", "-Wextra", "-Werror", "-U_FORTIFY_SOURCE", "-fno-extern-tls-init", "-I", core, "-I", core / "include", "-include", "nvcc.h", HERE / "check.cpp", library, "-pthread", "-o", exe], check=True)
+        subprocess.run([cxx, *[f for f in FLAGS if f not in ("-fsyntax-only", "-w")], "-O1", "-Wall", "-Wextra", "-Werror", "-U_FORTIFY_SOURCE", "-fno-extern-tls-init", *more, "-I", core, "-I", core / "include", "-include", "nvcc.h", HERE / "check.cpp", library, "-pthread", "-o", exe], check=True)
         got = digests(subprocess.run([exe], check=True, capture_output=True, timeout=60).stdout)
         if list(got) != [n for _, n in golden]: sys.exit(f"other names than in golden.txt: {set(got) ^ set(want)}")
         return {n for n in got if got[n] != want[n]}
     if wrong := run(CORE, "check"): sys.exit(f"not as on a GB10: {sorted(wrong)}")
     print(f"{len(golden)} results of kernel.cu for {THREADS} threads are those of a GB10")
+    if wrong := run(CORE, "classes", "-DCUDA_EMU_ENABLE_HALF_CLASSES"): sys.exit(f"not as on a GB10 with the classes of FP16 and BF16: {sorted(wrong)}")
+    for first, *switch in (("nvcc.h",), ("cuda_builtins.h", "-DCUDA_EMU_SHFL_DOWN_SYNC")):   # the four types that __shfl_down_sync takes from cuda_fp16.h and cuda_bf16.h
+        subprocess.run([cxx, *(f for f in FLAGS if f != "-w"), "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-DCUDA_EMU_ENABLE_HALF_CLASSES", *switch, "-I", CORE, "-I", CORE / "include", "-include", first, "-x", "c++", HERE / "pairs.cu"], check=True)
+    # those two pairs are let through by name: any other class that is not trivially copyable is refused, with the classes and without
+    own = "struct T { int x; T() {} T(const T& o) : x(o.x + 1) {} %s};\nT f(T v) { return __shfl_down_sync(0xffffffffu, v, 1); }\n"
+    for more in ("", "using cuda_emu_pair = int; "):
+        for on in ([], ["-DCUDA_EMU_ENABLE_HALF_CLASSES"]):
+            p = subprocess.run([cxx, *FLAGS, "-DCUDA_EMU_SHFL_DOWN_SYNC", *on, "-I", CORE, "-I", CORE / "include", "-include", "cuda_builtins.h", "-x", "c++", "-"], input=own % more, env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+            if p.returncode == 0 or "__shfl_down_sync does not take this type" not in p.stderr: sys.exit(f"a caller's class with a copy constructor was not refused {on}")
+    print("the same with the classes of FP16 and BF16")
     text = (CORE / "nvcc.h").read_text()
     faults = {"the second word of 64 bits stays": ("words[k] = shuffle_word(words[k]);", "if (k == 0) words[k] = shuffle_word(words[k]);", "__shfl_xor_sync(double)"),
               "an up shuffle is a down shuffle": ("emu::shuffle<1>(mask, w, delta)", "emu::shuffle_down(mask, w, delta, width)", "__shfl_up_sync(half2)"),

@@ -1,18 +1,18 @@
-"""check.py PROGRAM [aniso]: every case gives what a GB10 gave. golden.txt has a digest or an error for each case of capture.cu, and
-aniso.txt the outcome of each line of aniso.cu."""
+"""check.py PROGRAM [aniso|copies]: every case gives what a GB10 gave. golden.txt has a digest or an error for each case of capture.cu, and
+aniso.txt and copies.txt the outcome of each line of aniso.cu and copies.cu."""
 import re, subprocess, sys
 from pathlib import Path
 
 
-def differing(lines, golden, named=False):
-    """The cases whose digest or error is not that of the GB10."""
+def differing(lines, golden, named=0):
+    """The cases whose digest or error is not that of the GB10. The outcome comes after the number and as many names."""
     got = []
     for number, line in enumerate(lines):
         words = line.split(' ')
         if words[0] != str(number):
             sys.exit(f'case {number} is missing: {line}')
         if named:
-            got.append('-'.join(words[3:]))  # after the number, the group and the value
+            got.append('-'.join(words[1 + named:]))
         else:
             got.append('error-' + words[-1] if words[-2] == 'error' else words[-1])
     if len(got) != len(golden):
@@ -25,6 +25,11 @@ VALUES = [*range(18), 24, 32, 1000, 2**31 - 1, 2**31, 2**32 - 1]
 SAMPLES = [0, 2, 4, 6, 8, 10, 12, 16]  # the largest number of samples, for derivatives
 STEPS = [0, 2, 4, 8]  # the step between levels, with a linear filter
 OFFSETS = [0, 2, 8]  # the same with a point filter and a bias, where only its rounding shows
+
+
+# Copies of the layers of a 1D array whose kind does not say on which side the memory is. A GB10 asks the pointer, the emulator the kind.
+OTHER_KIND = {f'1dlayered/2/{way}' for way in ('host-in/kind-other', 'host-out/kind-other', 'device-in/kind-default', 'device-in/kind-other',
+                                               'device-out/kind-default', 'device-out/kind-other')}
 
 
 def limit(value, classes=SAMPLES):
@@ -122,7 +127,7 @@ def check_clamping(names, golden):
 
 def main():
     kind = sys.argv[2] if len(sys.argv) > 2 else ''
-    named = kind == 'aniso'
+    named = {'': 0, 'aniso': 2, 'copies': 1}[kind]
     golden = (Path(__file__).parent / (f'{kind}.txt' if named else 'golden.txt')).read_text().split()
     run = subprocess.run([sys.argv[1]], capture_output=True, text=True, timeout=300)
     if run.returncode:
@@ -146,11 +151,15 @@ def main():
         if rejected != many:
             sys.exit(f'{len(rejected ^ many)} cases are wrongly rejected or accepted')
         wrong -= rejected
+    elif kind == 'copies':
+        wrong -= {n for n, line in enumerate(lines) if line.split(' ')[1] in OTHER_KIND}
     for n in sorted(wrong)[:20]:
         print('unlike the GB10:', lines[n])
     if wrong:
         sys.exit(f'{len(wrong)} of {len(golden)} cases differ')
-    print(f'{len(golden) - len(rejected)} cases like the GB10' + (f', and {len(rejected)} rejected by name' if rejected else ''))
+    if kind == 'copies':
+        print(f'{len(OTHER_KIND)} more are not compared: see README.md')
+    print(f'{len(golden) - len(rejected) - len(OTHER_KIND) * (kind == "copies")} cases like the GB10' + (f', and {len(rejected)} rejected by name' if rejected else ''))
 
 
 if __name__ == '__main__':

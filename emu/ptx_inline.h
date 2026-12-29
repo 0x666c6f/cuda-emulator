@@ -9,6 +9,7 @@
 #include "approx_unit.h"
 #include "mma_gb10.h"
 #include "mma_s8.h"
+#include "rounding.h"
 #include "sqrt_bf16_rn.h"
 
 namespace emu::ptx {
@@ -37,6 +38,60 @@ template <class T>
 inline void consume(T x) { __asm__ volatile("" : : "g"(x)); }
 inline void clobber() { __asm__ volatile("" ::: "memory"); }
 
+// Selection on raw unsigned fields. No floating comparison can quiet
+// a signaling NaN, turn two zeros into a tie, or discard a subnormal.
+template <unsigned Fraction, unsigned Count, bool Max, bool Flush, bool Nan, bool Abs, class U>
+inline U extremum_lane(U a, U b, U c) {
+  constexpr U sign = U(1) << (sizeof(U) * 8 - 1);
+  constexpr U mag = sign - 1;
+  constexpr U unit = U(1) << Fraction;
+  constexpr U inf = sign - unit;
+  if constexpr (sizeof(U) == 8) {
+    // When both inputs are NaNs the compiled instruction may choose
+    // either payload. Only proceed when quieting both gives one answer.
+    if ((a & mag) > inf && (b & mag) > inf) {
+      constexpr U q = unit / 2;
+      if ((a | q) != (b | q))
+        stop(Max ? "max.f64: ambiguous NaN payloads" : "min.f64: ambiguous NaN payloads");
+      return a | q;
+    }
+  }
+  U selected = mag;  // canonical NaN on FP16, BF16 and FP32
+  const U items[] = {a, b, c};
+  for (unsigned i = 0; i < Count; ++i) {
+    U v = items[i];
+    if ((v & mag) > inf) {
+      if constexpr (Nan) return mag;
+      continue;
+    }
+    if (Flush && (v & mag) < unit) v &= sign;
+    if constexpr (Abs) v &= mag;
+    // Negative words precede positive words. Among negatives the
+    // larger unsigned word denotes the smaller number. Thus -0 < +0.
+    const bool less = ((v ^ selected) & sign) ? (v & sign) != 0
+                                             : (v & sign) ? v > selected : v < selected;
+    if (selected == mag || (Max ? !less : less)) selected = v;
+  }
+  if constexpr (Abs && Count == 2) {
+    if (selected != mag) selected |= (a ^ b) & sign;
+  }
+  return selected;
+}
+
+template <unsigned Fraction, unsigned Count, bool Max, bool Flush, bool Nan, bool Abs, class T>
+inline T extremum(T x, T y, T z = {}) {
+  using Word = std::conditional_t<sizeof(T) == 2, uint16_t, std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>;
+  using LaneBits = std::conditional_t<(Fraction == 7 || Fraction == 10), uint16_t, Word>;
+  const Word a = bits<Word>(x), b = bits<Word>(y), c = bits<Word>(z);
+  Word result = 0;
+  for (unsigned n = 0; n < sizeof(Word) * 8; n += sizeof(LaneBits) * 8) {
+    const auto v = extremum_lane<Fraction, Count, Max, Flush, Nan, Abs>(
+        LaneBits(a >> n), LaneBits(b >> n), LaneBits(c >> n));
+    result |= Word(v) << n;
+  }
+  return bits<T>(result);
+}
+
 inline uint32_t half_pair(float hi, float lo) {
   return uint32_t(half_rn(hi)) << 16 | half_rn(lo);
 }
@@ -60,6 +115,87 @@ inline float measured(float x) {
 }
 
 #pragma pop_macro("rsqrt")
+
+// Precision conversions use the integer rounding primitives. Only the FP32
+// end of a conversion may flush subnormals. A flushed value keeps its sign.
+inline float flush_float(float x) {
+  const uint32_t v = bits<uint32_t>(x);
+  return bits<float>((v & 0x7f800000u) ? v : v & 0x80000000u);
+}
+
+inline double widen(float x) {
+  const auto a = rounding::number<rounding::F32>(x);
+  if (a.kind == rounding::Number::nan) {
+    // The sign and all 23 payload bits survive, with the quiet bit set.
+    const uint32_t v = bits<uint32_t>(x);
+    const uint64_t payload = uint64_t(v & 0x7fffffu) << 29;
+    return bits<double>((uint64_t(v >> 31) << 63) | 0x7ff8000000000000ull | payload);
+  }
+  if (a.kind == rounding::Number::infinite) return rounding::special<rounding::F64>(a.negative, true);
+  return rounding::rounded<rounding::F64, rounding::rn>(a.negative, a.m, a.e);
+}
+
+template <class F, rounding::Mode Mode>
+inline typename F::Value integral_value(typename F::Value x) {
+  const auto a = rounding::number<F>(x);
+  if (a.kind == rounding::Number::nan) return rounding::passed<F>(x, x, x);
+  if (a.kind == rounding::Number::infinite || a.e >= 0) return x;
+  // A finite number with a negative shift has magnitude below 2^52.
+  // Restoring an integer this small as a float of the same type is exact.
+  const int64_t i = rounding::integer<F, int64_t, Mode>(x);
+  if (!i) return rounding::special<F>(a.negative, false);
+  return rounding::from<F, int64_t, rounding::rn>(i);
+}
+
+template <class T>
+using Layout = std::conditional_t<sizeof(T) == 4, rounding::F32, rounding::F64>;
+
+// With FTZ, GB10 rounds to 24 significant bits at the source exponent
+// before discarding a result below 2^-126. The FP64 spacing just below
+// that point is 2^-179. A 24-bit normal at exponent -127 has spacing
+// 2^-150, or 2^29 such steps, half the final FP32 subnormal interval.
+template <rounding::Mode Mode>
+inline float narrow_ftz(double x) {
+  constexpr uint64_t edge = 0x3810000000000000ull;
+  const uint64_t raw = bits<uint64_t>(x), mag = raw & 0x7fffffffffffffffull;
+  if (mag >= edge) return rounding::narrow<Mode>(x);
+  const uint64_t gap = edge - mag;
+  const uint32_t sign = uint32_t(raw >> 63) << 31;
+  const bool away = Mode == (sign ? rounding::rd : rounding::ru);
+  const bool carry = Mode == rounding::rn ? gap <= (1u << 28) : away && gap < (1u << 29);
+  return bits<float>(sign | (carry ? 0x00800000u : 0u));
+}
+
+template <class Dest, class Source, rounding::Mode Mode, bool Flush>
+inline Dest convert_value(Source x) {
+  if constexpr (std::is_integral_v<Dest>) return rounding::integer<Layout<Source>, Dest, Mode>(x);
+  else if constexpr (std::is_integral_v<Source>) return rounding::from<Layout<Dest>, Source, Mode>(x);
+  else if constexpr (std::is_same_v<Dest, Source>) return integral_value<Layout<Dest>, Mode>(x);
+  else if constexpr (sizeof(Dest) == 4 && Flush) return narrow_ftz<Mode>(x);
+  else if constexpr (sizeof(Dest) == 4) return rounding::narrow<Mode>(x);
+  else return widen(x);
+}
+
+template <class Dest, class Source, rounding::Mode Mode, bool Flush, bool Saturate, class Reg>
+inline Dest convert(Reg reg) {
+  Source x = bits<Source>(reg);
+  if constexpr (Flush && std::is_same_v<Source, float>) {
+    // The FP32 FTZ stage also canonicalizes NaNs before widening.
+    x = (bits<uint32_t>(x) & 0x7fffffffu) > 0x7f800000u ? rounding::nan<rounding::F32>() : flush_float(x);
+  }
+  Dest result = convert_value<Dest, Source, Mode, Flush>(x);
+  if constexpr (Saturate && std::is_floating_point_v<Dest>) {
+    // Compare positive encodings only. Both signs of NaN and -0 map to +0.
+    using F = Layout<Dest>;
+    using B = typename F::Bits;
+    const B v = bits<B>(result);
+    const B infinity = B((1 << F::E) - 1) << F::M;
+    const B one = B((1 << (F::E - 1)) - 1) << F::M;
+    if (v > infinity) return Dest(0);
+    if (v >= one) return Dest(1);
+  }
+  return result;
+}
 
 // Opaque b64 values captured on GB10 for createpolicy.fractional with 1.0.
 // No model of L2 residency or of load latency.
@@ -194,6 +330,93 @@ inline void copy(uint32_t dst, uint64_t src, uint32_t count = N) {
     pending.back().bytes = count;
     pending.push_back({to + count, zeros, N - count, B.cur->group});
   }
+}
+
+// These helpers use the existing masked scheduler rendezvous. No operand
+// exchange here is a barrier or a memory fence. Only bar.warp.sync is one.
+inline uint32_t lane_id() {
+  running_lane();
+  return B.cur->tid.x % 32;
+}
+
+inline uint32_t active(const void* site) {
+  const uint32_t mask = active_mask(site);
+  if (mask != UINT32_MAX) stop("activemask.b32: a divergent active set is not reproducible");
+  return mask;
+}
+
+template <auto V>
+inline constexpr uint32_t immediate() {
+  static_assert(std::is_integral_v<decltype(V)> && sizeof(V) <= 8, "PTX: expected an integer immediate");
+  if constexpr (std::is_signed_v<decltype(V)>)
+    static_assert(int64_t(V) >= INT32_MIN && int64_t(V) <= int64_t(UINT32_MAX), "PTX: immediate outside one word");
+  else
+    static_assert(uint64_t(V) <= UINT32_MAX, "PTX: immediate outside one word");
+  return uint32_t(V);
+}
+
+template <bool All, class T>
+inline uint32_t matching(uint32_t mask, T value) {
+  uint32_t in[1 + sizeof(T) / 4] = {mask};
+  memcpy(in + 1, &value, sizeof(value));
+  return warp_op(match_warp<All, sizeof(T) / 4>, in, 1 + sizeof(T) / 4).out[0];
+}
+
+// The source location must agree before sharing any operand. In particular
+// two paths at different vote instructions cannot supply one another's bits.
+inline void members(uint32_t mask, const void* site, const char* error) {
+  if (!(mask >> lane_id() & 1u)) stop(error);
+  if (matching<true>(mask, uintptr_t(site)) != mask) stop(error);
+}
+
+template <Reduce Op>
+inline uint32_t reduction(uint32_t mask, uint32_t x) {
+  const uint32_t in[] = {mask, x};
+  return warp_op(reduce_warp<Op>, in, 2).out[0];
+}
+
+enum class Vote { ballot, any, all, uni };
+
+template <Vote Op>
+inline uint32_t vote(uint32_t mask, bool p) {
+  const uint32_t yes = reduction<Reduce::or_b32>(mask, p ? 1u << lane_id() : 0u);
+  if constexpr (Op == Vote::any) return yes != 0;
+  if constexpr (Op == Vote::all) return yes == mask;
+  if constexpr (Op == Vote::uni) return yes == 0 || yes == mask;
+  return yes;
+}
+
+enum class Shuffle { idx, up, down, bfly };
+struct Exchange { uint32_t word; bool valid; };
+
+template <Shuffle Op>
+inline Exchange exchange(uint32_t mask, uint32_t x, uint32_t b, uint32_t c, const char* error) {
+  const int lane = int(lane_id()), selector = int(b & 31u);
+  const int segment = int(c >> 8 & 31u), base = lane & segment;
+  const int limit = base | (int(c & 31u) & ~segment);
+  int from;
+  if constexpr (Op == Shuffle::idx) from = base | (selector & ~segment);
+  if constexpr (Op == Shuffle::up) from = lane - selector;
+  if constexpr (Op == Shuffle::down) from = lane + selector;
+  if constexpr (Op == Shuffle::bfly) from = lane ^ selector;
+  const bool valid = Op == Shuffle::up ? from >= limit : from <= limit;
+  if (!valid) from = lane;
+  if (!(mask >> from & 1u)) stop(error);
+  if (mask == UINT32_MAX) {
+    const uint32_t in[] = {x, uint32_t(from)};
+    return {warp_op(shuffle_index_warp, in, 2).out[0], valid};
+  }
+  // With a partial mask first agree which sources to fetch. All members
+  // then broadcast each requested word exactly once in the same order.
+  uint32_t wanted = reduction<Reduce::or_b32>(mask, 1u << from);
+  uint32_t answer = 0;
+  while (wanted) {
+    const int j = __builtin_ctz(wanted);
+    const uint32_t v = reduction<Reduce::or_b32>(mask, lane == j ? x : 0u);
+    if (from == j) answer = v;
+    wanted &= wanted - 1;
+  }
+  return {answer, valid};
 }
 
 inline void commit() {

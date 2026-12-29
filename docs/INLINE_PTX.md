@@ -6,6 +6,8 @@ The 40 spellings correspond to 30 groups in
 the production census, which groups several cache modifiers together and stops at uppercase
 letters. No CUDA intrinsic name, API number or launch ABI changes.
 
+See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and ternary forms.
+
 ## Using the pass
 
 Include `ptx_traps.h` **after** the host and emulator headers and **before** the code that uses
@@ -108,6 +110,8 @@ length. Its zero tail becomes visible at the same group wait. Existing launch, w
 and race-check restrictions still apply. The test makes no assertion about partially completed
 copies before the wait.
 
+See [precision conversions](PTX_CONVERT.md) for the additional 236 spellings and the FP64 to FP32 boundary.
+
 ## Very small products
 
 The arithmetic of the BF16 and scaled E4M3 instructions needs a lower bound
@@ -131,6 +135,8 @@ same inputs missed 2,274 words with a floor at -159, 2,438 at -157, and 43,108
 when retaining the sign of a negative sum smaller than the least subnormal.
 The rule above and the translated replay both matched every word. These are
 observations for the specified forms, not an assertion about other tensor shapes.
+
+See [masked warp instructions](PTX_WARP.md) for shuffles, votes, comparisons, reductions and lane registers.
 
 ## Reproducing the evidence
 
