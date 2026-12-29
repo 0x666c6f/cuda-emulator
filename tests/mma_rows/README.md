@@ -21,13 +21,15 @@ The PTX ISA shows the fragments in pictures. In words, for lane 4g + t and each 
 - **Alignment:** 16 bytes, but 8 for the rows of `.s8.s4`, which have 8. A GB10 refuses less with a misaligned address, also for the 4- and 6-bit rows with padding.
 - **Elements of 6 and 4 bits** lie one behind the other from the lowest bit of a row, and get zeros above them. `.s8.s4` keeps the sign.
 
+`ptxas` 13.5 also takes `.x8`, which the ISA does not have, with one, two or four registers. It says nothing and writes the instruction of `.x1`, so the other rows never move. The emulator refuses the name.
+
 ## What is compared
 
 | Part of `check.py` | What it holds |
 |---|---|
 | `device` | 91 digests of a GB10 over 14,909,440 bytes: the registers of all lanes and the shared memory after 64 cases of each instruction, with rows in a mixed order, side by side or apart, and one row for several lanes |
 | `model` | 728 of these cases once more from the table above, written again in Python |
-| `names` | 592 spellings, taken or not as by `ptxas` 13.5, and what each needs |
+| `names` | 784 spellings, taken or not as by `ptxas` 13.5, and what each needs. Only `.x8` is refused although `ptxas` takes it |
 | `stops` | 10 calls that must stop, each with its words, and one with addresses that nobody looks at |
 | `races` | 10 small kernels with the race check, in three orders of the lanes: a row is a load or store of the lane that gives it |
 

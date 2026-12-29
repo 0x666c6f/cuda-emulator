@@ -1,6 +1,6 @@
 # FP32 functions with a whole number
 
-The functions of `device_math.h` that take an order, a power or a vector, or give a whole number, and `fabsf`, against the answers of a GB10 (driver 580.196.07) by CUDA's own
+The functions of `device_math.h` that take an order, a power or a vector, or give a whole number, `fabsf` and `abs(float)`, against the answers of a GB10 (driver 580.196.07) by CUDA's own
 functions. `golden.txt` has digests for CUDA 13.0 (V13.0.88) and 13.5 (V13.5.79), each with subnormals kept (`keep`) and with `-ftz=true` (`ftz`):
 
 | Set | Functions | Sample, in CTest | All inputs, `--all` |
@@ -8,11 +8,14 @@ functions. `golden.txt` has digests for CUDA 13.0 (V13.0.88) and 13.5 (V13.5.79)
 | `norm` | `normf`, `rnormf` | the first 2^20 of them | 2^24 vectors of up to 70 components: 46 with zeros, NaNs, infinities, near the overflow and subnormal, then random ones |
 | `order` | `jnf`, `ynf` | the first 2^20 | 2^23 pairs: 32 orders with 66 words, both sides of each change of method for orders 2 to 301, then random ones |
 | `power` | `powif` | the first 2^20 | 2^24 pairs: 66 exponents with 66 words, both sides of the overflow and underflow for exponents up to 300, then random ones |
-| `ilogb`, `fabs` | `ilogbf`, `fabsf` | 5,038 words around each power of two, with the special ones | all 2^32 words |
+| `ilogb`, `fabs`, `abs` | `ilogbf`, `fabsf`, `abs(float)` | 5,038 words around each power of two, with the special ones | all 2^32 words |
 | `lround`, `lrint` | `lroundf`, `llroundf`, `lrintf`, `llrintf` | 29,208 words: ties and their neighbors, powers of two, the ends of the range | all 2^32 words |
 
-CTest also has 45 values that CUDA's description or arithmetic gives, and requires that the C library's functions, a length without scaling, and for `ilogbf` the bare exponent field miss every digest.
+CTest also has 62 values that CUDA's description or arithmetic gives, and requires that the C library's functions, a length without scaling, and for `ilogbf` the bare exponent field miss every digest.
 The C library's `ilogbf` is no control: on x86 it gives what a GB10 does.
+
+`abs(float)`, `::abs(float)` and `std::abs(float)` are one instruction for both toolkits, that of `fabsf`, and have its digests: a NaN of any sign and payload gives 7FFFFFFF. The test also holds the other
+overloads of `abs` to their types, and members called `abs` of classes from before and behind the header to their values.
 
 The two toolkits differ in the set `order` alone. For orders of 2 and more `jnf` is NaN at 0 and near it in 13.0, and 0 or the small value in 13.5. The names of the header are 13.0's, and
 `emu::device_math::Device<false>::jn<13050>(n, x)` is that of 13.5.

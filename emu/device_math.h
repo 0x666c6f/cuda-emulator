@@ -8,12 +8,12 @@
 // before the include for `nvcc -ftz=true`. -use_fast_math makes other sequences of sinf and its like: see fast_math.h for those.
 //
 // The names become macros, since the library declares functions of the same names and the host compiler knows their values. An overload for double goes to
-// the C library as before; where it has none, as for sinpi(double), the call does not compile. Not here: abs(float), which
-// stays the host's.
+// the C library as before; where it has none, as for sinpi(double), the call does not compile. abs(float) alone is no macro.
 #ifndef CUDA_EMULATOR_DEVICE_MATH_H
 #define CUDA_EMULATOR_DEVICE_MATH_H
 
 #include <math.h>
+#include <stdlib.h>
 #include <type_traits>
 
 #include "approx_unit.h"
@@ -177,7 +177,19 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   static float exp(float x) { const Scaled e = exp_parts(x, 0x1.77313ap-8f, 0x1.715476p+0f, 0x1.4ae0cp-26f); return mul(e.value, e.scale); }
   static float exp10(float x) { const Scaled e = exp_parts(x, 0x1.aff4c4p-7f, 0x1.a934fp+1f, 0x1.2f346ep-24f); return mul(e.value, e.scale); }
   static float exp2(float x) { return ex2(x); }
-  static float expm1(float x) {
+  // Toolkit is the CUDART_VERSION whose sequence it is, 13000 or 13050. expm1f is 13.0's.
+  template <int Toolkit = 13000> static float expm1(float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    if (Toolkit == 13050) {
+      const float t = gt(abs(x), 88.72284f) ? signed_as(x, 88.72284f) : x;
+      const float n = fma(t, 0x1.715476p+0f, 0x1.8000fep+23f), k = add(n, -0x1.8000fep+23f);
+      const float r = fma(k, -0x1.efa39ep-25f, fma(k, -0x1.62e42ep-1f, t));
+      const bool big = ge(k, 25.0f);
+      const float scale = eq(k, -128.0f) ? 0.0f : word((code(n) << 23) - (big ? 0x00800000u : 0u));
+      const float p = fma(poly(r, {0x1.6b658cp-10f, 0x1.1226acp-7f, 0x1.55535ep-5f, 0x1.5554b2p-3f, 0x1.000006p-1f, 0.0f}), r, r);
+      const float v = fma(p, scale, neg(sub(1.0f, scale)));
+      return big ? add(v, v) : v;
+    }
     const float n = lt(abs(x), 0x1.a3d70ap-2f) ? 0.0f : nearest(mul(x, 0x1.715476p+0f));
     const float r = fma(n, -0x1.7f7d1cp-20f, fma(n, -0x1.62e4p-1f, x));
     const bool end = eq(n, 128.0f);
@@ -187,6 +199,8 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     if (eq(x, 0.0f)) return add(x, x);
     return lt(k, -25.0f) ? -1.0f : gt(k, 128.0f) ? kInf : end ? add(v, v) : v;
   }
+  // The same under the name that the macro expm1 makes of it, so that Device<false>::expm1<13050>(x) works behind the header.
+  template <int Toolkit = 13000> static float cuda_emu_expm1(float x) { return expm1<Toolkit>(x); }
   // e^x / 4 for sinh and cosh, e^x for erfc
   static float exp_near(float x, float bias) {
     float n = whole(mul(x, 0x1.715476p+0f));
@@ -302,12 +316,20 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   }
 
   // Error functions
-  static float erf(float x) {
+  // Toolkit as for expm1. erff is 13.0's.
+  template <int Toolkit = 13000> static float erf(float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     const float a = abs(x);
+    if (Toolkit == 13050) {
+      if (!ge(a, 0x1.00f65p+0f)) return fma(poly(mul(x, x), {0x1.1b1c12p-14f, -0x1.90f4fap-11f, 0x1.510d82p-8f, -0x1.b7899ep-6f, 0x1.ce2576p-4f, -0x1.81271p-2f, 0x1.06eba8p-3f}), x, x);
+      const float t = fma(poly(a, {0x1.1c936ep-14f, -0x1.e78e46p-11f, 0x1.c7c088p-8f, -0x1.336deep-5f, 0x1.40e556p-3f, 0x1.d431e6p-1f, 0x1.41e7d6p-1f}), x, x);
+      return signed_as(x, sub(1.0f, unit_ex2(neg(abs(t)))));
+    }
     if (!ge(a, 0x1.00c1fcp+0f)) return fma(poly(mul(x, x), {0x1.63d2d4p-14f, -0x1.ae9a4p-11f, 0x1.55abd4p-8f, -0x1.b837cep-6f, 0x1.ce315ep-4f, -0x1.812758p-2f, 0x1.06eba6p-3f}), x, x);
     const float t = fma(poly(a, {0x1.d69874p-14f, -0x1.5c00b6p-10f, 0x1.13233ep-7f, -0x1.49b334p-5f, 0x1.46aa32p-3f, 0x1.d369f2p-1f, 0x1.421428p-1f}), neg(a), neg(a));
     return signed_as(x, sub(1.0f, unit_ex2(t)));
   }
+  template <int Toolkit = 13000> static float cuda_emu_erf(float x) { return erf<Toolkit>(x); }  // behind the macro erf, as cuda_emu_expm1
   // e^(a^2) * erfc(a) for a from 0 to 10.055
   static float erfc_scaled(float a) {
     const float r = unit_rcp(add(a, 4.0f)), q = mul(add(a, -4.0f), r);
@@ -683,20 +705,9 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     const float r = unit_rcp(a), s = mul(r, r);
     return swing(a, poly(s, {0x1.4cfecp-1f, -0x1.89572p-3f, 0x1.7ffd7ep-3f, 1.0f}), fma(poly(s, {-0x1.c9c356p+0f, 0x1.76e756p-2f, -0x1.4ff6dcp-3f, 0x1.7ffffep-2f}), r, a), -0x1.f6a7a2p+1f);
   }
-  // expm1f as CUDA 13.5 has it. The function of that name is 13.0's.
-  static float expm1_of_13_5(float x) {
-    const float t = gt(abs(x), 88.72284f) ? signed_as(x, 88.72284f) : x;
-    const float n = fma(t, 0x1.715476p+0f, 0x1.8000fep+23f), k = add(n, -0x1.8000fep+23f);
-    const float r = fma(k, -0x1.efa39ep-25f, fma(k, -0x1.62e42ep-1f, t));
-    const bool big = ge(k, 25.0f);
-    const float scale = eq(k, -128.0f) ? 0.0f : word((code(n) << 23) - (big ? 0x00800000u : 0u));
-    const float p = fma(poly(r, {0x1.6b658cp-10f, 0x1.1226acp-7f, 0x1.55535ep-5f, 0x1.5554b2p-3f, 0x1.000006p-1f, 0.0f}), r, r);
-    const float v = fma(p, scale, neg(sub(1.0f, scale)));
-    return big ? add(v, v) : v;
-  }
   // p * e^a, with e^(a / 2) - 1 so that nothing overflows early
   template <int Toolkit> static float grown(float a, float p) {
-    const float h = mul(a, 0.5f), e = Toolkit == 13050 ? expm1_of_13_5(h) : expm1(h);
+    const float h = mul(a, 0.5f), e = expm1<Toolkit>(h);
     return add(mul(mul(p, e), add(e, 2.0f)), p);
   }
   template <int Toolkit = 13000> static float cyl_bessel_i0(float x) {
@@ -989,6 +1000,19 @@ CUDA_EMU_MATH_WHOLE(lrint, long, template to_int64<true>)
 CUDA_EMU_MATH_WHOLE(llrint, long long, template to_int64<true>)
 #undef CUDA_EMU_MATH_WHOLE
 namespace std { using ::cuda_emu_fabs; using ::cuda_emu_fabsf; }
+// abs(float) and std::abs(float) are fabsf for CUDA. No macro: include/bits/std_abs.h leaves room for this function, so members called abs stay, and so do the overloads of
+// other types. In a constant expression, where the library's works as well, the value is the same.
+#ifdef CUDA_EMULATOR_STD_ABS_H
+namespace std {
+static inline constexpr float abs(float x) noexcept {
+  if (!__builtin_is_constant_evaluated()) return emu::device_math::Functions::abs(x);
+  return x != x ? __builtin_nanf("0x7fffff") : emu::fast_math::kFtz && x > -0x1p-126f && x < 0x1p-126f ? 0.0f : __builtin_fabsf(x);
+}
+}  // namespace std
+using std::abs;
+#elif defined(__GLIBCXX__)
+#error "the emulator's include directories have to stand before those of the C++ library, or std::abs(float) stays the host's"
+#endif
 
 // The functions of rounding.h and approx_unit.h that have three of these names, for the emulator's headers that a file includes after this one.
 namespace emu {

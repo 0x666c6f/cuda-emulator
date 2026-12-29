@@ -1,0 +1,27 @@
+{
+  "device": "NVIDIA GB10, sm_121a, CUDA 13.5",
+  "source": {
+    "approx.cu": "acb93c291263d13f8a58b55ea5e0bb9e7f685596374d6994de7d881cffd16e58",
+    "periods.cu": "caa21b121980b19a977464335e4815de9e33afe0327c3e0603431d5a0c0ba134",
+    "sweep.cu": "1c0567ffa6cf920c237a1c9ae9bb88222b4dcc5a6b38dfe7302c9e92c1af2df3"
+  },
+  "sha256": {
+    "a.in": "c6f97929c0afb7d7733dc0ac026c57f9ebd9f91bd416c85d5c15087d59aca01d",
+    "a.out": "879b04625e47c5b6ec6cc8825cce4603f43952ecd4dc2dece1a2e563f2136729",
+    "b.in": "dbd75e871ac495848f7dc849ccd3b83462e5be18f80684e3d3f28b583fe2dc70",
+    "b.out": "1d4052058d0d51451fb7c6c9f56d6c06ca9b8a9f06b753570870267fb7393200",
+    "high.out": "cf5f32e45aa867b22e1367243c2cf90f036f229787f91832491d5780da050d14",
+    "native-a.out": "9b7fd8d5f86900708f75d252632e9a552fdf822b6c31f4cc016a103f087973b1",
+    "native-b.out": "a845e5094cfa38ab2496b461f64f04188ee3ea3bcbf853a9769c7e4eb6378878",
+    "native-ftz-a.out": "d0245922f0d45835c49493712c927f23bee7dc0345d3577e910a281c911d84ad",
+    "native-ftz-b.out": "aa12182f395c0232fc4c721b07caf8127863ba7f0ffad3d9e6f8ef2afdd53b9d",
+    "periods.out": "a6192c69d58b1fd5d7ee106b601aba84aeec3cc3ba4701742ad1f8d384bd430e",
+    "sweep.in": "674c7a79d4e48854b50d4152e9c045a2a08996023370c4ac9447cff0affafd63",
+    "sweep.out": "84bd47978c9b83332d4d056d62b4332cf1b0521fc58d12777be1d819929a5b56"
+  },
+  "sample": {
+    "periods.out": "685389ec1406b7686c66570fe1d63de240bcfb663a4ffe156b61a956ead348fe",
+    "high.out": "03c4c2dbdf52e4490855feb3304add2207bbb9f952203acaa6243d8a08152fcd"
+  },
+  "coefficients": "956b3bae697873ca9115cf457acf6c51e18b6007722951060e44d64b1cc609a9"
+}

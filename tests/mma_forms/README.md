@@ -2,7 +2,8 @@
 
 [mma_sync.h](../../emu/mma_sync.h) runs `mma.sync`, `mma.sp.sync` and `mma.sp::ordered_metadata.sync`. The syntax blocks of the
 [PTX ISA 9.5](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html), sections 9.7.16.5.14 and 9.7.16.6.3, have 450 names.
-An `sm_121a` takes 360 of them, and the emulator gives the same bits as a GB10 for each. The other 90 do not compile, or stop with the reason.
+An `sm_121a` takes 360 of them, and `ptxas` 13.5 takes 8 more: `.kind::f8f6f4` with m16n8k16, for `e4m3` and `e5m2`, writes the instruction that the name without `.kind` has.
+The emulator gives the same bits as a GB10 for all 368. The other 90 do not compile, or stop with the reason.
 [The scope page](../../docs/CUDA_SCOPE.md#every-matrix-product-by-its-ptx-name) has the list.
 
 ## The rule
@@ -46,9 +47,9 @@ takes a first index of 3 as 2, and a second of 0 as 1. So legal metadata gives a
 
 | Part of `check.py` | What it holds |
 |---|---|
-| `device` | 487 digests of a GB10 over 11,370,496 words: the 424 pairs of an instruction and a sparsity selector on 144 cases each, with all scale selectors in turn. Then every pair of elements for 58 instructions with 8 bits, and every pair of scales for five |
+| `device` | 495 digests of a GB10 over 11,481,088 words: the 432 pairs of an instruction and a sparsity selector on 144 cases each, with all scale selectors in turn. Then every pair of elements for 58 instructions with 8 bits, and every pair of scales for five |
 | `oracle` | 880 of the cases worked out again in Python's whole numbers by `oracle.py`, which shares nothing with the emulator. Eleven other rules must each miss some: 24 and 26 bits, floors one off, FP32 to nearest, FP16 cut off, sums of 8, zeros that count, `f64` from the last product |
-| `names` | The 450 names, taken or not as by the assembler, and the registers of each operand. 18 more that must not pass |
+| `names` | The 450 names and 50 beside them, taken or not as by the assembler, and the registers of each operand. 18 more that must not pass |
 | `stops` | 16 calls that must stop, each with its words |
 
 The cases of [cases.h](cases.h) come in sixteen kinds: zeros, infinities, NaNs and the ends of the subnormal and normal numbers; one product a row; any bits; products around the cut; zeros over small

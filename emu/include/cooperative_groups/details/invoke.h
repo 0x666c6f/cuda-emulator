@@ -15,6 +15,7 @@ unsigned elect_rank(const G& group) {
 inline unsigned invoke_rank(const coalesced_group& group) { return elect_rank(group); }
 template <unsigned N, class Parent>
 unsigned invoke_rank(const thread_block_tile<N, Parent>& group) {
+  static_assert(N <= 32, "group invocation requires a single-warp tile or a coalesced group");
   if constexpr (N == 32) return elect_rank(group);
   return 0;
 }

@@ -50,7 +50,7 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | [Opt-in translator, exact forms and GB10 captures](INLINE_PTX.md) for conversions, packed addition, warp MMA, matrix loads, global loads, copy groups and cache hints. | [ptx_traps.h](../emu/ptx_traps.h) still stops by default. Unknown forms stop by name. No cache timing or grid overlap. |
 
-Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits.
+The [atomic functions](#opt-in-atomic-functions) cover integers, `float`, `double`, FP16, BF16, `float2`, `float4` and 128 bits.
 For host-side memory allocation and copies, streams, events, contexts, devices, error strings, and Driver API entry points
 (outside API 1), see [Runtime and Driver API](RUNTIME_DRIVER_API.md). CUDA arrays and textures are [behind a switch](#opt-in-texture-objects). `<<<>>>` launch lowering and
 the Driver API's `CUarray` remain unsupported here (its copy paths fail closed with `CUDA_ERROR_NOT_SUPPORTED`).
@@ -341,6 +341,8 @@ Define `CUDA_EMU_ATOMICS` before including `cuda_builtins.h` for all of these, o
 | `atomicMin`, `atomicMax`, `atomicAnd`, `atomicOr`, `atomicXor` | `int`, `unsigned`, `long long`, `unsigned long long` |
 | `atomicInc`, `atomicDec` | `unsigned` |
 | `atomicCAS` | `int`, `unsigned`, `unsigned long long`, `unsigned short` |
+| `atomicAdd` | `float2`, `float4`. With `half.h` or `cuda_bf16.h` also `half`, `half2`, `__nv_bfloat16` and `__nv_bfloat162`, without the two endings |
+| `atomicExch`, `atomicCAS` | any type of 16 bytes that is aligned to 16 and copied bit by bit, such as `uint4` |
 
 - **Arguments** convert as in CUDA, so `atomicAdd(&word, 1)` compiles for a word of any of the types.
 - **Values:** they are held to the answers of a GB10, in global and in shared memory. **The two add differently:** in global memory `atomicAdd` on `float` takes subnormal numbers as zeros and gives none, and on `double` it keeps a NaN as it is, the added one before the one
@@ -349,7 +351,18 @@ Define `CUDA_EMU_ATOMICS` before including `cuda_builtins.h` for all of these, o
 - **Scope:** under the [race check](#fences-in-the-race-check), a function ending in `_block` holds between the lanes of one block alone. If another block has an atomic or `volatile` access to the word, and nothing orders the two, that is a race.
   An `atomicCAS` that finds another value reads the word and writes nothing.
 
-See the [tests](../tests/atomics/README.md).
+- **Vectors:** each element is added by itself, and the race check sees them as that many accesses. So `float4` in one block and `float` on one of its elements in another are no race. `float2` and `float4` work in global memory alone, and in shared memory they stop:
+  nvcc warns there that a device cannot do it. They add as `float` does in global memory. FP16 and BF16 add as `__hadd`, with subnormal numbers, in both memories.
+- **The shared memory of another block** of the cluster has the rules of the own one. A GB10 gave the same answers there for 120 functions on 16,384 inputs each. **Not so `half2` and `__nv_bfloat162`:** there a GB10 adds the two words as 32-bit integers, without a warning. Neither CUDA's guide nor that of
+  PTX says so. The emulator stops at such a call. One `half` or `__nv_bfloat16` is added as it should be.
+
+See the [tests](../tests/atomics/README.md) and [those of the wider and narrower types](../tests/atomics_wide/README.md).
+
+## Loads and stores with a cache hint
+
+Define `CUDA_EMU_ENABLE_CACHE_HINTS` before `cuda_builtins.h` for `__ldca`, `__ldcg`, `__ldcs`, `__ldcv`, `__ldlu`, `__stcg`, `__stcs`, `__stwb` and `__stwt`, outside API 1. They take CUDA's integers, `float`, `double`, FP16, BF16, and vectors of two or four of them up to
+16 bytes. For all of the vectors define `CUDA_EMU_ENABLE_VECTORS` too. There is no cache here, so a hint changes nothing. An address outside global memory or not aligned to the size stops, and so does a store to the registered weights. In the race check they are plain accesses.
+On a GB10 all nine and `__ldg` gave the bytes of a plain copy for each of CUDA's 34 types, also of NaNs ([test](../tests/cache_hints/kernel.h)). `__ldg` takes the same types.
 
 ## Asynchronous copies and barriers in shared memory
 
@@ -440,7 +453,7 @@ header these names are the host's C library, which gives other last bits than a 
 | Bessel | `j0f`, `j1f`, `jnf`, `y0f`, `y1f`, `ynf`, `cyl_bessel_i0f`, `cyl_bessel_i1f` |
 | Two or more operands | `powf`, `powif`, `normf`, `rnormf`, `atan2f`, `fmodf`, `remainderf`, `remquof`, `hypotf`, `rhypotf`, `norm3df`, `rnorm3df`, `norm4df`, `rnorm4df`, `fmaf`, `fdimf`, `fmaxf`, `fminf` |
 | Two results | `sincosf`, `sincospif`, `frexpf`, `modff` |
-| Parts of a number | `fabsf`, `ilogbf`, `ldexpf`, `scalbnf`, `scalblnf`, `copysignf`, `nextafterf` |
+| Parts of a number | `fabsf`, `abs(float)`, `ilogbf`, `ldexpf`, `scalbnf`, `scalblnf`, `copysignf`, `nextafterf` |
 
 `sin(float)`, `std::sin(float)` and the other overloads are the same functions. For a `double` or a whole number they go to the C library as before, and where that has
 none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on, but for `normf`, `rnormf`, `j0`, `j1`, `jn`, `y0`, `y1`, `yn`,
@@ -449,9 +462,10 @@ none, as for `sinpi(double)`, the call does not compile. The names are macros fr
 A function of one operand has a GB10's bits for all 2^32 inputs. The others have them for 2^32 sets of operands, chosen near each other, near 1, at the edges of the
 format and at random. Both hold with subnormals kept and, with `CUDA_EMU_FTZ`, as under `nvcc -ftz=true`. See the [tests](../tests/fast_math/README.md).
 The answers are those of CUDA 13.0. CUDA 13.5 has the same but for `expm1f` and `erff`, which it computes in another way,
-and for `j0f`, `y0f`, `jnf`, `ynf`, `cyl_bessel_i0f` and `cyl_bessel_i1f`. Those of 13.5 are there as `emu::device_math::Device<false>::j0<13050>(x)` and so on, `true` for `-ftz=true`.
-`-use_fast_math`, `-prec-sqrt=false` and `-prec-div=false` make other sequences, which are not here. Not here either: `abs(float)` and `std::abs(float)`, which stay the
-host's and keep the payload of a NaN. A plain `/`, `+`, `*` or the sign in `-x` is not changed by the header, and `-fabsf(x)` of a NaN is 7FFFFFFF on a GB10 and FFFFFFFF here.
+and for `j0f`, `y0f`, `jnf`, `ynf`, `cyl_bessel_i0f` and `cyl_bessel_i1f`. Those of 13.5 are there as `emu::device_math::Device<false>::j0<13050>(x)`, `expm1<13050>(x)`, `erf<13050>(x)` and so on, `true` for `-ftz=true`.
+`-use_fast_math`, `-prec-sqrt=false` and `-prec-div=false` make other sequences, which are not here.
+`abs(float)` and `std::abs(float)` are `fabsf`. For whole numbers, a `double`, `std::complex` and a program's own classes `abs` stays what it was, and it is no macro, so members of that name stay too. For
+this `include/bits/std_abs.h` stands in front of libstdc++'s header. A namespace with a `using std::abs;` from before `device_math.h` keeps the host's there, until it has that line again. A plain `/`, `+`, `*` or the sign in `-x` is not changed by the header, and `-fabsf(x)` or `-abs(x)` of a NaN is 7FFFFFFF on a GB10 and FFFFFFFF here.
 `jnf`, `ynf`, `powif`, `normf` and `rnormf` were compared for 2^23 and 2^24 cases, orders up to 2,000 and vectors of up to 70 components, and the others that give or take a whole number for
 all 2^32 inputs: [tests](../tests/device_math/README.md). `jnf(n, 0)` for n of 2 or more is NaN, as in CUDA 13.0; 13.5 gives 0. nvcc declares no `powif` with libstdc++, so a program does.
 A result past 64 bits is undefined for CUDA. `lroundf` and its like give there what a GB10 does: the nearest end of the range, and -2^63 for a NaN.
@@ -521,6 +535,17 @@ Define `CUDA_EMU_SHFL_SYNC` before the first include of any emulator header to e
 Each lane selects its own source lane (0–31) in the same warp. All 32 lanes must participate with the full mask
 (`0xffffffff`) and width 32. The emulator aborts on any other mask or width or an out-of-range source. It does
 not wrap the source. Only 32-bit values compile.
+
+## Opt-in named barriers
+
+Define `CUDA_EMU_ENABLE_NAMED_BARRIERS` before the first include of `cuda_builtins.h` for `__barrier_sync(id)` and `__barrier_sync_count(id, count)`, outside API 1. A block has 16 barriers, told apart by their number and not by the place in the source.
+
+- **Without a count** a barrier waits for all warps that have not ended. **With one** it waits for as many warps as have that many threads, and the others go on.
+- **Barrier 0 is `__syncthreads()`:** warps at the one meet warps at the other.
+- **Stops:** a number above 15; a count that is 0, no multiple of 32 or more than the block has; lanes of a warp at different barriers or with different counts; warps that give different counts at one barrier, or only some of them one, which ends the kernel on a GB10; and warps whose barrier nobody can complete.
+- **The race check** orders those who met, and nobody else.
+
+The answers of nine kernels are [those of a GB10](../tests/named_barriers/README.md). Where all are at a `__syncthreads()`, its own rules hold as before: one place in the source, and no thread that has ended.
 
 ## Opt-in warp votes
 
@@ -681,7 +706,7 @@ at[0].val.clusterDim.x = 8, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
   that takes the address asks `emu::cluster_multicast_target(address, rank)` where it writes.
 - **All orders:** `emu::choose_turns(f)` lets a test decide which block goes on wherever that is open, and so go through every order of the blocks of a small launch. The order of warps and lanes stays the one that is set.
 - **The [race check](#opt-in-race-check-for-shared-memory)** looks at accesses to shared memory of all blocks of the cluster. The barrier orders what is before the arrival with what is behind the wait, and nothing between them. A cluster fence is one of the
-  [fences](#fences-in-the-race-check) and counts between blocks of one cluster. PTX says that a relaxed arrival orders nothing. The check takes a cluster fence before it as part of it, as it does for a write behind a fence; that is our reading. It does not find a read in another block of the destination of a `cp.async` in flight.
+  [fences](#fences-in-the-race-check) and counts between blocks of one cluster. PTX says that a relaxed arrival orders nothing. The check takes a cluster fence before it as part of it, as it does for a write behind a fence; that is our reading. A read in another block of the destination of a `cp.async` in flight stops at the wait of the block that copies; the message has the reading thread's number and not its block ([test](../tests/cluster_async_peer/README.md)).
 
 ### Clusters of more than 8 blocks
 
@@ -920,6 +945,8 @@ For these two shapes the smallest alignment unit is 2^−158 and a result trunca
 
 ## Every matrix product by its PTX name
 
+Source that has them as `asm` needs no change: [the translator for inline PTX](INLINE_PTX.md) takes every instruction of this section and the next, [as a GB10 runs it](../tests/ptx_tensor/README.md). Without it:
+
 Include [mma_sync.h](../emu/mma_sync.h) explicitly, outside API 1. A wrapper around inline PTX names the instruction and gives its operands in the order of PTX.
 Each of d, a, b and c points to the registers of the running lane:
 
@@ -930,14 +957,14 @@ CUDA_EMU_MMA("mma.sync.aligned.m16n8k32.row.col.kind::mxf8f6f4.block_scale.scale
 ```
 
 A name that a GB10 (`sm_121a`) has not does not compile. `emu::mma::form(name)` with `emu::mma::sync` does the same at run time, where it stops with the reason.
-All 360 instructions below give [the bits of a GB10](../tests/mma_forms/README.md), with NaNs, infinities, subnormal numbers and overflow.
+All 368 instructions below give [the bits of a GB10](../tests/mma_forms/README.md), with NaNs, infinities, subnormal numbers and overflow.
 
 | Element types | Dense | `mma.sp::ordered_metadata` | `mma.sp` |
 |---|---|---|---|
 | `f16`, D and C `f16` or `f32` | m16n8k8, m16n8k16; m8n8k4 with all four layouts, also C `f16` with D `f32` | m16n8k16, m16n8k32 | the same |
 | `bf16` | m16n8k8, m16n8k16 | m16n8k16, m16n8k32 | the same |
 | `tf32` | m16n8k4, m16n8k8 | m16n8k8, m16n8k16 | the same |
-| `e4m3`, `e5m2`, D and C `f16` or `f32` | m16n8k16, m16n8k32 | m16n8k64 | m16n8k64 with D `f32` |
+| `e4m3`, `e5m2`, D and C `f16` or `f32` | m16n8k16, also as `.kind::f8f6f4`, and m16n8k32 | m16n8k64 | m16n8k64 with D `f32` |
 | `e4m3`, `e5m2`, `e3m2`, `e2m3`, `e2m1` in any pair, `.kind::f8f6f4`, D and C `f16` or `f32` | m16n8k32 | m16n8k64 | |
 | The same pairs, `.kind::mxf8f6f4.block_scale` with one `ue8m0` scale | m16n8k32 | m16n8k64 | |
 | `e2m1` of 4 bits, `.kind::mxf4` with 2 `ue8m0` scales, `.kind::mxf4nvf4` with 2 or 4, or with 4 of `ue4m3` | m16n8k64 | m16n8k128 | |
@@ -1054,7 +1081,7 @@ Include [half.h](../emu/half.h) for 197 more functions of `cuda_fp16.h`, the typ
 A NaN comes out as 0x7fff, and as 0x7fffffff from FP16 to FP32. `__double2half` and `__double2bfloat16` keep the sign and the first bits of an FP64 NaN and make it quiet, and BF16 to FP32 keeps all 16 bits. A number past the ends of an integer gives that end; a NaN gives 0, or 2⁶³ where the integer has 64 bits. The rules are those of IEEE 754 and of PTX,
 and the answers those of a GB10 for the 65,536 inputs of each function in the [tests](../tests/half/README.md).
 
-What is absent does not compile: loads and stores with a cache hint, shuffles of these types, and `atomicAdd` on BF16.
+What is absent does not compile: and shuffles of these types.
 The numbers are plain structs: write `__float2half(1.5f)` for `half(1.5f)`, and `__half2float(h)` for a conversion.
 
 ## Rounding with a direction, and conversions between numbers

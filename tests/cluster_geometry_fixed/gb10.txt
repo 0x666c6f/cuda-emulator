@@ -1,0 +1,15 @@
+# GB10 sm_121 runtime=13050
+case ctrl_regular_grid12_c2_p4        blocks=12 launch=0 last=0 sync=0 callbacks=12 cluster_size=4
+case ctrl_fixed2_grid4_c2             blocks= 4 launch=0 last=0 sync=0 callbacks=4 cluster_size=2
+case ctrl_fixed2_grid4_noattr         blocks= 4 launch=0 last=0 sync=0 callbacks=4 cluster_size=2
+case fixed2_grid3_noattr              blocks= 3 launch=912 last=912 sync=0 callbacks=0 cluster_size=0
+case fixed2_grid8_noattr_p4           blocks= 8 launch=0 last=0 sync=0 callbacks=8 cluster_size=4
+case fixed2_grid12_noattr_p3          blocks=12 launch=912 last=912 sync=0 callbacks=0 cluster_size=0
+case fixed2_grid6_noattr_p4           blocks= 6 launch=912 last=912 sync=0 callbacks=0 cluster_size=0
+case fixed2_grid4x4x2_noattr_p2x1x2   blocks=32 launch=912 last=912 sync=0 callbacks=0 cluster_size=0
+case fixed2_grid8_noattr_p4x0x1       blocks= 8 launch=912 last=912 sync=0 callbacks=0 cluster_size=0
+case fixed2_grid8_c2_p4               blocks= 8 launch=0 last=0 sync=0 callbacks=8 cluster_size=4
+case fixed2_grid12_c2_p3              blocks=12 launch=912 last=912 sync=0 callbacks=0 cluster_size=0
+case fixed2_grid6_c2_p4               blocks= 6 launch=912 last=912 sync=0 callbacks=0 cluster_size=0
+case fixed2_grid4x4x2_c2_p2x1x2       blocks=32 launch=912 last=912 sync=0 callbacks=0 cluster_size=0
+case fixed2_grid8_c2_p4x0x1           blocks= 8 launch=912 last=912 sync=0 callbacks=0 cluster_size=0

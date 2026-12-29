@@ -38,6 +38,7 @@ RACES = {
     "copies come at once": (CORE, "  tied.push_back({word, B.cur, queue});\n", "  tied.push_back({word, B.cur, queue});\n  land(tied.size() - 1);\n"),
     "a phase that nobody saw is no matter": (CORE, "    m.unseen = true;\n", ""),
     "a barrier written over is no matter": (CORE, "if (*word != found->second.word)", "if (false)"),
+    "a warp at a barrier of the cluster gets no turn while another one looks": (CORE, "if (met == Met::waits) return MEETS;", "if (met == Met::waits) return ENDS;"),
     "wait(batch) waits for the batch": (PIPE, "current_batch > batch ? current_batch - batch : 0", "0"),
 }
 FOUND = {
@@ -46,8 +47,9 @@ FOUND = {
     'a phase that nobody saw is no matter': {'an arrival before the last phase was seen': 1, 'an arrival after a wait that could not see it': 1, 'copies that arrive before the last phase was seen': 1},
     'a tracked copy publishes all of its lane': {'a store before the copy is not tracked with it': 4},
     'a tracked copy publishes nothing': {'the copier itself does not arrive': 4},
-    'a wait learns nothing': {'written, arrived, waited, read': 4, 'the same in global memory': 4, 'the same by a token and __mbarrier_test_wait': 4, "written over after the reader's arrival": 4, 'through a third lane and two barriers': 4, 'a lane that left is before the next phase too': 4, 'a buffer used again after all have read it': 4},
-    'an arrival publishes nothing': {'written, arrived, waited, read': 4, 'the same in global memory': 4, 'the same by a token and __mbarrier_test_wait': 4, "written over after the reader's arrival": 4, 'through a third lane and two barriers': 4, 'a lane that left is before the next phase too': 4, 'a buffer used again after all have read it': 4},
+    'a wait learns nothing': {'written, arrived, waited, read': 4, 'the same in global memory': 4, 'the same by a token and __mbarrier_test_wait': 4, "written over after the reader's arrival": 4, 'through a third lane and two barriers': 4, 'a lane that left is before the next phase too': 4, 'a buffer used again after all have read it': 4, "an mbarrier behind the cluster's barrier": 15},
+    'a warp at a barrier of the cluster gets no turn while another one looks': {"a flag of the other warp behind the cluster's barrier": 13, 'the same flag in the next block': 9, "an mbarrier behind the cluster's barrier": 11},
+    'an arrival publishes nothing': {'written, arrived, waited, read': 4, 'the same in global memory': 4, 'the same by a token and __mbarrier_test_wait': 4, "written over after the reader's arrival": 4, 'through a third lane and two barriers': 4, 'a lane that left is before the next phase too': 4, 'a buffer used again after all have read it': 4, "an mbarrier behind the cluster's barrier": 15},
     'copies come at once': {'a barrier made invalid with a copy on its way': 1, 'the copier reads without a wait': 4, 'another lane reads behind a block barrier alone': 4, 'the source changes behind a block barrier alone': 4},
     'each tracking is taken for the first': {'the first barrier has not those of the second': 4},
     'nobody looks for early reads when a copy comes': {'the copier reads without a wait': 4, 'another lane reads behind a block barrier alone': 4},
@@ -81,7 +83,7 @@ def races(work, i, name, file, old, new):
     subprocess.run([*build, work / f"r{i}/races.o", emu / "shared_races.cpp", emu / "cuda_emu.cpp", "-o", work / f"r{i}/races"], check=True, timeout=300)
     out = subprocess.run([work / f"r{i}/races"], capture_output=True, text=True, timeout=300).stdout
     found = {}
-    for case in re.findall(r"(?m)^WRONG (.*?)(?:, (?:ascending|descending|seeded:3|interleaved:4))?: want", out):
+    for case in re.findall(r"(?m)^WRONG (.*?)(?:, (?:legacy|ascending|descending|seeded:3|interleaved:4))?(?:, \d blocks)?: want", out):
         found[case] = found.get(case, 0) + 1
     if "--show" in sys.argv: print(f"    {name!r}: {found},")
     elif found != FOUND[name]: sys.exit(f"FAIL {name}: want {FOUND[name]}\n{out}")

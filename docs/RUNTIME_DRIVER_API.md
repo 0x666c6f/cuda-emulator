@@ -14,33 +14,42 @@ Measured by [tools/runtime_census.py](../tools/runtime_census.py) against the
 CUDA 13.5 toolkit headers (`cuda_runtime_api.h` and `cuda.h`). Nothing is excluded
 from the denominator.
 
-### Runtime API (`cuda_runtime_api.h`): 256 / 338 unique names (before: 207 / 338)
+### Runtime API (`cuda_runtime_api.h`): 276 / 338 unique names (before: 265 / 338)
 
 Toolkit raw declarations: 415 across 338 unique `CUDARTAPI` names.
 
 | Owner | Family | Before | After | Denominator |
 |---|---|---:|---:|---:|
 | Runtime Core | Error Strings | 2 | 2 | 2 |
-| Runtime Core | Device & Version Management | 29 | 31 | 35 |
-| Runtime Core | Memory Allocation, Copies & Queries | 64 | 68 | 68 |
-| Runtime Core | Streams & Host Callbacks | 27 | 30 | 30 |
-| Runtime Core | Events | 8 | 12 | 12 |
-| Runtime Core (Ext) | CUDA Graphs | 75 | 85 | 99 |
-| Runtime Core (Ext) | IPC, Peer, External, GreenCtx, Library & Logs | 2 | 28 | 37 |
-| Runtime Core (Ext) | Other Runtime | 0 | 0 | 1 |
+| Runtime Core | Device & Version Management | 33 | 34 | 35 |
+| Runtime Core | Memory Allocation, Copies & Queries | 68 | 68 | 68 |
+| Runtime Core | Streams & Host Callbacks | 30 | 30 | 30 |
+| Runtime Core | Events | 12 | 12 | 12 |
+| Runtime Core (Ext) | CUDA Graphs & Graphics Interop | 92 | 92 | 99 |
+| Runtime Core (Ext) | IPC, Peer, External, GreenCtx, Library & Logs | 28 | 37 | 37 |
+| Runtime Core (Ext) | Other Runtime (`cudaGetKernel`) | 0 | 1 | 1 |
 | Launch & Devices | Error Query (`cudaGetLastError`, `cudaPeekAtLastError`) | 0 | 0 | 2 |
 | Launch & Devices | Device Properties & Attributes (`cudaGetDeviceProperties*`, `cudaDeviceGetAttribute`) | 0 | 0 | 2 |
 | Launch & Devices | Launch, Function Attributes & Occupancy | 0 | 0 | 16 |
 | Texture / Surface | Texture, Surface & Arrays | 0 | 0 | 34 |
-| **Total** | | **207** | **256** | **338** |
+| **Total** | | **265** | **276** | **338** |
 
-`cuda_runtime.h` also provides CUDA 13.5's C++ typed template wrappers for
-`cudaMalloc`, `cudaMallocHost`, `cudaHostAlloc`, `cudaMallocManaged`,
-`cudaMallocPitch`, `cudaMallocAsync`, `cudaMallocFromPoolAsync`, `cudaGetSymbolAddress`,
-`cudaGetSymbolSize`, `cudaMemcpyToSymbol*`, `cudaMemcpyFromSymbol*`, and the 6
-`cudaGraph*MemcpyNode*ToSymbol`/`FromSymbol` graph wrappers.
+`cuda_runtime.h` also provides all 40 Lane 6 CUDA 13.5 C++ typed and convenience
+overloads: `cudaEventCreate(ev, flags)`, `cudaMalloc`, `cudaMallocHost` (`void**` and `T**`),
+`cudaHostAlloc`, `cudaHostGetDevicePointer`, `cudaMallocManaged`, `cudaMallocPitch`,
+`cudaMallocAsync` (`void**` and `T**`), `cudaMallocFromPoolAsync`, `cudaStreamAttachMemAsync`,
+`cudaMemcpyAsync(..., cudaMemcpyAttributes*, stream)`, `cudaMemcpyBatchAsync` (6- and 8-arg),
+`cudaMemPrefetchBatchAsync` (6- and 8-arg), `cudaMemDiscardAndPrefetchBatchAsync` (6- and 8-arg),
+`cudaGetSymbolAddress`, `cudaGetSymbolSize`, `cudaMemcpyToSymbol*`, `cudaMemcpyFromSymbol*`,
+`cudaGraphInstantiate` (5-arg), `cudaGraphExecUpdate` (4-arg), `cudaUserObjectCreate` (typed
+destructor overloads), `cudaGetKernel`, `cudaLibraryGetGlobal`, `cudaLibraryGetManaged`,
+`cudaLibraryGetUnifiedFunction`, and the 6 `cudaGraph*MemcpyNode*ToSymbol`/`FromSymbol` graph wrappers.
 
-### Driver API (`cuda.h`): 309 / 487 canonical names (before: 247 / 487)
+### Driver API (`cuda.h`): 382 / 487 canonical names (before: 352 / 487; + `cuLaunchHostFunc_v2`)
+
+Note: `cuLaunchHostFunc_v2` (CUDA 13.5, `CUhostTaskSyncMode`) is declared, implemented,
+registered in `cuGetProcAddress_v2` (version `13050`), and tested alongside `cuLaunchHostFunc`
+(the census normalizes `_v2` suffixes on function declarations to `cuLaunchHostFunc`).
 
 Toolkit raw declarations: 685 across 544 unique symbols and 487 canonical
 (`_vN`/`_ptsz`/`_ptds`-normalized) `CUDAAPI` names.
@@ -48,17 +57,17 @@ Toolkit raw declarations: 685 across 544 unique symbols and 487 canonical
 | Owner | Family | Before | After | Denominator |
 |---|---|---:|---:|---:|
 | Driver Core | Driver Errors | 2 | 2 | 2 |
-| Driver Core | Driver Init & Version | 3 | 3 | 4 |
-| Driver Core | Driver Devices, Attributes & Primary Context | 28 | 34 | 35 |
-| Driver Core | Driver Contexts | 27 | 29 | 29 |
-| Driver Core | Driver Memory, Copies & Pointers | 81 | 88 | 104 |
-| Driver Core | Driver Streams & Host Callbacks | 29 | 32 | 35 |
+| Driver Core | Driver Init & Version | 4 | 4 | 4 |
+| Driver Core | Driver Devices, Attributes & Primary Context | 35 | 35 | 35 |
+| Driver Core | Driver Contexts | 29 | 29 | 29 |
+| Driver Core | Driver Memory, Copies & Pointers | 96 | 96 | 104 |
+| Driver Core | Driver Streams & Host Callbacks | 34 | 34 | 35 |
 | Driver Core | Driver Events | 7 | 7 | 7 |
-| Driver Core (Ext) | Driver Graphs | 69 | 78 | 92 |
-| Driver Core (Ext) | Driver IPC, External, GreenCtx, TensorMap & Diag | 1 | 36 | 62 |
-| Launch & Devices / Ext | Driver Modules, Kernels, Launch & Occupancy | 0 | 0 | 67 |
+| Driver Core (Ext) | Driver Graphs & Graphics Interop | 85 | 85 | 92 |
+| Driver Core (Ext) | Driver IPC, External, GreenCtx, TensorMap, Endpoints & Diag | 60 | 60 | 62 |
+| Driver / Launch & Devices | Driver Modules, Libraries & Kernels (30) / Launch & Occupancy | 0 | 30 | 67 |
 | Texture / Surface | Driver Texture, Surface & Arrays | 0 | 0 | 50 |
-| **Total** | | **247** | **309** | **487** |
+| **Total** | | **352** | **382** | **487** |
 
 ## Measured NVIDIA GB10 (`sm_121a`) Hardware Semantics
 
@@ -175,6 +184,29 @@ unchanged with both `nvcc -arch=sm_121a` and the CPU emulator ([tests/runtime_ap
     path -> `1`); `cuCoredumpGetAttributeGlobal` matches GB10's exact sizes and defaults (`TRIGGER_HOST = true`,
     bool attributes strictly `size == 1`, `GENERATION_FLAGS` strictly `size == 4`). Single-GPU fabric queries
     (`cuDeviceGetCliqueCount`/`Info`, `cuDeviceGetFabricClusterUuid`) fail closed with `801`.
+- **TMA `CUtensorMap` Encoding, Multicast, Checkpoint & Single-GPU Fail-Closed Diagnostics (`tests/runtime_api/gb10_golden_tensormap.json`):**
+  - `cuTensorMapEncodeTiled` encodes 128-byte aligned `CUtensorMap` descriptors with `opaque[0] == (uint64_t)globalAddress`
+    matching GB10 hardware, accepting all 16 CUDA 13.5 data types (including Blackwell `16U4`/`16U6`) and all 7 swizzle
+    modes, enforcing 16-byte address/stride alignment, non-null `globalStrides` even for rank 1, `boxDim` in `1..256`,
+    `elementStrides` in `1..8`, swizzle byte-width caps, and float-only OOB NaN fill.
+  - `cuTensorMapReplaceAddress` modifies only `opaque[0]` and rejects unaligned or null addresses (`1`);
+    `cuTensorMapSetAllocationClass` enforces CUDA 13.5's `outAllocClass` initialization and SMALL/LARGE selection.
+  - `cuCheckpointProcessGetState` returns `CU_PROCESS_STATE_RUNNING` (`0`) for live PIDs and `304`
+    (`CUDA_ERROR_OPERATING_SYSTEM`) for missing PIDs; `cuCheckpointProcessUnlock` on a running process returns `401`.
+  - `cuMulticast*`, `cuMemBatchDecompressAsync`, `cuFabricCpyBatchAsync`, `cuStreamBeginCaptureToCig`, and
+    `cuDeviceGetNvSciSyncAttributes`/`cudaDeviceGetNvSciSyncAttributes` fail closed with `801` (`NOT_SUPPORTED`),
+    matching GB10; `cuGetExportTable`/`cudaGetExportTable` return `1` for unknown UUIDs.
+- **Graphics Interop & CUDA 13.5 Logical Endpoints (`tests/runtime_api/gb10_golden_graphics_endpoints.json`):**
+  - All 7 Runtime (`cudaGraphics*`) and 7 Driver (`cuGraphics*`) Graphics Interop entry points match GB10's
+    measured behavior: Driver calls before `cuInit` return `3` (`NOT_INITIALIZED`); host-callback Runtime calls
+    return `800` (`NOT_PERMITTED`); `MapResources`/`UnmapResources` return `1` (`INVALID_VALUE`) for `count <= 0`
+    (even `count == 0` with non-null `resources`) or null `resources` and `400` (`INVALID_HANDLE`) for null/invalid
+    handles without invalidating active stream capture; `GetMappedPointer` explicitly zeroes non-null output
+    pointer and size before returning `400`, whereas `GetMappedArray`/`GetMappedMipmappedArray` leave outputs untouched.
+  - All 12 CUDA 13.5 Driver Logical Endpoint APIs (`cuLogicalEndpoint*`, exact struct sizes `4`/`64`/`24`) support
+    the full single-GPU `UNICAST` lifecycle (ID range reserve/release, `GetLimits` = 2 MiB alignment / `total_mem`,
+    VMM `BindMem`/`BindAddr` with overlap and alignment enforcement, enclosing-range `Unbind`, and `Query`) while
+    failing closed with `801` (`NOT_SUPPORTED`) on multi-GPU `MULTICAST` and `FABRIC` IPC.
 
 ## Fail-Closed Boundaries
 

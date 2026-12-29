@@ -17,6 +17,7 @@ CORE = set("""
     emu/fp16_class.h emu/fp16_raw.h
     emu/device_math.h
     emu/include/vector_functions.h emu/include/vector_types.h
+    emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h
     emu/cluster.h
     emu/nvcc.h
     emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/driver_types.h
@@ -32,9 +33,13 @@ CORE = set("""
 """.split())  # a new file of the core is added here
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 SYSTEM.add('string_view')
+SYSTEM.update({'cerrno', 'cfenv', 'charconv'})  # PTX initializer parsing and rounding
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
+CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
+SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
+CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
 SYSTEM.add('time.h')  # clock_t, for clock()
 
 
@@ -68,7 +73,7 @@ def roster(root):
 
 
 def package(root, prefix):
-    want = {f'include/cuda-emulator/{f.relative_to(root / "emu")}': f for f in (root / 'emu').rglob('*.h')}
+    want = {f'include/cuda-emulator/{f.relative_to(root / "emu")}': f for f in (root / 'emu').rglob('*') if f.is_file() and (f.suffix == '.h' or f.name == 'target')}
     want.update({f'share/licenses/cuda-emulator/{n}': root / ('LICENSES' if n.startswith('BSD') else '') / n for n in LICENSES})
     have = {str(f.relative_to(prefix)): f for f in prefix.rglob('*') if f.is_file()}
     wrong = [f'the package lacks {n}' for n in sorted(want.keys() - have.keys())]

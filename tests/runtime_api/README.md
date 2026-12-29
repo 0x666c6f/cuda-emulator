@@ -64,3 +64,46 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   kernel aliasing, 48-SM Green Context partitioning & stream kernel execution, Execution Contexts,
   IPC, Logs, Coredump, and Async Notification semantics bit-for-bit against NVIDIA GB10 (`sm_121a`)
   with 5 injected negative controls.
+- `driver_api_tensormap_check` (`check_driver_tensormap.cpp`): Exercises all 24 Driver + 2 Runtime PR 5
+  additions (TMA `CUtensorMap` tiled/im2col/im2colWide encoding across all 16 data types & 7 swizzle modes,
+  `cuTensorMapReplaceAddress`, `cuTensorMapSetAllocationClass`, Multicast, Process Checkpoint, CIG capture,
+  Batch Decompress, Fabric Copy Batch, ExportTable, NvSciSync, and `cuGetProcAddress_v2` lookup).
+- `runtime_driver_gb10_parity_tensormap` (`gb10_parity_tensormap.cu`, `gb10_golden_tensormap.json`,
+  `check_parity_tensormap.py`): Unchanged CUDA program comparing TMA `CUtensorMap` validation rules,
+  `opaque[0]` replacement semantics, Multicast, Checkpoint, Decompress, ExportTable, and NvSciSync
+  bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_graphics_endpoints_check` / `runtime_graphics_endpoints_check_races` (`check_graphics_endpoints.cpp`):
+  Exercises all 7 Runtime `cudaGraphics*`, all 7 Driver `cuGraphics*`, and all 12 CUDA 13.5 Driver
+  `cuLogicalEndpoint*` entry points (full single-GPU unicast logical endpoint lifecycle, VMM `BindMem`/`BindAddr`,
+  enclosing `Unbind`, fail-closed multicast/fabric `801`, `cuGetProcAddress_v2` lookup, and `cuda_emulator::races`).
+- `runtime_driver_gb10_parity_graphics_endpoints` (`gb10_parity_graphics_endpoints.cu`,
+  `gb10_golden_graphics_endpoints.json`, `check_parity_graphics_endpoints.py`): Unchanged CUDA program
+  comparing all 7 Runtime and 7 Driver Graphics APIs (pre-init `3`, `count <= 0` -> `1`, zeroed-pointer vs
+  preserved-array output rules, stream capture non-invalidation, host callback `800`, `cuGetProcAddress_v2`)
+  and `CUlogicalEndpoint*` struct layout bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_cxx_wrappers_check` / `runtime_cxx_wrappers_check_races` (`check_cxx_wrappers.cpp`):
+  Exercises all 16 newly added Lane 6 C++ typed/convenience overloads in `cuda_runtime.h` (including
+  `cudaMemcpyAsync(..., cudaMemcpyAttributes*, stream)` and typed `cudaUserObjectCreate<T>`) plus
+  CUDA 13.5 Driver `cuLaunchHostFunc_v2` (`CU_HOST_TASK_BLOCKING`/`SPINWAIT`, pre-init `3`, invalid
+  `syncMode` `1`, callback guard `800`, stream capture + graph replay, `cuGetProcAddress_v2` at `13050`),
+  with and without `cuda_emulator::races`.
+- `runtime_driver_gb10_parity_cxx_wrappers` (`gb10_parity_cxx_wrappers.cu`, `gb10_golden_cxx_wrappers.json`,
+  `check_parity_cxx_wrappers.py`): Unchanged CUDA host + kernel program comparing kernel output fed via
+  typed `cudaMallocHost`, `cudaHostGetDevicePointer<T>`, `cudaMallocAsync`, 6/8-arg `cudaMemcpyBatchAsync<T,U>`,
+  6/8-arg `cudaMemPrefetchBatchAsync<T>`/`cudaMemDiscardAndPrefetchBatchAsync<T>`, `cudaStreamAttachMemAsync<T>`,
+  2-arg `cudaEventCreate`, `cudaUserObjectCreate<T>` destructors, 5-arg `cudaGraphInstantiate`, 4-arg
+  `cudaGraphExecUpdate`, and `cuLaunchHostFunc`/`cudaLaunchHostFunc_v2` callback rules bit-for-bit against
+  NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_library_module_check` / `runtime_library_module_check_races` (`check_library_module.cpp`):
+  Exercises all 11 Runtime Library/Kernel APIs (+ 4 C++ templates) and all 30 Driver Module/Library/Kernel
+  APIs (real PTX text parser for `.entry` parameter ABI offsets/sizes and `.global` device backing,
+  `cuKernelGetParamCount`, `cuModuleGetLoadingMode`, unload invalidation, and `cuGetProcAddress_v2`
+  lookup of all 30 Driver symbols) with and without `cuda_emulator::races`.
+- `runtime_driver_gb10_parity_library_module` (`gb10_parity_library_module.cu`, `gb10_golden_library_module.json`,
+  `check_parity_library_module.py`): Unchanged CUDA host + kernel program comparing real PTX module/library
+  loading (memory and file), SHA-256 readback of device globals and constants, kernel enumeration and
+  names, parameter offsets and sizes, kernel attributes (`MAX_DYNAMIC_SHARED_SIZE_BYTES`), `cudaGetKernel`,
+  callbacks, and unload behavior against NVIDIA GB10 (`sm_121a`). The fixture covers natural and explicit
+  alignment of byte arrays, exact floating-point hex literals (signed zero, subnormal, infinity, NaN
+  sign and payload), and decimal binary64-to-binary32 rounding. Eight negative controls catch corrupted
+  values and offsets. Initializer expressions requiring symbol relocation fail closed in the CPU loader.
