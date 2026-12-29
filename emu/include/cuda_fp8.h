@@ -441,4 +441,65 @@ struct alignas(4) __nv_fp8x4_e4m3 {
 #endif
 };
 
+// Four E8M0 scale factors packed into four bytes: bytes 0..3 hold lanes x, y,
+// z, w. All six constructors saturate to finite powers of two using
+// cudaRoundPosInf; widening flows through BF16 -> float.
+struct alignas(4) __nv_fp8x4_e8m0 {
+  __nv_fp8x4_storage_t __x;
+  __nv_fp8x4_e8m0() = default;
+
+#ifndef __CUDA_NO_FP8_CONVERSIONS__
+  explicit __nv_fp8x4_e8m0(__half2 flo, __half2 fhi)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_float2_to_e8m0x2(float2{__half2float(flo.x), __half2float(flo.y)}, __NV_SATFINITE,
+                                      cudaRoundPosInf) |
+            (static_cast<uint32_t>(__nv_cvt_float2_to_e8m0x2(float2{__half2float(fhi.x), __half2float(fhi.y)},
+                                                             __NV_SATFINITE, cudaRoundPosInf))
+             << 16))) {}
+  explicit __nv_fp8x4_e8m0(__nv_bfloat162 flo, __nv_bfloat162 fhi)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_bfloat162raw_to_e8m0x2({__bfloat16_as_ushort(flo.x), __bfloat16_as_ushort(flo.y)}, __NV_SATFINITE,
+                                            cudaRoundPosInf) |
+            (static_cast<uint32_t>(__nv_cvt_bfloat162raw_to_e8m0x2(
+                 {__bfloat16_as_ushort(fhi.x), __bfloat16_as_ushort(fhi.y)}, __NV_SATFINITE, cudaRoundPosInf))
+             << 16))) {}
+  explicit __nv_fp8x4_e8m0(float4 f)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_float2_to_e8m0x2(float2{f.x, f.y}, __NV_SATFINITE, cudaRoundPosInf) |
+            (static_cast<uint32_t>(__nv_cvt_float2_to_e8m0x2(float2{f.z, f.w}, __NV_SATFINITE, cudaRoundPosInf))
+             << 16))) {}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+  explicit __nv_fp8x4_e8m0(double4 f)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_double2_to_e8m0x2(double2{f.x, f.y}, __NV_SATFINITE, cudaRoundPosInf) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_e8m0x2(double2{f.z, f.w}, __NV_SATFINITE, cudaRoundPosInf))
+             << 16))) {}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+  explicit __nv_fp8x4_e8m0(double4_16a f)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_double2_to_e8m0x2(double2{f.x, f.y}, __NV_SATFINITE, cudaRoundPosInf) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_e8m0x2(double2{f.z, f.w}, __NV_SATFINITE, cudaRoundPosInf))
+             << 16))) {}
+  explicit __nv_fp8x4_e8m0(double4_32a f)
+      : __x(static_cast<__nv_fp8x4_storage_t>(
+            __nv_cvt_double2_to_e8m0x2(double2{f.x, f.y}, __NV_SATFINITE, cudaRoundPosInf) |
+            (static_cast<uint32_t>(__nv_cvt_double2_to_e8m0x2(double2{f.z, f.w}, __NV_SATFINITE, cudaRoundPosInf))
+             << 16))) {}
+
+#ifndef __CUDA_NO_FP8_CONVERSION_OPERATORS__
+  explicit operator float4() const {
+    const __nv_bfloat162_raw lo = __nv_cvt_e8m0x2_to_bf162raw(static_cast<__nv_fp8x2_storage_t>(__x));
+    const __nv_bfloat162_raw hi = __nv_cvt_e8m0x2_to_bf162raw(static_cast<__nv_fp8x2_storage_t>(__x >> 16));
+    return float4{__bfloat162float(__ushort_as_bfloat16(lo.x)), __bfloat162float(__ushort_as_bfloat16(lo.y)),
+                  __bfloat162float(__ushort_as_bfloat16(hi.x)), __bfloat162float(__ushort_as_bfloat16(hi.y))};
+  }
+#endif
+#endif
+};
+
 #endif
