@@ -20,6 +20,9 @@
 #define __constant__
 #endif
 
+#if defined(CUDA_EMU_ENABLE_TEXTURES) && !defined(CUDA_EMU_ENABLE_VECTORS) /* a texture read gives any of them */
+#define CUDA_EMU_ENABLE_VECTORS
+#endif
 #ifdef CUDA_EMU_ENABLE_VECTORS /* all vector types and make_ functions of CUDA, aligned as CUDA has them */
 #include "vector_types.h"
 #include "vector_functions.h"
@@ -46,6 +49,7 @@ enum {
   cudaLaunchAttributeClusterSchedulingPolicyPreference = 5,
   cudaLaunchAttributeProgrammaticStreamSerialization = 6,
   cudaLaunchAttributePriority = 8,
+  cudaLaunchAttributePreferredClusterDimension = 11,
   cudaLaunchAttributePortableClusterSizeMode = 17
 };
 enum cudaClusterSchedulingPolicy { cudaClusterSchedulingPolicyDefault, cudaClusterSchedulingPolicySpread, cudaClusterSchedulingPolicyLoadBalancing };
@@ -59,7 +63,7 @@ struct cudaLaunchAttribute {
   union {
     char pad[64];
     int programmaticStreamSerializationAllowed, priority;
-    struct { unsigned int x, y, z; } clusterDim;
+    struct { unsigned int x, y, z; } clusterDim, preferredClusterDim;
     enum cudaClusterSchedulingPolicy clusterSchedulingPolicyPreference;
     cudaLaunchAttributePortableClusterMode portableClusterSizeMode;
   } val;
@@ -160,6 +164,12 @@ static inline cudaError_t cudaMemcpyFromSymbolAsync(void* dst, const T& symbol, 
   }
   return ::cudaMemcpyFromSymbolAsync(dst, static_cast<const void*>(&symbol), count, offset, kind, stream);
 }
+#endif
+
+// Arrays, texture objects and the functions that read them (texture_types.h, texture_indirect_functions.h).
+#ifdef CUDA_EMU_ENABLE_TEXTURES
+#include "channel_descriptor.h"
+#include "texture_indirect_functions.h"
 #endif
 
 #endif

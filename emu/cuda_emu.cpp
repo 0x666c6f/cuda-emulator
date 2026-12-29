@@ -161,6 +161,7 @@ struct Together {
 };
 thread_local Together together;
 thread_local std::function<uint32_t(uint32_t)> chooser;
+thread_local std::function<bool(uint3)> which;
 thread_local Turns* turns = nullptr;  // only on a worker
 thread_local uint32_t worker = 0;
 /* Between two steps of a warp, and at a fence: now and then another block goes on here. At a block barrier always. */
@@ -347,7 +348,6 @@ struct Cluster {
   uint64_t generation = 1;        // of the barrier. It never goes back, also from one cluster to the next
   uint64_t instance = 0;          // which cluster of the launch, from 1
   uint3 index = {};
-  bool over = false;              // and there is no other one for these host threads
 };
 struct Arrival {
   bool open = false;  // the warp has arrived and not waited
@@ -461,22 +461,21 @@ bool cluster_waits(uint32_t warps) {
   return true;
 }
 
-/* The block of this host thread has ended. True for the last one of its cluster. Until then its shared memory stays, with another pattern. */
-bool cluster_block_ended(Cluster& c) {
+/* The block of this host thread has ended. Its shared memory stays with another pattern, until all blocks of the cluster have ended. */
+void cluster_block_ended(Cluster& c) {
   Member& mine = c.members[place.rank];
   mine.ended = true;
   memset(B.sm, 0xDD, mine.used);
   for (const Member& m : c.members)
     if (m.stuck && others_cannot_go_on(c)) stop(kNeverMet);
   for (const Member& m : c.members)
-    if (!m.ended) return false;
+    if (!m.ended) return;
   for (const Member& m : c.members) {
     for (size_t i = 0; i < m.used; ++i)
       if (m.region.base[i] != 0xDD) stop("a write to the shared memory of a block that had ended");
     for (size_t i = 0; i < kGuard; ++i)
       if (m.region.base[m.used + i] != 0x5A) stop("a write past the shared memory of another block of the cluster");
   }
-  return true;
 }
 
 /* Of an address in shared memory: whose, in which window (0 the region, then the variables), and how far in. */
@@ -595,6 +594,10 @@ bool non_portable_clusters(const void* kernel) {
   Allowed& all = allowed_kernels();
   std::lock_guard<std::mutex> held(all.lock);
   return all.kernels.count(kernel) != 0;
+}
+void choose_clusters(std::function<bool(uint3)> preferred) {
+  if (in_grid) stop("emu::choose_clusters inside a kernel");
+  which = std::move(preferred);
 }
 void choose_turns(std::function<uint32_t(uint32_t)> choose) {
   if (in_grid) stop("emu::choose_turns inside a kernel");
@@ -1134,9 +1137,18 @@ bool advance(uint3& pos, dim3 grid) {
   return ++pos.z < grid.z;
 }
 
-/* All launch checks have passed, and B is that of the launch. The blocks of a cluster are on neighbouring workers, by rank. They start together, and the next
- * cluster starts there when all of them have ended. Without clusters each block is one. */
-void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const std::function<void()>& body) {
+/* Neighbouring workers with a whole number of clusters: one of them, or the regular ones in the place of a preferred one. */
+struct Region {
+  Shape shape;  // of each of its clusters
+  std::vector<Cluster> clusters;
+  uint32_t left = 0;  // blocks that have not ended
+  bool over = false;  // and there is no other region for these workers
+};
+
+/* All launch checks have passed, and B is that of the launch. The blocks of a region are on neighbouring workers, cluster by cluster and in each by rank. They start together,
+ * and the next region starts there when all of them have ended. `shape` is that of a region. Without clusters each block is one. With `regular`, the function of
+ * emu::choose_clusters says for each region whether it is one cluster or is made of regular ones. */
+void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim3* regular, const std::function<void()>& body) {
   const Shape of = shape;
   const uint32_t size = of.size(), threads = B.dims.x;
   const Block launch = B;
@@ -1144,36 +1156,57 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const std
   void* const races = races_launch ? races_shared() : nullptr;  // one for the launch: a race can be between two of its blocks
   Turns shared(workers, (launch.rng ^ 0xD1B54A32D192ED03ull) | 1u, together.limit);
   shared.choose = chooser;
+  const std::function<bool(uint3)> preferred = which;  // the workers have a `which` of their own
   draw(1);  // the next launch gets other turns
   uint3 pos{};
   bool more = true;
   uint64_t instances = 0;
-  std::vector<Cluster> groups(workers / size);
-  const auto next_cluster = [&](Cluster& c) {
-    c.index = blocks.index(clusters, pos);
-    more = advance(pos, clusters);
-    c.instance = ++instances;
-    cluster_begin(c, size * threads);
+  std::vector<Member> homes(workers);    // what each worker has: its shared memory does not change from block to block
+  std::vector<void*> states(workers);    // and its part of the race check
+  std::vector<Region> groups(workers / size);
+  const auto settle = [&](uint32_t group) {
+    uint32_t at = group * size;
+    for (Cluster& c : groups[group].clusters)
+      for (uint32_t r = 0; r < c.members.size(); ++r, ++at) c.members[r] = homes[at], c.races[r] = states[at];
   };
-  for (Cluster& c : groups) {
-    if (size > 1) c.members.resize(size), c.races.resize(size);
-    next_cluster(c);
-  }
+  const auto next_region = [&](uint32_t group) {
+    Region& g = groups[group];
+    const uint3 at = blocks.index(clusters, pos);
+    more = advance(pos, clusters);
+    g.shape = of;
+    if (regular && !preferred(at)) g.shape.dims = *regular;
+    const dim3 d = g.shape.dims, n(of.dims.x / d.x, of.dims.y / d.y, of.dims.z / d.z);
+    const uint32_t each = g.shape.size();
+    g.clusters.assign(size / each, Cluster{});
+    for (uint32_t i = 0; i < g.clusters.size(); ++i) {
+      Cluster& c = g.clusters[i];
+      c.index = {at.x * n.x + i % n.x, at.y * n.y + i / n.x % n.y, at.z * n.z + i / n.x / n.y};
+      c.instance = ++instances;
+      if (each > 1) c.members.resize(each), c.races.resize(each);
+    }
+    settle(group);
+    for (Cluster& c : g.clusters) cluster_begin(c, each * threads);
+    g.left = size;
+  };
+  for (uint32_t i = 0; i < groups.size(); ++i) next_region(i);
   const bool sites = one_barrier;
   std::vector<std::pair<uintptr_t, size_t>> regions(workers);
   const auto work = [&, ready = &together.ready](uint32_t me) {
-    Cluster& mine = groups[me / size];
-    const uint32_t rank = me % size;
-    const auto position = [&]() -> uint3 {
-      return {mine.index.x * of.dims.x + rank % of.dims.x, mine.index.y * of.dims.y + rank / of.dims.x % of.dims.y, mine.index.z * of.dims.z + rank / of.dims.x / of.dims.y};
+    Region& mine = groups[me / size];
+    const auto enter = [&]() -> uint3 {  // the block that this worker has in its region
+      shape = mine.shape;
+      const dim3 d = shape.dims;
+      const uint32_t each = shape.size(), rank = me % size % each;
+      Cluster& c = mine.clusters[me % size / each];
+      several_blocks = each > 1 ? &c : nullptr;
+      return {c.index.x * d.x + rank % d.x, c.index.y * d.y + rank / d.x % d.y, c.index.z * d.z + rank / d.x / d.y};
     };
     in_grid = true;
     one_barrier = sites;
-    shape = of;
     launches = count;
     B.grid = launch.grid;
     B.dims = launch.dims;
-    B.idx = position();
+    B.idx = enter();
     B.rng = (launch.rng + 0x9E3779B97F4A7C15ull * (me + 1u)) | 1u;
     B.weights = launch.weights;
     B.weight_bytes = launch.weight_bytes;
@@ -1187,13 +1220,14 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const std
         stop("two blocks have the same shared region: ready() of emu::blocks_together must give each host thread its own");
     if (races) races_host(races);
     if (size > 1) {
-      several_blocks = &mine;
-      Member& m = mine.members[rank];
+      Member& m = homes[me];
       m.worker = me;
       m.region = {B.sm, B.sm_cap};
       m.used = B.sm_size;
       m.variables = shared_variables();
-      mine.races[rank] = races_state ? races_state() : nullptr;
+      states[me] = races_state ? races_state() : nullptr;
+      if (me + 1u == workers)
+        for (uint32_t i = 0; i < groups.size(); ++i) settle(i);
     }
     std::vector<uint32_t> order = ready_to_run(B.dims.x);
     WarpOrder warp_order;
@@ -1204,13 +1238,14 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const std
     shared.give(me + 1u < workers ? me + 1u : shared.next());
     shared.wait(me);
     const auto others = [&] {
-      for (const Member& m : mine.members)
-        if (m.worker != me) shared.back(m.worker);
+      for (uint32_t i = me - me % size, end = i + size; i < end; ++i)
+        if (i != me) shared.back(i);
     };
     for (;;) {
-      run_block(position(), threads, warp_order, order);
+      run_block(enter(), threads, warp_order, order);
       shared.since = 0;
-      if (size > 1 && !cluster_block_ended(mine)) {
+      if (several_blocks) cluster_block_ended(*several_blocks);
+      if (--mine.left) {
         shared.park(me);
         if (mine.over) break;
         continue;
@@ -1220,7 +1255,7 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const std
         others();
         break;
       }
-      next_cluster(mine);
+      next_region(me / size);
       others();
       shared.pass(me);
     }
@@ -1250,7 +1285,7 @@ void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limi
   together = {blocks, std::move(ready), limit};
 }
 
-static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable) {
+static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred) {
   const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
   const uint32_t threads = dims.x * dims.y * dims.z;
   B.cur = nullptr;
@@ -1266,8 +1301,18 @@ static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, st
   const uint64_t limit = non_portable ? kLargestCluster : kPortableCluster;
   if (per.x > limit || per.y > limit || per.z > limit || uint64_t(per.x) * per.y * per.z > limit)
     stop(non_portable ? "a larger cluster than a GB10 runs" : "a larger cluster than the 8 blocks of a portable one");
-  const dim3 clusters(grid.x / per.x, grid.y / per.y, grid.z / per.z);
-  const uint32_t size = per.x * per.y * per.z;
+  dim3 most = per;  // the largest clusters of the launch
+  if (preferred.x || preferred.y || preferred.z) {
+    if (!given) stop("a preferred cluster without a cluster dimension");
+    if (!preferred.x || !preferred.y || !preferred.z) stop("a preferred cluster without blocks in one dimension");
+    if (preferred.x % per.x || preferred.y % per.y || preferred.z != per.z) stop("the dimensions of a preferred cluster are not multiples of those of the cluster in x and y, and the same in z");
+    if (grid.x % preferred.x || grid.y % preferred.y) stop("the dimensions of a preferred cluster do not divide those of the grid");
+    if (preferred.x > kPreferredCluster || preferred.y > kPreferredCluster || preferred.x * preferred.y * preferred.z > kPreferredCluster)
+      stop("a preferred cluster of more than 32 blocks: with driver 580 a GB10 can lose the results of blocks or end the launch");
+    if (preferred.x * preferred.y * preferred.z <= kLargestCluster) most = preferred;  // else a GB10 has regular clusters alone
+  }
+  const dim3 clusters(grid.x / most.x, grid.y / most.y, grid.z / most.z);
+  const uint32_t size = most.x * most.y * most.z;
   if (size > 1u && together.blocks < size) stop("a cluster needs emu::blocks_together with at least as many blocks as it has");
   BlockOrder blocks(clusters);
   WarpOrder warp_order;
@@ -1278,14 +1323,14 @@ static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, st
   B.grid = grid;
   B.dims = dims;
   B.sm_size = smem;
-  shape = {given, per};
+  shape = {given, most};
   kernel = std::move(body);
   std::vector<uint32_t> order = ready_to_run(several ? 0 : threads);
   if (races_launch) races_launch();
   ++launches;  // All launch checks passed. A stop inside the grid still counts.
   if (several) {
     const uint64_t plane = uint64_t(clusters.x) * clusters.y, room = together.blocks / size;
-    run_together(size * uint32_t(std::min<uint64_t>(plane < room ? plane * clusters.z : plane, room)), blocks, clusters, kernel);
+    run_together(size * uint32_t(std::min<uint64_t>(plane < room ? plane * clusters.z : plane, room)), blocks, clusters, which && size != per.x * per.y * per.z ? &per : nullptr, kernel);
     B.idx = {grid.x, grid.y, grid.z};
     return;
   }
@@ -1295,9 +1340,9 @@ static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, st
       for (pos.x = 0; pos.x < grid.x; pos.x++) run_block(blocks.index(grid, pos), threads, warp_order, order);
   B.idx = pos;
 }
-void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) { launch_grid(grid, dims, {0, 0, 0}, smem, std::move(body), false); }
-void run_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable) {
-  launch_grid(grid, dims, cluster_dims, smem, std::move(body), non_portable);
+void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) { launch_grid(grid, dims, {0, 0, 0}, smem, std::move(body), false, {0, 0, 0}); }
+void run_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred) {
+  launch_grid(grid, dims, cluster_dims, smem, std::move(body), non_portable, preferred);
 }
 
 }  // namespace emu

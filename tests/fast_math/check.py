@@ -1,13 +1,18 @@
-"""python3 -IB check.py PROGRAM keep|ftz [JOBS]            compares the program's sample with golden.txt and with the special values below
-python3 -IB check.py PROGRAM keep|ftz --every [JOBS]    compares its answers for every input with golden.txt
-python3 -IB check.py PROGRAM keep|ftz --freeze [JOBS]   prints the lines of golden.txt from a program that asks the GPU
+"""python3 -IB check.py PROGRAM fast|accurate|several keep|ftz [JOBS]            compares the program's sample with golden.txt and with the special values below
+python3 -IB check.py PROGRAM fast|accurate|several keep|ftz --every [JOBS]    compares its answers for every input with golden.txt
+python3 -IB check.py PROGRAM fast|accurate|several keep|ftz --freeze [JOBS]   prints the lines of golden.txt from a program that asks the GPU
 
 A line of golden.txt has the mode, the function, the SHA-256 of a GB10's answers for the 2^20 inputs of the sample, and the one for all 2^32 inputs:
 of the 256 digests, as text, of 2^24 answers each. The words are little-endian, as on every host that the emulator supports."""
 import hashlib, math, os, pathlib, struct, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 SAMPLE, INF, NAN = 4 << 20, math.inf, 0x7FFFFFFF
-NAMES = "__sinf __cosf __tanf __sincosf_sin __sincosf_cos __expf __exp10f __logf __log2f __log10f __tanhf __powf".split()
+FAST = "__sinf __cosf __tanf __sincosf_sin __sincosf_cos __expf __exp10f __logf __log2f __log10f __tanhf __powf".split()
+ACCURATE = """sinf cosf tanf sinpif cospif expf exp2f exp10f expm1f sinhf coshf tanhf logf log2f log10f log1pf logbf asinhf acoshf atanhf asinf acosf atanf rsqrtf cbrtf rcbrtf
+    erff erfcf erfcxf normcdff erfinvf erfcinvf normcdfinvf lgammaf tgammaf sqrtf floorf ceilf truncf rintf nearbyintf roundf""".split()
+SEVERAL = """powf atan2f fmodf remainderf remquof remquof_quo hypotf rhypotf norm3df rnorm3df norm4df rnorm4df fmaf fdimf fmaxf fminf copysignf nextafterf ldexpf scalbnf scalblnf
+    frexpf frexpf_exp modff modff_whole sincosf_sin sincosf_cos sincospif_sin sincospif_cos""".split()
+EXACT = "logbf sqrtf floorf ceilf truncf rintf nearbyintf roundf".split()  # one right answer, so the C library has it too
 # What the functions give at 0, -0, 1, -1, inf, -inf: from the definitions, but for the ones that a comment names. NaN is one word.
 SPECIAL = {
     "__sinf": (0.0, -0.0, None, None, NAN, NAN), "__cosf": (1.0, 1.0, None, None, NAN, NAN), "__tanf": (0.0, -0.0, None, None, NAN, NAN),
@@ -15,6 +20,19 @@ SPECIAL = {
     "__logf": (-INF, -INF, 0.0, NAN, INF, NAN), "__log2f": (-INF, -INF, 0.0, NAN, INF, NAN), "__log10f": (-INF, -INF, 0.0, NAN, INF, NAN),
     "__tanhf": (0.0, -0.0, None, None, 1.0, -1.0)}
 SPECIAL["__sincosf_sin"], SPECIAL["__sincosf_cos"] = SPECIAL["__sinf"], SPECIAL["__cosf"]
+SPECIAL |= {name[2:]: v for name, v in SPECIAL.items() if name[2:] in ACCURATE} | {
+    "sinpif": (0.0, -0.0, 0.0, -0.0, NAN, NAN), "cospif": (1.0, 1.0, -1.0, -1.0, NAN, NAN), "exp2f": (1.0, 1.0, 2.0, 0.5, INF, 0.0), "expm1f": (0.0, -0.0, None, None, INF, -1.0),
+    "sinhf": (0.0, -0.0, None, None, INF, -INF), "coshf": (1.0, 1.0, None, None, INF, INF), "log1pf": (0.0, -0.0, None, -INF, INF, NAN), "logbf": (-INF, -INF, 0.0, 0.0, INF, INF),
+    "asinhf": (0.0, -0.0, None, None, INF, -INF), "acoshf": (NAN, NAN, 0.0, NAN, INF, NAN), "atanhf": (0.0, -0.0, INF, -INF, NAN, NAN),
+    "asinf": (0.0, -0.0, None, None, NAN, NAN), "acosf": (None, None, 0.0, None, NAN, NAN), "atanf": (0.0, -0.0, None, None, None, None),
+    "rsqrtf": (INF, -INF, 1.0, NAN, 0.0, NAN), "cbrtf": (0.0, -0.0, 1.0, -1.0, INF, -INF), "rcbrtf": (INF, -INF, 1.0, -1.0, 0.0, -0.0),
+    "erff": (0.0, -0.0, None, None, 1.0, -1.0), "erfcf": (1.0, 1.0, None, None, 0.0, 2.0), "erfcxf": (1.0, 1.0, None, None, 0.0, INF), "normcdff": (0.5, 0.5, None, None, 1.0, 0.0),
+    "erfinvf": (0.0, -0.0, INF, -INF, NAN, NAN), "erfcinvf": (INF, INF, 0.0, NAN, NAN, NAN), "normcdfinvf": (-INF, -INF, INF, NAN, NAN, NAN),
+    "lgammaf": (INF, INF, 0.0, INF, INF, INF), "tgammaf": (INF, -INF, 1.0, NAN, INF, NAN), "sqrtf": (0.0, -0.0, 1.0, NAN, INF, NAN),
+    "roundf": (0.0, -0.0, 1.0, -1.0, INF, -INF)}
+SPECIAL |= {name: SPECIAL["roundf"] for name in ("floorf", "ceilf", "truncf", "rintf", "nearbyintf")}
+SPECIAL |= {"sincosf_sin": SPECIAL["sinf"], "sincosf_cos": SPECIAL["cosf"], "sincospif_sin": SPECIAL["sinpif"], "sincospif_cos": SPECIAL["cospif"], "modff_whole": SPECIAL["roundf"],
+    "modff": (0.0, -0.0, 0.0, -0.0, 0.0, -0.0), "frexpf": (0.0, -0.0, 0.5, -0.5, INF, -INF), "frexpf_exp": (0.0, 0.0, 1.0, 1.0, 0.0, 0.0)}
 WHERE = (0, 0x80000000, 0x3F800000, 0xBF800000, 0x7F800000, 0xFF800000)
 
 
@@ -34,38 +52,39 @@ def sampled(program, what):
     return found
 
 
-def part(program, f, n):
+def part(program, names, f, n):
     """The digests of 16 times 2^24 answers."""
     digests = []
     with subprocess.Popen([program, "every", str(f), str(n)], stdout=subprocess.PIPE) as p:
         while block := p.stdout.read(4 << 24): digests.append(hashlib.sha256(block).hexdigest())
-    if p.returncode or len(digests) != 16: sys.exit(f"{NAMES[f]}: part {n} failed")
+    if p.returncode or len(digests) != 16: sys.exit(f"{names[f]}: part {n} failed")
     return digests
 
 
-def every(program, jobs):
-    with ThreadPoolExecutor(jobs) as pool: parts = list(pool.map(lambda k: part(program, k // 16, k % 16), range(16 * len(NAMES))))
-    return {name: hashlib.sha256("".join(sum(parts[16 * f:16 * f + 16], [])).encode()).hexdigest() for f, name in enumerate(NAMES)}
+def every(program, names, jobs):
+    with ThreadPoolExecutor(jobs) as pool: parts = list(pool.map(lambda k: part(program, names, k // 16, k % 16), range(16 * len(names))))
+    return {name: hashlib.sha256("".join(sum(parts[16 * f:16 * f + 16], [])).encode()).hexdigest() for f, name in enumerate(names)}
 
 
 def main():
-    program, mode, *rest = sys.argv[1:]
+    program, kind, mode, *rest = sys.argv[1:]
+    names = {"fast": FAST, "accurate": ACCURATE, "several": SEVERAL}[kind]
     options = [a for a in rest if a.startswith("--")]
     jobs = int(next((a for a in rest if not a.startswith("--")), os.cpu_count()))
     lines = [line.split() for line in pathlib.Path(__file__).with_name("golden.txt").read_text().splitlines()]
-    golden = {name: (a, b) for m, name, a, b in lines if m == mode}
+    golden = {name: (a, b) for m, name, a, b in lines if m == mode and name in names}
     if options == ["--freeze"]:
-        sample, full = sampled(program, "sample"), every(program, jobs)
-        for name in NAMES: print(mode, name, hashlib.sha256(sample[name]).hexdigest(), full[name])
+        sample, full = sampled(program, "sample"), every(program, names, jobs)
+        for name in names: print(mode, name, hashlib.sha256(sample[name]).hexdigest(), full[name])
         return 0
-    if set(golden) != set(NAMES): return print(f"golden.txt lacks functions for {mode}") or 1
+    if set(golden) != set(names): return print(f"golden.txt lacks functions for {mode}") or 1
     if options == ["--every"]:
-        full = every(program, jobs)
-        wrong = [f"{name}: not the answers of the GPU" for name in NAMES if full[name] != golden[name][1]]
-        print(*wrong, f"{len(NAMES)} functions, 2^32 answers each, {len(wrong)} wrong", sep="\n")
+        full = every(program, names, jobs)
+        wrong = [f"{name}: not the answers of the GPU" for name in names if full[name] != golden[name][1]]
+        print(*wrong, f"{len(names)} functions, 2^32 answers each, {len(wrong)} wrong", sep="\n")
         return bool(wrong)
     sample, wrong, special = sampled(program, "sample"), [], 0
-    if list(sample) != NAMES: wrong.append(f"other functions: {list(sample)}")
+    if list(sample) != names: wrong.append(f"other functions: {list(sample)}")
     for name, words in sample.items():
         if hashlib.sha256(words).hexdigest() != golden[name][0]: wrong.append(f"{name}: not the answers of the GPU")
         for x, want in zip(WHERE, SPECIAL.get(name, ())):
@@ -75,7 +94,7 @@ def main():
             if is_ != word(want): wrong.append(f"{name}({x:08X}) is {is_:08X}, not {word(want):08X}")
     # The digests tell the C library's functions, which are nearer to the exact answer, from the GPU's.
     for name, words in sampled(program, "host").items():
-        if hashlib.sha256(words).hexdigest() == golden[name][0]: wrong.append(f"{name}: the control has the digest too")
+        if name not in EXACT and hashlib.sha256(words).hexdigest() == golden[name][0]: wrong.append(f"{name}: the control has the digest too")
     print(*wrong, f"{len(sample)} functions: {len(sample) << 20:,} answers against the GPU's digests, {special} special values, {len(wrong)} wrong", sep="\n")
     return bool(wrong)
 

@@ -59,4 +59,55 @@ static inline __nv_bfloat162_raw __nv_cvt_fp6x2_to_bf162raw(__nv_fp6x2_storage_t
   return {__nv_cvt_fp6_to_bf16raw(__nv_fp6_storage_t(x), kind).x, __nv_cvt_fp6_to_bf16raw(__nv_fp6_storage_t(x >> 8), kind).x};
 }
 
+// One E3M2 value occupies the low six bits. A default-initialized object
+// leaves its storage untouched, while value initialization zeroes the byte.
+struct __nv_fp6_e3m2 {
+  __nv_fp6_storage_t __x;
+  __nv_fp6_e3m2() = default;
+
+#ifndef __CUDA_NO_FP6_CONVERSIONS__
+  explicit __nv_fp6_e3m2(__half x)
+      : __x(__nv_cvt_halfraw_to_fp6({__half_as_ushort(x)}, __NV_E3M2, cudaRoundNearest)) {}
+  explicit __nv_fp6_e3m2(__nv_bfloat16 x)
+      : __x(__nv_cvt_bfloat16raw_to_fp6({__bfloat16_as_ushort(x)}, __NV_E3M2, cudaRoundNearest)) {}
+  explicit __nv_fp6_e3m2(float x) : __x(__nv_cvt_float_to_fp6(x, __NV_E3M2, cudaRoundNearest)) {}
+  explicit __nv_fp6_e3m2(double x) : __x(__nv_cvt_double_to_fp6(x, __NV_E3M2, cudaRoundNearest)) {}
+
+  explicit __nv_fp6_e3m2(short x) : __nv_fp6_e3m2(float(x)) {}
+  explicit __nv_fp6_e3m2(int x) : __nv_fp6_e3m2(float(x)) {}
+  explicit __nv_fp6_e3m2(long x) : __nv_fp6_e3m2(float(x)) {}
+  explicit __nv_fp6_e3m2(long long x) : __nv_fp6_e3m2(float(x)) {}
+  explicit __nv_fp6_e3m2(unsigned short x) : __nv_fp6_e3m2(float(x)) {}
+  explicit __nv_fp6_e3m2(unsigned x) : __nv_fp6_e3m2(float(x)) {}
+  explicit __nv_fp6_e3m2(unsigned long x) : __nv_fp6_e3m2(float(x)) {}
+  explicit __nv_fp6_e3m2(unsigned long long x) : __nv_fp6_e3m2(float(x)) {}
+
+#ifndef __CUDA_NO_FP6_CONVERSION_OPERATORS__
+  explicit operator __half() const { return __ushort_as_half(__nv_cvt_fp6_to_halfraw(__x, __NV_E3M2).x); }
+  explicit operator __nv_bfloat16() const {
+    return __ushort_as_bfloat16(__nv_cvt_fp6_to_bf16raw(__x, __NV_E3M2).x);
+  }
+  explicit operator float() const { return __half2float(static_cast<__half>(*this)); }
+  explicit operator double() const { return static_cast<float>(*this); }
+  explicit operator bool() const { return (__x & 0x1Fu) != 0u; }
+
+  // Every finite E3M2 magnitude is at most 28. Truncate once toward
+  // zero and clamp negative results before converting to unsigned.
+  explicit operator int() const { return static_cast<int>(static_cast<float>(*this)); }
+  explicit operator unsigned() const { return (__x & 0x20u) ? 0u : static_cast<unsigned>(static_cast<int>(*this)); }
+  explicit operator signed char() const { return static_cast<int>(*this); }
+  explicit operator short() const { return static_cast<int>(*this); }
+  explicit operator long() const { return static_cast<int>(*this); }
+  explicit operator long long() const { return static_cast<int>(*this); }
+  explicit operator unsigned char() const { return static_cast<unsigned>(*this); }
+  explicit operator unsigned short() const { return static_cast<unsigned>(*this); }
+  explicit operator unsigned long() const { return static_cast<unsigned>(*this); }
+  explicit operator unsigned long long() const { return static_cast<unsigned>(*this); }
+  explicit operator char() const {
+    return char(-1) < 0 ? static_cast<char>(static_cast<int>(*this)) : static_cast<char>(static_cast<unsigned>(*this));
+  }
+#endif
+#endif
+};
+
 #endif

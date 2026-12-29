@@ -8,7 +8,7 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
 - `runtime_api_check` (`check_runtime.cpp`): Exercises all 74 Runtime API core
   declarations, C++ typed overloads in `cuda_runtime.h`, multi-threaded last-error
   isolation, `emu::rt` hooks shared with launch/device-property layers, and
-  fail-closed rejection of unsupported `cudaArray_t` paths.
+  rejection of a copy whose source is both a `cudaArray_t` and memory.
 - `runtime_api_check_races` (`check_runtime.cpp` linked with `cuda_emulator::races`):
   Confirms runtime code links and passes cleanly alongside the opt-in race checker.
 - `driver_api_check` (`check_driver.cpp`): Exercises all 98 canonical Driver API

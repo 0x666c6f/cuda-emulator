@@ -133,9 +133,9 @@ unchanged with both `nvcc -arch=sm_121a` and the CPU emulator ([tests/runtime_ap
 
 ## Fail-Closed Boundaries
 
-- **CUDA arrays (`cudaArray_t`, `CUarray`):** Owned by Texture/Surface lanes. Passing a non-null
-  `srcArray`/`dstArray` to `cudaMemcpy3D*` or `CU_MEMORYTYPE_ARRAY` to `cuMemcpy2D*`/`cuMemcpy3D*`
-  fails closed with `cudaErrorNotSupported` / `CUDA_ERROR_NOT_SUPPORTED` (`801`).
+- **CUDA arrays (`cudaArray_t`, `CUarray`):** `cudaMemcpy3D*` copies to and from the arrays of
+  [texture objects](CUDA_SCOPE.md#opt-in-texture-objects). Passing `CU_MEMORYTYPE_ARRAY` to `cuMemcpy2D*`/`cuMemcpy3D*`
+  fails closed with `CUDA_ERROR_NOT_SUPPORTED` (`801`).
 - **Stale handles:** Stream, event, and explicit context handles are monotonically allocated and
   never recycled, so destroyed handles fail closed with `cudaErrorInvalidResourceHandle` /
   `CUDA_ERROR_INVALID_HANDLE` (`400`) or `CUDA_ERROR_INVALID_CONTEXT` (`201`).
