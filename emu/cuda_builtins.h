@@ -267,7 +267,7 @@ static inline unsigned long long atomicAdd(unsigned long long* word, unsigned lo
 #endif
 
 #ifdef CUDA_EMU_THREADFENCE
-static inline void __threadfence_block() { emu::fence(); }
+static inline void __threadfence_block() { emu::fence(false); }
 static inline void __threadfence() { emu::fence(); }
 static inline void __threadfence_system() { emu::fence(); }
 #endif
@@ -458,6 +458,12 @@ static inline double __dsub_rn(double x, double y) {
 // A device ends the kernel here and reports an error; the process stops instead.
 #ifdef CUDA_EMU_TRAP
 [[noreturn]] static inline void __trap() { emu::stop("the kernel called __trap"); }
+#endif
+
+// The qualifier of CUDA. A macro of this name breaks a C++ library header that is read after it and has __attribute__((__noinline__)):
+// include those first. The ones that cuda_emu.h needs are above.
+#ifdef CUDA_EMU_NOINLINE
+#define __noinline__ __attribute__((noinline))
 #endif
 
 #endif

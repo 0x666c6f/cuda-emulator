@@ -18,7 +18,7 @@ volatile u64 sink;
 #define S32 ((uint32_t*)region)
 #define S64 ((u64*)region)
 #define G32 ((uint32_t*)g)
-const char kGlobal[] = "a data race in global memory", kShared[] = "a data race in shared memory", kFence[] = "the race check does not follow what a fence orders";
+const char kGlobal[] = "a data race in global memory", kShared[] = "a data race in shared memory";
 
 struct Case {
   const char* name;
@@ -45,9 +45,9 @@ const Case kCases[] = {
     {"a warp barrier does not order another warp", kShared, 1, [] { atomicXor(S32, 1u); __syncwarp(); if (T == 40) sink = S32[0]; }},
     {"an atomic does not order other words", kGlobal, 1, [] { if (!T) g[1] = 1; atomicXor(g, 1ull); if (T == 1) sink = g[1]; }},
     {"another block's load", kGlobal, 2, [] { if (!T && !blockIdx.x) atomicAdd(g, 1ull); if (!T && blockIdx.x) sink = g[0]; }},
-    {"__threadfence_block", kFence, 1, [] { if (T == 3) __threadfence_block(); }},
-    {"__threadfence", kFence, 1, [] { if (T == 3) __threadfence(); }},
-    {"__threadfence_system", kFence, 1, [] { if (T == 3) __threadfence_system(); }},
+    {"a fence alone orders nothing", kGlobal, 1, [] { if (!T) { g[1] = 1; __threadfence(); } if (T == 1) { __threadfence(); sink = g[1]; } }},
+    {"__threadfence_block by one lane", nullptr, 1, [] { if (T == 3) __threadfence_block(); }},
+    {"__threadfence_system by all lanes", nullptr, 1, [] { __threadfence_system(); }},
     {"a race before a fence is told first", kGlobal, 1, [] { g[0] = T; __syncthreads(); __threadfence(); }},
     {"a fence that no lane reaches", nullptr, 1, [] { if (T == 64) __threadfence(); }},
 };
