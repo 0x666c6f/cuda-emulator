@@ -12032,9 +12032,8 @@ CUresult CUDAAPI cuMulticastCreate(CUmemGenericAllocationHandle* mcHandle, const
 CUresult CUDAAPI cuMulticastAddDevice(CUmemGenericAllocationHandle mcHandle, CUdevice dev) {
   const CUresult ic = cu_check_init_only();
   if (ic != CUDA_SUCCESS) return ic;
-  if (mcHandle == 0u) return CUDA_ERROR_INVALID_VALUE;
-  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
-  return CUDA_ERROR_NOT_SUPPORTED;
+  (void)mcHandle; (void)dev;
+  return CUDA_ERROR_NOT_SUPPORTED;  /* GB10 measured: 801 before handle validation */
 }
 
 CUresult CUDAAPI cuMulticastBindMem(CUmemGenericAllocationHandle mcHandle, size_t mcOffset,
@@ -12061,19 +12060,15 @@ CUresult CUDAAPI cuMulticastBindAddr_v2(CUmemGenericAllocationHandle mcHandle, C
                                         CUdeviceptr memptr, size_t size, unsigned long long flags) {
   const CUresult ic = cu_check_init_only();
   if (ic != CUDA_SUCCESS) return ic;
-  (void)mcOffset;
-  if (mcHandle == 0u || memptr == 0u || size == 0u || flags != 0ull) return CUDA_ERROR_INVALID_VALUE;
-  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
-  return CUDA_ERROR_NOT_SUPPORTED;
+  (void)mcHandle; (void)dev; (void)mcOffset; (void)memptr; (void)size; (void)flags;
+  return CUDA_ERROR_NOT_SUPPORTED;  /* GB10 measured: 801 before handle validation */
 }
 
 CUresult CUDAAPI cuMulticastUnbind(CUmemGenericAllocationHandle mcHandle, CUdevice dev, size_t mcOffset, size_t size) {
   const CUresult ic = cu_check_init_only();
   if (ic != CUDA_SUCCESS) return ic;
-  (void)mcOffset;
-  if (mcHandle == 0u || size == 0u) return CUDA_ERROR_INVALID_VALUE;
-  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
-  return CUDA_ERROR_NOT_SUPPORTED;
+  (void)mcHandle; (void)dev; (void)mcOffset; (void)size;
+  return CUDA_ERROR_NOT_SUPPORTED;  /* GB10 measured: 801 before handle validation */
 }
 
 /* ---- Driver Process Checkpoint ------------------------------------------------------------ */

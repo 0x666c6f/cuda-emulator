@@ -153,3 +153,10 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   `cuMulticastBindMem` GB10 `801` fail-closed behavior, `cuTensorMapEncodeIm2colWide` swizzle validation, and
   `cudaLogsDumpToMemory`) bit-for-bit against GB10 `sm_121a` with five planted negative controls.
 - `gb10_parity_ptsz_jit.cpp` + `gb10_golden_ptsz_jit.txt` + `check_parity_ptsz_jit.py`: GB10 parity fixture for Driver `_ptsz` entry points and `cuModuleLoadDataEx` JIT options (`gpuq` gate 679).
+- `gb10_parity_errors_other.cpp` + `gb10_golden_errors_other.txt` + `check_parity_errors_other.py`:
+  GB10 parity fixture covering the remaining 24 GB10-testable `other` / device-state Runtime & Driver entries
+  (P2P/atomic capabilities, UUID v2, device init/cache/limit/host flags, multicast `AddDevice`/`BindAddr`/`Unbind`
+  `801` fail-closed precedence, checkpoint process lock/checkpoint/restore, coredump attribute validation,
+  `cudaDeviceGetDevResource` / `cudaDevSmResourceSplitByCount` / `cudaDevResourceGenerateDesc`, async
+  notifications, and `cudaLogsCurrent` / `cudaLogsDumpToFile`) bit-for-bit against GB10 `sm_121a` (`gpuq` gate
+  902) with five planted negative controls.
