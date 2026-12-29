@@ -15,8 +15,8 @@ env -u CPATH -u CPLUS_INCLUDE_PATH -u C_INCLUDE_PATH -u CMAKE_PREFIX_PATH -u cud
 cmake --build "$out" --parallel 2
 for target in w25_groups w25_replay; do
   folder="$out/CMakeFiles/$target.dir"
-  rg -Fq "$prefix/include/cuda-emulator/w25.h" "$folder/"*.o.d
-  rg -Fq "$prefix/lib/libcuda_emulator_sim.a" "$folder/link.txt"
+  grep -Fq -- "$prefix/include/cuda-emulator/w25.h" "$folder/"*.o.d
+  grep -Fq -- "$prefix/lib/libcuda_emulator_sim.a" "$folder/link.txt"
 done
 ulimit -c 0
 ctest --test-dir "$out" --output-on-failure --no-tests=error -V
@@ -33,4 +33,4 @@ if python3 -IB "$kit/replay.py" "$driver" > "$fault_log" 2>&1; then
   echo 'Nominal verifier unexpectedly accepted split rounding' >&2
   exit 1
 fi
-rg -Fx 'ValueError: GB10 fused/default mismatch for seed 48289' "$fault_log"
+grep -Fx -- 'ValueError: GB10 fused/default mismatch for seed 48289' "$fault_log"

@@ -17,7 +17,7 @@ separate output still matches its captured frame. The runner also sends
 the substituted result through the nominal verifier and requires it to
 fail with the fused/default mismatch diagnostic.
 
-Run with a little-endian Linux CPU, GCC, CMake, Make, Python 3 and ripgrep.
+Run with a little-endian Linux CPU, GCC, CMake, Make and Python 3.
 Use a package containing the W25 helper merged in #195 and fresh build
 directories for the consumers.
 
