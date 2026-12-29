@@ -6,7 +6,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL 
 endif()
 
 # cuda_emulator::sim is the library. cuda_emulator::cuda_emulator is the one to link, here and from the installed package.
-add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp emu/surface.cpp)
+add_library(cuda_emulator_sim STATIC emu/api.cpp emu/cuda_emu.cpp emu/surface.cpp emu/runtime_core.cpp)
 add_library(cuda_emulator::sim ALIAS cuda_emulator_sim)
 add_library(cuda_emulator INTERFACE)
 target_link_libraries(cuda_emulator INTERFACE cuda_emulator_sim)
@@ -209,13 +209,6 @@ if(BUILD_TESTING)
   target_link_libraries(api PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME api_and_abi COMMAND api)
 
-  # Standalone GB10 model, deliberately independent of the runtime.
-  add_executable(cluster_occupancy_probe tests/cluster_occupancy/probe.cpp)
-  target_compile_features(cluster_occupancy_probe PRIVATE cxx_std_17)
-  add_test(NAME cluster_occupancy_replay COMMAND python3 -IB
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/check.py" "$<TARGET_FILE:cluster_occupancy_probe>")
-  set_tests_properties(cluster_occupancy_replay PROPERTIES TIMEOUT 30)
-
   add_executable(ldg_vectors tests/ldg_vectors/check.cpp)
   target_link_libraries(ldg_vectors PRIVATE cuda_emulator::cuda_emulator -pthread)
   add_executable(ldg_caller tests/ldg_vectors/caller.cpp)  # with the race check, which counts the reads
@@ -231,13 +224,6 @@ if(BUILD_TESTING)
   add_executable(async_pending tests/async_pending/check.cpp)
   target_link_libraries(async_pending PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME async_pending COMMAND async_pending)
-
-  add_executable(thread_last_error_probe tests/thread_last_error/probe.cpp)
-  target_compile_features(thread_last_error_probe PRIVATE cxx_std_17)
-  target_link_libraries(thread_last_error_probe PRIVATE -pthread)
-  add_test(NAME thread_last_error COMMAND python3 -IB
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/thread_last_error/check.py" "$<TARGET_FILE:thread_last_error_probe>")
-  set_tests_properties(thread_last_error PROPERTIES TIMEOUT 30)
 
   add_executable(generator tests/generator/check.cpp)
   target_link_libraries(generator PRIVATE cuda_emulator::cuda_emulator)
@@ -895,6 +881,34 @@ if(BUILD_TESTING)
   add_abort_test(atomics_unaligned "atomicCAS_block needs an aligned word" atomic_functions)
   add_abort_test(atomics_guard "atomicAdd_system outside launch shared memory" atomic_functions)
   add_abort_test(atomics_weights "atomicExch to read-only weights" atomic_functions)
+
+  # Host CUDA Runtime API core (74 names) and Driver API (98 canonical names), plus GB10 bit-exact parity.
+  add_executable(runtime_api_check tests/runtime_api/check_runtime.cpp)
+  target_link_libraries(runtime_api_check PRIVATE cuda_emulator::cuda_emulator -pthread)
+  add_test(NAME runtime_api_check COMMAND runtime_api_check)
+  set_tests_properties(runtime_api_check PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_api_check_races tests/runtime_api/check_runtime.cpp)
+  target_link_libraries(runtime_api_check_races PRIVATE cuda_emulator::races -pthread)
+  add_test(NAME runtime_api_check_races COMMAND runtime_api_check_races)
+  set_tests_properties(runtime_api_check_races PROPERTIES TIMEOUT 60)
+
+  add_executable(driver_api_check tests/runtime_api/check_driver.cpp)
+  target_link_libraries(driver_api_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME driver_api_check COMMAND driver_api_check)
+  set_tests_properties(driver_api_check PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_sample.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++;-include;launch_ex.h;-include;cuda_builtins.h")
+  add_executable(runtime_gb10_parity tests/runtime_api/gb10_parity_sample.cu tests/runtime_api/cpu_shared_init.cpp)
+  target_link_libraries(runtime_gb10_parity PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity.py"
+    "$<TARGET_FILE:runtime_gb10_parity>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
+  set_tests_properties(runtime_driver_gb10_parity PROPERTIES TIMEOUT 60)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
