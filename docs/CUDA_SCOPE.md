@@ -453,6 +453,28 @@ conversion and a bounds-checked 16-byte load from a caller-supplied allocation.
 [Its tests](../tests/tensor_inputs/README.md) list the mappings and
 limits. These helpers are outside API 1 and do not redirect inline PTX.
 
+## FP16 numbers and pairs
+
+Include [half.h](../emu/half.h) for 169 more functions of `cuda_fp16.h`, the type `half2` and the operators. Outside API 1. Subnormals stay.
+
+| Names | What they do |
+|---|---|
+| `__hadd`, `__hsub`, `__hmul` and their `_rn` and `_sat`, `__hfma`, `__hfma_sat`, `__hfma_relu`, and the same for a pair, such as `__hadd2_sat` | One rounding to nearest, ties to even. `_sat` ends at 0 and 1 and makes a NaN 0. `_relu` makes what is below 0 a 0 and keeps a NaN |
+| `__hcmadd` | a · b + c as complex numbers, with four roundings |
+| `__hneg`, `__habs`, `__hmax`, `__hmin`, `__hmax_nan`, `__hmin_nan`, and for a pair | +0 is larger than −0. With one NaN, `__hmax` and `__hmin` give the other number and those with `_nan` a NaN |
+| `htrunc`, `hceil`, `hfloor`, `hrint`, and `h2trunc` to `h2rint` | A whole number, with the sign kept on a zero |
+| `__heq`, `__hne`, `__hle`, `__hge`, `__hlt`, `__hgt`, each with a `u`, as a `bool`; with `2`, `2_mask`, and as `__hbeq2` | For a pair: 1 or 0 in each half, all bits or none in each half, and whether both are true. A NaN makes a comparison false, and one with a `u` true |
+| `__hisnan`, `__hisnan2`, `__hisinf` | |
+| `__half2` to and from `int`, `uint`, `short`, `ushort`, `ll`, `ull` | `_rn`, `_rz`, `_ru`, `_rd`. To `char` and `uchar` only `_rz` |
+| `__float2half`, `__float2half_rz`, `_ru`, `_rd`, `__double2half`, and `__float2half2_rn`, `__floats2half2_rn`, `__float22half2_rn`, `__half22float2`, `__low2float`, `__high2float` | One rounding, from FP64 too |
+| `make_half2`, `__halves2half2` and the others that move halves | |
+
+Every NaN that comes out is 0x7fff. A number past the ends of an integer gives that end; a NaN gives 0, or 2⁶³ where the integer has 64 bits. The rules are those of IEEE 754 and of PTX;
+no answer is compared with a GPU yet. See the [tests](../tests/half/README.md).
+
+What is absent does not compile: `__hdiv`, `__h2div` and the operator `/`, the functions that a GPU approximates (`hsqrt`, `hexp`, `hsin` and so on), loads and stores with a cache hint, and shuffles of FP16.
+`half` stays a plain struct: write `__float2half(1.5f)` for `half(1.5f)`, and `__half2float(h)` for a conversion.
+
 ## Rounding with a direction, and conversions between numbers
 
 Include [rounding.h](../emu/rounding.h). It works in integers, so an answer does not depend on the rounding of the host, and subnormals stay. Outside API 1.
