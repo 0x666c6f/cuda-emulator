@@ -441,9 +441,12 @@ struct Unseen {
 /* A bulk copy comes, or the first part of what is left of it, and its barrier hears of these bytes. */
 void come(std::vector<Flight>& all, size_t i, bool part) {
   Flight& f = all[i];
-  const uint32_t units = (f.copy.bytes - f.there) / f.copy.unit, bytes = part && units > 1 ? (1 + draw(units - 1)) * f.copy.unit : f.copy.bytes - f.there;
+  const bool whole = races_bulk && !f.copy.pieces.empty();
+  const uint32_t units = (f.copy.bytes - f.there) / f.copy.unit, bytes = part && !whole && units > 1 ? (1 + draw(units - 1)) * f.copy.unit : f.copy.bytes - f.there;
   uint64_t* const word = f.copy.word;
-  if (races_bulk) races_bulk(f.copy.to + f.there, bytes, true);
+  if (races_bulk && !whole) races_bulk(f.copy.to + f.there, bytes, true);
+  if (whole)
+    for (const bulk::Piece& p : f.copy.pieces) races_bulk(f.copy.to + p.at, p.bytes, true);
   {
     const Unseen now;
     f.copy.bring(f.there, f.there + bytes);
@@ -881,6 +884,14 @@ uint8_t* window(uint32_t at, size_t bytes, bool own, const char* what) {
 }
 uint8_t* at_rank(uint8_t* p, uint32_t rank) { return static_cast<uint8_t*>(cluster_map(p, rank)); }
 
+uint32_t offset_of(const uint8_t* p) {
+  for (uint32_t r = 0; r < place.size; ++r) {
+    const uint8_t* const base = r == place.rank ? B.sm : static_cast<const uint8_t*>(address({r, 0, 0}, r));
+    if (size_t(p - base) < B.sm_size) return uint32_t(p - base);
+  }
+  stop("an address outside the shared memory of the cluster");
+}
+
 void start(Incoming copy) {
   Home home;
   Meeting& m = meeting_at(copy.word, home);
@@ -888,14 +899,16 @@ void start(Incoming copy) {
   if (home_of(copy.to, copy.bytes, "a bulk copy: the destination is outside the shared memory of the cluster").rank != home.rank)
     stop("a bulk copy whose mbarrier is not in the block of its destination");
   if (!copy.bytes) return;
+  const std::vector<Piece> all = copy.pieces.empty() ? std::vector<Piece>{{0, copy.bytes}} : copy.pieces;
   if (races_tie && copy.replaces && copy.from) {
-    const Copy one = {copy.to, copy.from, copy.bytes, 0};
-    races_tie(copy.word, &one, 1, __builtin_return_address(0));
-    races_bulk(copy.to, copy.bytes, false);
+    std::vector<Copy> parts;
+    for (const Piece& p : all) parts.push_back({copy.to + p.at, copy.from, p.bytes, 0});
+    races_tie(copy.word, parts.data(), parts.size(), __builtin_return_address(0));
+    for (const Piece& p : all) races_bulk(copy.to + p.at, p.bytes, false);
   } else if (races_tie) stop("the race check does not know reductions in shared memory by bulk copies, and st.async");
   if (copy.replaces) {
     const Unseen now;
-    memset(copy.to, 0xA5, copy.bytes);
+    for (const Piece& p : all) memset(copy.to + p.at, 0xA5, p.bytes);
   }
   home.flights->push_back({std::move(copy), place.rank});
 }
