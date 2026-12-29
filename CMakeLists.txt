@@ -90,6 +90,15 @@ if(BUILD_TESTING)
   add_test(NAME e2m1x2_values COMMAND e2m1x2_values)
   set_tests_properties(e2m1x2_values PROPERTIES TIMEOUT 20)
 
+  add_executable(fp4_scalar tests/fp4_scalar/scalar.cpp)
+  target_link_libraries(fp4_scalar PRIVATE cuda_emulator::cuda_emulator)
+  add_executable(fp4_scalar_specials tests/fp4_scalar/specials.cpp)
+  target_link_libraries(fp4_scalar_specials PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp4_scalar COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4_scalar/check.py" "$<TARGET_FILE:fp4_scalar>" "$<TARGET_FILE:fp4_scalar_specials>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp4_scalar PROPERTIES TIMEOUT 90)
+
   add_executable(e2m1x2_f32 tests/e2m1x2/f32.cpp)
   target_link_libraries(e2m1x2_f32 PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME e2m1x2_f32 COMMAND e2m1x2_f32)
