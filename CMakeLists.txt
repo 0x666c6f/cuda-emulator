@@ -247,6 +247,13 @@ if(BUILD_TESTING)
 
   include(tests/cooperative_groups/async_copy/replay.cmake)
 
+  add_executable(cg_multiwarp_tiles tests/cooperative_groups/multiwarp_tiles/metadata.cpp)
+  target_link_libraries(cg_multiwarp_tiles PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME cg_multiwarp_tile_metadata COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cooperative_groups/multiwarp_tiles/check.py"
+    "$<TARGET_FILE:cg_multiwarp_tiles>")
+  set_tests_properties(cg_multiwarp_tile_metadata PROPERTIES TIMEOUT 90)
+
   add_executable(cooperative_groups_test tests/cooperative_groups/groups.cpp)
   target_link_libraries(cooperative_groups_test PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME cooperative_groups_gb10 COMMAND python3 -IB

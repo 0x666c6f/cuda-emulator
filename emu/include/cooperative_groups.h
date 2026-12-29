@@ -202,10 +202,37 @@ class tile : public collectives<tile<N>, N> {
     return exchange(members(), value, thread_rank() ^ (bits & 31));
   }
 };
+
+template <unsigned N>
+class multi_warp_tile {
+  static_assert(N == 64 || N == 128, "multi-warp tile metadata supports widths 64 and 128");
+
+ public:
+  static constexpr unsigned size() { return N; }
+  static constexpr unsigned num_threads() { return N; }
+  static unsigned thread_rank() { return thread_block::thread_rank() % N; }
+  static void sync() { emu::stop("multi-warp tile sync is not supported"); }
+  template <class T>
+  T shfl(T, unsigned) const { emu::stop("multi-warp tile shfl is not supported"); }
+  int any(int) const { emu::stop("multi-warp tile any is not supported"); }
+  int all(int) const { emu::stop("multi-warp tile all is not supported"); }
+};
+
+template <unsigned N>
+using static_tile = std::conditional_t<(N > 32), multi_warp_tile<N>, tile<N>>;
+
+template <unsigned N, bool MultiWarp = (N > 32)>
+class erased_tile : public tile<N>, public thread_group {
+ protected:
+  erased_tile() : thread_group(tile_mask(N)) {}
+};
+
+template <unsigned N>
+class erased_tile<N, true> : public multi_warp_tile<N> {};
 }  // namespace details
 
 template <unsigned N, class Parent>
-class thread_block_tile : public details::tile<N> {
+class thread_block_tile : public details::static_tile<N> {
   template <unsigned M, class P>
   friend thread_block_tile<M, P> tiled_partition(const P&);
   thread_block_tile() = default;
@@ -216,28 +243,34 @@ class thread_block_tile : public details::tile<N> {
 };
 
 template <unsigned N>
-class thread_block_tile<N, void> : public details::tile<N>, public thread_group {
+class thread_block_tile<N, void> : public details::erased_tile<N> {
   unsigned rank_, size_;
   friend thread_block_tile<1> this_thread();
-  thread_block_tile() : thread_group(details::tile_mask(N)), rank_(0), size_(1) {}
+  thread_block_tile() : rank_(0), size_(1) {}
 
  public:
-  using details::tile<N>::size;
-  using details::tile<N>::num_threads;
-  using details::tile<N>::thread_rank;
-  using details::tile<N>::sync;
+  using details::static_tile<N>::size;
+  using details::static_tile<N>::num_threads;
+  using details::static_tile<N>::thread_rank;
+  using details::static_tile<N>::sync;
   template <class P>
   thread_block_tile(const thread_block_tile<N, P>& g)
-      : thread_group(details::tile_mask(N)), rank_(g.meta_group_rank()), size_(g.meta_group_size()) {}
+      : rank_(g.meta_group_rank()), size_(g.meta_group_size()) {}
   unsigned meta_group_rank() const { return rank_; }
   unsigned meta_group_size() const { return size_; }
 };
 
 template <unsigned N, class Parent>
-thread_block_tile<N, Parent> tiled_partition(const Parent&) {
+thread_block_tile<N, Parent> tiled_partition(const Parent& parent) {
   if constexpr (!std::is_same_v<Parent, thread_block>) {
-    static_assert(std::is_base_of_v<details::tile<Parent::size()>, Parent>, "expected a block or tile");
+    static_assert(std::is_base_of_v<details::static_tile<Parent::size()>, Parent>, "expected a block or tile");
     static_assert(N < Parent::size(), "nested tile must be smaller than its parent");
+    static_assert(Parent::size() <= 32 || (Parent::size() == 128 && N == 64),
+                  "multi-warp nested partition supports only 128-to-64 tiles");
+  }
+  if constexpr (N > 32) {
+    if (parent.size() <= N || parent.size() % N)
+      emu::stop("multi-warp tile requires a larger parent evenly divisible by tile width");
   }
   return thread_block_tile<N, Parent>();
 }
@@ -279,7 +312,10 @@ namespace details {
 struct partition {
   static unsigned mask(const coalesced_group& g) { return g.members(); }
   template <unsigned N, class P>
-  static unsigned mask(const thread_block_tile<N, P>&) { return tile_mask(N); }
+  static unsigned mask(const thread_block_tile<N, P>&) {
+    static_assert(N <= 32, "binary and labeled partition require a single-warp tile");
+    return tile_mask(N);
+  }
 
   // Binary partitions number false before true. Other labels are ranked
   // by first appearance, irrespective of label value.
