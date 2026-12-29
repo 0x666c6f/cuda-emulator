@@ -102,7 +102,7 @@ class Asm:
                     require(spec == '"memory"' and not self.memory, 'unexpected clobber ' + spec)
                     self.memory = True
                 else:
-                    require(re.fullmatch(r'"[=+][hrlf]"' if field == 'out' else r'"[hrlfn]"', spec),
+                    require(re.fullmatch(r'"[=+][hrlfd]"' if field == 'out' else r'"[hrlfdn]"', spec),
                             'unsupported ' + field + ' constraint ' + spec)
                     self.operands.append((spec[1:-1], self.expression()))
                 if self.text != ',':
@@ -136,8 +136,8 @@ class Register:
     written: bool = False
 
 
-TYPES = dict(b='::uint8_t', h='::uint16_t', r='::uint32_t', l='::uint64_t', f='float')
-LOCAL = {'.b8': 'b', '.b16': 'h', '.b32': 'r', '.b64': 'l', '.f32': 'f'}
+TYPES = dict(b='::uint8_t', h='::uint16_t', r='::uint32_t', l='::uint64_t', f='float', d='double')
+LOCAL = {'.b8': 'b', '.b16': 'h', '.b32': 'r', '.b64': 'l', '.f32': 'f', '.f64': 'd'}
 # Output register, then source registers. Arguments stay in PTX order.
 SCALAR = {
     'ex2.approx.ftz.f32': ('ff', '::emu::ptx::measured<0>'),
@@ -174,6 +174,22 @@ POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
 COPIES = {'cp.async.ca.shared.global': ('4', '8', '16'),
           'cp.async.cg.shared.global': ('16',),
           'cp.async.cg.shared.global.L2::cache_hint': ('16',)}
+
+
+# Only the shape and policy combinations measured in the nvcc inventory.
+# Width refers to a memory element. Integer registers may be wider.
+CACHE = {}
+for direction, policies in [('ld', ('ca', 'cg', 'cs', 'lu', 'cv')), ('st', ('wb', 'cg', 'cs', 'wt'))]:
+    for policy in policies:
+        for field in ('b16', 'b32', 's8', 's16', 's32', 's64', 'u8', 'u16', 'u32', 'u64', 'f32', 'f64'):
+            width = int(field[1:]) // 8
+            for count, size in [(1, ''), (2, 'v2.'), (4, 'v4.')]:
+                if (field.startswith('b') and count != 1) or count * width > 16:
+                    continue
+                CACHE[f'{direction}.global.{policy}.{size}{field}'] = (count, field)
+for field, n in [('b8', 1), ('b8', 2), ('b16', 1), ('b32', 1), ('b32', 2), ('b32', 4), ('b64', 1), ('b64', 2)]:
+    size = '' if n == 1 else f'v{n}.'
+    CACHE[f'ld.global.nc.{size}{field}'] = (n, field)
 
 
 class Program:
@@ -236,6 +252,27 @@ class Program:
             self.write(item, kind, f'value.v[{i}]')
         self.code.append('}')
 
+    def cache(self, args):
+        require(len(args) == 2, 'expected a register or vector and an address')
+        load = self.op.startswith('ld.')
+        value, address = args if load else args[::-1]
+        ptr = self.address(address, 'l')
+        n, field = CACHE[self.op]
+        width = int(field[1:]) // 8
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        if load:
+            weights = 'true' if '.nc.' in self.op else 'false'
+            sign = 'true' if field.startswith('s') else 'false'
+            call = f'::emu::ptx::cache_load<{ty}, {width}, {n}, {weights}, {sign}>({ptr})'
+            self.result(value, kind, n, call)
+        else:
+            values = ', '.join(self.read(x, kind) for x in items)
+            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::cache_store<{width}>({ptr}, v); }}')
+
     def mma(self, args):
         kind, fn = MMA[self.op]
         scaled = fn == 'mma_gb10::e4m3<>'
@@ -270,6 +307,8 @@ class Program:
             require(len(args) == len(kinds), 'wrong scalar operand count')
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
             self.write(args[0], kinds[0], f'{fn}({src})')
+        elif op in CACHE:
+            self.cache(args)
         elif op in MMA:
             self.mma(args)
         elif op in MATRIX:

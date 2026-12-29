@@ -45,6 +45,10 @@ inline uint16_t e4m3_pair(float hi, float lo) {
   return cvt_rn_satfinite_e4m3x2_f32(bits<uint32_t>(hi), bits<uint32_t>(lo));
 }
 
+// device_math.h exposes the CUDA name as an object-like macro. Preserve
+// the caller's mapping, but keep the integer operation below qualified.
+#pragma push_macro("rsqrt")
+#undef rsqrt
 // These forms use GB10's flush-to-zero operations on raw register bits.
 template <unsigned Op>
 inline float measured(float x) {
@@ -54,6 +58,8 @@ inline float measured(float x) {
   if constexpr (Op == 1) return bits<float>(approx_unit::rcp(v));
   return bits<float>(approx_unit::rsqrt(v));
 }
+
+#pragma pop_macro("rsqrt")
 
 // Opaque b64 values captured on GB10 for createpolicy.fractional with 1.0.
 // No model of L2 residency or of load latency.
@@ -78,23 +84,71 @@ inline void grid_dependency() {
 template <class T, unsigned N>
 struct Vector { T v[N]; };
 
-// Check complete ranges without forming out-of-bounds pointers.
+// All cache operators below apply to ordinary, valid, aligned global
+// objects. They do not model cache residency. Reject known address-space
+// mistakes and check complete ranges without forming out-of-bounds pointers.
 inline bool touches(uint64_t addr, unsigned bytes, const void* p, size_t count) {
   const uint64_t base = reinterpret_cast<uintptr_t>(p);
   return base && count && (addr < base ? base - addr < bytes : addr - base < count);
 }
 
+template <bool Write>
+inline void global_address(uint64_t addr, unsigned bytes) {
+  running_lane();
+  if (!addr || addr % bytes != 0 || bytes - 1 > UINT64_MAX - addr)
+    stop(Write ? "st.global: null or misaligned address" : "ld.global: null or misaligned address");
+  if (touches(addr, bytes, B.sm, B.sm_cap))
+    stop(Write ? "st.global: shared address" : "ld.global: shared address");
+  if constexpr (Write) {
+    if (touches(addr, bytes, B.weights, B.weight_bytes)) stop("st.global: store into read-only weights");
+  }
+}
+
 template <class T, unsigned N, bool Weights>
 inline Vector<T, N> load(uint64_t addr) {
-  running_lane();
   constexpr unsigned bytes = sizeof(T) * N;
-  if (!addr || addr % bytes != 0) stop("ld.global: null or misaligned address");
-  if (touches(addr, bytes, B.sm, B.sm_cap)) stop("ld.global: shared address");
+  global_address<false>(addr, bytes);
   const void* p = reinterpret_cast<const void*>(addr);
   if constexpr (Weights) check_weight(p, bytes);
   Vector<T, N> result;
   memcpy(result.v, p, bytes);
   return result;
+}
+
+// Width is the instruction width of a single element in bytes. Widen
+// individual values after loading, never the address range itself.
+template <unsigned Width>
+using Narrow = std::conditional_t<Width == 1, uint8_t, std::conditional_t<Width == 2, uint16_t, uint32_t>>;
+
+template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
+inline Vector<Reg, N> cache_load(uint64_t addr) {
+  if constexpr (Width == sizeof(Reg)) {
+    return load<Reg, N, Weights>(addr);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    const auto src = load<Narrow<Width>, N, Weights>(addr);
+    Vector<Reg, N> result;
+    for (unsigned i = 0; i < N; ++i) {
+      const uint64_t v = src.v[i];
+      constexpr uint64_t sign = uint64_t(1) << (8 * Width - 1);
+      result.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
+    }
+    return result;
+  }
+}
+
+template <unsigned Width, class Reg, unsigned N>
+inline void cache_store(uint64_t addr, const Reg (&v)[N]) {
+  global_address<true>(addr, Width * N);
+  void* dst = reinterpret_cast<void*>(addr);
+  if constexpr (Width == sizeof(Reg)) {
+    memcpy(dst, v, sizeof(v));
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    Narrow<Width> low[N];
+    for (unsigned i = 0; i < N; ++i) low[i] = Narrow<Width>(v[i]);
+    memcpy(dst, low, sizeof(low));
+  }
 }
 
 // __cvta_generic_to_shared returns the host address. Production kernels
