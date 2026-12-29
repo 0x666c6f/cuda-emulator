@@ -106,6 +106,7 @@ FAULTS = {
 }
 
 
+CORE = "-DCMAKE_CXX_FLAGS=-DCUDA_EMU_CORE_TYPES_ONLY"  # as the emulator's own build: its files read the runtime API only where they need it
 LAUNCHER = []  # with --launcher: the compiler cache of the caller's build
 
 
@@ -153,7 +154,7 @@ def install(work, name, changes, fast):
     safe, text = has_the_check(source)
     if not safe:
         raise SystemExit(f"{name}: not built\n{text}")
-    run("cmake", "-S", source, "-B", work / "library", "-DBUILD_TESTING=OFF", "-DCMAKE_BUILD_TYPE=Release", *LAUNCHER, *fast, f"-DCMAKE_INSTALL_PREFIX={prefix}")
+    run("cmake", "-S", source, "-B", work / "library", "-DBUILD_TESTING=OFF", "-DCMAKE_BUILD_TYPE=Release", CORE, *LAUNCHER, *fast, f"-DCMAKE_INSTALL_PREFIX={prefix}")
     run("cmake", "--build", work / "library", "--parallel", "3")
     run("cmake", "--install", work / "library")
     shutil.rmtree(source)
