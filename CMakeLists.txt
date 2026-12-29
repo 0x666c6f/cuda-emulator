@@ -57,6 +57,23 @@ install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(approx_ftz tests/approx_ftz/check.cpp)
+  target_link_libraries(approx_ftz PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME approx_ftz_values COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/approx_ftz/check.py" "$<TARGET_FILE:approx_ftz>")
+  add_executable(approx_replay tests/approx_ftz/replay.cpp)
+  target_link_libraries(approx_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME approx_ftz_replay COMMAND approx_replay)
+  set_tests_properties(approx_ftz_values approx_ftz_replay PROPERTIES TIMEOUT 90)
+
+  # Visit every input encoding even in Debug builds.
+  add_executable(approx_gb10 tests/approx_ftz/gb10.cpp)
+  target_link_libraries(approx_gb10 PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(approx_gb10 PRIVATE -O3)
+  add_test(NAME approx_ftz_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/approx_ftz/gb10.py" "$<TARGET_FILE:approx_gb10>")
+  set_tests_properties(approx_ftz_gb10 PROPERTIES TIMEOUT 240)
+
   foreach(part IN ITEMS finite pairs expand narrow)
     add_executable(small_${part} tests/small_float/${part}.cpp)
     target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)
@@ -716,6 +733,13 @@ if(BUILD_TESTING)
   add_executable(atomics_fence tests/atomics_fence/check.cpp)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
+
+  add_executable(vector_types tests/vector_types/check.cpp)
+  target_link_libraries(vector_types PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_definitions(vector_types PRIVATE CUDA_EMU_ENABLE_VECTORS)
+  add_test(NAME vector_types COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vector_types/check.py" "$<TARGET_FILE:vector_types>")
+  add_test(NAME vector_types_switches COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vector_types/check.py" --switches "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(vector_types vector_types_switches PROPERTIES TIMEOUT 120)
 
   add_executable(kernel_names tests/kernel_names/check.cpp)
   target_link_libraries(kernel_names PRIVATE cuda_emulator::cuda_emulator)

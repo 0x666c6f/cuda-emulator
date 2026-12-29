@@ -15,6 +15,10 @@
 #define __global__ static
 #define __shared__ thread_local /* one block at a time per host thread, all its fibers on that thread */
 
+#ifdef CUDA_EMU_ENABLE_VECTORS /* all vector types and make_ functions of CUDA, aligned as CUDA has them */
+#include "vector_types.h"
+#include "vector_functions.h"
+#else
 struct uint2 { uint32_t x, y; };
 struct uint3 { uint32_t x, y, z; };
 struct alignas(16) uint4 { uint32_t x, y, z, w; };
@@ -27,6 +31,7 @@ struct dim3 {
   uint32_t x, y, z;
   constexpr dim3(uint32_t x_ = 1, uint32_t y_ = 1, uint32_t z_ = 1) : x(x_), y(y_), z(z_) {}
 };
+#endif
 
 typedef struct CUstream_st* cudaStream_t;
 typedef struct CUevent_st* cudaEvent_t;
