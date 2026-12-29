@@ -280,6 +280,10 @@ void ballot_warp(Lane* const l[32]);
 template <bool ALL> /* any or all */
 void vote_warp(Lane* const l[32]);
 void ldmatrix_warp(Lane* const l[32]);
+/* redux.sync over the lanes of a mask, which are what l has: null for any other. The scheduler has them meet when all of them are here with that mask. */
+enum class Reduce { add_u32, add_s32, min_u32, min_s32, max_u32, max_s32, and_b32, or_b32, xor_b32 };
+template <Reduce OP>
+void reduce_warp(Lane* const l[32]);
 /* The old, unlabelled marker is retained so stale direct callers fail closed.
  * The current builtin uses the distinct marker and records its site/mask/generation. */
 inline void sync_warp(Lane* const[32]) { stop("unlabelled __syncwarp; rebuild with the current emulator headers"); }

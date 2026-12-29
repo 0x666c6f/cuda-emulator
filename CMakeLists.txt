@@ -286,6 +286,18 @@ if(BUILD_TESTING)
     target_compile_options(warp_votes_O${level} PRIVATE -O${level})
   endforeach()
 
+  # The reductions of a warp, or of some of its lanes: against words worked out in Python, and what must stop.
+  foreach(kind plain O0 O3)
+    add_executable(warp_reductions_${kind} tests/warp_reductions/check.cpp)
+    add_test(NAME warp_reductions_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/warp_reductions/check.py" "$<TARGET_FILE:warp_reductions_${kind}>")
+    set_tests_properties(warp_reductions_${kind} PROPERTIES TIMEOUT 120)
+  endforeach()
+  target_link_libraries(warp_reductions_plain PRIVATE cuda_emulator::cuda_emulator)
+  foreach(level 0 3)
+    target_link_libraries(warp_reductions_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(warp_reductions_O${level} PRIVATE -O${level})
+  endforeach()
+
   # The votes where no lane runs. Without the check in the emulator such a call has no defined end, so its text is read first.
   add_test(NAME vote_lane_source COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vote_lane/source.py")
   set_tests_properties(vote_lane_source PROPERTIES TIMEOUT 60 FIXTURES_SETUP vote_lane)
