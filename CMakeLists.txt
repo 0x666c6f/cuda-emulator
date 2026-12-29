@@ -1627,6 +1627,10 @@ if(BUILD_TESTING)
   add_abort_test(atomics_cluster_fp16 "atomicAdd on a pair of 16-bit numbers in the shared memory of another block, where a GB10 adds the two words as integers" atomics_cluster)
   add_abort_test(atomics_cluster_bf16 "atomicAdd on a pair of 16-bit numbers in the shared memory of another block, where a GB10 adds the two words as integers" atomics_cluster)
 
+  # The atomics of 128 bits: the types that they take, the functions on void*, which half is which, and what is beside the word.
+  add_test(NAME atomics_128 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/atomics_128/check.py" run "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim>)
+  set_tests_properties(atomics_128 PROPERTIES TIMEOUT 240)
+
   # Loads and stores with a cache hint.
   add_executable(cache_hints tests/cache_hints/check.cpp)
   target_link_libraries(cache_hints PRIVATE cuda_emulator::cuda_emulator)
