@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.16)
 project(ballot_library LANGUAGES CXX)
 
 find_package(cuda_emulator 0.2 CONFIG REQUIRED)
+# No file here calls the runtime API of the host, so none is compiled again when that changes.
+add_compile_definitions(CUDA_EMU_CORE_TYPES_ONLY)
 set(sources ballot_int.cpp ballot_bool.cpp operations.cpp rows.cpp products.cpp scaled.cpp exacts.cpp)
 foreach(emulator cuda_emulator races)
   # The files of the program, each compiled once.

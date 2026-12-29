@@ -104,7 +104,11 @@ static inline std::enable_if_t<emu::loadable<std::remove_cv_t<T>>::value, T> __l
     return *p;
   }
 }
-static inline uint64_t __cvta_generic_to_shared(const void* p) { return (uint64_t)(uintptr_t)p; }
+namespace emu {
+bool device_shared();
+uint64_t to_shared(const void* p);
+}  // namespace emu
+static inline uint64_t __cvta_generic_to_shared(const void* p) { if (emu::device_shared()) return emu::to_shared(p); return (uint64_t)(uintptr_t)p; }
 static inline uint32_t __byte_perm(uint32_t x, uint32_t y, uint32_t s) {
   const uint64_t v = ((uint64_t)y << 32) | x;
   uint32_t r = 0;
@@ -187,6 +191,16 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
  * shared region of its own by shared_region(), and set what else the kernel reads of the host thread, such as p1::emu_rounding. The launch stops when `limit`
  * turns go by and no block ends. */
 void blocks_together(uint32_t blocks, std::function<void()> ready = {}, uint64_t limit = 1000000);
+/* A cooperative launch, outside API 1: all blocks of the grid are there together and can meet at the barrier below. It needs blocks_together() for as many blocks as the grid
+ * has, or stops before the first one runs. Only this launch is one, and the next run_grid() is not. */
+void run_cooperative_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
+/* Whether the running launch is one. The barrier stops in another, before the lane does anything else. */
+bool cooperative();
+/* The barrier of all threads of a cooperative grid, in two parts or in one. Each part is also a barrier of the block, as in CUDA's cooperative_groups: barrier 0. What is before
+ * the arrival of a thread is before what any thread does behind its wait. grid_wait() takes what grid_arrive() gave. */
+uint64_t grid_arrive();
+void grid_wait(uint64_t arrival);
+void grid_sync();
 /* Grids this thread has started: every launch, by whatever name the source calls it, ends in run_grid. Who keeps a log by
  * wrapping the names of launches compares its length with this one, and sees a name that was not wrapped. */
 uint64_t launch_count();
@@ -221,8 +235,9 @@ void look_again();
 uint64_t clock_cycles();
 void sleep_lane(uint32_t nanoseconds);
 
-/* mbarrier.*.shared.b64 of layout v0, outside API 1. A state is what a GB10 gives: the parity of the phase in bit 63, and below it 2^20 less the arrivals that are missing. */
-void mbarrier_init(uint64_t* word, uint32_t count);
+/* mbarrier.*.shared.b64, outside API 1. A state is what a GB10 gives: the parity of the phase in bit 63, and below it 2^20 less the arrivals that are missing.
+ * Layout v1 has a report of each phase besides, which only instructions write that the emulator does not have: it is always 0. It counts up to 511 arrivals. */
+void mbarrier_init(uint64_t* word, uint32_t count, uint32_t layout = 0);
 void mbarrier_inval(uint64_t* word);
 uint64_t mbarrier_arrive(uint64_t* word, bool drop);
 enum class Touch { all, arrival, wait }; /* what an instruction does to the word, for the race check: `all` sets it up or makes it invalid */
@@ -248,6 +263,17 @@ void* from_shared(uint64_t number);
 void* from_local(uint64_t number);
 void* from_global(uint64_t number);
 uint64_t to_local(const void* p);
+uint64_t to_global(const void* p);  // with device_shared_addresses() an address in another memory stops here already
+/* Opt-in, outside API 1, for the later launches of this host thread: the number of a place in shared memory is that of a GB10 and not the host's address. It is rank * 2^24 + 1024 + the
+ * place, the same in every block, and only such a number leads back. The launch memory begins `variables` bytes behind the 1024: what the kernel's `__shared__` variables take, with
+ * the padding, which only its compiler knows. A kernel without any needs nothing else. */
+void device_shared_addresses(bool on, uint32_t variables = 0);
+/* A `__shared__` variable of the running kernel, for device_shared_addresses(): each lane says it at the start, for one after the other as they stand in the source. The number of a variable that was
+ * not said stops, and so does that of the place right behind one. Without the switch this does nothing. */
+void shared_variable(const void* variable, size_t bytes, size_t align);
+/* Whether the switch is on, and where the launch memory begins in the window of a block: 1024 without it. */
+bool device_shared();
+uint32_t shared_start();
 
 /* Opt-in checks for warp-private, word-written scratch. Instrument every access to the region.
  * A byte or halfword load consumes the word containing it. These calls never yield. */

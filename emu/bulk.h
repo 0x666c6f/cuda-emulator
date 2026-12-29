@@ -23,6 +23,24 @@ uint8_t* window(uint32_t address, size_t bytes, bool own, const char* what);
 /* The same place in the block of this rank. */
 uint8_t* at_rank(uint8_t* p, uint32_t rank);
 
+/* What cluster.h has, for statements of PTX, whose source need not ask for its names. */
+struct Place {
+  bool given;
+  dim3 dims, grid;
+  uint3 index, block;
+  uint32_t rank, size;
+};
+Place here();
+void cluster_arrive(bool relaxed);
+void cluster_wait();
+void cluster_fence();
+
+/* exit: the running lane ends here, however deep in the calls of its kernel. */
+[[noreturn]] void exit_lane();
+
+/* The next cluster of the launch that has not started never does, and `first` is the index of its first block. False if there is none. */
+bool cancel_cluster(uint3& first);
+
 /* Where a block's shared memory has this byte. */
 uint32_t offset_of(const uint8_t* p);
 
