@@ -25,6 +25,6 @@ stop with a clear diagnostic if queried from a device lane. Querying
 these status strings does not exercise how errors are produced.
 
 To reproduce the reference, build gb10.cu with CUDA 13.5 for sm_121a
-using -rdc=true and -Iemu/fixtures, once with --default-stream legacy and
+using -rdc=true, once with --default-stream legacy and
 once with --default-stream per-thread. Run the resulting binaries in a
 GB10 gpuq allocation and compare standard output to the corresponding TSV.

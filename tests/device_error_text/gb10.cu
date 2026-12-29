@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <cuda_runtime.h>
-#include <cuda_device_runtime_api.h>
+#include "../../emu/captured_codes.h"
 #include <cstdio>
 #include <cstdlib>
 #include <type_traits>
@@ -62,23 +62,20 @@ int main() {
   cudaDeviceProp property{};
   require(cudaGetDeviceProperties(&property, 0), "read device properties");
   if (property.major != 12 || property.minor != 1) return 4;
-  const int codes[] = {
-#include "inputs.inc"
-  };
-  constexpr int count = sizeof(codes) / sizeof(codes[0]);
+  constexpr int count = sizeof(captured_codes) / sizeof(captured_codes[0]);
   int *device_codes = nullptr;
   Result *device_results = nullptr;
   Result results[count]{};
-  require(cudaMalloc(&device_codes, sizeof(codes)), "allocate codes");
+  require(cudaMalloc(&device_codes, sizeof(captured_codes)), "allocate codes");
   require(cudaMalloc(&device_results, sizeof(results)), "allocate results");
-  require(cudaMemcpy(device_codes, codes, sizeof(codes), cudaMemcpyHostToDevice), "upload codes");
+  require(cudaMemcpy(device_codes, captured_codes, sizeof(captured_codes), cudaMemcpyHostToDevice), "upload codes");
   capture<<<(count + 31) / 32, 32>>>(device_codes, device_results, count);
   require(cudaGetLastError(), "submit capture");
   require(cudaDeviceSynchronize(), "complete capture");
   require(cudaMemcpy(results, device_results, sizeof(results), cudaMemcpyDeviceToHost), "download results");
   std::puts("code\tname_null\tname_length\tname_hex\tstring_null\tstring_length\tstring_hex");
   for (int i = 0; i < count; ++i) {
-    std::printf("%d", codes[i]);
+    std::printf("%d", captured_codes[i]);
     print(results[i].name);
     print(results[i].description);
     std::putchar('\n');

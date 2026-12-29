@@ -60,13 +60,33 @@ install(EXPORT cuda_emulator NAMESPACE cuda_emulator:: FILE cuda_emulator-target
 install(FILES cmake/cuda_emulator-config.cmake
   "${CMAKE_CURRENT_BINARY_DIR}/cuda_emulator-config-version.cmake" DESTINATION "${package_cmake}")
 install(DIRECTORY emu/ DESTINATION "${package_include}" FILES_MATCHING PATTERN "*.h")
-install(FILES emu/fixtures/inputs.inc DESTINATION "${package_include}/fixtures")
 install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
   DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/cuda-emulator")
 
 include(CTest)
 if(BUILD_TESTING)
-  add_subdirectory(tests/device_error_text)
+  add_library(device_error_text_seeded STATIC emu/device_error_text.cpp)
+  target_link_libraries(device_error_text_seeded PUBLIC cuda_emulator::sim)
+  target_link_options(device_error_text_seeded INTERFACE -Wl,--wrap=cudaGetErrorName,--wrap=cudaGetErrorString)
+  target_compile_definitions(device_error_text_seeded PRIVATE SEED_WRONG_DEVICE_STRING)
+
+  foreach(mode IN ITEMS baseline legacy per_thread wrong)
+    set(probe "device_error_text_${mode}")
+    add_executable(${probe} tests/device_error_text/replay.cpp)
+    target_compile_options(${probe} PRIVATE -Wall -Wextra -Werror -pedantic)
+    if(mode STREQUAL baseline)
+      target_link_libraries(${probe} PRIVATE cuda_emulator::sim)
+    elseif(mode STREQUAL wrong)
+      target_link_libraries(${probe} PRIVATE device_error_text_seeded)
+    else()
+      target_link_libraries(${probe} PRIVATE cuda_emulator::device_error_text)
+    endif()
+  endforeach()
+  target_compile_definitions(device_error_text_per_thread PRIVATE CUDA_API_PER_THREAD_DEFAULT_STREAM=1)
+  add_test(NAME device_error_text COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_error_text/check.py"
+    "$<TARGET_FILE:device_error_text_baseline>" "$<TARGET_FILE:device_error_text_legacy>"
+    "$<TARGET_FILE:device_error_text_per_thread>" "$<TARGET_FILE:device_error_text_wrong>")
+
   add_executable(approx_ftz tests/approx_ftz/check.cpp)
   target_link_libraries(approx_ftz PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME approx_ftz_values COMMAND python3 -IB
