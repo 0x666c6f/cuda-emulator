@@ -99,6 +99,13 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp4_scalar PROPERTIES TIMEOUT 90)
 
+  add_executable(fp4x4_packed tests/fp4x4_packed/packed.cpp)
+  target_link_libraries(fp4x4_packed PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp4x4_packed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4x4_packed/check.py" "$<TARGET_FILE:fp4x4_packed>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp4x4_packed PROPERTIES TIMEOUT 90)
+
   add_executable(fp8_e4m3_scalar tests/fp8_e4m3_scalar/scalar.cpp)
   target_link_libraries(fp8_e4m3_scalar PRIVATE cuda_emulator::cuda_emulator)
   add_executable(fp8_e4m3_scalar_specials tests/fp8_e4m3_scalar/specials.cpp)
