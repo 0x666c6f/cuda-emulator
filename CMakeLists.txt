@@ -2074,6 +2074,11 @@ if(BUILD_TESTING)
       "$<CONFIG>")
     set_tests_properties(cluster_mode_installed PROPERTIES LABELS standalone_fixture TIMEOUT 150 RUN_SERIAL TRUE)
 
+    # It builds its own programs with g++, as Debug and Release.
+    add_test(NAME rnorm4d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/rnorm4d_edges/check.py")
+    add_test(NAME rnorm4d_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/rnorm4d_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(rnorm4d_edges rnorm4d_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
     add_executable(mxfp8_group_reduce tests/mxfp8_group_reduce/kernel.cpp)
     target_link_libraries(mxfp8_group_reduce PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME mxfp8_group_reduce COMMAND python3 -IB
