@@ -277,8 +277,9 @@ if(BUILD_TESTING)
   set_tests_properties(half_classes_switches PROPERTIES TIMEOUT 150)
 
   # The FP32 functions as nvcc compiles them by default, and as with -ftz=true: the fast ones, and those of <math.h>
-  # with one operand and with several. The Bessel functions are there for two CUDA toolkits.
-  foreach(kind fast accurate several bessel-13.0 bessel-13.5)
+  # with one operand and with several. The Bessel functions are there for two CUDA toolkits,
+  # and accurate-13.5 has the functions that CUDA 13.5 computes in another way.
+  foreach(kind fast accurate several accurate-13.5 bessel-13.0 bessel-13.5)
     foreach(mode keep ftz)
       set(test ${kind}_math_${mode})
       add_executable(${test} tests/fast_math/check.cpp)
@@ -286,6 +287,7 @@ if(BUILD_TESTING)
       target_compile_options(${test} PRIVATE -Werror)
       target_compile_definitions(${test} PRIVATE
         $<$<STREQUAL:${kind},accurate>:ACCURATE> $<$<STREQUAL:${kind},several>:SEVERAL>
+        $<$<STREQUAL:${kind},accurate-13.5>:ACCURATE_13_5>
         $<$<STREQUAL:${kind},bessel-13.0>:BESSEL=13000> $<$<STREQUAL:${kind},bessel-13.5>:BESSEL=13050>
         $<$<STREQUAL:${mode},ftz>:CUDA_EMU_FTZ>)
       add_test(NAME ${test} COMMAND python3 -IB

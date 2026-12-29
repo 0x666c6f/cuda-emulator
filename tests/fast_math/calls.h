@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The FP32 functions, called once each, and their inputs: the fast ones, with ACCURATE those of <math.h> for one number,
-// with SEVERAL those with more operands or results, and with BESSEL the Bessel functions. The same text is compiled against the emulator and, in device.cu, by nvcc for the GPU.
+// with SEVERAL those with more operands or results, with BESSEL the Bessel functions, and with ACCURATE_13_5 those of ACCURATE that CUDA 13.5 computes in another way. The same text is compiled against the emulator and, in device.cu, by nvcc for the GPU.
 #pragma once
 #include <stdint.h>
 #include <string.h>
@@ -20,6 +20,9 @@
   X(erfcf, erfcf(x)) X(erfcxf, erfcxf(x)) X(normcdff, normcdff(x)) X(erfinvf, erfinvf(x)) X(erfcinvf, erfcinvf(x)) \
   X(normcdfinvf, normcdfinvf(x)) X(lgammaf, lgammaf(x)) X(tgammaf, tgammaf(x)) X(sqrtf, sqrtf(x)) X(floorf, floorf(x)) X(ceilf, ceilf(x)) \
   X(truncf, truncf(x)) X(rintf, rintf(x)) X(nearbyintf, nearbyintf(x)) X(roundf, roundf(x))
+constexpr int kPair = -1;
+#elif defined(ACCURATE_13_5)
+#define FUNCTIONS(X) X(expm1f, expm1f(x))
 constexpr int kPair = -1;
 #elif defined(BESSEL)
 #define FUNCTIONS(X) \
