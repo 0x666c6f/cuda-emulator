@@ -567,9 +567,21 @@ at[0].val.clusterDim.x = 8, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
 The refusal comes before a look at the size, and also without a cluster dimension. The names are there, so that a launcher compiles. A newer driver may take the attribute; no such machine was at hand, so nothing here claims to know what it does then.
 See the [launches](../tests/cluster/README.md#which-launches-run-launchescpp).
 
+### A preferred cluster dimension
+
+`cudaLaunchAttributePreferredClusterDimension` names larger clusters that a device may have in place of the regular ones. Every index and size that a block reads is then as if the whole grid had only clusters of its own kind.
+
+- **Which blocks have which:** CUDA leaves that open. A GB10 gives every part of the grid the preferred cluster while there is room, and regular clusters to some parts when the device is full. The emulator always gives the preferred one. With `emu::choose_clusters(f)` a test
+  decides for each part, so **try a kernel with both, and mixed**: one that counts on the preferred size runs here and can fail on a device. `emu::blocks_together` must have room for the preferred cluster.
+- **Up to 12 blocks** a GB10 takes the preferred cluster, also without the size being allowed for the kernel. With 13 to 32 all clusters are regular. The emulator does the same.
+- **Refused**, as `cudaErrorInvalidClusterSize` on a GB10: no cluster dimension beside it, a size that is no multiple of the regular one in x or y, another z, one that does not divide the grid, and one zero. Three zeros are no preferred dimension.
+- **More than 32 blocks stop.** CUDA's header permits any size. But with driver 580.196.07 a GB10 returned success though many blocks had left no result, in five launches with 48, 64 and 128 blocks, and ended the context with `cudaErrorLaunchFailure` with 64 in another one. Sizes from 33 to 47 were not measured.
+
+See the [tests](../tests/cluster/README.md#a-preferred-cluster-dimension-preferredh).
+
 ### What clusters do not have
 
-`cudaLaunchAttributePreferredClusterDimension`, which stops; `__cluster_dims__`, which does not compile; `cudaFuncSetAttribute`; the occupancy queries; and barrier objects (`mbarrier`).
+`__cluster_dims__`, which does not compile; `cudaFuncSetAttribute`; the occupancy queries; and barrier objects (`mbarrier`).
 
 ## A launch inside a launch
 

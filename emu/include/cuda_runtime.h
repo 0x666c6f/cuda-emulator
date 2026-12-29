@@ -46,6 +46,7 @@ enum {
   cudaLaunchAttributeClusterSchedulingPolicyPreference = 5,
   cudaLaunchAttributeProgrammaticStreamSerialization = 6,
   cudaLaunchAttributePriority = 8,
+  cudaLaunchAttributePreferredClusterDimension = 11,
   cudaLaunchAttributePortableClusterSizeMode = 17
 };
 enum cudaClusterSchedulingPolicy { cudaClusterSchedulingPolicyDefault, cudaClusterSchedulingPolicySpread, cudaClusterSchedulingPolicyLoadBalancing };
@@ -59,7 +60,7 @@ struct cudaLaunchAttribute {
   union {
     char pad[64];
     int programmaticStreamSerializationAllowed, priority;
-    struct { unsigned int x, y, z; } clusterDim;
+    struct { unsigned int x, y, z; } clusterDim, preferredClusterDim;
     enum cudaClusterSchedulingPolicy clusterSchedulingPolicyPreference;
     cudaLaunchAttributePortableClusterMode portableClusterSizeMode;
   } val;
