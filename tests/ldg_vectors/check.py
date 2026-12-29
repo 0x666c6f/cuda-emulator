@@ -46,7 +46,7 @@ PATH = {
         'if (reinterpret_cast<uintptr_t>(p) % sizeof(T)) stop("__ldg: misaligned vector weight");',
     " __ldg(const T* p) {":
         'emu::check_load<T>(p); if constexpr (emu::vector_weight<std::remove_cv_t<T>>) { std::remove_cv_t<T> value; '
-        'memcpy(&value, p, sizeof value); return value; } else { return *p; }',
+        'memcpy(static_cast<void*>(&value), p, sizeof value); return value; } else { return *p; }',
 }
 # The rule of a load with one fault each, in numbers alone: how many of the added cases differ, and the first.
 FAULTS = {

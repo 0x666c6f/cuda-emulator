@@ -68,9 +68,15 @@ void weights(const void* base, size_t bytes);
 void check_weight(const void* p, size_t bytes);
 [[noreturn]] void stop(const char* what);
 
+/* The types that CUDA's `__ldg` and its loads and stores with a cache hint take: integers, float and double, the 16-bit numbers, and their vectors of two and four up to 16 bytes, but none of
+ * `long`. By their members, as a file has only the vectors that it asks for. */
+template <class T, class = void> struct loadable : std::bool_constant<std::is_arithmetic_v<T> && !std::is_same_v<T, bool> && sizeof(T) <= 8> {};
+template <class T> struct loadable<T, std::void_t<decltype(T::code)>> : std::bool_constant<sizeof(T) == 2> {};
+template <class T> struct loadable<T, std::void_t<decltype(T::x), decltype(T::y)>>
+    : std::bool_constant<loadable<decltype(T::x)>::value && !std::is_same_v<decltype(T::x), long> && !std::is_same_v<decltype(T::x), unsigned long> && sizeof(T) <= 16 &&
+                         (sizeof(T) == 2 * sizeof(T::x) || sizeof(T) == 4 * sizeof(T::x))> {};
 template <class T>
-inline constexpr bool vector_weight = std::is_same_v<T, uint2> || std::is_same_v<T, float2> ||
-                                      std::is_same_v<T, uint4> || std::is_same_v<T, float4>;
+inline constexpr bool vector_weight = std::is_class_v<T> && loadable<T>::value;
 /* All that __ldg asks of an address, and the first thing it does. It reads nothing there, so a test can ask it about any address. */
 template <class T>
 __forceinline__ void check_load(const T* p) {
@@ -82,13 +88,13 @@ __forceinline__ void check_load(const T* p) {
 }
 }  // namespace emu
 
-// Three-component vectors serve as indices, but have no read-only load.
+// No vector of one, three or more than 16 bytes, and nothing of a file's own.
 template <class T>
-static inline std::enable_if_t<!std::is_same_v<std::remove_cv_t<T>, uint3>, T> __ldg(const T* p) {
+static inline std::enable_if_t<emu::loadable<std::remove_cv_t<T>>::value, T> __ldg(const T* p) {
   emu::check_load<T>(p);
   if constexpr (emu::vector_weight<std::remove_cv_t<T>>) {
     std::remove_cv_t<T> value;
-    memcpy(&value, p, sizeof value);
+    memcpy(static_cast<void*>(&value), p, sizeof value);
     return value;
   } else {
     return *p;
@@ -188,6 +194,12 @@ void yield(State s);
 void fence(bool other_blocks = true);
 /* The next atomic access of the running lane holds inside its block alone, for the race check. Outside API 1. */
 void block_atomic();
+/* Whether an address is in the shared memory of a block of the running cluster, or of the running block. cluster.h has CUDA's names for it. */
+bool cluster_shared(const void* p, bool own_block_only);
+/* An atomic that is none of the compiler's, in two steps, between which no other lane runs. The first gives the old bytes. The second tells the race check of n accesses in a row, each to an
+ * object of its own, and writes the new bytes, or none for null. Outside API 1. */
+void atomic_old(const void* word, void* old, size_t bytes);
+void atomic_new(void* word, const void* value, size_t element, size_t n, bool in_block);
 /* The scheduler owns generation/participant state outside the public ABI layout. */
 void block_sync(const void* barrier);    // of a block vote: every thread at the same place in the source
 void block_barrier(const void* barrier); // of __syncthreads(): the same, but for one_block_barrier()
