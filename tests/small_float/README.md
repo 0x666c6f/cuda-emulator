@@ -20,8 +20,9 @@ The FP32 names come from `crt/sm_100_rt.h`. The conversion inputs are raw
 FP16 and BF16 structs, float and double, and their two-lane counterparts.
 E8M0 omits the half forms. X occupies the low nibble for FP4 or the low
 byte for FP6 and FP8. Use valid enum members. GB10 ignores unused high
-bits when expanding FP4 and FP6. There are no CUDA numeric wrapper classes, operators, vector
-memory operations or additional PTX parsing here. The existing emulator
+bits when expanding FP4 and FP6. See the [scalar FP4
+class tests](../fp4_scalar/README.md) for E2M1 constructors and conversions.
+These headers add no vector memory operations or PTX parsing. The existing emulator
 layout of `float2` stays in effect.
 
 ## Rounding and special values
