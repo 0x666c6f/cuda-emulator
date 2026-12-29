@@ -1361,6 +1361,27 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_tensormap.json")
   set_tests_properties(runtime_driver_gb10_parity_tensormap PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_graphics_endpoints_check tests/runtime_api/check_graphics_endpoints.cpp)
+  target_link_libraries(runtime_graphics_endpoints_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_graphics_endpoints_check COMMAND runtime_graphics_endpoints_check)
+  set_tests_properties(runtime_graphics_endpoints_check PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_graphics_endpoints_check_races tests/runtime_api/check_graphics_endpoints.cpp)
+  target_link_libraries(runtime_graphics_endpoints_check_races PRIVATE cuda_emulator::cuda_emulator cuda_emulator::races)
+  add_test(NAME runtime_graphics_endpoints_check_races COMMAND runtime_graphics_endpoints_check_races)
+  set_tests_properties(runtime_graphics_endpoints_check_races PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_graphics_endpoints.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++")
+  add_executable(runtime_gb10_parity_graphics_endpoints tests/runtime_api/gb10_parity_graphics_endpoints.cu)
+  target_link_libraries(runtime_gb10_parity_graphics_endpoints PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_graphics_endpoints COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_graphics_endpoints.py"
+    "$<TARGET_FILE:runtime_gb10_parity_graphics_endpoints>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_graphics_endpoints.json")
+  set_tests_properties(runtime_driver_gb10_parity_graphics_endpoints PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(layout_prefix tests/layout_prefix/check.cpp)

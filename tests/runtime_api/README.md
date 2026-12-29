@@ -72,3 +72,12 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   `check_parity_tensormap.py`): Unchanged CUDA program comparing TMA `CUtensorMap` validation rules,
   `opaque[0]` replacement semantics, Multicast, Checkpoint, Decompress, ExportTable, and NvSciSync
   bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
+- `runtime_graphics_endpoints_check` / `runtime_graphics_endpoints_check_races` (`check_graphics_endpoints.cpp`):
+  Exercises all 7 Runtime `cudaGraphics*`, all 7 Driver `cuGraphics*`, and all 12 CUDA 13.5 Driver
+  `cuLogicalEndpoint*` entry points (full single-GPU unicast logical endpoint lifecycle, VMM `BindMem`/`BindAddr`,
+  enclosing `Unbind`, fail-closed multicast/fabric `801`, `cuGetProcAddress_v2` lookup, and `cuda_emulator::races`).
+- `runtime_driver_gb10_parity_graphics_endpoints` (`gb10_parity_graphics_endpoints.cu`,
+  `gb10_golden_graphics_endpoints.json`, `check_parity_graphics_endpoints.py`): Unchanged CUDA program
+  comparing all 7 Runtime and 7 Driver Graphics APIs (pre-init `3`, `count <= 0` -> `1`, zeroed-pointer vs
+  preserved-array output rules, stream capture non-invalidation, host callback `800`, `cuGetProcAddress_v2`)
+  and `CUlogicalEndpoint*` struct layout bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
