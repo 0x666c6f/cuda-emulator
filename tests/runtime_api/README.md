@@ -64,3 +64,11 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   kernel aliasing, 48-SM Green Context partitioning & stream kernel execution, Execution Contexts,
   IPC, Logs, Coredump, and Async Notification semantics bit-for-bit against NVIDIA GB10 (`sm_121a`)
   with 5 injected negative controls.
+- `driver_api_tensormap_check` (`check_driver_tensormap.cpp`): Exercises all 24 Driver + 2 Runtime PR 5
+  additions (TMA `CUtensorMap` tiled/im2col/im2colWide encoding across all 16 data types & 7 swizzle modes,
+  `cuTensorMapReplaceAddress`, `cuTensorMapSetAllocationClass`, Multicast, Process Checkpoint, CIG capture,
+  Batch Decompress, Fabric Copy Batch, ExportTable, NvSciSync, and `cuGetProcAddress_v2` lookup).
+- `runtime_driver_gb10_parity_tensormap` (`gb10_parity_tensormap.cu`, `gb10_golden_tensormap.json`,
+  `check_parity_tensormap.py`): Unchanged CUDA program comparing TMA `CUtensorMap` validation rules,
+  `opaque[0]` replacement semantics, Multicast, Checkpoint, Decompress, ExportTable, and NvSciSync
+  bit-for-bit against NVIDIA GB10 (`sm_121a`) with 5 negative controls.
