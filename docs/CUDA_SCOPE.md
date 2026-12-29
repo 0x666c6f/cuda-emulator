@@ -380,13 +380,27 @@ On a GB10 all nine and `__ldg` gave the bytes of a plain copy for each of CUDA's
 
 With `CUDA_EMU_ENABLE_ADDRESS_SPACES` or `nvcc.h`, the number that `__cvta_generic_to_shared`, `_local` or `_global` gives leads back to the pointer.
 
-- **Distances are those of a device,** and so is the way back, in 32 bits too for shared and local memory. The number itself is the address on the host: not small, and not the same in all blocks. Do not compare it between blocks.
+- **Distances are those of a device,** and so is the way back, in 32 bits too for shared and local memory. The number itself is the address on the host: not small, and not the same in all blocks. Do not compare it between blocks,
+  or ask for the numbers of a device.
+- **`emu::device_shared_addresses(true)`** before a launch gives the numbers of a GB10 for shared memory: rank * 2^24 + 1024 + the place, the same in every block. Inline PTX, bulk copies and multicasts take them. A number that is the host's address then stops.
+  If the kernel has `__shared__` variables of its own, say how many bytes they take up to the launch memory, `emu::device_shared_addresses(true, 80)`, as only the device's compiler knows it. To take the number of such a variable, the kernel
+  also has to name each in the order of the source, `emu::shared_variable(v, sizeof(v), __alignof__(v))`; one that it did not name stops. See the [test](../tests/shared_base/README.md).
 - **In a cluster** the number of a place in another block leads back to that block, as on a GB10.
 - **Stops:** a number of another block outside the cluster, of another lane's local memory, or of another memory. On a device such a number would mean another place without a word.
 - **`__isShared` is also 1 for a `__shared__` array with a size of its own.** To the emulator any `thread_local` of the program is one.
 - **Absent:** the functions for constant memory and for `__grid_constant__` parameters. The emulator cannot tell either from another variable.
 
 `CUDA_EMU_ENABLE_SYNCTHREADS_NAMES`, beside the three switches of the [block votes](../tests/block_votes/README.md), gives them their old names `syncthreads_count`, `syncthreads_and` and `syncthreads_or`, which take a `bool`. See the [tests](../tests/address_back/README.md).
+
+## Waiting in libcu++
+
+A lane that waits in `cuda::atomic::wait`, `cuda::latch`, `cuda::counting_semaphore` or `cuda::barrier` lets the others run, also in `cuda::std`. There is no switch: it is enough that `emu/include` is in front of the toolkit's `include/cccl`.
+
+- **Tried** at block scope against a GB10, in 15 orders of the warps, where the last thread of a block releases all others ([test](../tests/libcu_wait/README.md)).
+- **When nobody comes,** the launch stops with "what they wait for never comes". With [blocks side by side](#blocks-side-by-side) it is their limit of turns that stops it.
+- **A wait for another block** needs blocks side by side.
+- **Times are not a device's.** A wait with a time limit, `try_acquire_for`, looks at the clock of the host.
+- **With the race check** a publisher that releases before it writes is [reported](#release-and-acquire-in-the-race-check). Without it nobody notices, as a lane runs on until it waits.
 
 ## Asynchronous copies and barriers in shared memory
 
@@ -830,6 +844,18 @@ python3 tools/check_schedules.py --report evidence.json -- ./my_fixture '{output
 
 The tool runs 15 fixed block/warp combinations in fresh processes, rejects failures, timeouts, missing/empty output and any byte or length difference, and records the output sizes, hashes and first differing offset. The comparison is not an independent numeric oracle: a fixture still needs an expected result or independent reference. These CPU schedules are neither exhaustive nor physical GPU performance/race certification.
 
+## Cooperative launches
+
+`emu::run_cooperative_grid(grid, block, smem, body)` launches a grid whose blocks are all there together and can meet at one barrier, outside API 1. `grid_group` of `cooperative_groups.h` does not use it yet.
+
+- **It needs `emu::blocks_together` for as many blocks as the grid has,** up to 256. Otherwise it stops before the first block runs. Only this launch is cooperative, and the next `run_grid` is not.
+- **The barrier:** `emu::grid_sync()`, or `emu::grid_arrive()` and `emu::grid_wait(arrival)` with work between them. Each part is also a barrier of the block, barrier 0, as in CUDA's own.
+- **In an ordinary launch** the barrier stops at the first thread that comes to it, so nothing behind it is done. What threads did before it, they did. `emu::cooperative()` says which launch it is.
+- **Stops too:** a block that ends while others wait for it, a block whose thread 0 has ended before it arrives or waits, a second arrival before the wait, and a wait without an arrival or for an old one.
+- **The race check** orders all before an arrival with all behind a wait, and nothing between the two.
+
+See the [tests](../tests/grid_barrier/README.md).
+
 ## Opt-in race check for shared memory
 
 Explicitly registered global memory is also supported; see the scope and registration rules below.
@@ -853,7 +879,7 @@ the library. A program that links only `cuda_emulator::cuda_emulator` has no par
 The process then stops at the second of two unordered accesses to the same checked byte if two device threads make them and
 at least one is a store (except compatible supported relaxed atomics on the same aligned object). Same-lane program order,
 completed block barriers, and actual participants of `__syncwarp(mask)` establish ordering, including transitive ordering across
-overlapping masks. A relaxed atomic operation does not order other memory, but [with fences](#fences-in-the-race-check) it does. Two stores of the same value are a race too.
+overlapping masks. A relaxed atomic operation does not order other memory, but [with fences](#fences-in-the-race-check) it does, and so do [release and acquire](#release-and-acquire-in-the-race-check). Two stores of the same value are a race too.
 `addr2line -i -e PROGRAM CODE` gives the reported code locations' lines if the file was compiled with `-g`.
 
 The check adds no wait, changes no value and leaves the order of the lanes as it is. On the path that a run takes, whether
@@ -868,7 +894,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | `cp.async`, as a store where it is issued and one where the thread waits for it or has a barrier track it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
-| The supported relaxed atomics above, with same-object atomic pairs exempted | A file with a C++ fence or another atomic does not link; nonrelaxed atomics on checked memory are refused |
+| The compiler's atomics of up to 64 bits in every order, also those of libcu++, with same-object atomic pairs exempted, and C++ fences | A file with an atomic of 128 bits does not link |
 
 A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
 update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store
@@ -897,6 +923,18 @@ not have seen the update. That this also holds through a chain of atomics is tak
 - **Which blocks:** one after the other, a block can only wait for blocks before it, so a fence that matters when two wait for each other needs [blocks side by side](#blocks-side-by-side).
 
 See the [tests](../tests/race_fence/README.md).
+
+### Release and acquire in the race check
+
+Atomics of the compiler and of libcu++ order other memory by the rules of C++. All that is before a release is before all that is behind an acquire which reads its value, or a value that atomic updates have made of it since.
+
+- **A plain atomic store in between ends that,** as the reader then has another value. A relaxed update does not.
+- **C++ fences count,** and go together with release, acquire and `__threadfence`. A release fence does not acquire, and the other way round.
+- **`seq_cst`** is taken as release and acquire. That there is one order of all such operations gives no more.
+- **A swap that fails** is a read, with the order given for that case.
+- **Scopes of libcu++ are not known.** Its functions for the host leave them out, so an atomic of `thread_scope_block` is taken as one of the device, and its use between two blocks is not found.
+
+See the [tests](../tests/race_order/README.md).
 
 A launch stops instead of running unchecked in these cases:
 

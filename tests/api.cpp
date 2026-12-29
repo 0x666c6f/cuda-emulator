@@ -15,7 +15,7 @@ GIVES(cudaLaunchConfig_t::dynamicSmemBytes, size_t);
 GIVES(cudaLaunchConfig_t::stream, cudaStream_t);
 GIVES(cudaLaunchConfig_t::attrs, cudaLaunchAttribute*);
 GIVES(cudaLaunchConfig_t::numAttrs, unsigned);
-GIVES(cudaLaunchAttribute::id, int);
+GIVES(cudaLaunchAttribute::id, cudaLaunchAttributeID);
 GIVES(cudaLaunchAttribute().val.programmaticStreamSerializationAllowed, int);
 GIVES(cudaLaunchAttribute().val.priority, int);
 static_assert(std::is_pointer<cudaEvent_t>::value, "cudaEvent_t");

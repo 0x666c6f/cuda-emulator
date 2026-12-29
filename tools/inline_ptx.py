@@ -116,7 +116,7 @@ class Asm:
         return self.token.end()
 
 
-OPERAND = re.compile(r'\s*(\{[^{}]*\}|\[[^\[\]]*\]|[^\s,{}\[\]]+)\s*(,|$)')
+OPERAND = re.compile(r'\s*(\{[^{}]*\}(?:\s*\|\s*%?\w+)?|\[[^\[\]]*\]|[^\s,{}\[\]]+)\s*(,|$)')
 
 
 def operands(text):
@@ -1215,6 +1215,102 @@ class Program:
         require(token.startswith('{') and token.endswith('}'), 'expected registers in braces')
         return [t.strip() for t in token[1:-1].split(',')]
 
+    # Shape, how many elements the coordinates have, whether the first one is a layer, how many are used after it, and how many a gradient has
+    TEXTURES = {'1d': ('D1', 1, False, 1, 1), '2d': ('D2', 2, False, 2, 2), '3d': ('D3', 4, False, 3, 4), 'a1d': ('Layered1', 2, True, 1, 1), 'a2d': ('Layered2', 4, True, 2, 2),
+                'cube': ('Cube', 4, False, 3, 4), 'acube': ('LayeredCube', 4, True, 3, 4)}
+
+    def texture(self, args):
+        """tex and tld4 with a texture object. False for another instruction."""
+        m = re.fullmatch(r'(?:tex(\.base|\.level|\.grad)?|tld4\.([rgba]))\.(1d|2d|3d|a1d|a2d|cube|acube)\.(v4\.(?:u32|s32|f32|f16)|v2\.f16x2)\.(s32|f32)', self.op)
+        if not m:
+            return False
+        detail, component, geometry, result, coordinates = m[1] or '.base', m[2], m[3], m[4], m[5]
+        shape, size, layered, used, slope = self.TEXTURES[geometry]
+        fetch = coordinates == 's32'
+        require(not fetch or geometry == '1d' and detail == '.base' and not component, 'whole-number coordinates are there for tex.1d of linear memory alone')
+        require(not component or geometry == '2d' and 'f16' not in result, 'tld4 is there for .2d without .f16 alone')
+        require(len(args) >= 2 + {'.base': 0, '.level': 1, '.grad': 2}[detail], 'wrong operand count')
+        dest, _, resident = (x.strip() for x in args[0].partition('|'))
+        items = self.group(dest)
+        require(len(items) == (2 if result == 'v2.f16x2' else 4), 'wrong number of registers')
+        found = re.fullmatch(r'\[\s*(%?\w+)\s*,\s*(\{[^{}]*\}|%?\w+)\s*\]', args[1])
+        require(found and (found[2][0] == '{' or not fetch), 'expected [texture object, {coordinates}]: a sampler of its own is not there')
+        at = self.group(found[2]) if found[2][0] == '{' else [found[2]]
+        require(len(at) == size, 'wrong number of coordinates')
+        real = lambda x: f'::emu::bits<float>({self.raw(x, "rf")})'
+        three = lambda xs: '{' + ', '.join([real(x) for x in xs[:used]] + ['0.0f'] * (3 - used)) + '}'
+        rest, more = args[2:], ''
+        if detail == '.level':
+            more = f', {real(rest.pop(0))}'
+        elif detail == '.grad':
+            slopes = [self.group(x) for x in rest[:2]]
+            require(all(len(x) == slope for x in slopes), 'wrong number of derivatives')
+            more, rest = f', 0.0f, {three(slopes[0])}, {three(slopes[1])}', rest[2:]
+        require(not any(x.startswith('{') for x in rest), 'an offset of a texture read is not there')
+        require(len(rest) <= (not fetch and geometry != '3d' and detail != '.grad'), 'a depth compare is there without .grad and .3d alone')
+        for x in rest:
+            self.raw(x, 'rf')  # a texture of colors does not look at the value to compare with
+        layer = f'::int32_t({self.word(at[0])})' if fetch or layered else f'{"rgba".index(component)}' if component else '0'
+        shape = 'Fetch' if fetch else 'Gather' if component else shape
+        ns = '::emu::ptx::texture::'
+        where = '{0.0f, 0.0f, 0.0f}' if fetch else three(at[layered:])
+        self.code.append(f'{{ const auto texel = {ns}read({self.read(found[1], "l")}, {ns}Shape::{shape}, {ns}Detail::{"Gradient" if detail == ".grad" else detail[1:].capitalize()}, {layer}, {where}{more});')
+        for i, item in enumerate(items):
+            if item != '_':
+                if result == 'v2.f16x2':
+                    self.write(item, 'r', f'texel.half[{2 * i}] | ::uint32_t(texel.half[{2 * i + 1}]) << 16')
+                elif result == 'v4.f16':
+                    self.write(item, 'h', f'texel.half[{i}]')
+                else:
+                    kind = getattr(self.regs.get(item), 'kind', 'r')
+                    require(kind == 'r' or kind == 'f' and result == 'v4.f32', f'expected a register of 32 bits, got {item}')
+                    self.write(item, kind, f'texel.word[{i}]' if kind == 'r' else f'::emu::bits<float>(texel.word[{i}])')
+        if resident:
+            self.write(resident, 'p', 'texel.resident')
+        self.code.append('}')
+        return True
+
+    # The type of the surface, and where x, y and z are among the coordinates. A layer is z. A name of three dimensions or a layer of two has one number more
+    SURFACES = {'1d': ('1D', 1, (0, None, None)), '2d': ('2D', 2, (0, 1, None)), '3d': ('3D', 4, (0, 1, 2)), 'a1d': ('1DLayered', 2, (1, None, 0)), 'a2d': ('2DLayered', 4, (1, 2, 0))}
+
+    def surface(self, args):
+        """suld.b and sust.b with a surface object: bytes as they are. False for another instruction."""
+        m = re.fullmatch(r'su(ld|st)\.b\.(1d|2d|3d|a1d|a2d)(?:\.v([24]))?\.b(8|16|32|64)\.(trap|clamp|zero)', self.op)
+        if not m:
+            return False
+        load, geometry, count, width, mode = m[1] == 'ld', m[2], int(m[3] or 1), int(m[4]), m[5]
+        require(count * width <= 128, 'more than 16 bytes at once')
+        require(len(args) == 2, 'wrong operand count')
+        items, place = args if load else args[::-1]
+        items = self.group(items) if items[0] == '{' else [items]
+        require(len(items) == count, 'wrong number of registers')
+        found = re.fullmatch(r'\[\s*(%?\w+)\s*,\s*(\{[^{}]*\}|%?\w+)\s*\]', place)
+        require(found, 'expected [surface object, {coordinates}]')
+        at = self.group(found[2]) if found[2][0] == '{' else [found[2]]
+        kind, size, order = self.SURFACES[geometry]
+        require(len(at) == size, 'wrong number of coordinates')
+        at = [self.word(x) for x in at]
+        where = ', '.join('0u' if i is None else at[i] for i in order)
+        call = f'::emu::ptx::surface::{"load" if load else "store"}({self.read(found[1], "l")}, ::emu::ptx::surface::k{kind}, {where}, ::cudaBoundaryMode{mode.capitalize()}, part);'
+        allowed = {8: 'hr', 16: 'h', 32: 'rf', 64: 'ld'}[width]  # of 8 bits, the lower ones of a register
+        if load:
+            require(len(set(items)) == len(items), 'duplicate destination')
+            self.code.append(f'{{ ::uint{width}_t part[{count}]; {call}')
+            for i, item in enumerate(items):
+                reg = self.regs.get(item)
+                require(reg and reg.kind in allowed, f'expected a register of {" or ".join(allowed)}, got {item}')
+                self.write(item, reg.kind, f'part[{i}]' if reg.kind in 'hrl' else f'::emu::bits<{TYPES[reg.kind]}>(part[{i}])')
+            self.code.append('}')
+            return True
+        values = []
+        for item in items:
+            reg = self.regs.get(item)
+            require(reg and reg.kind in allowed, f'expected a register of {" or ".join(allowed)}, got {item}')
+            value = self.read(item, reg.kind)
+            values.append(f'::uint{width}_t({value})' if reg.kind in 'hrl' else f'::emu::bits<::uint{width}_t>({value})')
+        self.code.append(f'{{ const ::uint{width}_t part[] = {{{", ".join(values)}}}; {call} }}')
+        return True
+
     def selector(self, token, register):
         """An immediate, or a 16-bit register where PTX takes one. The instruction itself refuses what is out of range."""
         reg = self.regs.get(token)
@@ -1346,7 +1442,7 @@ class Program:
             self.cache(args)
         elif op in MB_OPS and self.keeps_state(args):
             self.private_mbarrier(args)
-        elif self.tensor(args) or self.bulk(args):
+        elif self.tensor(args) or self.bulk(args) or self.texture(args) or self.surface(args):
             pass
         elif op in MMA:
             self.mma(args)
