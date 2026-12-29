@@ -13,6 +13,8 @@
 #include <unistd.h>
 #endif
 
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 
 #include "api.h"
@@ -48,7 +50,7 @@ struct alignas(16) AlignedBlock {
 [[noreturn]] void fail(const char* what) {
   fprintf(stderr, "bf16_relu2: %s\n", what);
   fflush(stderr);
-  exit(2);
+  _Exit(2);
 }
 
 void require(bool ok, const char* what) {
@@ -104,25 +106,60 @@ struct ClampP {
   }
 };
 
-FILE* trace = nullptr;
-#ifdef ACTIVATION_EXTRACT
-emu::ApproxFtzCapture capture;
-#endif
+constexpr uint32_t kLookupsPerOperation = 193354;
+std::mutex lookup_mutex;
 uint64_t measured[2]{};
+
+#ifdef ACTIVATION_EXTRACT
+FILE* trace = nullptr;
+emu::ApproxFtzCapture capture;
+#else
+struct Lookup {
+  uint32_t result;
+  uint32_t remaining;
+};
+
+std::unordered_map<uint32_t, Lookup> lookups[2];
+
+void load_lookups(const char* path) {
+  FILE* trace = fopen(path, "rb");
+  require(trace != nullptr, "cannot open lookup trace");
+  uint32_t loaded[2]{};
+  uint32_t record[3];
+  size_t bytes;
+  while ((bytes = fread(record, 1, sizeof record, trace)) != 0) {
+    require(bytes == sizeof record, "truncated lookup trace");
+    const auto [op, input, result] = record;
+    require(op < 2, "invalid GB10 lookup operation");
+    require(++loaded[op] <= kLookupsPerOperation, "extra GB10 lookup records");
+    auto& lookup = lookups[op].try_emplace(input, Lookup{result, 0}).first->second;
+    require(lookup.result == result, "conflicting GB10 results for one input");
+    ++lookup.remaining;
+  }
+  require(!ferror(trace), "cannot read lookup trace");
+  require(fclose(trace) == 0, "cannot close lookup trace");
+  require(loaded[0] == kLookupsPerOperation && loaded[1] == kLookupsPerOperation,
+          "GB10 lookup record count changed");
+}
+#endif
 
 float compare_instruction(unsigned op, float input, float result) {
   const uint32_t word = __float_as_uint(input);
   const uint32_t actual = __float_as_uint(result);
+  const std::lock_guard<std::mutex> lock(lookup_mutex);
   uint32_t expected = 0;
 #ifdef ACTIVATION_EXTRACT
   require(capture.lookup(word, op, expected), "GB10 capture lookup failed");
   const uint32_t record[] = {op, word, expected};
   require(fwrite(record, sizeof record, 1, trace) == 1, "cannot write lookup trace");
 #else
-  uint32_t record[3];
-  require(fread(record, sizeof record, 1, trace) == 1, "truncated lookup trace");
-  require(record[0] == op && record[1] == word, "GB10 lookup operation or input changed");
-  expected = record[2];
+  const auto found = lookups[op].find(word);
+  if (found == lookups[op].end() || found->second.remaining == 0) {
+    fprintf(stderr, "op=%u input=%08x\n", op, word);
+    fail("unexpected GB10 lookup operation or input multiplicity");
+  }
+  expected = found->second.result;
+  --found->second.remaining;
 #endif
   if (actual != expected) {
     fprintf(stderr, "op=%u input=%08x installed=%08x GB10=%08x\n",
@@ -324,6 +361,7 @@ int main(int argc, char** argv) {
 #ifdef ACTIVATION_EXTRACT
   require(argc == 3, "pass the full GB10 capture and a new output trace");
   trace = fopen(argv[2], "wbx");
+  require(trace != nullptr, "cannot open output trace");
   const int fd = open(argv[1], O_RDONLY);
   require(fd >= 0, "cannot open capture");
   struct stat info{};
@@ -335,9 +373,8 @@ int main(int argc, char** argv) {
   require(capture.load(static_cast<const unsigned char*>(data), size), "invalid capture");
 #else
   require(argc == 2, "pass the retained GB10 lookup trace");
-  trace = fopen(argv[1], "rb");
+  load_lookups(argv[1]);
 #endif
-  require(trace != nullptr, "cannot open lookup trace");
 
   emu::require_build();
   emu::shared_region(shared_buf, sizeof shared_buf);
@@ -378,15 +415,20 @@ int main(int argc, char** argv) {
     run_case(probe_in, 1u, 16u, 1.0f, before, 0xA5u, false);
   }
 
-  require(measured[0] == 193354 && measured[1] == 193354, "GB10 comparison count changed");
+  require(measured[0] == kLookupsPerOperation && measured[1] == kLookupsPerOperation,
+          "GB10 comparison count changed");
   fprintf(stderr, "Matched %llu EX2 and %llu RCP words against retained GB10 capture\n",
           static_cast<unsigned long long>(measured[0]), static_cast<unsigned long long>(measured[1]));
 #ifdef ACTIVATION_EXTRACT
   require(munmap(const_cast<void*>(data), size) == 0, "cannot unmap capture");
-#else
-  require(fgetc(trace) == EOF && !ferror(trace), "lookup trace has extra bytes");
-#endif
   require(fclose(trace) == 0, "cannot close lookup trace");
+#else
+  for (const auto& operation : lookups) {
+    for (const auto& entry : operation) {
+      require(entry.second.remaining == 0, "unused GB10 lookup records");
+    }
+  }
+#endif
   require(fflush(stdout) == 0, "stdout flush failed");
   return 0;
 }

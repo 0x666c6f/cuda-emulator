@@ -28,8 +28,9 @@ each install separately, configure with `-DCMAKE_BUILD_TYPE=Debug` or `Release` 
 
 The bundled XZ file decompresses to little-endian triples of opcode
 (0 for EX2, 1 for RCP), FP32 input bits and captured FP32 result bits, in
-replay order. The verifier checks the trace digest and size, every opcode,
-input and result, and end of file. Extraction took the result words directly
+capture order. The verifier checks the trace digest and size, every opcode,
+input, result and repeated lookup count. It accepts either order of evaluating
+the two lane expressions. Extraction took the result words directly
 from the retained GB10 capture lookup. The archive is self-contained and
 needs no GPU or external capture to run. The original 2,315,280,384-byte
 capture has SHA-256
