@@ -7,8 +7,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "cuda_runtime_api.h"
-
 #define __host__
 #define __device__
 #define __forceinline__ inline __attribute__((always_inline))
@@ -38,14 +36,9 @@ struct float2 { float x, y; };
 struct alignas(16) float4 { float x, y, z, w; };
 static inline struct uint2 make_uint2(uint32_t x, uint32_t y) { struct uint2 v = {x, y}; return v; }
 static inline struct float2 make_float2(float x, float y) { struct float2 v = {x, y}; return v; }
+#endif
 
-struct dim3 {
-  uint32_t x, y, z;
-#ifdef __cplusplus
-  constexpr dim3(uint32_t x_ = 1, uint32_t y_ = 1, uint32_t z_ = 1) : x(x_), y(y_), z(z_) {}
-#endif
-};
-#endif
+#include "cuda_runtime_api.h"
 
 /* The numbers are CUDA's. */
 enum {

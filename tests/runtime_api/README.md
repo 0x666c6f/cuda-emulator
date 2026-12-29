@@ -107,3 +107,14 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   alignment of byte arrays, exact floating-point hex literals (signed zero, subnormal, infinity, NaN
   sign and payload), and decimal binary64-to-binary32 rounding. Eight negative controls catch corrupted
   values and offsets. Initializer expressions requiring symbol relocation fail closed in the CPU loader.
+- `runtime_func_link_occ_check` / `runtime_func_link_occ_check_races` (`check_func_link_occ.cpp`):
+  Exercises all 5 Driver `cuLink*` JIT Linker APIs, all 12 Driver `cuFunc*` metadata APIs, all 7 Driver
+  `cuOccupancy*` GB10 `sm_121a` occupancy APIs, all 7 Driver `cuGraph*KernelNode*` and 5 Runtime
+  `cudaGraph*KernelNode*` APIs, and `cuGetProcAddress_v2` lookup of all 31 Driver symbols (+ `_v2` aliases),
+  with and without `cuda_emulator::races`.
+- `runtime_driver_gb10_parity_func_link_occ` (`gb10_parity_func_link_occ.cu`, `gb10_golden_func_link_occ.json`,
+  `check_parity_func_link_occ.py`): Unchanged CUDA host + kernel program comparing multi-unit PTX JIT
+  linking + `.global` SHA-256 digest, `cuFunc*` metadata/ABI params/attributes, GB10 `sm_121a` occupancy
+  (`128->12`, `256->6`, `1024->1`, `2048->0`, `MaxPotentialBlockSize` `96/768` & `288/256`, `65536` dynamic
+  shared memory, portable cluster size `8`), and graph kernel node parameters and Driver attributes on
+  Driver and Runtime nodes bit-for-bit against NVIDIA GB10 (`sm_121a`) with six negative controls.
