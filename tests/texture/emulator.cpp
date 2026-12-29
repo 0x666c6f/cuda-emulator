@@ -64,6 +64,12 @@ static bool rejected(cudaTextureObject_t object, int op, const Query& q) {
 #include "aniso_mixed.cu"
 #elif defined(TEXTURE_ZERO)
 #include "zero_weight.cu"
+#elif defined(TEXTURE_LONG)
+#include "long_sides.cu"
+#elif defined(TEXTURE_LIMITS)
+#include "side_limits.cu"
+#elif defined(TEXTURE_LONG_FILTER)
+#include "long_filter.cu"
 #elif defined(TEXTURE_COPIES)
 #include "copies.cu"
 #else
