@@ -18,8 +18,8 @@ warps have different source tables, with repeats and both end lanes.
 | --- | --- |
 | `__shfl_sync` on `uint32_t` | 64 frozen words |
 | `emu::shuffle_index` on `float` | 64 bit patterns: infinities, NaN payloads, signed zeros, subnormals |
-| Thread 37 passes mask `0x0000ffff`, width 16 or source 32 | The process stops and names thread 37 |
-| A 64-bit value | Does not compile |
+| Thread 37 passes mask `0x0000ffff`, which the others do not, a mask without itself, or width 24 | The process stops and names thread 37 |
+| A struct of 64 bits | Does not compile |
 | No opt-in, and a caller's own `__shfl_sync` | Compiles |
 | A copy of the core in which lane 0's source serves the whole warp | 58 of 64 words wrong in each run |
 

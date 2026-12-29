@@ -47,7 +47,8 @@ Both are functions, so each argument is evaluated once, a comma needs no bracket
 | 5 | two blocks of three warps in five warp orders, the 15 predicates above, eight sets of lanes that say yes, both ballots: 5,760 words |
 | 1 | mask and predicate are evaluated once, a comma, and calls by the address |
 | 1 | half of a warp at the ballot of one file, half at the other: 0.5f gives `ffff0000` |
-| 18 | both ballots stop for five wrong masks, one of them on the host, before the lane changes; and for a lane that has ended, or is at the block barrier, `__any_sync` or `__syncwarp` |
+| 14 | both ballots stop on the host and for a mask without the lane, before the lane changes; for a lane with another mask than the others; and for a lane at the block barrier, `__any_sync` or `__syncwarp` |
+| 4 | a lane that has ended, or that votes alone and then ends: the others go on without it |
 
 It prints `25 cases, 0 not as declared`.
 

@@ -38,6 +38,9 @@ cuda_fp16.h | void | __stwb | half *const, const half | function
 cuda_fp16.h | void | __stwb | half2 *const, const half2 | function
 cuda_fp16.h | void | __stwt | half *const, const half | function
 cuda_fp16.h | void | __stwt | half2 *const, const half2 | function
+sm_30_intrinsics.h | int | __uni_sync | unsigned, int | function
+sm_30_intrinsics.h | void | __barrier_sync | unsigned | function
+sm_30_intrinsics.h | void | __barrier_sync_count | unsigned, unsigned | function
 sm_32_intrinsics.h | char | __ldca | const char * | function
 sm_32_intrinsics.h | char | __ldcg | const char * | function
 sm_32_intrinsics.h | char | __ldcs | const char * | function
@@ -308,5 +311,3 @@ sm_32_intrinsics.h | void | __stwt | unsigned long long *, unsigned long long | 
 sm_32_intrinsics.h | void | __stwt | unsigned short *, unsigned short | function
 sm_32_intrinsics.h | void | __stwt | ushort2 *, ushort2 | function
 sm_32_intrinsics.h | void | __stwt | ushort4 *, ushort4 | function
-sm_30_intrinsics.h | void | __barrier_sync | unsigned | function
-sm_30_intrinsics.h | void | __barrier_sync_count | unsigned, unsigned | function

@@ -330,9 +330,9 @@ int main() {
       op_now = Op(op), mask_now = kAll;
       stops(std::string(kNames[op]) + " " + kWhere[where], call, no_lane(op_now) + behind + (op < kSyncwarp ? "1" : "0") + " evaluations\n");
     }
-    for (const Op op : {kInt, kBool}) {  // a wrong mask is told first, as before
+    for (const Op op : {kInt, kBool}) {  // a wrong mask is another exchange
       op_now = op, mask_now = 0xFFFF;
-      stops(std::string(kNames[op]) + ", a part of the mask, " + kWhere[where], call, "a ballot over part of a warp" + behind + "1 evaluations\n");
+      stops(std::string(kNames[op]) + ", a part of the mask, " + kWhere[where], call, "a vote outside a running lane" + behind + "1 evaluations\n");
     }
   }
   stops("a stand-in that writes first", [] { in_callback = writes_first, launch(at_the_callback); },

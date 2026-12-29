@@ -37,8 +37,9 @@ GUARD = '  if (!B.cur || B.cur->state != RUN) stop("a warp instruction outside a
 DECLARED = "void ballot_warp(Lane* const l[32]);\n"
 INLINE = """inline void ballot_warp(Lane* const l[32]) {
   uint32_t m = 0;
-  for (uint32_t i = 0; i < 32; i++) m |= (l[i]->in[0] ? 1u : 0u) << i;
-  for (uint32_t i = 0; i < 32; i++) l[i]->out[0] = m;
+  for (uint32_t i = 0; i < 32; i++) m |= (l[i] && l[i]->in[0] ? 1u : 0u) << i;
+  for (uint32_t i = 0; i < 32; i++)
+    if (l[i]) l[i]->out[0] = m;
 }
 """
 DECLARED_ROWS = "void ldmatrix_warp(Lane* const l[32]);\n"
@@ -57,6 +58,8 @@ INLINE_ROWS = """inline void ldmatrix_warp(Lane* const l[32]) {
 SHARED = ("_ZN3emu11ballot_warpEPKPNS_4LaneE", "_ZN3emu12shuffle_warpILi0EEEvPKPNS_4LaneE", "_ZN3emu12shuffle_warpILi1EEEvPKPNS_4LaneE",
           "_ZN3emu18shuffle_index_warpEPKPNS_4LaneE", "_ZN3emu17shuffle_down_warpEPKPNS_4LaneE", "_ZN3emu9vote_warpILb0EEEvPKPNS_4LaneE",
           "_ZN3emu9vote_warpILb1EEEvPKPNS_4LaneE", "_ZN3emu13ldmatrix_warpEPKPNS_4LaneE",
+          *(f"_ZN3emu14vote_part_warpILNS_4VoteE{op}EEEvPKPNS_4LaneE" for op in (0, 1, 3)),
+          *(f"_ZN3emu17shuffle_part_warpILNS_3WayE{way}EEEvPKPNS_4LaneE" for way in range(4)),
           "_ZN3emu12mma_k16_warpILi5ELi10EEEvPKPNS_4LaneE", "_ZN3emu12mma_k16_warpILi8ELi7EEEvPKPNS_4LaneE",
           *(f"_ZN3emu8mma_gb109e4m3_warpILj{i // 32}ELj{i // 16 % 2}ELj{i // 4 % 4}ELj{i % 4}EEEvPKPNS_4LaneE" for i in range(128)),
           *(f"_ZN2p113mxf4_exchangeILj{i // 16 * 2}ELj{i // 8 % 2}ELj{i // 4 % 2 * 2}ELj{i % 4}EEEvPKPN3emu4LaneE" for i in range(32)),
@@ -81,7 +84,7 @@ FAULTS = {
                                       "return int(warp_op(ballot_warp, &in, 1).out[0] != 0u);"),),
                                     {"ballots": (8, 8, 8), "operations": (17, 17, 17)}),
     "down is an up shuffle": ((("cuda_emu.h", "warp_op(shuffle_down_warp, ", "warp_op(shuffle_warp<1>, "),),
-                              {"operations": (10, 10, 10)}),
+                              {"operations": (9, 9, 9)}),
     "a row load in each library": ((("cuda_emu.h", DECLARED_ROWS, INLINE_ROWS), ("cuda_emu.cpp", INLINE_ROWS.replace("inline ", ""), "")),
                                    {"rows": ((0, 20, 20), (0, 23, 23))}),
     "the race check does not hear of the rows": ((("cuda_emu.cpp", "  if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f, 32);\n", ""),),
