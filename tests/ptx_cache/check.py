@@ -47,8 +47,10 @@ def build(work, source, flags, library):
 def controls(work, flags, library):
     exe, report = build(work, 'controls.cu', flags, library)
     run(work, exe, 'order')
+    run(work, exe, 'edges')
     errors = {
         'empty': 'null or misaligned', 'misaligned': 'null or misaligned',
+        'first': 'read-only weights', 'last': 'read-only weights',
         'weights': 'read-only weights', 'overlap': 'read-only weights',
         'nc': 'an __ldg of what is no weight', 'shared': 'st.global: shared',
         'wrong-space': 'ld.global: shared', 'wide': 'ld.global.ca.v4.u64',

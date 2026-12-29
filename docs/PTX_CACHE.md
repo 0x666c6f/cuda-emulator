@@ -37,8 +37,8 @@ caller must supply valid global objects. A host pointer alone cannot prove that 
 
 Include the C++ standard and emulator headers, then `device_math.h` for the
 device math names, then `ptx_traps.h` as the final header before the device
-code. The PTX header saves and restores the public `rsqrt` macro around its
-internal integer approximation. The CPU controls check both spellings in one
+code. The public `rsqrt` macro must survive inclusion of the PTX
+header. The CPU controls check both spellings in one
 kernel. The full PTX approximation digest is part of `inline_ptx_gb10`.
 
 ## Hardware replay
@@ -55,7 +55,10 @@ Unused bytes retain the guard value `0xa5`. The total 67,928,064 bytes include t
 The CTest `inline_ptx_cache` checks the same 1,415,168 records without CUDA. It additionally
 builds a wrong program in which a signed load becomes unsigned and one vector store has
 reversed elements. It requires the exact two error patterns, including the guard bytes,
-and separately checks 19 malformed or invalid cases.
+and separately checks 21 malformed or invalid cases. The byte-boundary check
+permits writes immediately before and after the read-only region, rejects its
+first and last bytes, then checks sign extension into a 64-bit register. The
+64-bit register does not turn a one-byte access into an eight-byte access.
 
 Recreate the hardware evidence from the source root using CUDA 13.5 on an allocated GB10.
 Run the executable inside the allocated device job. All other commands can run on a CPU.

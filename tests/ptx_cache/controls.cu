@@ -39,6 +39,20 @@ int main(int argc, char** argv) {
       asm volatile("rsqrt.approx.ftz.f32 %0,%1;" : "=f"(root) : "f"(x));
       if (__float_as_uint(root) != 0x3f000000u || rsqrt(4.0f) != 0.5f) std::_Exit(55);
     }
+    if (MODE("edges")) {
+      // The weight table occupies bytes 8..15. Even when the value has a
+      // wider register, the *memory* width decides access and protection.
+      auto* bytes = reinterpret_cast<unsigned char*>(data);
+      a = 0x98765481u;
+      asm volatile("st.global.wt.u8 [%0],%1;" :: "l"(bytes + 7), "r"(a) : "memory");
+      asm volatile("st.global.wt.u8 [%0],%1;" :: "l"(bytes + 16), "r"(a) : "memory");
+      asm volatile("ld.global.cs.s8 %0,[%1];" : "=l"(l) : "l"(bytes + 7));
+      asm volatile("ld.global.nc.v2.b32 {%0,%1},[%2];" : "=r"(a), "=r"(b) : "l"(bytes + 8));
+      if (l != 0xffffffffffffff81ull || a != 0x7ff00000u || b != 0xff800000u ||
+          data[1] != 0x81812345u || data[4] != 0x81u) std::_Exit(56);
+    }
+    if (MODE("first")) asm volatile("st.global.wt.u8 [%0],%1;" :: "l"(data + 2), "r"(a));
+    if (MODE("last")) asm volatile("st.global.wt.u8 [%0],%1;" :: "l"(reinterpret_cast<char*>(data) + 15), "r"(a));
     if (MODE("empty")) asm volatile("st.global.wt.u32 [%1],%0;" :: "r"(a), "l"(L(0)));
     if (MODE("misaligned")) asm volatile("st.global.cs.v2.u32 [%2],{%0,%1};" :: "r"(a), "r"(b), "l"(data + 1));
     if (MODE("weights")) asm volatile("st.global.wb.u32 [%1],%0;" :: "r"(a), "l"(data + 3));
