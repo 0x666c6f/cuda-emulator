@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.19)
+project(dmul_installed LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+add_executable(dmul_replay replay.cpp)
+target_compile_features(dmul_replay PRIVATE cxx_std_17)
+target_compile_options(dmul_replay PRIVATE -ffp-contract=off)
+target_link_libraries(dmul_replay PRIVATE cuda_emulator::cuda_emulator)
+install(TARGETS dmul_replay RUNTIME DESTINATION bin)

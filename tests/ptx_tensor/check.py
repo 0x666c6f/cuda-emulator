@@ -24,7 +24,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 TOOL = ROOT / 'tools' / 'inline_ptx.py'
-FLAGS = ['-std=c++17', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-ffp-contract=off', '-pthread', f'-I{ROOT / "emu"}', f'-I{ROOT / "emu/include"}']
+FLAGS = ['-std=c++17', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-ffp-contract=off', '-DCUDA_EMU_CORE_TYPES_ONLY', '-pthread', f'-I{ROOT / "emu"}', f'-I{ROOT / "emu/include"}']
 RACES = ['-DCUDA_EMU_SHARED_RACES', '-fno-lto', '-fsanitize=thread', '--param=tsan-distinguish-volatile=1', '-fno-builtin-memcpy', '-fno-builtin-memmove', '-fno-builtin-memset']  # of cuda_emulator::races
 COPIES, PRODUCTS = ['ca 4', 'ca 8', 'ca 16', 'cg 16', 'cg partial'], ['f16', 'bf16', 'tf32', 's8 and s4', 'sparse', 'small floats', 'f64', 'b1']
 KERNELS = [f'{c}, {ahead} ahead, {p}' for c in COPIES for ahead in range(3) for p in PRODUCTS]
