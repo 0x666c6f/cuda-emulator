@@ -886,6 +886,13 @@ if(BUILD_TESTING)
   set_tests_properties(integer_functions PROPERTIES TIMEOUT 90)
   add_abort_test(integer_base "__fns needs a base from 0 to 31" integer_functions)
 
+  add_executable(vector_dot tests/vector_dot/cpu.cpp)
+  target_link_libraries(vector_dot PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_definitions(vector_dot PRIVATE CUDA_EMU_ENABLE_VECTORS)
+  add_test(NAME vector_dot COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/vector_dot/check.py" "$<TARGET_FILE:vector_dot>")
+  set_tests_properties(vector_dot PROPERTIES TIMEOUT 30)
+
   add_executable(atomic_functions tests/atomics/check.cpp)
   target_link_libraries(atomic_functions PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomic_functions COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/atomics/check.py" "$<TARGET_FILE:atomic_functions>")
