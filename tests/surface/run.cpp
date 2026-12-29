@@ -5,7 +5,9 @@
 #include <type_traits>
 #include <vector>
 #ifndef __CUDACC__
+#ifndef CUDA_EMU_ENABLE_VECTORS
 #define CUDA_EMU_SHORT2
+#endif
 #include "api.h"
 #include "cuda_builtins.h"
 #endif
@@ -181,9 +183,33 @@ int main(int argc, char **argv) {
 #endif
   if (argc < 2 || argc > 3) return 2;
   if (strlen(argv[1]) != 1 || argv[1][0] < '0' || argv[1][0] > '6') return 2;
+  Shape shape = shapes[argv[1][0] - '0'];
+#if defined(CUDA_EMU_ENABLE_VECTORS) || defined(__CUDACC__)
+  if (argc == 3 && !strcmp(argv[2], "vectors")) {
+    exercise<char1>(shape, nullptr);
+    exercise<uchar1>(shape, nullptr);
+    exercise<short1>(shape, nullptr);
+    exercise<ushort1>(shape, nullptr);
+    exercise<int1>(shape, nullptr);
+    exercise<uint1>(shape, nullptr);
+    exercise<longlong1>(shape, nullptr);
+    exercise<ulonglong1>(shape, nullptr);
+    exercise<float1>(shape, nullptr);
+    exercise<char2>(shape, nullptr);
+    exercise<uchar2>(shape, nullptr);
+    exercise<ushort2>(shape, nullptr);
+    exercise<int2>(shape, nullptr);
+    exercise<longlong2>(shape, nullptr);
+    exercise<ulonglong2>(shape, nullptr);
+    exercise<char4>(shape, nullptr);
+    exercise<uchar4>(shape, nullptr);
+    exercise<short4>(shape, nullptr);
+    exercise<ushort4>(shape, nullptr);
+    exercise<int4>(shape, nullptr);
+    return 0;
+  }
+#endif
   if (argc == 3 && (strlen(argv[2]) != 2 || !strchr("rw", argv[2][0]) || !strchr("xyz", argv[2][1]))) return 2;
-  int i = argv[1][0] - '0';
-  Shape shape = shapes[i];
   if (argc == 3) { exercise<unsigned>(shape, argv[2]); return 0; }
   exercise<unsigned>(shape, nullptr);
   exercise<unsigned char>(shape, nullptr);

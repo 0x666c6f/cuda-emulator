@@ -143,7 +143,16 @@ if(BUILD_TESTING)
   target_link_libraries(surface_replay PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME surface_gb10 COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface/check.py" "$<TARGET_FILE:surface_replay>")
-  set_tests_properties(surface_gb10 PROPERTIES TIMEOUT 60)
+  # Keep the vector layout consistent across every translation unit in this executable.
+  add_executable(surface_vector_replay tests/surface/run.cpp $<TARGET_PROPERTY:cuda_emulator_sim,SOURCES>)
+  target_compile_definitions(surface_vector_replay PRIVATE CUDA_EMU_ENABLE_VECTORS)
+  target_compile_features(surface_vector_replay PRIVATE cxx_std_17)
+  target_compile_options(surface_vector_replay PRIVATE $<TARGET_PROPERTY:cuda_emulator_sim,INTERFACE_COMPILE_OPTIONS>)
+  target_include_directories(surface_vector_replay PRIVATE $<TARGET_PROPERTY:cuda_emulator_sim,INCLUDE_DIRECTORIES>)
+  target_link_libraries(surface_vector_replay PRIVATE -pthread)
+  add_test(NAME surface_vectors_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface/check.py" "$<TARGET_FILE:surface_vector_replay>" --vectors)
+  set_tests_properties(surface_gb10 surface_vectors_gb10 PROPERTIES TIMEOUT 60)
 
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
