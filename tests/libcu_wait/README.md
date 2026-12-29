@@ -6,6 +6,6 @@
 - **Orders:** 15 of `CUDA_EMU_WARP_ORDER`, one block at a time and three together, at -O0 and -O3. In ascending order somebody has to wait in each launch, or the check fails.
 - **No publisher:** each kernel must stop with "what they wait for never comes", or with the limit of turns when blocks are side by side. Not for a device: it would not end there.
 - **Other controls:** waiters that go on at once, the emulator without its header, and that header without the sleep. libcu++ sleeps instead of yielding once a wait has taken some 40 us, so with the yield alone a long wait stands still.
-- **Not shown:** a publisher that releases before it writes. A lane runs until it waits, so nobody sees the gap here.
+- **A publisher that releases before it writes** goes unseen in a plain run, as a lane runs until it waits. `libcu_wait_races` runs the launches under the race check: the twelve are exact, and with this mistake each stops with a data race.
 
 The work is done by [one header](../../emu/include/cuda/std/__thread/threading_support.h) in front of libcu++. `libcu_wait` needs `CUDA_EMULATOR_LIBCUDACXX`, the `include/cccl` of a toolkit. `libcu_wait_header` tries the header with a stand-in and needs nothing.
