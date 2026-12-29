@@ -197,6 +197,37 @@ negative zeros: 480 lines of 1,024 reads in `zero_weight.txt`, the same in two r
 - A result of zero is negative if all these texels are negative zeros. A number that is not zero makes it positive, whatever its sign. A subnormal
   number is a zero in FP32, not in FP16.
 
+## Long sides
+
+**Which are made.** `side_limits.cu` asks for 94 textures at a limit, one over it, and with two long sides together; `side_limits.txt` has what a GB10 answers. No
+reads. A refusal is always `cudaErrorInvalidValue`, by the call that makes the array, or for pitched memory by the one that makes the object.
+
+| Texture | Largest on a GB10 |
+|---|---|
+| 1D | 131,072; 32,768 if surfaces may use it |
+| 2D | 131,072 x 65,536 |
+| 2D in pitched memory | 131,072 x 65,000, and a pitch of 2,097,120 bytes |
+| 3D | 16,384 x 16,384 x 16,384, or 8,192 x 8,192 x 32,768 unless surfaces may use it |
+| 1D and 2D with layers | 32,768 on a side, 2,048 layers |
+| 1D and 2D with levels, 2D for gather | 32,768 on a side |
+| Cubemaps | 32,768 on a side, 2,046 faces |
+
+A 1D buffer of more than 2^28 texels is bound all the same. `check.py` also holds the answers against one limit of 16,384 for every side, as the emulator once had:
+it must be wrong both ways.
+
+**What reads give.** `long_sides.cu` reads textures with one long side and 2 texels on the others, without a filter: 806 lines in `long_sides.txt`, of which 558 are
+of 1,024 reads. `long_sides.cpp` gives them all without any code of the emulator, and notices wrong coordinates. `long_filter.cu` has 1,472 lines more: linear
+filters, `tex2Dgather`, later levels, derivatives, arrays for surfaces, cubemaps of up to 20,011 texels a side, and sides of all lengths together. The emulator gives
+every line of both, and those of two more captures of the second (`-DLONG_SEED=777001u` and `4242u`).
+
+- A coordinate from 0 to 1 keeps 21 digits after the point. On a level whose width or height is over 8,192 texels it keeps 22, and over 16,384 it keeps 23, on both
+  of these axes. Lines and planes without layers, levels and gather have the 23 only over 65,536.
+- The depth of a volume keeps 22 digits over 2,300 texels and 23 over 16,384, whatever the width and height. These two have no fewer digits than the depth.
+- Coordinates in texels, filters and address modes are as for short sides.
+
+Not compared: cubemaps with a side from 20,012 on, derivatives on a cubemap with a side over 16,384, which stop with their name, and volumes over 2.4 GB. There a
+GB10 gave zeros for all levels after the first, and other texels far down in the first one; the emulator reads them like smaller ones.
+
 ## Copies
 
 `copies.cu` copies between arrays of 7 layouts, with texels of 1, 2, 4, 8 and 16 bytes, and pitched memory of the host and of the device, in
@@ -226,7 +257,8 @@ nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/ani
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/zero_weight.cu -o zero_weight && ./zero_weight
 nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/copies.cu -o copies && ./copies      # the same
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/aniso_mixed.cu -o aniso_mixed && ./aniso_mixed
-python3 -B tests/texture/falsify.py                                                    # 82 faults in the rules, each must be noticed
+nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/long_sides.cu -o long_sides && ./long_sides                # and long_filter.cu and side_limits.cu
+python3 -B tests/texture/falsify.py                                                    # 99 faults in the rules, each must be noticed
 ```
 
 `refuse.cpp` shows that what is missing stops with its name, and what the calls answer. See [the limits](../../docs/CUDA_SCOPE.md#opt-in-texture-objects).
