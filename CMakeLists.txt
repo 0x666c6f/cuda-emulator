@@ -1805,6 +1805,12 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_test(NAME normalization_reduce_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/normalization_reduce_installed/check-package.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(normalization_reduce_installed PROPERTIES
+      LABELS standalone_fixture TIMEOUT 240 RUN_SERIAL TRUE)
+
     add_test(NAME installed_device_runtime_version COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_device_runtime_version/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
