@@ -40,6 +40,9 @@
 #ifdef CUDA_EMU_MAKE_UINT4
 static inline uint4 make_uint4(uint32_t x, uint32_t y, uint32_t z, uint32_t w) { return {x, y, z, w}; }
 #endif
+#ifdef CUDA_EMU_MAKE_FLOAT4
+static inline float4 make_float4(float x, float y, float z, float w) { return {x, y, z, w}; }
+#endif
 
 // Define CUDA_EMU_SHORT2 before the first include. In the packed word
 // x occupies bits 0..15 and y bits 16..31, both signed two's-complement.

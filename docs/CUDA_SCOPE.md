@@ -183,13 +183,20 @@ and a file that does not include the header keeps its own definitions.
 `__fns` stops for a base above 31, which CUDA does not define. The dot products with `char4`, `uchar4`, `short2` or `ushort2` are not there.
 The answers are those of a GB10 for the inputs of the [tests](../tests/integer/README.md).
 
-## Opt-in unsigned vector constructor
+## Opt-in vector constructors
 
-Define `CUDA_EMU_MAKE_UINT4` before the first emulator include to enable
-`make_uint4(x, y, z, w)` in `cuda_emu.h`. The four 32-bit unsigned words go into
-the corresponding fields unchanged. The result has size and alignment 16.
-Leave this switch off for translation units with their own constructor. It
-is independent of the indexed shuffle switch and outside API 1.
+Define `CUDA_EMU_MAKE_UINT4` or `CUDA_EMU_MAKE_FLOAT4` before the first emulator
+include to enable `make_uint4(x, y, z, w)` or `make_float4(x, y, z, w)` in
+`cuda_emu.h`. The four 32-bit words go into the corresponding fields unchanged,
+also those of a NaN. The result has size and alignment 16.
+Leave a switch off for translation units with their own constructor. The switches
+are independent of each other and of the indexed shuffle switch, and outside API 1.
+
+## Opt-in `__noinline__`
+
+Define `CUDA_EMU_NOINLINE` before including `cuda_builtins.h` to enable the qualifier `__noinline__`, outside API 1.
+It is a macro, and headers of the C++ library write `__attribute__((__noinline__))`. One that is read after the macro, such as `<string>`, does not compile.
+**Include the headers of the C++ library first.** See the [tests](../tests/kernel_names/README.md).
 
 ## Opt-in bit casts and trap
 
