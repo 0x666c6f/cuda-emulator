@@ -6,7 +6,7 @@ With --package: that the installed package has the core's headers and licenses, 
 import argparse, re, sys
 from pathlib import Path
 
-SYSTEM = set('algorithm array bitset chrono condition_variable float.h functional link.h map math.h memory mutex setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h system_error thread time.h type_traits ucontext.h unordered_map unordered_set utility vector'.split())
+SYSTEM = set('algorithm array bitset chrono condition_variable float.h functional link.h map math.h memory mutex setjmp.h stddef.h stdint.h stdio.h stdlib.h string.h system_error thread type_traits ucontext.h unordered_map unordered_set utility vector'.split())
 CORE = set("""
     emu/surface.cpp emu/surface.h emu/include/surface_types.h emu/include/surface_indirect_functions.h
     emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/e2m1x2.h
@@ -24,6 +24,7 @@ CORE = set("""
     emu/w25.h
 """.split())  # a new file of the core is added here
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
+SYSTEM.add('time.h')  # clock_t, for clock()
 
 
 def includes(root):
