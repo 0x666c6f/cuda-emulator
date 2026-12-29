@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-import lzma
 from pathlib import Path
 import resource
 import signal
@@ -93,8 +92,6 @@ def replay(options, work):
     if fixture:
         run(work, sys.executable, '-IB', HERE / 'production.py', fixture.resolve(), work)
     app = build(options, work, source)
-    table = lzma.decompress((HERE.parent / 'approx_ftz' / 'gb10.xz').read_bytes())
-    need(hashlib.sha256(table).hexdigest() == GOLD['table'], 'wrong GB10 table')
     run(work, app)
     names = [name + ext for name in (['production'] if fixture else ['scalar', 'matrix', 'memory'])
              for ext in ('.in', '.out')]
@@ -102,15 +99,20 @@ def replay(options, work):
     need(not mismatch, f'GB10 mismatch in {mismatch}')
     if not fixture:
         for op in APPROX:
-            message = op + '.approx.ftz.f32 requires the GB10 table'
-            rejects(work, [app, op], message, -signal.SIGABRT)
-            rejects(work, [app, op, '--table'], message, -signal.SIGABRT, data=bytes(len(table)))
-            run(work, app, op, '--table', data=table)
+            run(work, app, op)
         need(not verify(work, APPROX), 'GB10 approximate instruction mismatch')
         swapped = build(options, work, source, swap=True)
         run(work, swapped)
         need(verify(work, names) == ['scalar.out'], 'expected only scalar.out to change after the operand swap')
         print('detected swapped FP16 operands')
+
+
+def tiny(options, work):
+    source = HERE / 'tiny.cu'
+    need(sha(source) == GOLD['source'][source.name], 'the underflow capture source changed')
+    app = build(options, work, source)
+    run(work, app)
+    need(not verify(work, ['tiny.in', 'tiny.out']), 'GB10 underflow mismatch')
 
 
 def controls(options, work):
@@ -155,13 +157,15 @@ def main():
     parser.add_argument('library', type=Path)
     parser.add_argument('optimization', choices=['0', '3'])
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--tiny', action='store_true')
     mode.add_argument('--controls', action='store_true')
     mode.add_argument('--fixture', type=Path)
     options = parser.parse_args()
     options.optimization = '-O' + options.optimization
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-') as folder:
-        (controls if options.controls else replay)(options, Path(folder))
+        runner = controls if options.controls else tiny if options.tiny else replay
+        runner(options, Path(folder))
 
 
 if __name__ == '__main__':

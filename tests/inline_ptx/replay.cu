@@ -11,7 +11,6 @@
 #else
 #include "cuda_builtins.h"
 #include "ptx_traps.h"
-#include "table.h"
 #endif
 
 using U = uint32_t;
@@ -36,7 +35,7 @@ __global__ void convert(const U* in, U* out) {
   }
 }
 
-// Run these separately so a missing recording has to name each instruction.
+// Write a separate digest for each approximate instruction.
 __global__ void approximate(const U* in, U* out, U which) {
   for (U i = threadIdx.x; i < scalars; i += blockDim.x) {
     float x = __uint_as_float(in[5 * i]), y;
@@ -212,10 +211,6 @@ int main(int argc, char** argv) {
   if (!strstr(p.name, "GB10") || p.major != 12 || p.minor != 1) return 4;
 #else
   emu::shared_region(rows, sizeof rows);
-  if (argc == 3 && !strcmp(argv[2], "--table")) {
-    load_table();
-    --argc;
-  }
 #endif
   Words a(scalars * 5), b(fragments * 12), c(transfers * 8);
   constexpr U tail[] = {0, 1, 0x7fff, 0x8000, 0x8001, 0xffff, 0x1000, 0xfff};

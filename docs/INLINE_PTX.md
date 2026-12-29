@@ -32,17 +32,13 @@ g++ $flags -Iemu -Iemu/include -x c++ -E -P -DCUDA_EMULATOR_TRANSLATE_PTX \
 python3 -IB tools/inline_ptx.py "$work/input.ii" -o "$work/lowered.ii" --report "$work/ops.json"
 g++ $flags "$work/lowered.ii" build/libcuda_emulator_sim.a -o "$work/replay"
 (cd "$work" && ./replay && sha256sum *.in *.out)
-xz -dc tests/approx_ftz/gb10.xz > "$work/steps"
-(cd "$work" && for op in ex2 rcp rsqrt; do ./replay "$op" --table < steps; done)
+(cd "$work" && for op in ex2 rcp rsqrt; do ./replay "$op"; done)
 (cd "$work" && sha256sum ex2 rcp rsqrt)
 ```
 
-For the three `.approx.ftz.f32` forms, decompress the existing
-[GB10 recording](../tests/approx_ftz/README.md) and call
-`emu::ptx::gb10.load(bytes, size)` once before starting workers or launches. Check its
-Boolean result. The table owns the decoded data. Never load or change it while any worker
-might be reading it. An instruction without a valid recording aborts with its own name.
-There is no portable fallback. The capture is specific to GB10.
+The three `.approx.ftz.f32` forms use the
+[GB10 integer approximation unit](../emu/approx_unit.h) on raw register bits.
+No runtime data file, host math library or GPU is needed.
 
 The compiler expands macros and selects architecture guards first. The pass reads C++ tokens
 after the marker, checks each whole PTX template, and leaves each C++ operand for the compiler.
@@ -80,8 +76,8 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `cvt.rn.satfinite.e4m3x2.f32` | `cvt_rn_satfinite_e4m3x2_f32` on the raw input bits | S5 and production quantization |
 | `cvt.u32.u16` | Zero extend a halfword | S5 and S6, all 65,536 codes |
 | `mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32` | `mma_fp16` | T0–3, in-place accumulator |
-| `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32` | `mma_gb10::bf16` | T4–7, repeated zero input, also accumulated in production |
-| `mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0` | `mma_gb10::e4m3`, selectors `{0,0}` only | T8–11 |
+| `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32` | `mma_k16_warp<8, 7>` with the PTX underflow rule | T4–7, repeated zero input, also accumulated in production |
+| `mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0` | `mma_gb10::e4m3_warp` with the PTX underflow rule, selectors `{0,0}` only | T8–11 |
 | `mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32` | `mma_s8` | T12–15 |
 | `mma.sync.aligned.m16n8k32.row.col.s32.u8.s8.s32` | `mma_u8s8` | T16–19 |
 | `mma.sync.aligned.m16n8k64.row.col.s32.u4.s4.s32` | `mma_u4s4` | T20–23 |
@@ -100,7 +96,7 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `ldmatrix.sync.aligned.m8n8.x2.shared.b16`, `ldmatrix.sync.aligned.m8n8.x4.shared.b16` | `ldmatrix_x2`, `ldmatrix_x4` with 16 and 32 supplying lanes | M55–56 and M57–60, permuted rows |
 | `prefetch.global.L2` | Host prefetch, no architectural result | Issued in M and production, no latency or residency claim |
 | `griddepcontrol.wait`, `griddepcontrol.launch_dependents` | Compiler barriers within a serial `run_grid` launch | Issued in M and production. No overlapping grids or detection of missing dependencies |
-| `ex2.approx.ftz.f32`, `rcp.approx.ftz.f32`, `rsqrt.approx.ftz.f32` | `Gb10ApproxFtz::lookup` on raw register bits, operations 0, 1, 2 | Three independent captures with 1,048,576 words each from the first S column. Missing and corrupt payloads must stop by name |
+| `ex2.approx.ftz.f32`, `rcp.approx.ftz.f32`, `rsqrt.approx.ftz.f32` | `approx_unit::ex2`, `rcp`, `rsqrt` on raw register bits | Three independent captures with 1,048,576 words each from the first S column. |
 
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,
 and checks the entire range of `.nc` loads against `emu::weights`. Shared rows and copies must lie
@@ -109,7 +105,34 @@ length. Its zero tail becomes visible at the same group wait. Existing launch, w
 and race-check restrictions still apply. The test makes no assertion about partially completed
 copies before the wait.
 
+## Very small products
+
+The arithmetic of the BF16 and scaled E4M3 instructions needs a lower bound
+on the alignment grid. A sweep found the following behavior for these two shapes
+on GB10. Let `top` be the greatest unbiased exponent of the nonzero addends,
+using the sum of factor and scale exponents for a product before normalization.
+Cut the magnitude of each addend at 2^`max(top - 25, -158)` before addition.
+Cut the sum toward zero to FP32 and return positive zero whenever no bits remain.
+A nonzero accumulator already has exponent at least -126 and can only need the
+zero-sign rule. For zero C and all product exponents below -133, even 32 products
+sum to less than `32 * 4 * 2^-134`, below the smallest normal FP32. That is why
+the dispatcher can reuse the normal warp operation and limit the extra work to
+its subnormal and zero results. No other warp operation changes.
+
+The [holdout](../tests/inline_ptx/tiny.cu) has 16,384 tiles with 4,194,304
+raw output words. It includes a single power of two, a second signed power near
+the cancellation boundary, all 509 finite scale sums, signed zero, nonzero
+accumulators, subnormal factors and mixed tiles. The original implementation
+missed 161,009 E4M3 and 63,521 BF16 words. An independent integer sum on these
+same inputs missed 2,274 words with a floor at -159, 2,438 at -157, and 43,108
+when retaining the sign of a negative sum smaller than the least subnormal.
+The rule above and the translated replay both matched every word. These are
+observations for the specified forms, not an assertion about other tensor shapes.
+
 ## Reproducing the evidence
+
+`inline_ptx_underflow` compares the additional input and output digests for this holdout.
+
 
 `inline_ptx_gb10` compares three input and six output SHA-256 digests in
 [gb10.json](../tests/inline_ptx/gb10.json). It then swaps the inputs of the FP16 pack in the
@@ -144,6 +167,7 @@ set -e
 d=$(mktemp -d)
 t=tests/inline_ptx
 python3 -IB "$t/production.py" "$crate" "$d"
+nvcc -std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a -lineinfo "$t/tiny.cu" -o "$d/tiny"
 nvcc -std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a -lineinfo "$t/replay.cu" -o "$d/probe"
 nvcc -std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a -lineinfo \
     -I"$crate/kernels" -I"$crate/include" -I"$d" "$t/production.cu" -o "$d/prod"
@@ -155,6 +179,7 @@ Run the following as a single correctness job on the GB10, with `d` pointing at 
 set -e
 cd "$d"
 ./prod
+./tiny
 ./probe
 for name in ex2 rcp rsqrt; do ./probe "$name"; done
 sha256sum *.in *.out ex2 rcp rsqrt

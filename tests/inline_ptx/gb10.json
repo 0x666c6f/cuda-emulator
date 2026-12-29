@@ -25,12 +25,14 @@
     "rcp": "48b4b039975ee8bb8df78251fc898a41393cc3bc6e5c55b9856d08fc2b214aa1",
     "rsqrt": "66b97cd68adf3763b59d2e359bb70090cca2f99766dbffa7731757713a553d83",
     "scalar.in": "a8d61cc8da1144278c166f1f68a83c1e8bba305983e5290b09486b596c87d223",
-    "scalar.out": "186bea0aaa6d659dca77f2764f05782f979c3e7a1dc7d88085c6d44305bc5bfb"
+    "scalar.out": "186bea0aaa6d659dca77f2764f05782f979c3e7a1dc7d88085c6d44305bc5bfb",
+    "tiny.in": "947cf428467ad518232f7c61739f48495048a1f36ace3e2d275a18c1182088e2",
+    "tiny.out": "3c0166c842d7ee20068bb7f0e1a56a693d0bf8ebed6652b2d454227d29793f02"
   },
   "source": {
     "production.cu": "851284c8d91b76d6ebf754fdcdee1fc4c2ec2720915e6616e5c567dccf20b27c",
-    "replay.cu": "8e656c3c72b6ef3111b9bbcad8ea4c63cd010446b34e01fcc9acf893983d72ed"
+    "replay.cu": "dcadb9b6527faec74e76eeba4b591c736449b60db74066a1ea114c2b6c21ec5c",
+    "tiny.cu": "11c67bf5bd82cdec5dc3cb9153d9e4afd6767c297fb29278d8f7c577bf7a3b59"
   },
-  "table": "3f2b3e03d7d35b82dac2431818f08f886b6f02225456252e3092d607a558196f",
   "target": "NVIDIA GB10, sm_121a, CUDA 13.5"
 }
