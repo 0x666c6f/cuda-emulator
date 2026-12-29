@@ -241,6 +241,7 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/cooperative_groups/check.py" "$<TARGET_FILE:cooperative_groups_test>")
   set_tests_properties(cooperative_groups_gb10 PROPERTIES TIMEOUT 90)
   include(tests/cooperative_groups/collectives/replay.cmake)
+  include(tests/cooperative_groups/grid_query/replay.cmake)
 
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
