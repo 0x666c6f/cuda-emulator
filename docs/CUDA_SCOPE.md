@@ -535,7 +535,7 @@ at[0].val.clusterDim.x = 8, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
 
 `emu::run_grid(grid, block, cluster, smem, body)` of [cluster.h](../emu/cluster.h) does the same without a configuration. **The answers are those of a GB10** for 58 launches and 157,030 words: see the [tests](../tests/cluster/README.md).
 
-- **A launch** has clusters of up to 8 blocks, and of up to 12 with `cudaLaunchPortableClusterModeAllowNonPortable`, which is what one GB10 runs. A cluster that does not divide the grid, a larger one and one zero among the three stop. Three zeros, or no attribute, are a
+- **A launch** has clusters of up to 8 blocks, and of up to 12, which is what one GB10 runs, if the size [is allowed for the kernel](#clusters-of-more-than-8-blocks). A cluster that does not divide the grid, a larger one and one zero among the three stop. Three zeros, or no attribute, are a
   launch without clusters: each block is then a cluster of its own, and all names work. A scheduling policy changes nothing.
 - **The blocks of a cluster** are there at once, so a cluster of more than one needs [blocks side by side](#blocks-side-by-side), with at least as many as it has. A host thread takes a block of the next cluster when all of this one have ended.
 - **The barrier** counts threads that have not ended, and all of these of a warp must be at the same instruction, as PTX says. A wait without an arrival and a second arrival before the wait stop. So does a barrier that can never complete, at once: `a cluster barrier that some threads of the cluster do not arrive at`.
@@ -548,7 +548,26 @@ at[0].val.clusterDim.x = 8, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
 - **The [race check](#opt-in-race-check-for-shared-memory)** looks at accesses to shared memory of all blocks of the cluster. The barrier orders what is before the arrival with what is behind the wait, and nothing between them. A cluster fence is one of the
   [fences](#fences-in-the-race-check) and counts between blocks of one cluster. PTX says that a relaxed arrival orders nothing. The check takes a cluster fence before it as part of it, as it does for a write behind a fence; that is our reading. It does not find a read in another block of the destination of a `cp.async` in flight.
 
-Not there: `cudaLaunchAttributePreferredClusterDimension`, which stops; `__cluster_dims__`, which does not compile; the function attributes for clusters; and barrier objects (`mbarrier`).
+### Clusters of more than 8 blocks
+
+`emu::non_portable_clusters(kernel, true)` allows them for later launches of this kernel by `cudaLaunchKernelEx`, until it is called with `false`. It stands for `cudaFuncSetAttribute` with `cudaFuncAttributeNonPortableClusterSizeAllowed`, which the emulator does not have.
+`emu::run_grid` takes the same as its last argument.
+
+**`cudaLaunchAttributePortableClusterSizeMode` stops, whatever its value.** That is what a GB10 does with driver 580.196.07, and not what the header of CUDA 13.5 says:
+
+| Value of the attribute (17) | Header of CUDA 13.5 | GB10 with the runtime of CUDA 13.5 and driver 580.196.07 (CUDA 13.0) | Here |
+|---|---|---|---|
+| `cudaLaunchPortableClusterModeDefault` (0) | The kernel's own attribute decides | `cudaErrorInvalidValue` | Stops |
+| `cudaLaunchPortableClusterModeRequirePortable` (1) | The size must be portable | `cudaErrorInvalidValue` | Stops |
+| `cudaLaunchPortableClusterModeAllowNonPortable` (2) | The size may be one that is not portable | `cudaErrorInvalidValue` | Stops |
+| Any other | `cudaErrorInvalidValue` | `cudaErrorInvalidValue` (3 was tried) | Stops |
+
+The refusal comes before a look at the size, and also without a cluster dimension. The names are there, so that a launcher compiles. A newer driver may take the attribute; no such machine was at hand, so nothing here claims to know what it does then.
+See the [launches](../tests/cluster/README.md#which-launches-run-launchescpp).
+
+### What clusters do not have
+
+`cudaLaunchAttributePreferredClusterDimension`, which stops; `__cluster_dims__`, which does not compile; `cudaFuncSetAttribute`; the occupancy queries; and barrier objects (`mbarrier`).
 
 ## A launch inside a launch
 
