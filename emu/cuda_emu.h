@@ -254,8 +254,8 @@ inline void copies_wait() {
   f->copies.resize(keep);
 }
 
-/* The exchanges of the shuffles and the votes. They are in the library, so that each has one address in a program and its shared libraries. By that address
- * the scheduler tells what a lane is at, and an inline copy in a shared library with hidden names would have one of its own. */
+/* The exchanges of the shuffles, the votes and the row load. They are in the library, so that each has one address in a program and its shared libraries. By that address
+ * the scheduler tells what a lane is at, and whose rows the race check reads. An inline copy in a shared library with hidden names would have one of its own. */
 template <int KIND> /* 0 xor, 1 up */
 void shuffle_warp(Lane* const l[32]);
 void shuffle_index_warp(Lane* const l[32]);
@@ -263,6 +263,7 @@ void shuffle_down_warp(Lane* const l[32]);
 void ballot_warp(Lane* const l[32]);
 template <bool ALL> /* any or all */
 void vote_warp(Lane* const l[32]);
+void ldmatrix_warp(Lane* const l[32]);
 /* The old, unlabelled marker is retained so stale direct callers fail closed.
  * The current builtin uses the distinct marker and records its site/mask/generation. */
 inline void sync_warp(Lane* const[32]) { stop("unlabelled __syncwarp; rebuild with the current emulator headers"); }
@@ -316,16 +317,6 @@ inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
 
 /* cp.async and ldmatrix.sync.aligned.m8n8.x4.shared.b16: lanes 8r … 8r + 7 give the addresses of the eight
  * 16-byte rows of matrix r; quad g gets of each matrix word t of row g. */
-inline void ldmatrix_warp(Lane* const l[32]) {
-  const uint8_t* row[32];
-  for (uint32_t i = 0; i < 32; i++) {
-    uint64_t p;
-    memcpy(&p, l[i]->in, 8);
-    row[i] = (const uint8_t*)(uintptr_t)p;
-  }
-  for (uint32_t i = 0; i < 32; i++)
-    for (uint32_t r = 0; r < 4; r++) memcpy(&l[i]->out[r], row[8 * r + i / 4] + 4 * (i % 4), 4);
-}
 inline void ldmatrix_x4(uint32_t r[4], const void* p) {
   /* Check before yielding, while the current fiber is the lane supplying this row. */
   check_shared(p, 16, 16, "ldmatrix: a row is outside shared memory or not aligned");
@@ -361,6 +352,9 @@ void mma_k16_warp(Lane* const l[32]) {
     }
   }
 }
+/* The two that the emulator has are in the library, for the reason at the exchanges above. Any other E and M are the caller's own. */
+extern template void mma_k16_warp<5, 10>(Lane* const l[32]);
+extern template void mma_k16_warp<8, 7>(Lane* const l[32]);
 template <int E, int M>
 void mma_k16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
   uint32_t in[10];
