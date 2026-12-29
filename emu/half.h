@@ -12,7 +12,11 @@
 #include <math.h>
 
 #include "cuda_fp16.h"
+#ifdef CUDA_EMU_CORE_TYPES_ONLY
+#include "cuda_core_types.h"
+#else
 #include "cuda_runtime.h"
+#endif
 #include "rounding.h"
 #include "tanh_approx.h"
 
