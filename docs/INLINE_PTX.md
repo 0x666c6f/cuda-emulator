@@ -45,7 +45,7 @@ after the marker, checks each whole PTX template, and leaves each C++ operand fo
 It binds output lvalues and snapshots input register bits once, executes instructions in order,
 then writes outputs. A repeated placeholder reads the same register. Volatile outputs are consumed
 even if dead, and a `"memory"` clobber adds compiler barriers. The supported syntax includes
-adjacent strings, braced `.reg` locals, numbered `%0` operands, `h/r/l/f` registers,
+adjacent strings, braced `.reg` locals, numbered `%0` operands, `h/r/l/f/d` registers,
 `=` and `+` outputs, and `"n"` immediate waits. Addresses use 64-bit generic pointers and
 32-bit shared addresses from `__cvta_generic_to_shared`. No C++ expression is evaluated by Python.
 
@@ -58,6 +58,8 @@ including inline helpers that might never execute. Only marked asm is in scope. 
 not translate host launch syntax, implement CUDA scheduling, parse external PTX modules, or
 make arbitrary host pointers safe. It rejects a global load or nonempty copy source
 inside the current registered shared allocation.
+
+See also the [269 global cache load and store opcodes](PTX_CACHE.md) emitted for the CUDA memory intrinsics.
 
 ## Hardware evidence by instruction
 
