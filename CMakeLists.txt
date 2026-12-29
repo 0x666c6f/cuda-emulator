@@ -1003,6 +1003,31 @@ if(BUILD_TESTING)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
 
+  set(CUDA_EMULATOR_LIBCUDACXX "" CACHE PATH "Path to CCCL / libcu++ include directory (e.g. /usr/local/cuda-13.5/include/cccl)")
+  if(CUDA_EMULATOR_LIBCUDACXX)
+    add_executable(libcudacxx_memcpy_async tests/libcudacxx_memcpy_async/check.cpp)
+    target_link_libraries(libcudacxx_memcpy_async PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_definitions(libcudacxx_memcpy_async PRIVATE CCCL_DISABLE_FP16_SUPPORT)
+    target_include_directories(libcudacxx_memcpy_async SYSTEM PRIVATE "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_memcpy_async COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_memcpy_async/check.py" "$<TARGET_FILE:libcudacxx_memcpy_async>" legacy ascending descending interleaved:3)
+    add_test(NAME libcudacxx_memcpy_async_early_fault COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_memcpy_async/check.py" --early-fault "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_barrier_inventory COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_memcpy_async/check.py" --inventory "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_executable(libcudacxx_memcpy_async_gb10 tests/libcudacxx_memcpy_async/gb10_check.cpp)
+    target_link_libraries(libcudacxx_memcpy_async_gb10 PRIVATE cuda_emulator::cuda_emulator)
+    target_compile_definitions(libcudacxx_memcpy_async_gb10 PRIVATE CCCL_DISABLE_FP16_SUPPORT)
+    target_include_directories(libcudacxx_memcpy_async_gb10 SYSTEM PRIVATE "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_memcpy_async_gb10 COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_memcpy_async/check.py" --gb10 "$<TARGET_FILE:libcudacxx_memcpy_async_gb10>" legacy ascending descending interleaved:3)
+    add_test(NAME libcudacxx_memcpy_async_wrong_guard COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_memcpy_async/check.py" --wrong-guard "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_memcpy_async_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_memcpy_async/check.py" --installed "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    set_tests_properties(libcudacxx_memcpy_async libcudacxx_memcpy_async_early_fault libcudacxx_barrier_inventory libcudacxx_memcpy_async_gb10 libcudacxx_memcpy_async_wrong_guard libcudacxx_memcpy_async_installed PROPERTIES TIMEOUT 180)
+  endif()
+
   add_executable(vector_types tests/vector_types/check.cpp)
   target_link_libraries(vector_types PRIVATE cuda_emulator::cuda_emulator)
   target_compile_definitions(vector_types PRIVATE CUDA_EMU_ENABLE_VECTORS)
