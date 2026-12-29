@@ -1,6 +1,9 @@
 """The functions of emu/half.h, and of emu/include/cuda_bf16.h, again, on Python's integers and with none of the header.
 A number is (negative, m, u) for m * 2^u, exactly, or NAN, or (negative, INF)."""
+import functools
+from decimal import Decimal, getcontext
 NAN, INF = "nan", "inf"
+getcontext().prec = 110  # sin and cos of numbers up to 2^128
 QUIET = 0x7FFF  # the NaN that comes out, of both types. Conversions from FP64, and from BF16 to FP32, keep bits instead: nan64() and f32(), as a GB10 does
 E, M = 5, 10     # of FP16. bf16() makes it BF16
 
@@ -56,6 +59,64 @@ def h(w): return number(w, E, M)
 def unity(): return (1 << E - 1) - 1 << M
 
 
+def over(x, y):
+    if NAN in (x, y): return NAN
+    s = x[0] ^ y[0]
+    if x[1] in (0, INF) or y[1] in (0, INF):
+        if x[1] == y[1]: return NAN
+        return (s, INF) if x[1] == INF or y[1] == 0 else (s, 0, 0)
+    k, rest = divmod(x[1] << 60, y[1])  # what is behind the last bit only has to be there
+    return s, 2 * k + (rest > 0), x[2] - y[2] - 61
+
+
+def of(v):
+    """A decimal as (negative, m, u), to more bits than any of these answers needs"""
+    if not v: return 0, 0, 0
+    n, d = abs(v).as_integer_ratio(); by = 200 - n.bit_length() + d.bit_length()
+    k, rest = divmod(n << max(by, 0), d << max(-by, 0))
+    return int(v < 0), 2 * k + (rest > 0), -by - 1
+
+
+@functools.cache
+def pi():
+    def arctan(k):  # of 1 / k
+        total = term = Decimal(1) / k; n = 1
+        while abs(term) > Decimal(10) ** -108: term /= -k * k; n += 2; total += term / n
+        return total
+    return 4 * (4 * arctan(5) - arctan(239))
+
+
+def sine(v, turn):
+    """sin(v + turn quarter turns), by its series"""
+    v = (v + turn * pi() / 2) % (2 * pi()); total = term = v; n = 1
+    while abs(term) > Decimal(10) ** -60: term *= -v * v / ((n + 1) * (n + 2)); n += 2; total += term
+    return total
+
+
+@functools.cache
+def curve(op, x):
+    """Functions with no exact answer, but for a few numbers. x = h(w)"""
+    if x == NAN: return QUIET
+    s, m, u = x if x[1] != INF else (x[0], INF, 0)
+    if op in ("sqrt", "rsqrt"):
+        if not m: return pack(x if op == "sqrt" else (s, INF))
+        if s: return QUIET
+        if m == INF: return pack(x if op == "sqrt" else (0, 0, 0))
+    if op[:3] == "log":
+        if not m: return pack((1, INF))
+        if s: return QUIET
+        if m == INF: return pack(x)
+    if op in ("sin", "cos") and m == INF: return QUIET
+    if op == "tanh" and m == INF: return pack((s, 1, 0))
+    if op in ("sin", "tanh") and not m: return pack(x)
+    if op[:3] == "exp" and (m == INF or m.bit_length() + u > 9): return pack((0, 0, 0) if s else (0, INF))
+    v = Decimal(m) * (Decimal(2) ** u) * (-1) ** s
+    if op == "tanh": return pack((s, 1, 0)) if abs(v) > 30 else pack(of(v - v ** 3 / 3 + 2 * v ** 5 / 15 - 17 * v ** 7 / 315) if abs(v) < Decimal("1e-12") else of(1 - 2 / ((2 * v).exp() + 1)))
+    f = {"sqrt": lambda: v.sqrt(), "rsqrt": lambda: 1 / v.sqrt(), "log": lambda: v.ln(), "log2": lambda: v.ln() / Decimal(2).ln(), "log10": lambda: v.log10(),
+         "exp": lambda: v.exp(), "exp2": lambda: Decimal(2) ** v, "exp10": lambda: Decimal(10) ** v, "sin": lambda: sine(v, 0), "cos": lambda: sine(v, 1)}[op]
+    return pack(of(f()))
+
+
 def order(w):
     """Of words that are no NaN, in the order of the numbers, -0 below +0"""
     return -(w & 0x7FFF) - 1 if w >> 15 else w
@@ -79,6 +140,8 @@ def one(op, a, b, c):
     if op in ("add", "add_rn"): return pack(plus(h(a), h(b)))
     if op in ("sub", "sub_rn"): return pack(plus(h(a), minus(h(b))))
     if op in ("mul", "mul_rn"): return pack(times(h(a), h(b)))
+    if op == "div": return pack(over(h(a), h(b)))
+    if op == "rcp": return pack(over((0, 1, 0), h(a)))
     if op == "fma": return pack(plus(times(h(a), h(b)), h(c)))
     if op.endswith("_sat"):
         w = one(op[:-4], a, b, c); return 0 if h(w) == NAN or w >> 15 else min(w, unity())
@@ -91,7 +154,7 @@ def one(op, a, b, c):
         if not real or op.endswith("_nan") and len(real) < 2: return QUIET
         return (max if op[:3] == "max" else min)(real, key=order)
     if op in ("trunc", "ceil", "floor", "rint"): return fraction_free(a, {"trunc": "rz", "ceil": "ru", "floor": "rd", "rint": "rn"}[op])
-    raise KeyError(op)
+    return curve(op, h(a))
 
 
 COMPARE = {"eq": lambda o: o == 0, "ne": lambda o: o != 0, "le": lambda o: o <= 0, "ge": lambda o: o >= 0, "lt": lambda o: o < 0, "gt": lambda o: o > 0}
@@ -149,5 +212,5 @@ def answer(name, given):
         return int(true(n[1:], a, b))
     if n[:2] == "h2": return pair(one(n[2:], a, b, c), one(n[2:], a2, b2, c2))
     op = n[1:]
-    if "2" in op: op = op.replace("2", ""); return pair(one(op, a, b, c), one(op, a2, b2, c2))
+    if "2" in op and op not in ("log2", "exp2"): op = op.replace("2", ""); return pair(one(op, a, b, c), one(op, a2, b2, c2))
     return one(op, a, b, c)

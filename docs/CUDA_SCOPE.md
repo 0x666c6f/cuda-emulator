@@ -613,14 +613,16 @@ limits. These helpers are outside API 1 and do not redirect inline PTX.
 
 ## FP16 and BF16 numbers and pairs
 
-Include [half.h](../emu/half.h) for 169 more functions of `cuda_fp16.h`, the type `half2` and the operators. Include `cuda_bf16.h`, as with CUDA, for the same functions of
-`__nv_bfloat16` and `__nv_bfloat162`: 173 with their conversions, such as `__float2bfloat16_rz`. Outside API 1. Subnormals stay. The names below are those of FP16.
+Include [half.h](../emu/half.h) for 197 more functions of `cuda_fp16.h`, the type `half2` and the operators. Include `cuda_bf16.h`, as with CUDA, for the same functions of
+`__nv_bfloat16` and `__nv_bfloat162`: 201 with their conversions, such as `__float2bfloat16_rz`. Outside API 1. Subnormals stay. The names below are those of FP16.
 
 | Names | What they do |
 |---|---|
 | `__hadd`, `__hsub`, `__hmul` and their `_rn` and `_sat`, `__hfma`, `__hfma_sat`, `__hfma_relu`, and the same for a pair, such as `__hadd2_sat` | One rounding to nearest, ties to even. `_sat` ends at 0 and 1 and makes a NaN 0. `_relu` makes what is below 0 a 0 and keeps a NaN |
 | `__hcmadd` | a · b + c as complex numbers, with four roundings |
 | `__hneg`, `__habs`, `__hmax`, `__hmin`, `__hmax_nan`, `__hmin_nan`, and for a pair | +0 is larger than −0. With one NaN, `__hmax` and `__hmin` give the other number and those with `_nan` a NaN |
+| `__hdiv`, `hrcp`, `hsqrt`, `hrsqrt`, `hlog`, `hlog2`, `hlog10`, `hexp`, `hexp2`, `hexp10`, `hsin`, `hcos`, `htanh`, and for a pair, such as `__h2div` and `h2exp` | The exact answer, rounded once. A GB10 gives that for every number of both types. The host's FP64 functions are on the way of all but `__hdiv`, `hrcp` and `hsqrt` |
+| `htanh_approx`, `h2tanh_approx` | tanh cut off toward zero, not the nearest number: 14,736 FP16 and 2,086 BF16 numbers are one place nearer to zero than with `htanh`. These are the bits of a GB10 for all 65,536 numbers of each type ([test](../tests/tanh_approx/README.md)); another GPU may give other bits |
 | `htrunc`, `hceil`, `hfloor`, `hrint`, and `h2trunc` to `h2rint` | A whole number, with the sign kept on a zero |
 | `__heq`, `__hne`, `__hle`, `__hge`, `__hlt`, `__hgt`, each with a `u`, as a `bool`; with `2`, `2_mask`, and as `__hbeq2` | For a pair: 1 or 0 in each half, all bits or none in each half, and whether both are true. A NaN makes a comparison false, and one with a `u` true |
 | `__hisnan`, `__hisnan2`, `__hisinf` | |
@@ -631,7 +633,7 @@ Include [half.h](../emu/half.h) for 169 more functions of `cuda_fp16.h`, the typ
 A NaN comes out as 0x7fff, and as 0x7fffffff from FP16 to FP32. `__double2half` and `__double2bfloat16` keep the sign and the first bits of an FP64 NaN and make it quiet, and BF16 to FP32 keeps all 16 bits. A number past the ends of an integer gives that end; a NaN gives 0, or 2⁶³ where the integer has 64 bits. The rules are those of IEEE 754 and of PTX,
 and the answers those of a GB10 for the 65,536 inputs of each function in the [tests](../tests/half/README.md).
 
-What is absent does not compile: `__hdiv`, `__h2div` and the operator `/`, the functions that a GPU approximates (`hsqrt`, `hexp`, `hsin` and so on), loads and stores with a cache hint, shuffles of these types, and `atomicAdd` on BF16.
+What is absent does not compile: loads and stores with a cache hint, shuffles of these types, and `atomicAdd` on BF16.
 The numbers are plain structs: write `__float2half(1.5f)` for `half(1.5f)`, and `__half2float(h)` for a conversion.
 
 ## Rounding with a direction, and conversions between numbers

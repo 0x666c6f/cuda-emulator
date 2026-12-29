@@ -1,0 +1,136 @@
+sha half 52bd79238ac307cacae2bc02c4cdf434d3ce31da6206d4d899c256739a4c8484
+count half 63490 odd
+count half 48754 nearest
+count half 14736 one place below nearest
+count half 14720 the cut, not nearest
+count half 16 a place below the cut
+count half 2046 NaN is 7fff
+word half 0000 0000 0000
+word half 8000 8000 8000
+word half 0001 0001 0001
+word half 8001 8001 8001
+word half 03ff 03ff 03ff
+word half 83ff 83ff 83ff
+word half 0400 0400 0400
+word half 8400 8400 8400
+word half 1c07 1c07 1c07
+word half 9c07 9c07 9c07
+word half 1c08 1c07 1c08
+word half 9c08 9c07 9c08
+word half 1c09 1c08 1c09
+word half 9c09 9c08 9c09
+word half 29c6 29c5 29c5
+word half a9c6 a9c5 a9c5
+word half 2c95 2c93 2c93
+word half ac95 ac93 ac93
+word half 2c96 2c94 2c94
+word half ac96 ac94 ac94
+word half 2d3f 2d3b 2d3c
+word half ad3f ad3b ad3c
+word half 2e39 2e34 2e34
+word half ae39 ae34 ae34
+word half 2e9d 2e97 2e97
+word half ae9d ae97 ae97
+word half 3064 305d 305d
+word half b064 b05d b05d
+word half 323f 322b 322b
+word half b23f b22b b22b
+word half 32ff 32e3 32e3
+word half b2ff b2e3 b2e3
+word half 355b 352a 352a
+word half b55b b52a b52a
+word half 372d 36bb 36bb
+word half b72d b6bb b6bb
+word half 3824 379d 379d
+word half b824 b79d b79d
+word half 399a 38d6 38d6
+word half b99a b8d6 b8d6
+word half 39f8 390f 3910
+word half b9f8 b90f b910
+word half 3bff 3a17 3a17
+word half bbff ba17 ba17
+word half 3c00 3a17 3a18
+word half bc00 ba17 ba18
+word half 3c01 3a18 3a19
+word half bc01 ba18 ba19
+word half 3c8e 3a82 3a83
+word half bc8e ba82 ba83
+word half 3c9d 3a8c 3a8d
+word half bc9d ba8c ba8d
+word half 3cc9 3aa9 3aa9
+word half bcc9 baa9 baa9
+word half 3db8 3b21 3b22
+word half bdb8 bb21 bb22
+word half 3de3 3b33 3b33
+word half bde3 bb33 bb33
+word half 3e23 3b49 3b4a
+word half be23 bb49 bb4a
+word half 3eab 3b72 3b73
+word half beab bb72 bb73
+word half 3ed6 3b7e 3b7e
+word half bed6 bb7e bb7e
+word half 4080 3bd3 3bd3
+word half c080 bbd3 bbd3
+word half 4429 3bfe 3bff
+word half c429 bbfe bbff
+word half 47ff 3bff 3c00
+word half c7ff bbff bc00
+word half 4800 3c00 3c00
+word half c800 bc00 bc00
+word half 4801 3c00 3c00
+word half c801 bc00 bc00
+word half 7bff 3c00 3c00
+word half fbff bc00 bc00
+word half 7c00 3c00 3c00
+word half fc00 bc00 bc00
+word half 7c01 7fff -
+word half fc01 7fff -
+word half 7e00 7fff -
+word half fe00 7fff -
+word half 7fff 7fff -
+word half ffff 7fff -
+sha bf16 d7cc5224b1ee4e49bb42369cd97b5c6f279f622dc7ffdb8bf8edecd88e09c39c
+count bf16 65282 odd
+count bf16 63196 nearest
+count bf16 2086 one place below nearest
+count bf16 2084 the cut, not nearest
+count bf16 2 a place below the cut
+count bf16 254 NaN is 7fff
+word bf16 0000 0000 0000
+word bf16 8000 8000 8000
+word bf16 0001 0001 0001
+word bf16 8001 8001 8001
+word bf16 007f 007f 007f
+word bf16 807f 807f 807f
+word bf16 0080 0080 0080
+word bf16 8080 8080 8080
+word bf16 3b80 3b80 3b80
+word bf16 bb80 bb80 bb80
+word bf16 3b81 3b80 3b81
+word bf16 bb81 bb80 bb81
+word bf16 3b82 3b81 3b82
+word bf16 bb82 bb81 bb82
+word bf16 3f3f 3f21 3f22
+word bf16 bf3f bf21 bf22
+word bf16 3f7f 3f42 3f43
+word bf16 bf7f bf42 bf43
+word bf16 3f80 3f42 3f43
+word bf16 bf80 bf42 bf43
+word bf16 3f81 3f43 3f44
+word bf16 bf81 bf43 bf44
+word bf16 40ff 3f7f 3f80
+word bf16 c0ff bf7f bf80
+word bf16 4100 3f80 3f80
+word bf16 c100 bf80 bf80
+word bf16 4101 3f80 3f80
+word bf16 c101 bf80 bf80
+word bf16 7f7f 3f80 3f80
+word bf16 ff7f bf80 bf80
+word bf16 7f80 3f80 3f80
+word bf16 ff80 bf80 bf80
+word bf16 7f81 7fff -
+word bf16 ff81 7fff -
+word bf16 7fc0 7fff -
+word bf16 ffc0 7fff -
+word bf16 7fff 7fff -
+word bf16 ffff 7fff -

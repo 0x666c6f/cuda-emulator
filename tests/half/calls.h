@@ -85,7 +85,9 @@ inline Input input(uint64_t i) {
   X(__hadd2_sat, (A, B)) X(__hsub2_sat, (A, B)) X(__hmul2_sat, (A, B)) X(__hfma2, (A, B, C)) X(__hfma2_sat, (A, B, C)) X(__hfma2_relu, (A, B, C)) \
   X(__hcmadd, (A, B, C)) X(__hneg, (a)) X(__habs, (a)) X(__hneg2, (A)) X(__habs2, (A)) X(__hisnan, (a)) X(__hisnan2, (A)) X(__hisinf, (a)) \
   X(__hmax, (a, b)) X(__hmin, (a, b)) X(__hmax2, (A, B)) X(__hmin2, (A, B)) X(__hmax_nan, (a, b)) X(__hmin_nan, (a, b)) X(__hmax2_nan, (A, B)) X(__hmin2_nan, (A, B)) \
-  COMPARED(eq) COMPARED(ne) COMPARED(le) COMPARED(ge) COMPARED(lt) COMPARED(gt) COMPARED(equ) COMPARED(neu) COMPARED(leu) COMPARED(geu) COMPARED(ltu) COMPARED(gtu)
+  COMPARED(eq) COMPARED(ne) COMPARED(le) COMPARED(ge) COMPARED(lt) COMPARED(gt) COMPARED(equ) COMPARED(neu) COMPARED(leu) COMPARED(geu) COMPARED(ltu) COMPARED(gtu) \
+  X(hsqrt, (a)) X(hrsqrt, (a)) X(hrcp, (a)) X(hlog, (a)) X(hlog2, (a)) X(hlog10, (a)) X(hexp, (a)) X(hexp2, (a)) X(hexp10, (a)) X(hsin, (a)) X(hcos, (a)) X(htanh, (a)) X(__hdiv, (a, b)) \
+  X(h2sqrt, (A)) X(h2rsqrt, (A)) X(h2rcp, (A)) X(h2log, (A)) X(h2log2, (A)) X(h2log10, (A)) X(h2exp, (A)) X(h2exp2, (A)) X(h2exp10, (A)) X(h2sin, (A)) X(h2cos, (A)) X(h2tanh, (A)) X(__h2div, (A, B))
 
 #define X(f, a) k_##f,
 enum Function { CALLS kFunctions };

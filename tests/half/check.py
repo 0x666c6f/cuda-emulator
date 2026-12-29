@@ -4,7 +4,7 @@ python3 -IB check.py --freeze OUTPUT       prints that file from the output of a
 They have a SHA-256 for each function, of the answers a GB10 gave for 65,536 inputs."""
 import hashlib, pathlib, struct, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import rules
-COUNT, FUNCTIONS = 65536, 173  # inputs behind a digest
+COUNT, FUNCTIONS = 65536, 199  # inputs behind a digest
 SPECIAL = {s | w + d for s in (0, 0x8000) for w in (0, 0x80, 0x400, 0x3C00, 0x3F80, 0x7C00, 0x7F80, 0x7FFE) for d in (-1, 0, 1) if w + d >= 0}  # as the first operand
 RULES = sorted({*range(0, COUNT, 13), *SPECIAL})  # these go through the rules too
 

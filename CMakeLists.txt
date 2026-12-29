@@ -589,6 +589,11 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/ue8m0x2/replay.py" "$<TARGET_FILE:ue8m0x2_values>")
   set_tests_properties(e4m3x2_warp ue8m0x2_gb10 PROPERTIES TIMEOUT 60)
 
+  add_executable(tanh_approx tests/tanh_approx/check.cpp)
+  target_link_libraries(tanh_approx PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME tanh_approx COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/tanh_approx/check.py" "$<TARGET_FILE:tanh_approx>")
+  set_tests_properties(tanh_approx PROPERTIES TIMEOUT 60)
+
   add_executable(sqrt_bf16_rn tests/sqrt_bf16_rn/check.cpp)
   target_link_libraries(sqrt_bf16_rn PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME sqrt_bf16_rn_values COMMAND python3 -IB
