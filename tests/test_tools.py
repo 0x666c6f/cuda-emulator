@@ -56,7 +56,7 @@ class Core(unittest.TestCase):
         self.assertIn('emu/tensor_sum.h is missing', result.stdout)
 
     def test_includes_of_a_consumer(self):
-        for line in ('#include "common.cuh"', '#include "../adapters/consumer/cuda_emu.h"', '#include <cuda.h>', '#  include <consumer_cuda.h> // x'):
+        for line in ('#include "common.cuh"', '#include "../adapters/consumer/cuda_emu.h"', '#include <cublas_v2.h>', '#  include <consumer_cuda.h> // x'):
             with self.subTest(line):
                 before = (self.root / 'emu/cuda_emu.h').read_text()
                 (self.root / 'emu/cuda_emu.h').write_text(line + '\n' + before)
