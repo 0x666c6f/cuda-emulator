@@ -1155,6 +1155,11 @@ if(BUILD_TESTING)
       "${CMAKE_CXX_COMPILER}" 1 ${libraries})
     set_tests_properties(inline_ptx_bulk_${part} PROPERTIES TIMEOUT 420)
   endforeach()
+  foreach(part reads faults stops statements) # tex and tld4, over the cases of the C++ texture test
+    add_test(NAME inline_ptx_texture_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_texture/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(inline_ptx_texture_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
   foreach(part plain clusters layouts faults statements) # the statements of <cuda/ptx>, without that header
     add_test(NAME cuda_ptx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda_ptx/check.py" ${part}
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
