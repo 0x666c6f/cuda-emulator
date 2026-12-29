@@ -118,3 +118,9 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   (`128->12`, `256->6`, `1024->1`, `2048->0`, `MaxPotentialBlockSize` `96/768` & `288/256`, `65536` dynamic
   shared memory, portable cluster size `8`), and graph kernel node parameters and Driver attributes on
   Driver and Runtime nodes bit-for-bit against NVIDIA GB10 (`sm_121a`) with six negative controls.
+- `runtime_driver_gb10_parity_mem_advice_ptr_pool` (`gb10_parity_mem_advice_ptr_pool.cpp`,
+  `gb10_golden_mem_advice_ptr_pool.txt`, `check_parity_mem_advice_ptr_pool.py`): Reusable differential
+  GB10 parity fixture covering 26 `memory_vmm` entries (managed advice/prefetch/range attributes,
+  `cuPointerGetAttributes` unregistered-host behavior & `SYNC_MEMOPS`, pinned/registered host memory
+  flags & double-register/unregister errors, `cuMemGetInfo`, and Driver MemPool lifecycle/attributes/access/trim)
+  bit-for-bit against GB10 `sm_121a` (`gpuq` gate 723) with five negative controls.
