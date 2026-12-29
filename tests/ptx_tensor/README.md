@@ -1,0 +1,32 @@
+# Matrix products, row instructions and copies as source has them
+
+Kernels write these instructions as `asm volatile("mma.sync…")`. [inline_ptx.py](../../tools/inline_ptx.py) takes all 360 matrix products and all 91 spellings of `ldmatrix`, `stmatrix` and
+`movmatrix` that `ptxas` 13.5 takes for an `sm_121a`. They run by [mma_sync.h](../../emu/mma_sync.h) and [mma_rows.h](../../emu/mma_rows.h).
+
+## What ptxas takes, and so does the translator
+
+Each line was asked of `ptxas` 13.5 for all instructions concerned, 1,353 names with their modifiers in a random order among them.
+
+- **Modifiers in any order.** Only `row.col`, `kind::….block_scale.scale_vec::…`, `xor.popc`, `s8.s4` and `b8x16.…` stay together, the element types keep their order, and the type of the scales comes behind them.
+- **Registers:** an FP32 C or D in `"f"` or `"r"` registers, FP64 in `"d"` or `"l"`, everything else in `"r"`. The registers of a row in `"r"` or `"f"`.
+- **Selectors:** `{byte, thread}` as immediates or 16-bit registers. The sparsity selector is an immediate.
+- **Addresses:** 32 bits with `.shared`, 64 bits without, with or without a constant added. Of a lane that gives no row the address does not count.
+
+`ptxas` also takes FP16, 8- and 4-bit operands of some products in `"f"` registers, and a 32-bit address without `.shared` or a 64-bit one with it. The translator refuses these.
+
+## What is compared
+
+| Part of `check.py` | What it holds |
+|---|---|
+| `products` | The 424 statements that a GB10 ran for [mma_forms](../mma_forms/README.md), one for each instruction and sparsity selector: its 487 digests over 45,481,984 bytes |
+| `rows` | The 91 statements of [mma_rows](../mma_rows/README.md): its 91 digests over 14,909,440 bytes |
+| `pipeline` | [pipeline.cu](pipeline.cu), 120 kernels: tiles come by `cp.async` (`.ca` of 4, 8 and 16 bytes, `.cg` of 16, and `.cg` with 0 to 12 bytes of the source and zeros behind them) into a ring of three stages with 0, 1 or 2 groups in flight, then `ldmatrix`, two products of one kind a step, `movmatrix` and `stmatrix`. 120 digests over 31,457,280 bytes. A wait for one group too few shows, and so does each of 7 faults in the PTX, in just the kernels that have the instruction |
+| `races` | The same kernels under the race check. All are clean, and the one that waits for one group too few stops |
+| `names` | Every spelling, taken or refused as by `ptxas`, and 11 statements that must not run |
+
+On 29 December 2026 one GB10 (`sm_121a`, CUDA 13.5) gave the digests of `pipeline`, twice the same. From this folder, with a CUDA toolkit and a GB10:
+
+```sh
+nvcc -O3 -std=c++17 -gencode arch=compute_121a,code=sm_121a pipeline.cu -o pipeline
+./pipeline words && python3 -IB check.py digests words    # the lines of gb10.txt
+```

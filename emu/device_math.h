@@ -8,8 +8,8 @@
 // before the include for `nvcc -ftz=true`. -use_fast_math makes other sequences of sinf and its like: see fast_math.h for those.
 //
 // The names become macros, since the library declares functions of the same names and the host compiler knows their values. An overload for double goes to
-// the C library as before; where it has none, as for sinpi(double), the call does not compile. Not here: jnf, ynf, normf, rnormf, powif, lroundf and
-// its like, and ilogbf.
+// the C library as before; where it has none, as for sinpi(double), the call does not compile. Not here: abs(float), which
+// stays the host's.
 #ifndef CUDA_EMULATOR_DEVICE_MATH_H
 #define CUDA_EMULATOR_DEVICE_MATH_H
 
@@ -177,7 +177,19 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   static float exp(float x) { const Scaled e = exp_parts(x, 0x1.77313ap-8f, 0x1.715476p+0f, 0x1.4ae0cp-26f); return mul(e.value, e.scale); }
   static float exp10(float x) { const Scaled e = exp_parts(x, 0x1.aff4c4p-7f, 0x1.a934fp+1f, 0x1.2f346ep-24f); return mul(e.value, e.scale); }
   static float exp2(float x) { return ex2(x); }
-  static float expm1(float x) {
+  // Toolkit is the CUDART_VERSION whose sequence it is, 13000 or 13050. expm1f is 13.0's.
+  template <int Toolkit = 13000> static float expm1(float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    if (Toolkit == 13050) {
+      const float t = gt(abs(x), 88.72284f) ? signed_as(x, 88.72284f) : x;
+      const float n = fma(t, 0x1.715476p+0f, 0x1.8000fep+23f), k = add(n, -0x1.8000fep+23f);
+      const float r = fma(k, -0x1.efa39ep-25f, fma(k, -0x1.62e42ep-1f, t));
+      const bool big = ge(k, 25.0f);
+      const float scale = eq(k, -128.0f) ? 0.0f : word((code(n) << 23) - (big ? 0x00800000u : 0u));
+      const float p = fma(poly(r, {0x1.6b658cp-10f, 0x1.1226acp-7f, 0x1.55535ep-5f, 0x1.5554b2p-3f, 0x1.000006p-1f, 0.0f}), r, r);
+      const float v = fma(p, scale, neg(sub(1.0f, scale)));
+      return big ? add(v, v) : v;
+    }
     const float n = lt(abs(x), 0x1.a3d70ap-2f) ? 0.0f : nearest(mul(x, 0x1.715476p+0f));
     const float r = fma(n, -0x1.7f7d1cp-20f, fma(n, -0x1.62e4p-1f, x));
     const bool end = eq(n, 128.0f);
@@ -187,6 +199,8 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     if (eq(x, 0.0f)) return add(x, x);
     return lt(k, -25.0f) ? -1.0f : gt(k, 128.0f) ? kInf : end ? add(v, v) : v;
   }
+  // The same under the name that the macro expm1 makes of it, so that Device<false>::expm1<13050>(x) works behind the header.
+  template <int Toolkit = 13000> static float cuda_emu_expm1(float x) { return expm1<Toolkit>(x); }
   // e^x / 4 for sinh and cosh, e^x for erfc
   static float exp_near(float x, float bias) {
     float n = whole(mul(x, 0x1.715476p+0f));
@@ -302,12 +316,20 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   }
 
   // Error functions
-  static float erf(float x) {
+  // Toolkit as for expm1. erff is 13.0's.
+  template <int Toolkit = 13000> static float erf(float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     const float a = abs(x);
+    if (Toolkit == 13050) {
+      if (!ge(a, 0x1.00f65p+0f)) return fma(poly(mul(x, x), {0x1.1b1c12p-14f, -0x1.90f4fap-11f, 0x1.510d82p-8f, -0x1.b7899ep-6f, 0x1.ce2576p-4f, -0x1.81271p-2f, 0x1.06eba8p-3f}), x, x);
+      const float t = fma(poly(a, {0x1.1c936ep-14f, -0x1.e78e46p-11f, 0x1.c7c088p-8f, -0x1.336deep-5f, 0x1.40e556p-3f, 0x1.d431e6p-1f, 0x1.41e7d6p-1f}), x, x);
+      return signed_as(x, sub(1.0f, unit_ex2(neg(abs(t)))));
+    }
     if (!ge(a, 0x1.00c1fcp+0f)) return fma(poly(mul(x, x), {0x1.63d2d4p-14f, -0x1.ae9a4p-11f, 0x1.55abd4p-8f, -0x1.b837cep-6f, 0x1.ce315ep-4f, -0x1.812758p-2f, 0x1.06eba6p-3f}), x, x);
     const float t = fma(poly(a, {0x1.d69874p-14f, -0x1.5c00b6p-10f, 0x1.13233ep-7f, -0x1.49b334p-5f, 0x1.46aa32p-3f, 0x1.d369f2p-1f, 0x1.421428p-1f}), neg(a), neg(a));
     return signed_as(x, sub(1.0f, unit_ex2(t)));
   }
+  template <int Toolkit = 13000> static float cuda_emu_erf(float x) { return erf<Toolkit>(x); }  // behind the macro erf, as cuda_emu_expm1
   // e^(a^2) * erfc(a) for a from 0 to 10.055
   static float erfc_scaled(float a) {
     const float r = unit_rcp(add(a, 4.0f)), q = mul(add(a, -4.0f), r);
@@ -499,7 +521,68 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   static float rnorm3d(float x, float y, float z) { return norm3d(x, y, z, true); }
   static float rnorm4d(float x, float y, float z, float u) { return norm4d(x, y, z, u, true); }
 
+  // A vector of any size
+  struct Sum { float largest, scale, rest, all; };
+  // The first component is read whatever dim is, as in CUDA. The first of the largest ones is added last.
+  static Sum sum_of(int dim, const float* p) {
+    float m = abs(p[0]);
+    for (int i = 1; i < dim; ++i) m = max(abs(p[i]), m);
+    const float k = scale_of(m), top = mul(m, k);
+    float s = 0.0f;
+    bool left_out = false;
+    for (int i = 0; i < dim; ++i) {
+      const float t = mul(abs(p[i]), k);
+      if (!left_out && eq(t, top)) left_out = true;
+      else s = fma(t, t, s);
+    }
+    return {m, k, s, fma(top, top, s)};
+  }
+  static float norm(int dim, const float* p) {
+    const Sum s = sum_of(dim, p);
+    return eq(s.rest, 0.0f) || eq(s.largest, kInf) ? s.largest : length(s.largest, s.all);
+  }
+  static float rnorm(int dim, const float* p) {
+    const Sum s = sum_of(dim, p);
+    return eq(s.largest, kInf) ? 0.0f : mul(rsqrt(s.all), s.scale);
+  }
+
+  // Squares and products of |n|, then one reciprocal: 0 as soon as x^|n| overflows
+  static float powi(float x, int n) {
+    uint32_t left = n < 0 ? 0u - uint32_t(n) : uint32_t(n);  // 2^31 for the least int
+    float v = left & 1u ? mul(1.0f, x) : 1.0f;
+    while (left >>= 1) {
+      x = mul(x, x);
+      if (left & 1u) v = mul(v, x);
+    }
+    return n < 0 ? div_rn(1.0f, v) : v;
+  }
+
   // Parts of a number
+  // Whole numbers. The C library's differ at 0 and NaN from one processor to another, and its lrintf follows the rounding mode.
+  static int ilogb(float x) {
+    const uint32_t a = code(abs(x));
+    if (a == 0u || a > 0x7F800000u) return -2147483647 - 1;
+    if (a == 0x7F800000u) return 2147483647;
+    return a < 0x00800000u ? -118 - int(clz(a)) : int(a >> 23) - 127;
+  }
+  // To the nearest whole number, a half to the even one or away from zero. Past the range the nearest end of it, and for a NaN the least number.
+  template <bool EVEN> static int64_t to_int64(float x) {
+    const uint32_t w = code(x), a = w & 0x7FFFFFFFu, e = a >> 23;
+    const int64_t least = -9223372036854775807ll - 1;
+    if (a > 0x7F800000u) return least;
+    if (e >= 190u) return w >> 31 ? least : 9223372036854775807ll;  // from 2^63 on
+    if (e < 126u) return 0;                                        // below 1/2
+    const uint64_t m = (a & 0x007FFFFFu) | 0x00800000u;
+    uint64_t v;
+    if (e >= 150u) {
+      v = m << (e - 150u);
+    } else {
+      const uint32_t cut = 150u - e, rest = uint32_t(m) & ((1u << cut) - 1u), half = 1u << (cut - 1u);
+      v = m >> cut;
+      v += EVEN ? rest > half || (rest == half && (v & 1u)) : rest >= half;
+    }
+    return w >> 31 ? -int64_t(v) : int64_t(v);
+  }
   static float ldexp(float x, int n) {
     n = n < -278 ? -278 : n > 278 ? 278 : n;
     if (n > -101 && n < 101) return mul(mul(mul(mul(x, word(uint32_t(n + 127) << 23)), 1.0f), 1.0f), 1.0f);
@@ -622,20 +705,9 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     const float r = unit_rcp(a), s = mul(r, r);
     return swing(a, poly(s, {0x1.4cfecp-1f, -0x1.89572p-3f, 0x1.7ffd7ep-3f, 1.0f}), fma(poly(s, {-0x1.c9c356p+0f, 0x1.76e756p-2f, -0x1.4ff6dcp-3f, 0x1.7ffffep-2f}), r, a), -0x1.f6a7a2p+1f);
   }
-  // expm1f as CUDA 13.5 has it. The function of that name is 13.0's.
-  static float expm1_of_13_5(float x) {
-    const float t = gt(abs(x), 88.72284f) ? signed_as(x, 88.72284f) : x;
-    const float n = fma(t, 0x1.715476p+0f, 0x1.8000fep+23f), k = add(n, -0x1.8000fep+23f);
-    const float r = fma(k, -0x1.efa39ep-25f, fma(k, -0x1.62e42ep-1f, t));
-    const bool big = ge(k, 25.0f);
-    const float scale = eq(k, -128.0f) ? 0.0f : word((code(n) << 23) - (big ? 0x00800000u : 0u));
-    const float p = fma(poly(r, {0x1.6b658cp-10f, 0x1.1226acp-7f, 0x1.55535ep-5f, 0x1.5554b2p-3f, 0x1.000006p-1f, 0.0f}), r, r);
-    const float v = fma(p, scale, neg(sub(1.0f, scale)));
-    return big ? add(v, v) : v;
-  }
   // p * e^a, with e^(a / 2) - 1 so that nothing overflows early
   template <int Toolkit> static float grown(float a, float p) {
-    const float h = mul(a, 0.5f), e = Toolkit == 13050 ? expm1_of_13_5(h) : expm1(h);
+    const float h = mul(a, 0.5f), e = expm1<Toolkit>(h);
     return add(mul(mul(p, e), add(e, 2.0f)), p);
   }
   template <int Toolkit = 13000> static float cyl_bessel_i0(float x) {
@@ -729,6 +801,69 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   static float rint(float x) { return nearest(x); }
   static float nearbyint(float x) { return nearest(x); }
   static float round(float x) { return whole(add_rz(x, signed_as(x, 0.5f))); }
+  // Bessel functions of any order
+  static float zero_like(int n, float x) { return n & 1 ? signed_as(x, 0.0f) : 0.0f; }
+
+  template <int Toolkit = 13000> static float jn(int n, float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    if (n == 0) return j0<Toolkit>(x);
+    if (n == 1) return j1<Toolkit>(x);
+    if (n < 0) return word(0x7FFFFFFFu);
+    if (Toolkit == 13050 && eq(x, 0.0f)) return zero_like(n, x);
+    const float a = abs(x);
+    if (gt(a, float(uint32_t(n) + (n > 4)))) {  // up from orders 0 and 1
+      const float t = div_rn(2.0f, x);
+      float at = j1<Toolkit>(x), before = j0<Toolkit>(x);
+      for (int k = 1; k < n; ++k) {
+        const float next = fma(mul(at, float(k)), t, neg(before));
+        before = at, at = next;
+      }
+      return at;
+    }
+    return down<Toolkit>(n, x);
+  }
+  // Down from an order where the value is taken as 1, and divided by J0 + 2 * (J2 + J4 + ...), which is 1
+  template <int Toolkit> static float down(int n, float x) {
+    const float root = sqrt(Toolkit == 13050 ? float(uint64_t(n) * 40u) : float(uint32_t(n) * 40u));
+    const int from = int(uint32_t(n) + uint32_t(root));
+    if (Toolkit == 13050 && lt(abs(x), mul(float(uint32_t(from) & ~1u), 1e-14f))) return product(n, x);
+    if (Toolkit == 13050 ? (uint32_t(from) & ~1u) == 0 : from < 2) return -0.0f;
+    float at = 1.0f, above = 0.0f, found = 0.0f, sum = 0.0f;
+    for (uint32_t k = uint32_t(from) & ~1u; k > 0; --k) {
+      const float order = float(k);
+      float next = fma(at, div_rn(add(order, order), x), neg(above));  // one rounding: ptxas joins the two operations of the PTX
+      if (gt(abs(next), 1e15f)) {
+        next = mul(next, 1e-15f), at = mul(at, 1e-15f);
+        found = mul(found, 1e-15f), sum = mul(sum, 1e-15f);
+      }
+      above = at, at = next;
+      if (k - 1 == uint32_t(n)) found = at;
+      if (k & 1u) sum = fma(at, 2.0f, sum);
+    }
+    return div_rn(found, sub(sum, at));
+  }
+  // (x / 2)^n / n!
+  static float product(int n, float x) {
+    const float half = mul(x, 0.5f);
+    float v = 1.0f;
+    for (int k = 1; k <= n && !eq(v, 0.0f); ++k) v = mul(v, div_rn(half, float(k)));
+    return eq(v, 0.0f) ? zero_like(n, x) : v;
+  }
+  template <int Toolkit = 13000> static float yn(int n, float x) {
+    static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+    if (n == 0) return y0<Toolkit>(x);
+    if (n == 1) return y1<Toolkit>(x);
+    if (n < 0 || !ge(x, 0.0f)) return word(0x7FFFFFFFu);
+    const float a = abs(x);
+    if (lt(a, 0x1p-126f)) return div_rn(-1e9f, a);
+    const float t = div_rn(2.0f, x);
+    float at = y1<Toolkit>(x), before = y0<Toolkit>(x);
+    for (int k = 1; k < n; ++k) {
+      const float next = fma(mul(t, float(k)), at, neg(before));
+      before = at, at = next;
+    }
+    return at != at ? -kInf : at;  // infinity minus infinity on the way
+  }
 };
 
 typedef Device<fast_math::kFtz> Functions;
@@ -843,6 +978,29 @@ static inline float cuda_emu_rnorm3df(float x, float y, float z) { return emu::d
 static inline float cuda_emu_norm4df(float x, float y, float z, float w) { return emu::device_math::Functions::norm4d(x, y, z, w); }
 static inline float cuda_emu_rnorm4df(float x, float y, float z, float w) { return emu::device_math::Functions::rnorm4d(x, y, z, w); }
 
+static inline float normf(int dim, float const* p) { return emu::device_math::Functions::norm(dim, p); }
+static inline float rnormf(int dim, float const* p) { return emu::device_math::Functions::rnorm(dim, p); }
+// CUDA's headers for libstdc++ do not declare powif: a program does, as extern "C" __device__ float powif(float, int). pow(float, int) is a double there.
+extern "C" {
+static inline float cuda_emu_powif(float x, int n) { return emu::device_math::Functions::powi(x, n); }
+}
+static inline float cuda_emu_fabsf(float x) { return emu::device_math::Functions::abs(x); }  // of a NaN 7FFFFFFF
+static inline float cuda_emu_fabs(float x) { return cuda_emu_fabsf(x); }
+template <class T> static inline emu::device_math::Doubles<T> cuda_emu_fabs(T x) { return ::fabs(double(x)); }
+static_assert(sizeof(long) == 8, "long has 64 bits, as for CUDA on Linux");
+#define CUDA_EMU_MATH_WHOLE(name, T, value)                                                                  \
+  static inline T cuda_emu_##name##f(float x) { return static_cast<T>(emu::device_math::Functions::value(x)); } \
+  static inline T cuda_emu_##name(float x) { return cuda_emu_##name##f(x); }                                 \
+  template <class U, class = emu::device_math::Doubles<U>> static inline T cuda_emu_##name(U x) { return ::name(double(x)); } \
+  namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
+CUDA_EMU_MATH_WHOLE(ilogb, int, ilogb)
+CUDA_EMU_MATH_WHOLE(lround, long, template to_int64<false>)
+CUDA_EMU_MATH_WHOLE(llround, long long, template to_int64<false>)
+CUDA_EMU_MATH_WHOLE(lrint, long, template to_int64<true>)
+CUDA_EMU_MATH_WHOLE(llrint, long long, template to_int64<true>)
+#undef CUDA_EMU_MATH_WHOLE
+namespace std { using ::cuda_emu_fabs; using ::cuda_emu_fabsf; }
+
 // The functions of rounding.h and approx_unit.h that have three of these names, for the emulator's headers that a file includes after this one.
 namespace emu {
 namespace approx_unit {
@@ -865,6 +1023,10 @@ CUDA_EMU_BESSEL(y1)
 CUDA_EMU_BESSEL(cyl_bessel_i0)
 CUDA_EMU_BESSEL(cyl_bessel_i1)
 #undef CUDA_EMU_BESSEL
+static inline float cuda_emu_jnf(int n, float x) { return emu::device_math::Functions::jn(n, x); }
+static inline float cuda_emu_ynf(int n, float x) { return emu::device_math::Functions::yn(n, x); }
+static inline float jn(int n, float x) { return cuda_emu_jnf(n, x); }
+static inline float yn(int n, float x) { return cuda_emu_ynf(n, x); }
 template <class T> float cyl_bessel_i0(T) = delete;  // CUDA has them for double, the C library does not
 template <class T> float cyl_bessel_i1(T) = delete;
 
@@ -1134,5 +1296,35 @@ template <class T> float cyl_bessel_i1(T) = delete;
 #define cyl_bessel_i0f cuda_emu_cyl_bessel_i0f
 #undef cyl_bessel_i1f
 #define cyl_bessel_i1f cuda_emu_cyl_bessel_i1f
+#undef jnf
+#define jnf cuda_emu_jnf
+#undef ynf
+#define ynf cuda_emu_ynf
+#undef powif
+#define powif cuda_emu_powif
+#undef fabs
+#define fabs cuda_emu_fabs
+#undef fabsf
+#define fabsf cuda_emu_fabsf
+#undef ilogb
+#define ilogb cuda_emu_ilogb
+#undef ilogbf
+#define ilogbf cuda_emu_ilogbf
+#undef lround
+#define lround cuda_emu_lround
+#undef lroundf
+#define lroundf cuda_emu_lroundf
+#undef llround
+#define llround cuda_emu_llround
+#undef llroundf
+#define llroundf cuda_emu_llroundf
+#undef lrint
+#define lrint cuda_emu_lrint
+#undef lrintf
+#define lrintf cuda_emu_lrintf
+#undef llrint
+#define llrint cuda_emu_llrint
+#undef llrintf
+#define llrintf cuda_emu_llrintf
 
 #endif

@@ -17,7 +17,7 @@ template <class G, class T, class F>
 auto reduce(const G& group, T&& value, F&& op) -> decltype(op(value, value)) {
   using V = details::plain<T>;
   constexpr bool sparse = std::is_same_v<G, coalesced_group>;
-  static_assert(details::supports_op<G>, "group reduction requires a tile or a coalesced group");
+  static_assert(details::supports_op<G>, "group reduction requires a single-warp tile or a coalesced group");
   static_assert(details::reduction_argument<T, std::remove_reference_t<F>>,
                 "group reduction operator template argument must match the input type");
   static_assert(std::is_invocable_v<F&, V&, V>, "group reduction operator must accept a shuffled temporary");

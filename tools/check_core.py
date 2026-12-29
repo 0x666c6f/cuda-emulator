@@ -6,8 +6,9 @@ With --package: that the installed package has the core's headers and licenses, 
 import argparse, re, sys
 from pathlib import Path
 
-SYSTEM = set('algorithm array bitset chrono condition_variable float.h functional link.h map math.h memory mutex setjmp.h stddef.h stdint.h stdio.h stdlib.h string string.h sys/mman.h system_error thread type_traits ucontext.h unistd.h unordered_map unordered_set utility vector'.split())
+SYSTEM = set('algorithm array bitset chrono condition_variable float.h functional link.h map math.h memory mutex setjmp.h stddef.h stdint.h stdio.h stdlib.h string string.h sys/mman.h sys/stat.h system_error thread type_traits ucontext.h unistd.h unordered_map unordered_set utility vector'.split())
 CORE = set("""
+    emu/captured_codes.h emu/cuda_device_runtime_api.h emu/device_error_text.cpp
     emu/surface.cpp emu/surface.h emu/include/surface_types.h emu/include/surface_indirect_functions.h
     emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/e2m1x2.h
     emu/include/cuda_awbarrier.h emu/include/cuda_awbarrier_primitives.h emu/include/cuda_pipeline.h emu/include/cuda_pipeline_primitives.h
@@ -16,11 +17,13 @@ CORE = set("""
     emu/fp16_class.h emu/fp16_raw.h
     emu/device_math.h
     emu/include/vector_functions.h emu/include/vector_types.h
+    emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h
     emu/cluster.h
     emu/nvcc.h
     emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/driver_types.h
     emu/integer.h emu/launch_ex.h emu/mma_exact.h emu/mma_gb10.h emu/mma_int.h emu/mma_s8.h
     emu/mxf4_emu.h emu/ptx_inline.h emu/ptx_traps.h emu/runtime_core.cpp emu/runtime_state.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tanh_approx.h emu/tensor_inputs.h emu/tensor_sum.h emu/include/cooperative_groups.h
+    emu/include/cooperative_groups/details/invoke.h
     emu/cooperative_groups_fp64.cpp emu/include/cooperative_groups/reduce.h emu/include/cooperative_groups/scan.h
     emu/include/cooperative_groups/details/operations.h
     emu/approx_unit.h emu/fast_math.h emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h
@@ -33,6 +36,7 @@ SYSTEM.add('string_view')
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
+CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
 SYSTEM.add('time.h')  # clock_t, for clock()
 
 
@@ -66,12 +70,12 @@ def roster(root):
 
 
 def package(root, prefix):
-    want = {f'include/cuda-emulator/{f.relative_to(root / "emu")}': f for f in (root / 'emu').rglob('*.h')}
+    want = {f'include/cuda-emulator/{f.relative_to(root / "emu")}': f for f in (root / 'emu').rglob('*') if f.is_file() and (f.suffix == '.h' or f.name == 'target')}
     want.update({f'share/licenses/cuda-emulator/{n}': root / ('LICENSES' if n.startswith('BSD') else '') / n for n in LICENSES})
     have = {str(f.relative_to(prefix)): f for f in prefix.rglob('*') if f.is_file()}
     wrong = [f'the package lacks {n}' for n in sorted(want.keys() - have.keys())]
     wrong += [f'the package has another {n}' for n in sorted(want.keys() & have.keys()) if want[n].read_bytes() != have[n].read_bytes()]
-    built = re.compile(r'lib[^/]*(/[^/]+)?/(libcuda_emulator_(sim|races)\.a|cmake/cuda_emulator/cuda_emulator-[a-z-]+\.cmake)')
+    built = re.compile(r'lib[^/]*(/[^/]+)?/(libcuda_emulator_(sim|races|device_error_text)\.a|cmake/cuda_emulator/cuda_emulator-[a-z-]+\.cmake)')
     return wrong + [f'the package has {n}, which is not of the core' for n in sorted(have.keys() - want.keys()) if not built.fullmatch(n)]
 
 
