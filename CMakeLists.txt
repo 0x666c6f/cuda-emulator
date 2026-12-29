@@ -407,6 +407,11 @@ if(BUILD_TESTING)
   add_test(NAME cooperative_groups_gb10 COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/cooperative_groups/check.py" "$<TARGET_FILE:cooperative_groups_test>")
   set_tests_properties(cooperative_groups_gb10 PROPERTIES TIMEOUT 90)
+
+  add_test(NAME surface_3d_trap_z_high_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_3d_trap_z_high/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_3d_trap_z_high_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   include(tests/cooperative_groups/collectives/replay.cmake)
   include(tests/cooperative_groups/grid_query/replay.cmake)
 
