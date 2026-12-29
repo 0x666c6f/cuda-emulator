@@ -422,11 +422,35 @@ also those of a NaN. The result has size and alignment 16.
 Leave a switch off for translation units with their own constructor. The switches
 are independent of each other and of the indexed shuffle switch, and outside API 1.
 
+## Unchanged source
+
+`-include nvcc.h` gives a `.cu` file what nvcc gives it before its first line, so it needs no switch and no header of the emulator. Outside API 1.
+
+```sh
+g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
+```
+
+- **Names:** all device functions of the emulator that CUDA declares without a header, with CUDA's exact types. `cuda_fp16.h` and `cuda_bf16.h` then have all their functions here too, and `cuda_fp8.h` includes them as CUDA's does.
+- **Shuffles:** `__shfl_sync`, `__shfl_xor_sync`, `__shfl_up_sync` and `__shfl_down_sync` are functions for every type that CUDA lists, also of 16 and 64 bits, with the width 32 as a default. The limits on masks, widths and offsets stay.
+- **Vector types:** all of them, as with [`CUDA_EMU_ENABLE_VECTORS`](#opt-in-vector-types), so `uint2` and `float2` have CUDA's alignment of 8. A file without `nvcc.h` that shares them needs that switch.
+- **Macros:** `__CUDACC__`, `__NVCC__` and `__CUDACC_VER_MAJOR__` and `_MINOR__` for 13.5.
+- **Order:** it must come before every other header of the emulator, and says so if not.
+
+**What still needs a change of the source:**
+
+- Launches with `<<<...>>>`, inline PTX, and shared memory of the launch as `extern __shared__ float s[];`.
+- `half(1.5f)`: write `__float2half(1.5f)`.
+- A member named `threadIdx`, as this is a macro. `gridDim`, `blockDim` and `blockIdx` are none here, so `config.gridDim = 4` compiles.
+
+**One thing compiles and differs:** nvcc fuses a product and a sum such as `x * y + z` into one rounding, unless `-fmad=false`. Here each operator rounds. Write `fmaf`, `fma` or `__hfma` where the bits matter.
+
+See the [tests](../tests/nvcc_names/README.md).
+
 ## Opt-in `__noinline__`
 
 Define `CUDA_EMU_NOINLINE` before including `cuda_builtins.h` to enable the qualifier `__noinline__`, outside API 1.
 It is a macro, and headers of the C++ library write `__attribute__((__noinline__))`. One that is read after the macro, such as `<string>`, does not compile.
-**Include the headers of the C++ library first.** See the [tests](../tests/kernel_names/README.md).
+**Include the headers of the C++ library first**, or use [nvcc.h](#unchanged-source). See the [tests](../tests/kernel_names/README.md).
 
 ## Opt-in bit casts, saturation and trap
 
