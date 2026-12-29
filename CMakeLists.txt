@@ -292,6 +292,11 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp6x4_packed PROPERTIES TIMEOUT 90)
 
+  add_test(NAME fp6x4_packed_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp6x4_packed_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(fp6x4_packed_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_test(NAME fp6_classes_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp6_installed/check.py" "${CMAKE_CXX_COMPILER}"
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
