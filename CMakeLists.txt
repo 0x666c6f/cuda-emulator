@@ -220,6 +220,13 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_context/check.py" "$<TARGET_FILE:mxf4_context>" context)
   set_tests_properties(mxf4_mode_lifetime mxf4_running_lane PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED vote_lane)
 
+  add_executable(cg_sparse_partition tests/cooperative_groups/sparse_partition/fixture.cpp)
+  target_link_libraries(cg_sparse_partition PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME cg_sparse_partition COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cooperative_groups/sparse_partition/check.py"
+    "$<TARGET_FILE:cg_sparse_partition>")
+  set_tests_properties(cg_sparse_partition PROPERTIES TIMEOUT 90)
+
   add_executable(surface_replay tests/surface/run.cpp)
   target_link_libraries(surface_replay PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME surface_gb10 COMMAND python3 -IB
