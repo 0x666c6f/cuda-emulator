@@ -38,6 +38,7 @@ VOTES = (
     ("emu/mma_exact.h", "inline void fp16(", NO_LANE),
     ("emu/mma_int.h", "inline void issue(", 'static_assert(sizeof(int) == 4 && ~0 == -1, "s32 requires 32-bit two\'s complement int"); ' + NO_LANE),
     ("emu/cuda_emu.cpp", "void block_sync(", NO_BLOCK),
+    ("emu/cuda_emu.cpp", "void block_barrier(", NO_BLOCK),
     ("emu/cuda_emu.cpp", "void warp_barrier(", NO_BLOCK),
 )
 

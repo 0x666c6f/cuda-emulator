@@ -460,6 +460,14 @@ if(BUILD_TESTING)
     "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/shared_races_package" "-DCXX=${CMAKE_CXX_COMPILER}" "-DNM=${CMAKE_NM}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_races/package.cmake")
 
+  # Warps of a block at different __syncthreads() of the source.
+  foreach(library cuda_emulator races)
+    add_executable(barrier_sites_${library} tests/barrier_sites/check.cpp)
+    target_link_libraries(barrier_sites_${library} PRIVATE cuda_emulator::${library})
+    add_test(NAME barrier_sites_${library} COMMAND barrier_sites_${library})
+    set_tests_properties(barrier_sites_${library} PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED launch_inside)
+  endforeach()
+
   add_executable(barrier_guard tests/barrier_guard/check.cpp)
   target_link_libraries(barrier_guard PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME barrier_guard_values COMMAND barrier_guard values)
