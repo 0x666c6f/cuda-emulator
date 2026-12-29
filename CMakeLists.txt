@@ -1270,6 +1270,9 @@ if(BUILD_TESTING)
     add_executable(cluster_dsmem_range tests/cluster_dsmem_range/check.cpp)
     target_link_libraries(cluster_dsmem_range PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_range COMMAND cluster_dsmem_range)
+    add_test(NAME cluster_dsmem_range_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_range/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
 
     add_executable(cluster_peer_mapping tests/cluster_peer_mapping/check.cpp)
     target_link_libraries(cluster_peer_mapping PRIVATE cuda_emulator::cuda_emulator)
@@ -1279,6 +1282,8 @@ if(BUILD_TESTING)
 
     set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range cluster_peer_mapping
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_range_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 150 RUN_SERIAL TRUE)
   endif()
 
   # No program has a part of the race check unless it links it. launch_limits has a function of its own in the place of one, to count the calls.
