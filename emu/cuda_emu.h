@@ -202,6 +202,8 @@ inline T scratch_load(const T* p) {
   return v;
 }
 
+/* What an instruction that reads operands through pointers asks before that. */
+inline void running_lane() { if (!B.cur || B.cur->state != RUN) stop("a warp instruction outside a running lane"); }
 /* The lanes of a warp meet: each gives n words, and fn runs once with all of them. Only for a running lane. In a callback of the scheduler
  * B.cur is a suspended one, and this would write over what is saved of it. Whoever reads operands before this call must ask first. */
 inline Lane& warp_op(WarpFn fn, const uint32_t* in, uint32_t n) {
@@ -361,6 +363,7 @@ extern template void mma_k16_warp<5, 10>(Lane* const l[32]);
 extern template void mma_k16_warp<8, 7>(Lane* const l[32]);
 template <int E, int M>
 void mma_k16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
+  running_lane();
   uint32_t in[10];
   memcpy(in, c, 16);
   memcpy(in + 4, a, 16);

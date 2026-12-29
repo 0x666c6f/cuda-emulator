@@ -23,6 +23,8 @@ python3 -IB tests/mma_s8/check.py --sanitize
 python3 -IB tests/mma_s8/check.py --package INSTALL_PREFIX
 ```
 
+The sum is in `mma_int.h`, with the one of [u8 s8 and u4 s4](../int_mma/README.md).
+
 Python packs by matrix coordinates and calculates dense dots with unbounded
 integers. Tests isolate every K slot, all 65,536 signed byte pairs, both overflow
 directions, independent C words and two warps per block. Mutations must produce

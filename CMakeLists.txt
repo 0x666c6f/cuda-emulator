@@ -289,6 +289,11 @@ if(BUILD_TESTING)
   add_test(NAME ballot_library COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ballot_library/check.py")
   set_tests_properties(ballot_library PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED vote_lane)
 
+  # The integer products against a dense one, and every matrix product where no lane runs.
+  add_test(NAME int_mma COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/int_mma/check.py")
+  add_test(NAME mma_s8 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_s8/check.py")
+  set_tests_properties(int_mma mma_s8 PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED vote_lane)
+
   # The ballot with CUDA's int, and in the same program the one of API 1.
   add_executable(ballot_int tests/ballot_int/check.cpp tests/ballot_int/default.cpp)
   target_link_libraries(ballot_int PRIVATE cuda_emulator::cuda_emulator)

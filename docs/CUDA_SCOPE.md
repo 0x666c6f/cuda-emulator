@@ -36,7 +36,7 @@ gone. All other names in the headers are internal: they can change without a new
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | All 32 lanes, 32-bit values, one offset for the warp. |
 | Memory | Shared and global memory, `cp.async` with groups and waits, `__ldg` from the registered weights | Checks copy alignment, shared bounds and the full registered range for `__ldg`. Ordinary global loads have no general bounds check. |
-| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in signed byte instruction see [m16n8k32](../tests/mma_s8/README.md). |
+| Tensor | `ldmatrix` x4 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | None. A kernel's wrappers call the functions above, and [ptx_traps.h](../emu/ptx_traps.h) makes `asm` stop the process. | The emulator does not read PTX. |
 
@@ -231,8 +231,8 @@ The predicate is an `int`, as in CUDA, so 0.5f and `1LL << 32` are converted to 
 Or define `CUDA_EMU_ENABLE_BALLOT_INT` before the first include of `cuda_builtins.h`, best for the whole program: then the ballot takes an
 `int` as in CUDA, outside API 1. Without it nothing changes. See its [limits and tests](../tests/ballot_int/README.md).
 
-A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3` or `p1::mma_mxf4_fragments` of a
-program and of its shared library, also one with hidden names. Every other `mma` stops there.
+A warp can meet at the same vote, shuffle, `emu::ldmatrix_x4`, `emu::mma_fp16`, `emu::mma_gb10::bf16`, `emu::mma_gb10::e4m3`, `p1::mma_mxf4_fragments` or product of `mma_int.h`, `mma_s8.h` and `mma_exact.h` of a
+program and of its shared library, also one with hidden names. An `emu::mma_k16` with an E and M of your own still stops there.
 See [how to build one](../tests/ballot_library/README.md).
 
 ## Warp instructions where no lane runs
@@ -240,9 +240,8 @@ See [how to build one](../tests/ballot_library/README.md).
 Every shuffle, ballot, `ldmatrix` and `mma` goes through `emu::warp_op`. It stops with `a warp instruction outside a running lane` on the host, and in a callback of the scheduler, where the
 current lane is suspended, before it copies an input or changes that lane. A wrong mask, width or offset of a shuffle or ballot is told first. See the [tests](../tests/vote_lane/README.md).
 
-The MXFP4 and exact FP16 and BF16 entries check for a running lane before reading the operand arrays.
-This does not validate the caller's argument expressions or pointers in a running lane.
-The functions of `mma_s8.h` may read their operands before reaching `warp_op`.
+Every matrix product checks for a running lane before reading the operand arrays, some with words of their own, such as `MXFP4 outside a running lane` or `mma_u8s8 outside a running fiber`.
+This does not validate the caller's argument expressions or pointers in a running lane. See the [tests](../tests/int_mma/README.md).
 
 ## Opt-in down shuffle
 

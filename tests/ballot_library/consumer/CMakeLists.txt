@@ -2,10 +2,10 @@ cmake_minimum_required(VERSION 3.16)
 project(ballot_library LANGUAGES CXX)
 
 find_package(cuda_emulator 0.2 CONFIG REQUIRED)
-set(sources ballot_int.cpp ballot_bool.cpp operations.cpp rows.cpp products.cpp scaled.cpp)
+set(sources ballot_int.cpp ballot_bool.cpp operations.cpp rows.cpp products.cpp scaled.cpp exacts.cpp)
 foreach(emulator cuda_emulator races)
   # The files of the program, each compiled once.
-  add_library(program_${emulator} OBJECT main.cpp operations_main.cpp rows_main.cpp products_main.cpp scaled_main.cpp owner_main.cpp rounding.cpp ${sources})
+  add_library(program_${emulator} OBJECT main.cpp operations_main.cpp rows_main.cpp products_main.cpp scaled_main.cpp exacts_main.cpp owner_main.cpp rounding.cpp ${sources})
   target_compile_definitions(program_${emulator} PRIVATE SIDE=program)
   target_link_libraries(program_${emulator} PRIVATE cuda_emulator::${emulator})
   # A shared library takes what the emulator needs to compile, and does not link it: the emulator is in the program alone.
@@ -36,8 +36,8 @@ foreach(emulator cuda_emulator races)
 
   # A program has the files of its side that it uses. The others are only linked.
   foreach(names shown hidden symbolic)
-    foreach(program ballots operations rows products scaled owner)
-      set(mains main operations_main rows_main products_main scaled_main owner_main)
+    foreach(program ballots operations rows products scaled exacts owner)
+      set(mains main operations_main rows_main products_main scaled_main exacts_main owner_main)
       if(program STREQUAL ballots)
         list(REMOVE_ITEM mains main)
       else()

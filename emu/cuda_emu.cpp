@@ -1,7 +1,9 @@
 /* cuda_emu.cpp — the scheduler and scalar instruction exports. */
 #define CUDA_EMU_NO_KERNEL
 #include "cuda_emu.h"
+#include "mma_exact.h"
 #include "mma_gb10.h"
+#include "mma_int.h"
 #include "mxf4_emu.h"
 
 namespace emu {
@@ -342,6 +344,12 @@ void ldmatrix_warp(Lane* const l[32]) {
 
 template void mma_k16_warp<5, 10>(Lane* const l[32]);
 template void mma_k16_warp<8, 7>(Lane* const l[32]);
+template void int_detail::warp<8, true>(Lane* const l[32]);
+template void int_detail::warp<8, false>(Lane* const l[32]);
+template void int_detail::warp<4, false>(Lane* const l[32]);
+template void mma_exact::detail::warp<mma_exact::detail::Op::half_acc>(Lane* const l[32]);
+template void mma_exact::detail::warp<mma_exact::detail::Op::bf_zero>(Lane* const l[32]);
+template void mma_exact::detail::warp<mma_exact::detail::Op::bf_acc>(Lane* const l[32]);
 
 /* The products with block scales. The selectors only say where the scales are, so each selector has a few instructions here and the sum is there once. */
 namespace mma_gb10 {

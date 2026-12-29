@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 LIBRARY = ("CMakeLists.txt", "cmake", "emu", "LICENSE", "NOTICE", "LICENSES")
 # The programs for each library, and how many cases they have.
-CASES = {"ballots": 19, "operations": 84 + 5 + 14 + 3 + 12, "rows": 5 + 25 + 28, "products": 5 + 68 + 20, "scaled": 50 + 160 + 52 + 8, "owner": 13}
+CASES = {"ballots": 19, "operations": 84 + 5 + 14 + 3 + 12, "rows": 5 + 25 + 28, "products": 5 + 68 + 20, "scaled": 50 + 160 + 52 + 8, "exacts": 5 + 6 * 2 * (7 + 2) + 12, "owner": 13}
 # owner_* is told whether the program and its library have one p1::emu_rounding or two.
 OWNERS = ("1", "2", "2")
 NAMES = ("shown", "hidden", "symbolic")
@@ -46,7 +46,9 @@ SHARED = ("_ZN3emu11ballot_warpEPKPNS_4LaneE", "_ZN3emu12shuffle_warpILi0EEEvPKP
           "_ZN3emu9vote_warpILb1EEEvPKPNS_4LaneE", "_ZN3emu13ldmatrix_warpEPKPNS_4LaneE",
           "_ZN3emu12mma_k16_warpILi5ELi10EEEvPKPNS_4LaneE", "_ZN3emu12mma_k16_warpILi8ELi7EEEvPKPNS_4LaneE",
           *(f"_ZN3emu8mma_gb109e4m3_warpILj{i // 32}ELj{i // 16 % 2}ELj{i // 4 % 4}ELj{i % 4}EEEvPKPNS_4LaneE" for i in range(128)),
-          *(f"_ZN2p113mxf4_exchangeILj{i // 16 * 2}ELj{i // 8 % 2}ELj{i // 4 % 2 * 2}ELj{i % 4}EEEvPKPN3emu4LaneE" for i in range(32)), "_ZN3emu1BE", "_ZN3emu5yieldENS_5StateE")
+          *(f"_ZN2p113mxf4_exchangeILj{i // 16 * 2}ELj{i // 8 % 2}ELj{i // 4 % 2 * 2}ELj{i % 4}EEEvPKPN3emu4LaneE" for i in range(32)),
+          *(f"_ZN3emu10int_detail4warpILj{bits}ELb{signed}EEEvPKPNS_4LaneE" for bits, signed in ((8, 1), (8, 0), (4, 0))),
+          *(f"_ZN3emu9mma_exact6detail4warpILNS1_2OpE{op}EEEvPKPNS_4LaneE" for op in range(3)), "_ZN3emu1BE", "_ZN3emu5yieldENS_5StateE")
 
 
 def local(exchange):
@@ -78,6 +80,9 @@ FAULTS = {
     "a scaled product in each library": ((("mma_gb10.h", *local("e4m3_warp<BYTE_A, THREAD_A, BYTE_B, THREAD_B>")),
                                           ("mxf4_emu.h", *(text.replace("Lane*", "emu::Lane*") for text in local("mxf4_exchange<BYTE_A, THREAD_A, BYTE_B, THREAD_B>")))),
                                          {"scaled": (0, 34, 34), "owner": (0, 4, 4)}),
+    # Of the 5 word runs all stop, and of the 6 loads behind a product all, with the race check and without.
+    "an integer or exact product in each library": ((("mma_int.h", *local("warp<BITS, SIGNED_A>")), ("mma_exact.h", *local("warp<op>"))), {"exacts": (0, 17, 17)}),
+    "u8 is s8": ((("mma_int.h", "warp_op(warp<BITS, SIGNED_A>, in, 10)", "warp_op(warp<BITS, BITS == 8>, in, 10)"),), {"exacts": (9, 9, 9)}),
     "a call does not bring its rounding": ((("mxf4_emu.h", "in[12] = (uint32_t)emu_rounding;", "in[12] = 0;"),), {"scaled": (25, 25, 25), "owner": (6, 7, 7)}),
     "four selectors of E4M3 are one instruction": ((("mma_gb10.h", "warp_op(e4m3_warp<BYTE_A, THREAD_A, BYTE_B, THREAD_B>,", "warp_op(e4m3_warp<BYTE_A, THREAD_A, BYTE_B, 0>,"),),
                                                   {"scaled": (121, 121, 121)}),
