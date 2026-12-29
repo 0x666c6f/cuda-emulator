@@ -195,6 +195,9 @@ void block_barrier(const void* barrier); // of __syncthreads(): the same, but fo
  * The lanes of a warp must still be at the same one, and a block vote meets only itself. */
 void one_block_barrier(bool on);
 void warp_barrier(const void* site, uint32_t mask);
+/* The 16 barriers of a block, by number and not by place in the source: for all warps that have not ended, or for as many as `threads` are. Barrier 0 is that of __syncthreads(). Outside API 1. */
+void named_barrier(uint32_t id);
+void named_barrier_count(uint32_t id, uint32_t threads);
 
 /* The running lane waits for what another lane, block or copy does, and looks again when others had a turn. A launch stops when all that its lanes do is look. Outside API 1. */
 void look_again();

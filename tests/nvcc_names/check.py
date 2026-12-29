@@ -40,7 +40,8 @@ def absent(cxx, declared, tmp, first=("-include", "nvcc.h"), core=CORE):
     return set().union(*(p[0] for p in parts)), set().union(*(p[1] for p in parts)), [o for p in parts for o in p[2]]
 
 
-def declared(): return [tuple(l.split(" | ")) for l in (HERE / "declarations.txt").read_text().splitlines()]
+def listed(name): return [tuple(l.split(" | ")) for l in (HERE / name).read_text().splitlines()]
+def declared(): return listed("declarations.txt") + listed("elsewhere.txt")  # the second: those whose answers other tests hold to a GB10
 
 
 def write(cxx, census, tmp):
@@ -55,7 +56,7 @@ def write(cxx, census, tmp):
         wrong, _, o = absent(cxx, [(*r, kind) for r in rows], tmp); other += o
         keep += [(*r, kind) for r in rows if (*r, kind) not in wrong]; rows = [r for r in rows if (*r, kind) in wrong]
     if other: sys.exit(f"INCONCLUSIVE, nothing written: {other[:3]}")
-    (HERE / "declarations.txt").write_text("".join(" | ".join(r) + "\n" for r in sorted(keep))); print(f"{len(keep)} declarations there, {len(rows)} not")
+    (HERE / "declarations.txt").write_text("".join(" | ".join(r) + "\n" for r in sorted(set(keep) - set(listed("elsewhere.txt"))))); print(f"{len(keep)} declarations there, {len(rows)} not")
 
 
 def compiles(cxx, tmp, core=CORE, first=("-include", "nvcc.h"), more=""):

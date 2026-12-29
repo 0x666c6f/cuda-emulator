@@ -111,6 +111,10 @@ static inline int __any_sync(uint32_t mask, int predicate) { return emu::warp_vo
 static inline int __all_sync(uint32_t mask, int predicate) { return emu::warp_vote<true>(mask, predicate); }
 #endif
 
+#ifdef CUDA_EMU_ENABLE_NAMED_BARRIERS
+static inline void __barrier_sync(unsigned id) { emu::named_barrier(id); }
+static inline void __barrier_sync_count(unsigned id, unsigned cnt) { emu::named_barrier_count(id, cnt); }
+#endif
 #ifdef CUDA_EMU_ENABLE_CLUSTER
 #include "cluster.h"
 #endif

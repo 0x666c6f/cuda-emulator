@@ -1,0 +1,2 @@
+sm_30_intrinsics.h | void | __barrier_sync | unsigned | function
+sm_30_intrinsics.h | void | __barrier_sync_count | unsigned, unsigned | function
