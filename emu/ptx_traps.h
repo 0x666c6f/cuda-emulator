@@ -8,6 +8,7 @@
 #include "ptx_tensor.h"
 #include "ptx_bulk.h"
 #include "ptx_tile.h"
+#include "ptx_wmma.h"
 
 // Include last, before device code. The marker is deliberately not legal C++
 // on its own. Skipping tools/inline_ptx.py must never send PTX to the host ISA.

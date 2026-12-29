@@ -1145,6 +1145,15 @@ if(BUILD_TESTING)
       "${CMAKE_CXX_COMPILER}" 1 ${libraries})
     set_tests_properties(inline_ptx_bulk_${part} PROPERTIES TIMEOUT 420)
   endforeach()
+  foreach(part wmma memory faults names stops races) # wmma.load, wmma.store and wmma.mma, and small instructions of memory
+    set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
+    if(part STREQUAL "races")
+      set(libraries "$<TARGET_FILE:cuda_emulator_races>" "$<TARGET_FILE:cuda_emulator_sim>")
+    endif()
+    add_test(NAME inline_ptx_wmma_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_wmma/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" 1 ${libraries})
+    set_tests_properties(inline_ptx_wmma_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
   foreach(part plain clusters layouts faults statements) # the statements of <cuda/ptx>, without that header
     add_test(NAME cuda_ptx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda_ptx/check.py" ${part}
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
