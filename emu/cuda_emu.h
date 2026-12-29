@@ -30,7 +30,11 @@
 #include <utility>
 #include <vector>
 
+#ifdef CUDA_EMU_CORE_TYPES_ONLY
+#include <cuda_core_types.h> /* dim3, uint2 and the like, and the qualifiers, without the host's runtime API */
+#else
 #include <cuda_runtime.h> /* include/cuda_runtime.h, not the toolkit's: dim3, uint2 and the like, and the qualifiers */
+#endif
 
 #include "arith.h"
 #include "fdiv_rn.h"
@@ -217,8 +221,9 @@ void look_again();
 uint64_t clock_cycles();
 void sleep_lane(uint32_t nanoseconds);
 
-/* mbarrier.*.shared.b64 of layout v0, outside API 1. A state is what a GB10 gives: the parity of the phase in bit 63, and below it 2^20 less the arrivals that are missing. */
-void mbarrier_init(uint64_t* word, uint32_t count);
+/* mbarrier.*.shared.b64, outside API 1. A state is what a GB10 gives: the parity of the phase in bit 63, and below it 2^20 less the arrivals that are missing.
+ * Layout v1 has a report of each phase besides, which only instructions write that the emulator does not have: it is always 0. It counts up to 511 arrivals. */
+void mbarrier_init(uint64_t* word, uint32_t count, uint32_t layout = 0);
 void mbarrier_inval(uint64_t* word);
 uint64_t mbarrier_arrive(uint64_t* word, bool drop);
 enum class Touch { all, arrival, wait }; /* what an instruction does to the word, for the race check: `all` sets it up or makes it invalid */

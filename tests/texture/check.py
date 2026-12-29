@@ -1,5 +1,5 @@
 """check.py PROGRAM [aniso|copies|aniso_blend and so on]: every case gives what a GB10 gave. golden.txt has a digest or an error for each case of capture.cu, and
-the other files the outcome of each line of the program of their name."""
+the other files the outcome of each line of the program of their name; those of long_sides.txt and side_limits.txt are whole."""
 import re, subprocess, sys
 from pathlib import Path
 
@@ -130,14 +130,41 @@ def check_clamping(names, golden):
         sys.exit('the weights of another footprint went unnoticed')
 
 
+def one_limit(line):
+    """What one limit of 16,384 for every side, as the emulator once had, makes of a line of side_limits.txt."""
+    name = line.split(' ')[1].split('/')
+    return 'refused' if name[0] != 'linear' and max(int(side) for side in name[1].split('x')) > 16384 else 'bound'
+
+
+def whole_lines(kind, lines):
+    golden = (Path(__file__).parent / f'{kind}.txt').read_text().splitlines()
+    if len(lines) != len(golden):
+        sys.exit(f'{len(lines)} lines, and {len(golden)} of a GB10')
+    wrong = [n for n, (a, b) in enumerate(zip(lines, golden)) if a != b]
+    for n in wrong[:20]:
+        print('unlike the GB10:', lines[n], '| it gave:', golden[n])
+    if wrong:
+        sys.exit(f'{len(wrong)} of {len(golden)} lines differ')
+    if kind == 'side_limits':
+        # One limit for all sides is noticed both ways: where it refuses what a GB10 takes, and takes what a GB10 refuses.
+        ways = [('bound' if line.endswith(' bound') else 'refused', one_limit(line)) for line in golden]
+        too_strict, too_lax = ways.count(('bound', 'refused')), ways.count(('refused', 'bound'))
+        if not too_strict or not too_lax:
+            sys.exit('one limit of 16,384 went unnoticed')
+        print(f'one limit of 16,384 would refuse {too_strict} textures that a GB10 takes, and take {too_lax} that it refuses')
+    print(f'{len(golden)} lines like the GB10')
+
+
 def main():
     kind = sys.argv[2] if len(sys.argv) > 2 else ''
-    named = {'': 0, 'aniso': 2}.get(kind, 1)
-    golden = (Path(__file__).parent / (f'{kind}.txt' if named else 'golden.txt')).read_text().split()
+    named = {'': 0, 'aniso': 2, 'long_sides': None, 'side_limits': None}.get(kind, 1)
+    golden = (Path(__file__).parent / (f'{kind}.txt' if kind else 'golden.txt')).read_text().split()
     run = subprocess.run([sys.argv[1]], capture_output=True, text=True, timeout=300)
     if run.returncode:
         sys.exit(f'the program ended with {run.returncode}: {(run.stdout + run.stderr)[-500:]}')
     lines = run.stdout.splitlines()
+    if named is None:
+        return whole_lines(kind, lines)
     wrong = differing(lines, golden, named)
     # The comparison notices one changed digit.
     broken = list(golden)

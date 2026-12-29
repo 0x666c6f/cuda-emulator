@@ -7,7 +7,7 @@
 #include <cstring>
 #include <functional>
 #include <vector>
-#ifdef __CUDACC__
+#if defined(__CUDACC__) && !defined(CUDA_EMU_NVCC)
 #include <cuda.h>
 #include <cuda_runtime.h>
 #define SHARED extern __shared__ __align__(128) unsigned char smem[];
@@ -37,7 +37,7 @@ struct Random {
 
 /* ---- launches ---- */
 
-#ifdef __CUDACC__
+#if defined(__CUDACC__) && !defined(CUDA_EMU_NVCC)
 void ok(cudaError_t e) {
   if (e != cudaSuccess) fprintf(stderr, "CUDA: %s\n", cudaGetErrorString(e)), exit(1);
 }
@@ -50,7 +50,7 @@ struct Gpu {
   std::vector<T> back() { std::vector<T> v(n); ok(cudaMemcpy(v.data(), p, n * sizeof(T), cudaMemcpyDeviceToHost)); return v; }
 };
 template <class... P, class... A>
-void launch(U blocks, U threads, U clusters, size_t bytes, void (*kernel)(P...), A... args) {
+void launch(dim3 blocks, U threads, U clusters, size_t bytes, void (*kernel)(P...), A... args) {
   cudaLaunchConfig_t c = {};
   cudaLaunchAttribute a = {};
   a.id = cudaLaunchAttributeClusterDimension;
@@ -70,14 +70,14 @@ struct Gpu {
   std::vector<T> back() { return std::vector<T>(p, p + n); }
 };
 template <class... P, class... A>
-void launch(U blocks, U threads, U clusters, size_t bytes, void (*kernel)(P...), A... args) {
+void launch(dim3 blocks, U threads, U clusters, size_t bytes, void (*kernel)(P...), A... args) {
   const auto ready = [] {
     alignas(128) static thread_local unsigned char region[1 << 14];
     emu::shared_region(region, sizeof region);
   };
   ready();
   emu::blocks_together(clusters > 1 ? 2 * clusters : 1, ready, 1u << 18);
-  emu::run_grid(dim3(blocks), dim3(threads), dim3(clusters), bytes, [&] { kernel(P(args)...); });
+  emu::run_grid(blocks, dim3(threads), dim3(clusters), bytes, [&] { kernel(P(args)...); });
 }
 #endif
 

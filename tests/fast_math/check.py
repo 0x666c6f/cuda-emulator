@@ -109,12 +109,13 @@ def main():
     # The digests tell the C library's functions, which are nearer to the exact answer, from the GPU's.
     for name, words in sampled(program, "host").items():
         if name not in EXACT and hashlib.sha256(words).hexdigest() == golden[name][0]: wrong.append(f"{name}: the control has the digest too")
-    if kind == "accurate":
+    if kind == "accurate" or names is BESSEL:
+        # bessel-edges.txt has four answers: 13.0 in the two modes, then 13.5.
         # edges.txt: the inputs on both sides of each comparison with a constant, which the sample mostly misses. Function, input, a GB10's answers with subnormals kept and with -ftz=true.
-        edges = [line.split() for line in path.with_name("edges.txt").read_text().splitlines()]
-        if len(edges) < 100: wrong.append(f"edges.txt has {len(edges)} lines")
+        edges = [line.split() for line in path.with_name("edges.txt" if kind == "accurate" else "bessel-edges.txt").read_text().splitlines()]
+        if len(edges) < (100 if kind == "accurate" else 71): wrong.append(f"only {len(edges)} inputs by name")
         for name in dict.fromkeys(line[0] for line in edges):
-            table = [(x, want[mode == "ftz"]) for n, x, *want in edges if n == name]
+            table = [(x, want[2 * (kind == "bessel-13.5") + (mode == "ftz")]) for n, x, *want in edges if n == name]
             words = run(program, "at", names.index(name), *(x for x, _ in table)).decode().split()
             if len(words) != len(table): wrong.append(f"{name}: {len(words)} answers for {len(table)} inputs")
             for (x, want), is_ in zip(table, words):
