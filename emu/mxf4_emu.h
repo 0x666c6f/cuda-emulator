@@ -35,6 +35,7 @@ void mxf4_exchange(emu::Lane* const l[32]);
 template <uint32_t BYTE_A, uint32_t THREAD_A, uint32_t BYTE_B, uint32_t THREAD_B>
 void mma_mxf4_fragments(float c[4], const uint32_t a[4], const uint32_t b[2], uint32_t sa, uint32_t sb) {
   static_assert((BYTE_A == 0 || BYTE_A == 2) && THREAD_A < 2 && (BYTE_B == 0 || BYTE_B == 2) && THREAD_B < 4, "selectors of scale_vec::2X");
+  emu::running_lane();
   uint32_t in[13];
   memcpy(in, c, 16);
   memcpy(in + 4, a, 16);

@@ -1,8 +1,10 @@
 """Dense integer oracle and independent scatter into PTX register fragments."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import random
 import resource
+import shutil
 import signal
 import struct
 import subprocess
@@ -101,29 +103,38 @@ def refusals(binary):
         print(mode, 'in each of 32 lanes: SIGABRT, no output, exact diagnostic')
 
 
-def mutations(build, inc, tmp, tape, expected):
+def mutations(flags, tmp, warp, api, tape, expected):
     # First output in tile 0 overflows high, tile 1 low, tile 2 is 1000 + 1*(-8).
-    header = (inc / 'mma_s8.h').read_text()
+    header = (ROOT / 'emu/mma_int.h').read_text()
     # A full dot changes C by at most 2**19. Detect a sign crossing near
     # INT32_MIN or INT32_MAX, as opposed to a sign crossing near zero.
     high = '= (lanes[lane]->in[6 + j] <= INT32_MAX && sum > INT32_MAX && sum < 0x80100000u) ? INT32_MAX : sum;'
     low = '= (lanes[lane]->in[6 + j] > INT32_MAX && sum <= INT32_MAX && sum > 0x7ff00000u) ? 0x80000000u : sum;'
-    for name, old, new, i, bad in [
-        ('unsigned-A', 'byte(in[2 * half], i)', '(byte(in[2 * half], i) & 255)', 0, HI - 524288),
-        ('unsigned-B', 'byte(in[4 + half], i)', '(byte(in[4 + half], i) & 255)', 0, HI - 524288),
-        ('row', '8 * (j / 2)', '8 * (1 - j / 2)', 256, 928),
-        ('column', '+ j % 2', '+ (1 - j % 2)', 256, 993),
-        ('byte', 'byte(in[4 + half], i)', 'byte(in[4 + half], 3 - i)', 256, 1000),
-        ('missing-half', 'k < 32', 'k < 16', 0, HI + 262144),
-        ('wrong-C', 'in[6 + j]', 'in[6 + (j ^ 1)]', 256, 993),
-        ('clamp-high', '= sum;', high, 0, HI),
-        ('clamp-low', '= sum;', low, 128, LO),
-    ]:
+
+    def mutation(name, old, new, i, bad):
         require(header.count(old) == 1, name)
-        (tmp / 'mma_s8.h').write_text(header.replace(old, new))
-        got = run(build(), 'dot', tape, expected)
+        emu = tmp / name
+        shutil.copytree(ROOT / 'emu', emu)
+        (emu / 'mma_int.h').write_text(header.replace(old, new))
+        # The callback is in the library, so the caller stays as it is.
+        subprocess.run([*flags, '-O1', '-I', emu, '-I', emu / 'include', emu / 'cuda_emu.cpp', warp, api, '-o', emu / 'warp'], check=True)
+        got = run(emu / 'warp', 'dot', tape, expected)
         require(got[i] == bad & MASK and got[i] != expected[i], f'missed {name}: {got[i]:08x}')
-        print(f'{name} word {i}: predicted {got[i]:08x} vs correct {expected[i]:08x}')
+        return f'{name} word {i}: predicted {got[i]:08x} vs correct {expected[i]:08x}'
+
+    with ThreadPoolExecutor(4) as pool:
+        for job in [pool.submit(mutation, *m) for m in [
+            ('unsigned-A', 'element<BITS, SIGNED_A>(in[2 * half], i)', 'element<BITS, false>(in[2 * half], i)', 0, HI - 524288),
+            ('unsigned-B', 'element<BITS, true>(in[4 + half], i)', 'element<BITS, false>(in[4 + half], i)', 0, HI - 524288),
+            ('row', '8 * (j / 2)', '8 * (1 - j / 2)', 256, 928),
+            ('column', '+ j % 2', '+ (1 - j % 2)', 256, 993),
+            ('byte', '(in[4 + half], i)', '(in[4 + half], kEach - 1 - i)', 256, 1000),
+            ('missing-half', 'k < 2 * kHalf', 'k < kHalf', 0, HI + 262144),
+            ('wrong-C', 'in[6 + j]', 'in[6 + (j ^ 1)]', 256, 993),
+            ('clamp-high', '= sum;', high, 0, HI),
+            ('clamp-low', '= sum;', low, 128, LO),
+        ]]:
+            print(job.result())
 
 
 def main():
@@ -132,6 +143,7 @@ def main():
     parser.add_argument('--sanitize', action='store_true')
     parser.add_argument('--mutate', action='store_true')
     args = parser.parse_args()
+    require(not (args.package and args.mutate), 'the mutations need the source, not a package')
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
@@ -148,12 +160,9 @@ def main():
             for obj in objects:
                 subprocess.run([*flags, '-c', inc / (obj.stem + '.cpp'), '-o', obj], check=True)
 
-        def build():
-            exe = tmp / 'warp'
-            subprocess.run([*flags, HERE / 'warp.cpp', *objects, '-o', exe], check=True)
-            return exe
-
-        binary = build()
+        subprocess.run([*flags, '-c', HERE / 'warp.cpp', '-o', tmp / 'warp.o'], check=True)
+        binary = tmp / 'warp'
+        subprocess.run([*flags, tmp / 'warp.o', *objects, '-o', binary], check=True)
         dot = vectors()
         compare(binary, 'dot', *dot)
         refusals(binary)
@@ -163,7 +172,7 @@ def main():
             paired[i + 1] = (paired[i + 1] + lo - hi) & MASK
         compare(binary, 'paired', dot[0], paired)
         if args.mutate:
-            mutations(build, inc, tmp, *dot)
+            mutations(flags[:flags.index('-I')], tmp, tmp / 'warp.o', objects[0], *dot)
 
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@
 
 `emu::warp_op` is behind every ballot, `__any_sync`, `__all_sync`, shuffle, `ldmatrix` and `mma`. It asks for a running lane before it copies an input, sets the function of the lane or yields. Before that check, a ballot with the
 full mask on the host wrote through a null pointer, and one in a callback of the scheduler wrote over a suspended lane. Such a call has no defined end, so no program here makes one without the check:
-`source.py` reads the text of the eleven functions behind the votes and shuffles, and CTest starts the others only when it passes.
+`source.py` reads the text of the eighteen functions behind the votes, shuffles and matrix products, and CTest starts the others only when it passes.
 
 `check.cpp` has the ballot with an `int`, `default.cpp` the one of API 1. They are one program of 107 cases, each in a process of its own:
 
@@ -27,7 +27,7 @@ ctest --test-dir build -R '^vote_lane_' --output-on-failure --no-tests=error
 python3 -IB tests/vote_lane/verify.py
 ```
 
-`verify.py` puts six unsafe faults in a copy of the emulator, which `source.py` must find in the text, and nothing of them is built. Four faults that are safe to run are built with the race check and without it.
+`verify.py` puts seven unsafe faults in a copy of the emulator, which `source.py` must find in the text, and nothing of them is built. Four faults that are safe to run are built with the race check and without it.
 
 ## Limits
 

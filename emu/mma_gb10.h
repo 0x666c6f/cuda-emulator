@@ -30,6 +30,7 @@ void e4m3_warp(Lane* const l[32]);
 template <uint32_t BYTE_A = 0, uint32_t THREAD_A = 0, uint32_t BYTE_B = 0, uint32_t THREAD_B = 0>
 void e4m3(float c[4], const uint32_t a[4], const uint32_t b[2], uint32_t scale_a, uint32_t scale_b) {
   static_assert(BYTE_A < 4 && THREAD_A < 2 && BYTE_B < 4 && THREAD_B < 4, "selectors of scale_vec::1X");
+  running_lane();
   uint32_t in[12];
   memcpy(in, c, 16);
   memcpy(in + 4, a, 16);

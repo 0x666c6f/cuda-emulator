@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Reads the text of the emulator, and builds and runs nothing: each vote and shuffle asks for a running lane before it reads or writes a lane's state.
+"""Reads the text of the emulator, and builds and runs nothing: each vote, shuffle and matrix product asks for a running lane before it reads or writes a lane's state or an operand.
 
     python3 -IB tests/vote_lane/source.py [ROOT]
 
@@ -29,6 +29,14 @@ VOTES = (
     ("emu/cuda_builtins.h", "inline int warp_vote(", NO_LANE),
     ("emu/cuda_builtins.h", "#define __syncthreads_or(", "static thread_local uint32_t arrived = 0; static thread_local int pending = 0, result = 0; " + MACRO),
     ("emu/cuda_builtins.h", "#define CUDA_EMU_BLOCK_VOTE(", "static thread_local uint32_t arrived = 0; static thread_local int pending = 0, result = 0; " + MACRO),
+    ("emu/cuda_emu.h", "inline void running_lane()", NO_LANE),
+    ("emu/cuda_emu.h", "void mma_k16(", "running_lane(); "),
+    ("emu/mma_gb10.h", "void e4m3(", 'static_assert(BYTE_A < 4 && THREAD_A < 2 && BYTE_B < 4 && THREAD_B < 4, "selectors of scale_vec::1X"); running_lane(); '),
+    ("emu/mxf4_emu.h", "void mma_mxf4_fragments(",
+     'static_assert((BYTE_A == 0 || BYTE_A == 2) && THREAD_A < 2 && (BYTE_B == 0 || BYTE_B == 2) && THREAD_B < 4, "selectors of scale_vec::2X"); emu::running_lane(); '),
+    ("emu/mma_exact.h", "inline void issue(", "running_lane(); "),
+    ("emu/mma_exact.h", "inline void fp16(", "running_lane(); "),
+    ("emu/mma_int.h", "inline void issue(", 'static_assert(sizeof(int) == 4 && ~0 == -1, "s32 requires 32-bit two\'s complement int"); ' + NO_LANE),
     ("emu/cuda_emu.cpp", "void block_sync(", NO_BLOCK),
     ("emu/cuda_emu.cpp", "void warp_barrier(", NO_BLOCK),
 )

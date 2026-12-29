@@ -29,6 +29,8 @@ UNSAFE = {
     "the check comes behind the copy": (WARP_OP, HEAD + GUARD + "  Fiber* f = B.cur;\n" + COPY, HEAD + "  Fiber* f = B.cur;\n" + COPY + GUARD),
     "a shuffle that looks at the lane itself": (WARP_OP, "  in[1] = KIND == 1 ? o & 31u : o;\n", "  in[1] = KIND == 1 ? o & 31u : o;\n  B.cur->lane.in[1] = o;\n"),
     "a ballot that looks at the lane itself": (BUILTINS, "  const uint32_t in = p != 0;\n", "  const uint32_t in = p != 0;\n  emu::B.cur->lane.in[1] = mask;\n"),
+    "a matrix product that reads an operand first": (WARP_OP, "  running_lane();\n  uint32_t in[10];\n  memcpy(in, c, 16);\n",
+                                                     "  uint32_t in[10];\n  memcpy(in, c, 16);\n  running_lane();\n"),
 }
 # And how many cases are wrong then, in both builds.
 SAFE = {
@@ -57,7 +59,7 @@ def copy(folder, fault):
 def texts(folder):
     for name, fault, wrong in [("as it is", None, 0)] + [(n, f, 1) for n, f in UNSAFE.items()]:
         r = subprocess.run([sys.executable, "-IB", HERE / "source.py", copy(folder, fault)], capture_output=True, text=True, timeout=60)
-        last = f"11 functions, {wrong} without the check at the start"
+        last = f"18 functions, {wrong} without the check at the start"
         if (r.returncode, r.stdout.splitlines()[-1:], r.stderr) != (wrong, [last], ""):
             raise SystemExit(f"{name}: {r}")
         print("ok, read only:", name + ":", last, flush=True)

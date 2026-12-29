@@ -74,7 +74,7 @@ struct Sum {
 enum class Op { half_acc, bf_zero, bf_acc };
 
 template <Op op>
-inline void warp(Lane* const lanes[32]) {
+void warp(Lane* const lanes[32]) {
   // PTX ISA 9.5 section 9.7.16.5.8. A registers alternate row halves,
   // then K halves. B registers select K halves. Each pair is low first.
   Value a[16][16], b[8][16];
@@ -104,8 +104,14 @@ inline void warp(Lane* const lanes[32]) {
   }
 }
 
+// In the library, for the reason at the exchanges of cuda_emu.h.
+extern template void warp<Op::half_acc>(Lane* const lanes[32]);
+extern template void warp<Op::bf_zero>(Lane* const lanes[32]);
+extern template void warp<Op::bf_acc>(Lane* const lanes[32]);
+
 template <Op op>
 inline void issue(float c[4], const uint32_t a[4], uint32_t b0, uint32_t b1) {
+  running_lane();
   uint32_t in[10] = {};
   if constexpr (op != Op::bf_zero) memcpy(in, c, 16);
   memcpy(in + 4, a, 16);
@@ -116,6 +122,7 @@ inline void issue(float c[4], const uint32_t a[4], uint32_t b0, uint32_t b1) {
 }  // namespace detail
 
 inline void fp16(float c[4], const uint32_t a[4], const uint32_t b[2]) {
+  running_lane();
   detail::issue<detail::Op::half_acc>(c, a, b[0], b[1]);
 }
 
