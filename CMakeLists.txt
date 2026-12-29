@@ -1910,6 +1910,12 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_test(NAME e4m3_key_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3_key_installed/check-package.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(e4m3_key_installed PROPERTIES
+      LABELS standalone_fixture TIMEOUT 120 RUN_SERIAL TRUE)
+
     add_test(NAME job210_portable_occupancy_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/job210_portable_occupancy/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
