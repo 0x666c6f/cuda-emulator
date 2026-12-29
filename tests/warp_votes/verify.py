@@ -15,7 +15,7 @@ FLAGS = ["-std=c++17", "-O2", "-ffp-contract=off", "-fno-strict-aliasing", "-fno
          "-fno-lto", "-fno-ipa-icf"]
 PATHS = [f"-I{CORE}", f"-I{CORE / 'include'}"]
 # What cuda_emulator::races gives the files of a program.
-CHECKED = ["-fsanitize=thread", "-fno-builtin-memcpy", "-fno-builtin-memmove", "-fno-builtin-memset", "-DCUDA_EMU_SHARED_RACES"]
+CHECKED = ["-fsanitize=thread", "--param=tsan-distinguish-volatile=1", "-fno-builtin-memcpy", "-fno-builtin-memmove", "-fno-builtin-memset", "-DCUDA_EMU_SHARED_RACES"]
 CASES = 51
 VOTE = "  const uint32_t in = predicate != 0;\n"
 # Name: the texts with their replacements, how many cases are wrong then, and what the first of them says of the answers.

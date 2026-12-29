@@ -3,6 +3,11 @@
 
 #include "cuda_emu.h"
 
+/* nvcc has this in every device compilation, and code under `#ifdef __CUDA_ARCH__` would be left out without a word. A GB10's, unless the build gives another one. */
+#ifndef __CUDA_ARCH__
+#define __CUDA_ARCH__ 1210
+#endif
+
 /* ---- the names device code uses ------------------------------------------------------------------------------ */
 
 #define threadIdx (emu::B.cur->tid)
@@ -13,7 +18,7 @@
 #define __syncthreads()        \
   ([] {                        \
     static char here;          \
-    emu::block_sync(&here);    \
+    emu::block_barrier(&here); \
   }())
 #ifdef CUDA_EMU_ENABLE_SYNCTHREADS_OR
 // One site per expansion, one block at a time per host thread. Only the last
@@ -103,6 +108,65 @@ static inline int __any_sync(uint32_t mask, int predicate) { return emu::warp_vo
 #endif
 #ifdef CUDA_EMU_ENABLE_ALL_SYNC
 static inline int __all_sync(uint32_t mask, int predicate) { return emu::warp_vote<true>(mask, predicate); }
+#endif
+
+#ifdef CUDA_EMU_ENABLE_ACTIVEMASK
+#define __activemask()              \
+  ([] {                              \
+    static char here;                \
+    return emu::active_mask(&here);  \
+  }())
+#endif
+#ifdef CUDA_EMU_ENABLE_MATCH_SYNC
+namespace emu {
+/* By the bits of the value, so 0.0f and -0.0f are two, and a NaN is the same as one with its bits. Over the lanes of the mask alone, and no order of memory. */
+template <bool ALL, class T>
+inline uint32_t match(uint32_t mask, T value) {
+  if (!B.cur || B.cur->state != RUN) stop("a match outside a running lane");
+  static_assert(sizeof(T) == 4 || sizeof(T) == 8, "a match takes 32 or 64 bits");
+  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a match does not have the calling lane");
+  uint32_t in[1 + sizeof(T) / 4] = {mask};
+  memcpy(in + 1, &value, sizeof value);
+  return warp_op(match_warp<ALL, sizeof(T) / 4>, in, 1 + sizeof(T) / 4).out[0];
+}
+}  // namespace emu
+#define CUDA_EMU_MATCH(T)                                                                                               \
+  static inline unsigned __match_any_sync(unsigned mask, T value) { return emu::match<false>(mask, value); }             \
+  static inline unsigned __match_all_sync(unsigned mask, T value, int* pred) {                                           \
+    const unsigned all = emu::match<true>(mask, value);                                                                  \
+    *pred = all != 0;                                                                                                    \
+    return all;                                                                                                          \
+  }
+CUDA_EMU_MATCH(unsigned)
+CUDA_EMU_MATCH(int)
+CUDA_EMU_MATCH(unsigned long)
+CUDA_EMU_MATCH(long)
+CUDA_EMU_MATCH(unsigned long long)
+CUDA_EMU_MATCH(long long)
+CUDA_EMU_MATCH(float)
+CUDA_EMU_MATCH(double)
+#undef CUDA_EMU_MATCH
+#endif
+#ifdef CUDA_EMU_ENABLE_REDUCE_SYNC
+namespace emu {
+/* Over the lanes of the mask alone, unlike the exchanges above, so the groups of a warp can each have one. No order of memory. */
+template <Reduce OP>
+inline uint32_t reduce(uint32_t mask, uint32_t value) {
+  if (!B.cur || B.cur->state != RUN) stop("a reduction outside a running lane");
+  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a reduction does not have the calling lane");
+  const uint32_t in[2] = {mask, value};
+  return warp_op(reduce_warp<OP>, in, 2).out[0];
+}
+}  // namespace emu
+static inline unsigned __reduce_add_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::add_u32>(mask, value); }
+static inline unsigned __reduce_min_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::min_u32>(mask, value); }
+static inline unsigned __reduce_max_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::max_u32>(mask, value); }
+static inline int __reduce_add_sync(unsigned mask, int value) { return int(emu::reduce<emu::Reduce::add_s32>(mask, uint32_t(value))); }
+static inline int __reduce_min_sync(unsigned mask, int value) { return int(emu::reduce<emu::Reduce::min_s32>(mask, uint32_t(value))); }
+static inline int __reduce_max_sync(unsigned mask, int value) { return int(emu::reduce<emu::Reduce::max_s32>(mask, uint32_t(value))); }
+static inline unsigned __reduce_and_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::and_b32>(mask, value); }
+static inline unsigned __reduce_or_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::or_b32>(mask, value); }
+static inline unsigned __reduce_xor_sync(unsigned mask, unsigned value) { return emu::reduce<emu::Reduce::xor_b32>(mask, value); }
 #endif
 
 namespace emu {
@@ -267,7 +331,7 @@ static inline unsigned long long atomicAdd(unsigned long long* word, unsigned lo
 #endif
 
 #ifdef CUDA_EMU_THREADFENCE
-static inline void __threadfence_block() { emu::fence(); }
+static inline void __threadfence_block() { emu::fence(false); }
 static inline void __threadfence() { emu::fence(); }
 static inline void __threadfence_system() { emu::fence(); }
 #endif
@@ -397,6 +461,30 @@ static inline constexpr uint32_t __clz(uint32_t v) noexcept { return emu::clz(v)
 static inline float __int_as_float(int v) { return emu::bits<float>(v); }
 #endif
 
+// Copy object representations even for signaling NaNs. Extract and join the
+// words numerically so the high argument is always bits 63 through 32.
+#ifdef CUDA_EMU_FLOAT_BITS
+static_assert(sizeof(int) == 4 && sizeof(long long) == 8 && sizeof(float) == 4 && sizeof(double) == 8 &&
+              FLT_RADIX == 2 && FLT_MANT_DIG == 24 && DBL_MANT_DIG == 53, "FP32 and FP64 required");
+static inline int __float_as_int(float x) { return emu::bits<int>(x); }
+static inline long long __double_as_longlong(double x) { return emu::bits<long long>(x); }
+static inline int __double2hiint(double x) { return emu::bits<int>(uint32_t(emu::bits<uint64_t>(x) >> 32)); }
+static inline int __double2loint(double x) { return emu::bits<int>(uint32_t(emu::bits<uint64_t>(x))); }
+static inline double __hiloint2double(int hi, int lo) {
+  return emu::bits<double>((uint64_t(uint32_t(hi)) << 32) | uint32_t(lo));
+}
+#endif
+
+#ifdef CUDA_EMU_SATURATEF
+// All negative encodings and both signs of NaN go to positive zero.
+// Compare positive encodings as integers to retain subnormals.
+static inline float __saturatef(float x) {
+  const uint32_t u = emu::bits<uint32_t>(x);
+  if (u > 0x7f800000u) return 0.0f;
+  return u >= 0x3f800000u ? 1.0f : x;
+}
+#endif
+
 #ifdef CUDA_EMU_LONGLONG_AS_DOUBLE
 static inline double __longlong_as_double(long long v) {
   static_assert(sizeof(long long) == 8 && sizeof(double) == 8 && FLT_RADIX == 2 &&
@@ -458,6 +546,12 @@ static inline double __dsub_rn(double x, double y) {
 // A device ends the kernel here and reports an error; the process stops instead.
 #ifdef CUDA_EMU_TRAP
 [[noreturn]] static inline void __trap() { emu::stop("the kernel called __trap"); }
+#endif
+
+// The qualifier of CUDA. A macro of this name breaks a C++ library header that is read after it and has __attribute__((__noinline__)):
+// include those first. The ones that cuda_emu.h needs are above.
+#ifdef CUDA_EMU_NOINLINE
+#define __noinline__ __attribute__((noinline))
 #endif
 
 #endif

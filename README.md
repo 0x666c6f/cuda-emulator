@@ -37,7 +37,7 @@ about a device. Pushes and pull requests do not start them.
 
 ## Block order
 
-Blocks run one after the other, by default in ascending order (x changes fastest).
+Blocks run one after the other, by default in ascending order (x changes fastest). [An opt-in](docs/CUDA_SCOPE.md#blocks-side-by-side) has several there at once, for blocks that wait for each other.
 To run them in another order, set `CUDA_EMU_BLOCK_ORDER` before starting the program:
 
 | Value | Order |

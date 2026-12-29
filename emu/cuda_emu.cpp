@@ -6,6 +6,12 @@
 #include "mma_int.h"
 #include "mxf4_emu.h"
 
+#include <algorithm>
+#include <condition_variable>
+#include <mutex>
+#include <system_error>
+#include <thread>
+
 namespace emu {
 
 thread_local Block B;
@@ -72,12 +78,67 @@ static void resume(Fiber* f) {
 
 /* In shared_races.cpp, and null in a program that does not link cuda_emulator::races. */
 __attribute__((weak)) void races_launch();
+__attribute__((weak)) void* races_shared();
+__attribute__((weak)) void races_host(void* launch);
 __attribute__((weak)) void races_block();
-__attribute__((weak)) void races_fence();
+__attribute__((weak)) void races_fence(bool other_blocks);
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
-__attribute__((weak)) void races_rows(Fiber* const lanes[32]);
+__attribute__((weak)) void races_rows(Fiber* const lanes[32], uint32_t rows);
+
+/* Blocks side by side. Each worker is a host thread with one block, and only the one whose turn it is runs. The others wait here, also from inside a lane. */
+namespace {
+struct Turns {
+  std::mutex lock;
+  std::vector<std::condition_variable> wake;
+  std::vector<uint32_t> live;  // the workers that have a block
+  uint32_t now = UINT32_MAX;
+  uint64_t rng, limit, since = 0;  // turns since a block ended
+
+  Turns(uint32_t workers, uint64_t seed, uint64_t most) : wake(workers), rng(seed), limit(most) {
+    for (uint32_t i = 0; i < workers; ++i) live.push_back(i);
+  }
+  uint32_t draw(uint32_t n) {
+    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+    return uint32_t((rng >> 32) % n);
+  }
+  void wait(uint32_t me) {
+    std::unique_lock<std::mutex> held(lock);
+    wake[me].wait(held, [&] { return now == me; });
+  }
+  void give(uint32_t to) {
+    std::lock_guard<std::mutex> held(lock);
+    now = to;
+    wake[to].notify_one();
+  }
+  /* Only the worker whose turn it is calls these, so what they change needs no lock but `now`. */
+  void pass(uint32_t me) {
+    if (++since > limit)
+      stop("no block of the launch ended within the limit of turns: blocks wait for each other in a cycle, or for one that has not started, or the limit of emu::blocks_together is too low");
+    const uint32_t to = live[draw(uint32_t(live.size()))];
+    if (to == me) return;
+    give(to);
+    wait(me);
+  }
+  void leave(uint32_t me) {
+    live.erase(std::find(live.begin(), live.end(), me));
+    if (!live.empty()) give(live[draw(uint32_t(live.size()))]);
+  }
+};
+struct Together {
+  uint32_t blocks = 1;
+  std::function<void()> ready;
+  uint64_t limit = 0;
+};
+thread_local Together together;
+thread_local Turns* turns = nullptr;  // only on a worker
+thread_local uint32_t worker = 0;
+/* Between two steps of a warp, and at a fence: now and then another block goes on here. At a block barrier always. */
+void may_pass() {
+  if (turns && !turns->draw(16)) turns->pass(worker);
+}
+}  // namespace
 
 static uint32_t draw(uint32_t n) {
   B.rng ^= B.rng << 13;
@@ -141,14 +202,38 @@ void advance_generation(uint64_t& gen) {
 }
 }  // namespace
 
-void block_sync(const void* site) {
-  Fiber* f = B.cur;
-  if (!f || f->state != RUN) stop("__syncthreads outside a running block");
+namespace {
+thread_local bool one_barrier = false;
+void arrive(Fiber* f, const void* site, bool plain) {
   if (!site || block_arrived >= B.dims.x) stop("invalid block barrier arrival");
   f->barrier = site;
+  f->lane.in[0] = plain;
   record_generation(*f, block_generation);
   ++block_arrived;
   yield(BLOCK);
+}
+/* B.cur waits at another place in the source than thread 0. */
+void meet_elsewhere() {
+  if (!one_barrier) stop("threads of a block are at different barriers");
+  if (!B.cur->lane.in[0] || !fibers[0]->lane.in[0]) stop("threads of a block are at different barriers, and not all of them at a __syncthreads()");
+}
+}  // namespace
+
+void block_sync(const void* site) {
+  Fiber* f = B.cur;
+  if (!f || f->state != RUN) stop("__syncthreads outside a running block");
+  arrive(f, site, false);
+}
+
+void block_barrier(const void* site) {
+  Fiber* f = B.cur;
+  if (!f || f->state != RUN) stop("__syncthreads outside a running block");
+  arrive(f, site, true);
+}
+
+void one_block_barrier(bool on) {
+  if (in_grid) stop("emu::one_block_barrier inside a kernel");
+  one_barrier = on;
 }
 
 void warp_barrier(const void* site, uint32_t mask) {
@@ -202,6 +287,66 @@ void scratch_access(const void* address, size_t width, bool store) {
 /* One scheduling step. Execute each runnable lane once, then release
  * complete rendezvous. A true return means some lanes can make further
  * progress; false means the warp's lanes are all BLOCK/DONE. */
+/* The instructions whose first operand is the mask of the lanes that take part. */
+static bool of_a_mask(WarpFn fn) {
+  constexpr WarpFn all[] = {reduce_warp<Reduce::add_u32>, reduce_warp<Reduce::add_s32>, reduce_warp<Reduce::min_u32>, reduce_warp<Reduce::min_s32>, reduce_warp<Reduce::max_u32>,
+                            reduce_warp<Reduce::max_s32>, reduce_warp<Reduce::and_b32>, reduce_warp<Reduce::or_b32>, reduce_warp<Reduce::xor_b32>,
+                            match_warp<false, 1>, match_warp<false, 2>, match_warp<true, 1>, match_warp<true, 2>};
+  return std::find(std::begin(all), std::end(all), fn) != std::end(all);
+}
+
+/* Runs each reduction and match whose lanes are all there. Other lanes can be anywhere, and like any exchange it orders no memory. */
+static bool reduce_groups(Fiber* const f[32]) {
+  uint32_t open = 0;  // the lanes that wait at one of them
+  for (uint32_t i = 0; i < 32; ++i) open |= uint32_t(f[i]->state == WARP && of_a_mask(f[i]->fn)) << i;
+  bool released = false;
+  for (uint32_t i = 0; i < 32; ++i) {
+    if (!(open & (1u << i))) continue;
+    const uint32_t mask = f[i]->lane.in[0];
+    Lane* lanes[32] = {};
+    bool there = (mask & ~open) == 0;
+    for (uint32_t j = 0; j < 32 && there; ++j) {
+      if (!(mask & (1u << j))) continue;
+      there = f[j]->fn == f[i]->fn && f[j]->lane.in[0] == mask;
+      lanes[j] = &f[j]->lane;
+    }
+    if (!there) continue;
+    f[i]->fn(lanes);
+    for (uint32_t j = 0; j < 32; ++j)
+      if (lanes[j]) f[j]->state = RUN;
+    open &= ~mask;
+    released = true;
+  }
+  return released;
+}
+
+void active_warp(Lane* const l[32]) {
+  uint32_t mask = 0;
+  for (uint32_t i = 0; i < 32; i++) mask |= uint32_t(l[i] != nullptr) << i;
+  for (uint32_t i = 0; i < 32; i++)
+    if (l[i]) l[i]->out[0] = mask;
+}
+uint32_t active_mask(const void* site) {
+  if (!B.cur || B.cur->state != RUN) stop("__activemask outside a running lane");
+  B.cur->barrier = site;
+  return warp_op(active_warp, nullptr, 0).out[0];
+}
+/* The lanes at each __activemask(). Only when nothing else goes on, so that a lane that can still come there does. */
+static bool active_groups(Fiber* const f[32]) {
+  bool released = false;
+  for (uint32_t i = 0; i < 32; ++i) {
+    if (f[i]->state != WARP || f[i]->fn != active_warp) continue;
+    Lane* lanes[32] = {};
+    for (uint32_t j = i; j < 32; ++j)
+      if (f[j]->state == WARP && f[j]->fn == active_warp && f[j]->barrier == f[i]->barrier) lanes[j] = &f[j]->lane;
+    active_warp(lanes);
+    for (uint32_t j = i; j < 32; ++j)
+      if (lanes[j]) f[j]->state = RUN;
+    released = true;
+  }
+  return released;
+}
+
 static bool step_warp(uint32_t w) {
   Fiber* f[32];
   for (uint32_t i = 0; i < 32; i++) f[i] = fibers[w * 32 + i].get();
@@ -244,7 +389,8 @@ static bool step_warp(uint32_t w) {
     released = true;
   }
   B.cur = nullptr;
-  if (released) return true;
+  released |= reduce_groups(f);
+  if (released || active_groups(f)) return true;
 
   /* No complete masked group: either all lanes finished/wait at a block
    * barrier, or a full-warp operand exchange can proceed, or there is
@@ -256,6 +402,16 @@ static bool step_warp(uint32_t w) {
     if (f[i]->state != WARP) continue;
     B.cur = f[i];
     if (f[i]->fn == sync_warp) stop("unlabelled __syncwarp; rebuild with the current emulator headers");
+    if (of_a_mask(f[i]->fn)) {
+      const uint32_t mask = f[i]->lane.in[0];
+      for (uint32_t j = 0; j < 32; ++j) {
+        if (!(mask & (1u << j))) continue;
+        if (f[j]->state != WARP) stop("a lane in the mask of a reduction or match does not take part in it");
+        if (f[j]->fn != f[i]->fn) stop("the lanes in the mask of a reduction or match are at different instructions");
+        if (f[j]->lane.in[0] != mask) stop("the lanes of a reduction or match disagree on the mask");
+      }
+      stop("a reduction or match made no progress");
+    }
     if (f[i]->fn != sync_warp_site) continue;
     const uint32_t mask = f[i]->lane.in[0];
     for (uint32_t j = 0; j < 32; ++j) {
@@ -275,7 +431,8 @@ static bool step_warp(uint32_t w) {
   }
   Lane* lanes[32];
   for (uint32_t i = 0; i < 32; i++) lanes[i] = &f[i]->lane;
-  if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f);
+  if (races_rows && f[0]->fn == ldmatrix_warp) races_rows(f, 32);
+  if (races_rows && f[0]->fn == ldmatrix_x2_warp) races_rows(f, 16);
   f[0]->fn(lanes);
   // Operand exchange (including MMA) is not a shared-memory fence.
   for (uint32_t i = 0; i < 32; i++) f[i]->state = RUN;
@@ -331,6 +488,57 @@ void vote_warp(Lane* const l[32]) {
 template void vote_warp<false>(Lane* const l[32]);
 template void vote_warp<true>(Lane* const l[32]);
 
+template <Reduce OP>
+void reduce_warp(Lane* const l[32]) {
+  constexpr bool is_signed = OP == Reduce::min_s32 || OP == Reduce::max_s32;
+  bool any = false;
+  uint32_t r = 0;
+  for (uint32_t i = 0; i < 32; i++) {
+    if (!l[i]) continue;
+    const uint32_t v = l[i]->in[1];
+    const bool less = is_signed ? int32_t(v) < int32_t(r) : v < r;
+    if (!any) r = v;
+    else if (OP == Reduce::add_u32 || OP == Reduce::add_s32) r += v;  // modulo 2^32, also for int
+    else if (OP == Reduce::min_u32 || OP == Reduce::min_s32) r = less ? v : r;
+    else if (OP == Reduce::max_u32 || OP == Reduce::max_s32) r = less ? r : v;
+    else if (OP == Reduce::and_b32) r &= v;
+    else if (OP == Reduce::or_b32) r |= v;
+    else r ^= v;
+    any = true;
+  }
+  for (uint32_t i = 0; i < 32; i++)
+    if (l[i]) l[i]->out[0] = r;
+}
+template <bool ALL, uint32_t WORDS>
+void match_warp(Lane* const l[32]) {
+  uint32_t mask = 0, least = UINT32_MAX;
+  for (uint32_t i = 0; i < 32; i++) {
+    if (!l[i]) continue;
+    mask |= 1u << i;
+    uint32_t same = 0;
+    for (uint32_t j = 0; j < 32; j++)
+      if (l[j] && !memcmp(l[i]->in + 1, l[j]->in + 1, 4 * WORDS)) same |= 1u << j;
+    l[i]->out[0] = same;
+    least &= same;
+  }
+  if (!ALL) return;
+  for (uint32_t i = 0; i < 32; i++)
+    if (l[i]) l[i]->out[0] = (least & mask) == mask ? mask : 0u;
+}
+template void match_warp<false, 1>(Lane* const l[32]);
+template void match_warp<false, 2>(Lane* const l[32]);
+template void match_warp<true, 1>(Lane* const l[32]);
+template void match_warp<true, 2>(Lane* const l[32]);
+template void reduce_warp<Reduce::add_u32>(Lane* const l[32]);
+template void reduce_warp<Reduce::add_s32>(Lane* const l[32]);
+template void reduce_warp<Reduce::min_u32>(Lane* const l[32]);
+template void reduce_warp<Reduce::min_s32>(Lane* const l[32]);
+template void reduce_warp<Reduce::max_u32>(Lane* const l[32]);
+template void reduce_warp<Reduce::max_s32>(Lane* const l[32]);
+template void reduce_warp<Reduce::and_b32>(Lane* const l[32]);
+template void reduce_warp<Reduce::or_b32>(Lane* const l[32]);
+template void reduce_warp<Reduce::xor_b32>(Lane* const l[32]);
+
 void ldmatrix_warp(Lane* const l[32]) {
   const uint8_t* row[32];
   for (uint32_t i = 0; i < 32; i++) {
@@ -340,6 +548,16 @@ void ldmatrix_warp(Lane* const l[32]) {
   }
   for (uint32_t i = 0; i < 32; i++)
     for (uint32_t r = 0; r < 4; r++) memcpy(&l[i]->out[r], row[8 * r + i / 4] + 4 * (i % 4), 4);
+}
+void ldmatrix_x2_warp(Lane* const l[32]) {
+  const uint8_t* row[16];
+  for (uint32_t i = 0; i < 16; i++) {
+    uint64_t p;
+    memcpy(&p, l[i]->in, 8);
+    row[i] = (const uint8_t*)(uintptr_t)p;
+  }
+  for (uint32_t i = 0; i < 32; i++)
+    for (uint32_t r = 0; r < 2; r++) memcpy(&l[i]->out[r], row[i / 4 + 8 * r] + 4 * (i % 4), 4);
 }
 
 template void mma_k16_warp<5, 10>(Lane* const l[32]);
@@ -500,7 +718,7 @@ struct WarpOrder {
       if (mode == seeded) shuffle(order);
     }
     if (mode != interleaved) {
-      for (uint32_t w : order) while (step_warp(w)) {}
+      for (uint32_t w : order) while (step_warp(w)) may_pass();
       return;
     }
     // Shuffle one round of runnable warps, giving every warp a turn before the next round.
@@ -509,7 +727,11 @@ struct WarpOrder {
     while (!live.empty()) {
       shuffle(live);
       size_t next_size = 0;
-      for (uint32_t w : live) if (step_warp(w)) live[next_size++] = w;
+      for (uint32_t w : live)
+        if (step_warp(w)) {
+          live[next_size++] = w;
+          may_pass();
+        }
       live.resize(next_size);
     }
   }
@@ -518,75 +740,183 @@ struct WarpOrder {
 
 uint64_t launch_count() { return launches; }
 
-void fence() {
+void fence(bool other_blocks) {
   if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");
-  if (races_fence) races_fence();
+  if (races_fence) races_fence(other_blocks);
+  may_pass();
+}
+
+namespace {
+constexpr size_t kGuard = 4096;
+
+/* One block from its start to its end, on this host thread. */
+void run_block(uint3 idx, uint32_t threads, WarpOrder& warp_order, std::vector<uint32_t>& order) {
+  const uint32_t warps = threads / 32u;
+  const size_t smem = B.sm_size;
+  B.idx = idx;
+  scratch.clear();
+  reset_barriers(warps);
+  memset(B.sm, 0xCD, smem);
+  memset(B.sm + smem, 0x5A, kGuard);
+  for (uint32_t t = 0; t < threads; t++) {
+    Fiber* f = fibers[t].get();
+    f->tid = {t, 0, 0};
+    f->state = RUN;
+    f->group = 0;
+  }
+  if (races_block_start) races_block_start();
+  else if (races_block) races_block();
+  for (;;) {
+    warp_order.run(order);
+    uint32_t waiting = 0, done = 0;
+    for (uint32_t t = 0; t < threads; t++) (fibers[t]->state == BLOCK ? waiting : done)++;
+    if (waiting == 0) break;
+    if (done != 0) stop("some threads left the kernel, others wait at a barrier");
+    if (block_arrived != threads) stop("block barrier rendezvous missing arrivals; rebuild with the current emulator headers");
+    for (uint32_t t = 0; t < threads; t++) {
+      B.cur = fibers[t].get();
+      if (B.cur->barrier != fibers[0]->barrier) meet_elsewhere();
+      if (B.cur->barrier != fibers[t & ~31u]->barrier) stop("lanes of a warp are at different barriers");
+      if (generation(*B.cur) != block_generation) stop("block barrier rendezvous generation mismatch");
+    }
+    block_arrived = 0;
+    advance_generation(block_generation);
+    for (uint32_t t = 0; t < threads; t++) fibers[t]->state = RUN;
+    if (!scratch.empty())
+      for (auto& phase : phases) ++phase;
+    B.cur = nullptr;
+    if (races_block) races_block();
+    if (turns) turns->pass(worker);
+  }
+  for (size_t i = 0; i < kGuard; i++)
+    if (B.sm[smem + i] != 0x5A) stop("a write past the block's shared memory");
+}
+
+std::vector<uint32_t> ready_to_run(uint32_t threads) {
+  while (fibers.size() < threads) fibers.emplace_back(new Fiber);
+  std::vector<uint32_t> order(threads / 32u);
+  for (uint32_t i = 0; i < order.size(); i++) order[i] = i;
+  return order;
+}
+
+/* The next position of a grid, x first. False behind the last one. */
+bool advance(uint3& pos, dim3 grid) {
+  if (++pos.x < grid.x) return true;
+  pos.x = 0;
+  if (++pos.y < grid.y) return true;
+  pos.y = 0;
+  return ++pos.z < grid.z;
+}
+
+/* All launch checks have passed, and B is that of the launch. */
+void run_together(uint32_t workers, BlockOrder& blocks, const std::function<void()>& body) {
+  const Block launch = B;
+  const uint64_t count = launches;
+  void* const races = races_launch ? races_shared() : nullptr;  // one for the launch: a race can be between two of its blocks
+  Turns shared(workers, (launch.rng ^ 0xD1B54A32D192ED03ull) | 1u, together.limit);
+  draw(1);  // the next launch gets other turns
+  uint3 pos{};
+  bool more = true;
+  std::vector<uint3> first(workers);
+  for (uint3& at : first) {
+    at = blocks.index(launch.grid, pos);
+    more = advance(pos, launch.grid);
+  }
+  const bool sites = one_barrier;
+  std::vector<std::pair<uintptr_t, size_t>> regions(workers);
+  const auto work = [&, ready = &together.ready](uint32_t me) {
+    in_grid = true;
+    one_barrier = sites;
+    launches = count;
+    B.grid = launch.grid;
+    B.dims = launch.dims;
+    B.idx = first[me];
+    B.rng = (launch.rng + 0x9E3779B97F4A7C15ull * (me + 1u)) | 1u;
+    B.weights = launch.weights;
+    B.weight_bytes = launch.weight_bytes;
+    (*ready)();
+    if (!B.sm) stop("ready() of emu::blocks_together gave this host thread no shared region");
+    if (launch.sm_size + kGuard > B.sm_cap) stop("the test's shared region is too small");
+    B.sm_size = launch.sm_size;
+    regions[me] = {reinterpret_cast<uintptr_t>(B.sm), B.sm_size + kGuard};
+    for (uint32_t i = 0; i < me; ++i)
+      if (regions[i].first < regions[me].first + regions[me].second && regions[me].first < regions[i].first + regions[i].second)
+        stop("two blocks have the same shared region: ready() of emu::blocks_together must give each host thread its own");
+    if (races) races_host(races);
+    std::vector<uint32_t> order = ready_to_run(B.dims.x);
+    WarpOrder warp_order;
+    kernel = [&body] { body(); };
+    turns = &shared;
+    worker = me;
+    // The workers get ready one after the other. The last one starts the turns.
+    shared.give(me + 1u < workers ? me + 1u : shared.live[shared.draw(workers)]);
+    shared.wait(me);
+    for (uint3 at = first[me];;) {
+      run_block(at, B.dims.x, warp_order, order);
+      shared.since = 0;
+      if (!more) break;
+      at = blocks.index(B.grid, pos);
+      more = advance(pos, B.grid);
+      shared.pass(me);
+    }
+    shared.leave(me);
+  };
+  std::vector<std::thread> hosts;
+  hosts.reserve(workers);
+  try {
+    for (uint32_t i = 0; i < workers; ++i)
+      hosts.emplace_back([&, i] {
+        shared.wait(i);
+        work(i);
+      });
+  } catch (const std::system_error&) {
+    stop("no host thread for a block of emu::blocks_together");
+  }
+  shared.give(0);
+  for (std::thread& host : hosts) host.join();
+}
+}  // namespace
+
+void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limit) {
+  if (in_grid) stop("emu::blocks_together inside a kernel");
+  if (blocks > 256u) stop("more than 256 blocks side by side");
+  if (blocks > 1u && !ready) stop("emu::blocks_together needs a ready() that gives each host thread a shared region");
+  if (blocks > 1u && !limit) stop("emu::blocks_together needs a limit of at least one turn");
+  together = {blocks, std::move(ready), limit};
 }
 
 void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body) {
   const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
-  const uint32_t threads = dims.x * dims.y * dims.z, warps = threads / 32u;
+  const uint32_t threads = dims.x * dims.y * dims.z;
   B.cur = nullptr;
   B.idx = {0, 0, 0};
   if (threads == 0 || threads % 32u || dims.y != 1 || dims.z != 1) stop("blocks are whole warps in x");
-  constexpr size_t kGuard = 4096;
   if (smem > 101376u) stop("more shared memory than a block of the device may have");
-  if (smem + kGuard > B.sm_cap) stop("the test's shared region is too small");
+  const bool several = together.blocks > 1u;
+  if (!several && smem + kGuard > B.sm_cap) stop("the test's shared region is too small");  // else each block's own is looked at
   BlockOrder blocks(grid);
   WarpOrder warp_order;
   // Last of the checks here, so what they stop already keeps its words. launch_ex.h has these three too, before the others.
   if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
   if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
   if (dims.x > 1024u) stop("a larger block than a device takes");
-  while (fibers.size() < threads) fibers.emplace_back(new Fiber);
   B.grid = grid;
   B.dims = dims;
   B.sm_size = smem;
   kernel = std::move(body);
-  std::vector<uint32_t> order(warps);
-  for (uint32_t i = 0; i < warps; i++) order[i] = i;
+  std::vector<uint32_t> order = ready_to_run(several ? 0 : threads);
   if (races_launch) races_launch();
   ++launches;  // All launch checks passed. A stop inside the grid still counts.
+  if (several) {
+    const uint64_t plane = uint64_t(grid.x) * grid.y;
+    run_together(uint32_t(std::min<uint64_t>(plane < together.blocks ? plane * grid.z : plane, together.blocks)), blocks, kernel);
+    B.idx = {grid.x, grid.y, grid.z};
+    return;
+  }
   uint3 pos{};
   for (pos.z = 0; pos.z < grid.z; pos.z++)
     for (pos.y = 0; pos.y < grid.y; pos.y++)
-      for (pos.x = 0; pos.x < grid.x; pos.x++) {
-        B.idx = blocks.index(grid, pos);
-        scratch.clear();
-        reset_barriers(warps);
-        memset(B.sm, 0xCD, smem);
-        memset(B.sm + smem, 0x5A, kGuard);
-        for (uint32_t t = 0; t < threads; t++) {
-          Fiber* f = fibers[t].get();
-          f->tid = {t, 0, 0};
-          f->state = RUN;
-          f->group = 0;
-        }
-        if (races_block_start) races_block_start();
-        else if (races_block) races_block();
-        for (;;) {
-          warp_order.run(order);
-          uint32_t waiting = 0, done = 0;
-          for (uint32_t t = 0; t < threads; t++) (fibers[t]->state == BLOCK ? waiting : done)++;
-          if (waiting == 0) break;
-          if (done != 0) stop("some threads left the kernel, others wait at a barrier");
-          if (block_arrived != threads) stop("block barrier rendezvous missing arrivals; rebuild with the current emulator headers");
-          for (uint32_t t = 0; t < threads; t++) {
-            B.cur = fibers[t].get();
-            if (B.cur->barrier != fibers[0]->barrier) stop("threads of a block are at different barriers");
-            if (generation(*B.cur) != block_generation) stop("block barrier rendezvous generation mismatch");
-          }
-          block_arrived = 0;
-          advance_generation(block_generation);
-          for (uint32_t t = 0; t < threads; t++) fibers[t]->state = RUN;
-          if (!scratch.empty())
-            for (auto& phase : phases) ++phase;
-          B.cur = nullptr;
-          if (races_block) races_block();
-        }
-        for (size_t i = 0; i < kGuard; i++)
-          if (B.sm[smem + i] != 0x5A) stop("a write past the block's shared memory");
-      }
+      for (pos.x = 0; pos.x < grid.x; pos.x++) run_block(blocks.index(grid, pos), threads, warp_order, order);
   B.idx = pos;
 }
 
