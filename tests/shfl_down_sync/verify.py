@@ -30,7 +30,7 @@ STOPS = {
     "mixed": "the lanes of a warp are at different instructions",
 }
 RULE = "l[i + o <= 31u ? i + o : i]->in[0]"
-# {fault: (text of cuda_emu.h, instead, the first wrong word as (type, delta, thread), or the refusal that is lost)}
+# {fault: (text of cuda_emu.h or cuda_emu.cpp, instead, the first wrong word as (type, delta, thread), or the refusal that is lost)}
 FAULTS = {
     "past the end wraps": (RULE, "l[(i + o) & 31u]->in[0]", ("int", 1, 31)),
     "past the end gives 0": (RULE, "(i + o <= 31u ? l[i + o]->in[0] : 0u)", ("int", 1, 31)),
@@ -110,8 +110,9 @@ def verify(folder):
         return ran.returncode == 1 and text in ran.stderr
 
     def program(name, core=CORE):
-        # The kernels are templates and inline functions of this file: the two library files stay the real ones.
-        subprocess.run([*compiler(core), ON, HERE / "check.cpp", *library, "-o", folder / name], check=True)
+        # A faulty core has its own cuda_emu.cpp, where the exchange is.
+        objects = library if core == CORE else [library[0], core / "cuda_emu.cpp"]
+        subprocess.run([*compiler(core), ON, HERE / "check.cpp", *objects, "-o", folder / name], check=True)
         return folder / name
 
     def run(name, *arguments):
@@ -140,16 +141,18 @@ def verify(folder):
     for mode, text in STOPS.items():
         report(stops("check", mode), f"{mode} stops: {text}")
 
-    header = (CORE / "cuda_emu.h").read_text()
+    texts = {file: (CORE / file).read_text() for file in ("cuda_emu.h", "cuda_emu.cpp")}
     for i, (name, (old, new, place)) in enumerate(FAULTS.items()):
-        if header.count(old) != 1:
-            sys.exit(f"INVALID_CASE: '{old}' is in cuda_emu.h {header.count(old)} times")
+        found = sum(text.count(old) for text in texts.values())
+        if found != 1:
+            sys.exit(f"INVALID_CASE: '{old}' is in cuda_emu.h and cuda_emu.cpp {found} times")
         core = folder / f"fault{i}.core"
         core.mkdir()
         # All headers of the core: an #include "..." looks next to its own file first.
         for file in CORE.glob("*.h"):
             (core / file.name).write_text(file.read_text())
-        (core / "cuda_emu.h").write_text(header.replace(old, new))
+        for file, text in texts.items():
+            (core / file).write_text(text.replace(old, new))
         program(f"fault{i}", core)
         ran = run(f"fault{i}", "values", SEEDS[0])
         found = first_wrong(want, ran.stdout) if ran.returncode == 0 else f"exit {ran.returncode}"

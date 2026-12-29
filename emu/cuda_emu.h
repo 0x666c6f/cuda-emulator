@@ -177,7 +177,10 @@ inline T scratch_load(const T* p) {
   return v;
 }
 
+/* The lanes of a warp meet: each gives n words, and fn runs once with all of them. Only for a running lane. In a callback of the scheduler
+ * B.cur is a suspended one, and this would write over what is saved of it. Whoever reads operands before this call must ask first. */
 inline Lane& warp_op(WarpFn fn, const uint32_t* in, uint32_t n) {
+  if (!B.cur || B.cur->state != RUN) stop("a warp instruction outside a running lane");
   Fiber* f = B.cur;
   if (n) memcpy(f->lane.in, in, 4 * n);
   f->fn = fn;
@@ -230,21 +233,15 @@ inline void copies_wait() {
   f->copies.resize(keep);
 }
 
+/* The exchanges of the shuffles and the votes. They are in the library, so that each has one address in a program and its shared libraries. By that address
+ * the scheduler tells what a lane is at, and an inline copy in a shared library with hidden names would have one of its own. */
 template <int KIND> /* 0 xor, 1 up */
-void shuffle_warp(Lane* const l[32]) {
-  for (uint32_t i = 0; i < 32; i++) {
-    const uint32_t o = l[i]->in[1];
-    if (o != l[0]->in[1]) stop("a shuffle's lanes disagree on the offset");
-    const uint32_t from = KIND == 0 ? i ^ o : (i >= o ? i - o : i);
-    if (from > 31u) stop("a shuffle reads past the warp");
-    l[i]->out[0] = l[from]->in[0];
-  }
-}
-inline void ballot_warp(Lane* const l[32]) {
-  uint32_t m = 0;
-  for (uint32_t i = 0; i < 32; i++) m |= (l[i]->in[0] ? 1u : 0u) << i;
-  for (uint32_t i = 0; i < 32; i++) l[i]->out[0] = m;
-}
+void shuffle_warp(Lane* const l[32]);
+void shuffle_index_warp(Lane* const l[32]);
+void shuffle_down_warp(Lane* const l[32]);
+void ballot_warp(Lane* const l[32]);
+template <bool ALL> /* any or all */
+void vote_warp(Lane* const l[32]);
 /* The old, unlabelled marker is retained so stale direct callers fail closed.
  * The current builtin uses the distinct marker and records its site/mask/generation. */
 inline void sync_warp(Lane* const[32]) { stop("unlabelled __syncwarp; rebuild with the current emulator headers"); }
@@ -265,9 +262,6 @@ inline T shuffle(uint32_t mask, T v, uint32_t o) {
 
 /* Each lane names the lane it reads. The checks come before the yield, while the current fiber is the lane at fault. A
  * device takes the source modulo 32; here a source past the warp stops, as in the xor shuffle above. */
-inline void shuffle_index_warp(Lane* const l[32]) {
-  for (uint32_t i = 0; i < 32; i++) l[i]->out[0] = l[l[i]->in[1]]->in[0];
-}
 template <class T>
 inline T shuffle_index(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
   static_assert(sizeof(T) == 4, "32-bit shuffles");
@@ -284,13 +278,6 @@ inline T shuffle_index(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
 
 /* shfl.sync.down.b32: lane i takes the value of lane i + o, or keeps its own where that is past lane 31. A device takes o
  * modulo 32, and one from each lane; here an o above 31, or lanes that disagree, stop. */
-inline void shuffle_down_warp(Lane* const l[32]) {
-  for (uint32_t i = 0; i < 32; i++) {
-    const uint32_t o = l[i]->in[1];
-    if (o != l[0]->in[1]) stop("a down shuffle's lanes disagree on the offset");
-    l[i]->out[0] = l[i + o <= 31u ? i + o : i]->in[0];
-  }
-}
 template <class T>
 inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
   static_assert(std::is_same<T, int>::value || std::is_same<T, uint32_t>::value || std::is_same<T, float>::value,

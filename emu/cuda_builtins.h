@@ -34,6 +34,31 @@
     return result;                                                         \
   }((predicate)))
 #endif
+#if defined(CUDA_EMU_ENABLE_SYNCTHREADS_COUNT) || defined(CUDA_EMU_ENABLE_SYNCTHREADS_AND)
+// As for OR: one state per expansion, so per operation and place in the source. `pending` is
+// the number of threads so far whose predicate is not zero. The last arrival publishes and
+// clears. The scheduler refuses other sites, missing threads and other generations.
+#define CUDA_EMU_BLOCK_VOTE(name, predicate, published)                    \
+  ([](int p) -> int {                                                      \
+    static thread_local uint32_t arrived = 0;                              \
+    static thread_local int pending = 0, result = 0;                       \
+    if (!emu::B.cur || emu::B.cur->state != emu::RUN)                      \
+      emu::stop(name " outside a running block");                          \
+    pending += (p != 0);                                                   \
+    if (++arrived == blockDim.x) {                                         \
+      result = (published);                                                \
+      arrived = pending = 0;                                               \
+    }                                                                      \
+    emu::block_sync(&result);                                              \
+    return result;                                                         \
+  }((predicate)))
+#endif
+#ifdef CUDA_EMU_ENABLE_SYNCTHREADS_COUNT
+#define __syncthreads_count(predicate) CUDA_EMU_BLOCK_VOTE("__syncthreads_count", (predicate), pending)
+#endif
+#ifdef CUDA_EMU_ENABLE_SYNCTHREADS_AND
+#define __syncthreads_and(predicate) CUDA_EMU_BLOCK_VOTE("__syncthreads_and", (predicate), pending == int(blockDim.x))
+#endif
 /* A named rendezvous is a source site plus its exact mask. Nonparticipants
  * must not execute it; distinct disjoint masks may rendezvous independently. */
 #define __syncwarp(...)                                    \
@@ -43,11 +68,42 @@
   }(__VA_ARGS__))
 #define __shfl_xor_sync(mask, v, o) emu::shuffle<0>((mask), (v), (uint32_t)(o))
 #define __shfl_up_sync(mask, v, o) emu::shuffle<1>((mask), (v), (uint32_t)(o))
+#ifdef CUDA_EMU_ENABLE_BALLOT_INT
+/* The predicate as CUDA declares it, so 0.5f is 0 and gives no bit. Outside API 1. The exchange is the same one: a warp can meet at
+ * ballots of files with the switch and without it. */
+#define CUDA_EMU_BALLOT_INT
+static inline uint32_t __ballot_sync(uint32_t mask, int p) {
+  if (mask != 0xFFFFFFFFu) emu::stop("a ballot over part of a warp");
+  const uint32_t in = p != 0;
+  return emu::warp_op(emu::ballot_warp, &in, 1).out[0];
+}
+#else
 static inline uint32_t __ballot_sync(uint32_t mask, bool p) {
   if (mask != 0xFFFFFFFFu) emu::stop("a ballot over part of a warp");
   const uint32_t in = p;
   return emu::warp_op(emu::ballot_warp, &in, 1).out[0];
 }
+#endif
+
+#if defined(CUDA_EMU_ENABLE_ANY_SYNC) || defined(CUDA_EMU_ENABLE_ALL_SYNC)
+namespace emu {
+/* Over the whole warp, like the ballot, and like it no order of memory. Each vote has an exchange function of its own:
+ * by it the scheduler tells lanes that are at different ones, also where the answers would be the same. */
+template <bool ALL>
+inline int warp_vote(uint32_t mask, int predicate) {
+  if (!B.cur || B.cur->state != RUN) stop(ALL ? "__all_sync outside a running lane" : "__any_sync outside a running lane");
+  if (mask != 0xFFFFFFFFu) stop(ALL ? "__all_sync over part of a warp" : "__any_sync over part of a warp");
+  const uint32_t in = predicate != 0;
+  return int(warp_op(vote_warp<ALL>, &in, 1).out[0]);
+}
+}  // namespace emu
+#endif
+#ifdef CUDA_EMU_ENABLE_ANY_SYNC
+static inline int __any_sync(uint32_t mask, int predicate) { return emu::warp_vote<false>(mask, predicate); }
+#endif
+#ifdef CUDA_EMU_ENABLE_ALL_SYNC
+static inline int __all_sync(uint32_t mask, int predicate) { return emu::warp_vote<true>(mask, predicate); }
+#endif
 
 namespace emu {
 
@@ -348,4 +404,9 @@ static inline double __dsub_rn(double x, double y) {
 [[noreturn]] static inline void __trap() { emu::stop("the kernel called __trap"); }
 #endif
 
+#endif
+
+/* Outside the include guard: without this, a switch that comes too late would leave the bool without a word. */
+#if defined(CUDA_EMU_ENABLE_BALLOT_INT) && !defined(CUDA_EMU_BALLOT_INT)
+#error "define CUDA_EMU_ENABLE_BALLOT_INT before the first include of cuda_builtins.h"
 #endif

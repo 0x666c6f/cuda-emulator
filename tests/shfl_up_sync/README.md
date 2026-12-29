@@ -24,7 +24,7 @@ offset is the low five bits of the operand (`bval[4:0] = b[4:0]`): 32 and 64 act
   each have a frozen digest. It shares no code with the header.
 - **Scope:** `double`, `long long`, `short` and `uint2` do not compile. Seven calls outside the scope each stop with the
   expected message, among them an xor shuffle by 32.
-- **Faults:** fourteen, each in a copy of `cuda_emu.h`. Each must give its predicted first wrong word, lose exactly the
+- **Faults:** fourteen, each in a copy of `cuda_emu.h` or, for the exchange itself, of `cuda_emu.cpp`. Each must give its predicted first wrong word, lose exactly the
   predicted refusals and do what is predicted with 1, 33, 65 and so on. They are tried only when all else is right.
 
 ## Limits

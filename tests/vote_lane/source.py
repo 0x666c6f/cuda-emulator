@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Reads the text of the emulator, and builds and runs nothing: each vote and shuffle asks for a running lane before it reads or writes a lane's state.
+
+    python3 -IB tests/vote_lane/source.py [ROOT]
+
+Without that check a vote where no lane runs has no defined end. So a tree without it is told from its text, and check.cpp is not run there."""
+import re
+import sys
+from pathlib import Path
+
+NO_LANE = "if (!B.cur || B.cur->state != RUN) stop("
+NO_BLOCK = "Fiber* f = B.cur; if (!f || f->state != RUN) stop("
+MACRO = "if (!emu::B.cur || emu::B.cur->state != emu::RUN) emu::stop("
+MASK = 'if (mask != 0xFFFFFFFFu) emu::stop("a ballot over part of a warp"); '
+SHUFFLE = 'static_assert(sizeof(T) == 4, "32-bit shuffles"); if (mask != 0xFFFFFFFFu) stop("a shuffle over part of a warp"); '
+IN = "uint32_t in[2]; memcpy(in, &v, 4); in[1] = %s; T r; memcpy(&r, warp_op("
+# The file, the head of the function, and how its body begins: nothing in front of the check is of a lane.
+VOTES = (
+    ("emu/cuda_emu.h", "inline Lane& warp_op(", NO_LANE),
+    ("emu/cuda_emu.h", "inline T shuffle(", SHUFFLE + IN % "KIND == 1 ? o & 31u : o"),
+    ("emu/cuda_emu.h", "inline T shuffle_index(",
+     SHUFFLE + 'if (width != 32u) stop("a shuffle of another width than the warp"); if (from > 31u) stop("a shuffle reads past the warp"); ' + IN % "from"),
+    ("emu/cuda_emu.h", "inline T shuffle_down(",
+     "static_assert(std::is_same<T, int>::value || std::is_same<T, uint32_t>::value || std::is_same<T, float>::value, "
+     '"__shfl_down_sync takes int, unsigned or float here"); if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp"); '
+     'if (width != 32) stop("a down shuffle of another width than the warp"); if (o > 31u) stop("a down shuffle by more than 31 lanes"); ' + IN % "o"),
+    ("emu/cuda_builtins.h", "uint32_t __ballot_sync(uint32_t mask, bool p)", MASK + "const uint32_t in = p; return emu::warp_op("),
+    ("emu/cuda_builtins.h", "uint32_t __ballot_sync(uint32_t mask, int p)", MASK + "const uint32_t in = p != 0; return emu::warp_op("),
+    ("emu/cuda_builtins.h", "inline int warp_vote(", NO_LANE),
+    ("emu/cuda_builtins.h", "#define __syncthreads_or(", "static thread_local uint32_t arrived = 0; static thread_local int pending = 0, result = 0; " + MACRO),
+    ("emu/cuda_builtins.h", "#define CUDA_EMU_BLOCK_VOTE(", "static thread_local uint32_t arrived = 0; static thread_local int pending = 0, result = 0; " + MACRO),
+    ("emu/cuda_emu.cpp", "void block_sync(", NO_BLOCK),
+    ("emu/cuda_emu.cpp", "void warp_barrier(", NO_BLOCK),
+)
+
+
+def body(text, head):
+    if text.count(head) != 1:
+        raise SystemExit(f"{head} is there {text.count(head)} times")
+    behind = re.sub(r"//[^\n]*|/\*.*?\*/|\\\n", " ", text[text.index(head):], flags=re.S)
+    return " ".join(behind[behind.index("{") + 1:].split())
+
+
+def main():
+    root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2]
+    wrong = 0
+    for name, head, want in VOTES:
+        begins = body((root / name).read_text(), head)
+        if not begins.startswith(want):
+            wrong += 1
+            print(f"{name}, {head}: begins with\n  {begins[:len(want)]}\n and not with\n  {want}")
+    print(f"{len(VOTES)} functions, {wrong} without the check at the start")
+    return wrong != 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
