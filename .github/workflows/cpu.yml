@@ -9,9 +9,10 @@ permissions:
   contents: read
 
 # A new head of a pull request cancels that pull request's older run.
-# Runs on main never cancel each other: each push to main keeps its own group.
+# Pushes to main share one group with cancel-in-progress false: a newer push replaces
+# an older main run that has not started yet, and never cancels a main run that is running.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
