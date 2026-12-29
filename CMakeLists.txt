@@ -1547,6 +1547,14 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_range/installed.py"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
 
+    add_executable(cluster_async_peer tests/cluster_async_peer/check.cpp)
+    target_link_libraries(cluster_async_peer PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_async_peer COMMAND cluster_async_peer)
+    add_executable(cluster_async_peer_races tests/cluster_async_peer/check.cpp)
+    target_link_libraries(cluster_async_peer_races PRIVATE cuda_emulator::races)
+    add_test(NAME cluster_async_peer_races COMMAND cluster_async_peer_races)
+    set_tests_properties(cluster_async_peer cluster_async_peer_races PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_executable(cluster_peer_mapping tests/cluster_peer_mapping/check.cpp)
     target_link_libraries(cluster_peer_mapping PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_peer_mapping COMMAND cluster_peer_mapping
