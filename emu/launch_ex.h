@@ -26,6 +26,7 @@ namespace emu {
 
 void run_grid(dim3 grid, dim3 dims, dim3 cluster, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred); /* of cluster.h, without its device names */
 bool non_portable_clusters(const void* kernel);
+bool declared_cluster_dims(const void* kernel, dim3& dims);
 
 inline void launch_config(const cudaLaunchConfig_t* config, const void* kernel, std::function<void()> body) {
   if (B.cur || launching()) stop("a launch from inside a kernel");
@@ -37,12 +38,16 @@ inline void launch_config(const cudaLaunchConfig_t* config, const void* kernel, 
   (void)stream;
   if (count && !attrs) stop("launch attributes are counted and not given");
   dim3 cluster(0, 0, 0), preferred(0, 0, 0);
+  bool has_cluster_attr = false;
   for (unsigned i = 0; i < count; i++) {
     const auto& val = attrs[i].val;
     switch (attrs[i].id) {
       case cudaLaunchAttributeProgrammaticStreamSerialization:
       case cudaLaunchAttributePriority: break;
-      case cudaLaunchAttributeClusterDimension: cluster = dim3(val.clusterDim.x, val.clusterDim.y, val.clusterDim.z); break;
+      case cudaLaunchAttributeClusterDimension:
+        cluster = dim3(val.clusterDim.x, val.clusterDim.y, val.clusterDim.z);
+        has_cluster_attr = true;
+        break;
       case cudaLaunchAttributePreferredClusterDimension: preferred = dim3(val.preferredClusterDim.x, val.preferredClusterDim.y, val.preferredClusterDim.z); break;
       case cudaLaunchAttributeClusterSchedulingPolicyPreference:
         if (unsigned(val.clusterSchedulingPolicyPreference) > cudaClusterSchedulingPolicyLoadBalancing) stop("a cluster scheduling policy the emulator does not have");
@@ -50,6 +55,15 @@ inline void launch_config(const cudaLaunchConfig_t* config, const void* kernel, 
       case cudaLaunchAttributePortableClusterSizeMode:
         stop("cudaLaunchAttributePortableClusterSizeMode, which driver 580 of a GB10 refuses with cudaErrorInvalidValue: allow the size for the kernel");
       default: stop("a launch attribute the emulator does not have");
+    }
+  }
+  dim3 declared{};
+  if (declared_cluster_dims(kernel, declared)) {
+    if (has_cluster_attr) {
+      if (cluster.x != declared.x || cluster.y != declared.y || cluster.z != declared.z)
+        stop("cluster dimension does not match the kernel's __cluster_dims__");
+    } else {
+      cluster = declared;
     }
   }
   if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");

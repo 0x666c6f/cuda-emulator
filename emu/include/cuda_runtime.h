@@ -13,6 +13,10 @@
 #define __device__
 #define __forceinline__ inline __attribute__((always_inline))
 #define __launch_bounds__(...)
+#define CUDA_EMU_CDIM_STR1(x) #x
+#define CUDA_EMU_CDIM_STR(x) CUDA_EMU_CDIM_STR1(x)
+#define CUDA_EMU_CDIM_3(x, y, z, ...) ".cuda_emu_cdim." CUDA_EMU_CDIM_STR(x) "." CUDA_EMU_CDIM_STR(y) "." CUDA_EMU_CDIM_STR(z)
+#define __cluster_dims__(...) __attribute__((section(CUDA_EMU_CDIM_3(__VA_ARGS__, 1, 1))))
 #define __align__(n) __attribute__((aligned(n)))
 #define __global__ static
 #define __shared__ thread_local /* one block at a time per host thread, all its fibers on that thread */
