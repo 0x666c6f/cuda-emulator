@@ -32,6 +32,11 @@ All three operations matched every binary32 input word in one complete capture,
 including NaN results. This is specific to the measured device and instructions.
 See [replay interfaces and limits](../tests/approx_ftz/README.md).
 
+For the CUDA 13.5 division functions and the sine and cosine of a phase in
+cycles, include `gb10_math.h`. The three cycle functions and `__fdividef`
+require [measured tables on the calling thread](../tests/cycles/README.md).
+The default precision functions `fdivide` and `fdividef` need no tables.
+
 [FP32 division](INTEGRATION_FDIV_RN.md) rounds once to nearest even and preserves subnormals.
 
 | Part | Supported | Limits |
