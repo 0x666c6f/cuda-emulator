@@ -205,6 +205,105 @@ inline void policy(uint64_t value) {
   if (value != evict_first && value != evict_last) stop("PTX L2::cache_hint: unsupported cache policy");
 }
 
+// Device math exposes these CUDA names as macros. The generated PTX
+// expressions use the rounding functions and the internal enum instead.
+#pragma push_macro("fma")
+#pragma push_macro("sqrt")
+#undef fma
+#undef sqrt
+// Only explicit rounding modes are allowed. Keep add and mul separate.
+enum class Arithmetic { add, sub, mul, fma, mad, div, rcp, sqrt };
+
+inline void check_nan_order(const char* conflict, double x, double y, double z) {
+  // CUDA 13.5 can permute the multiplicands and the addends in machine
+  // code. Do not assign a payload based only on PTX source order.
+  uint64_t payload = 0;
+  const double values[] = {x, y, z};
+  for (double v : values) {
+    const uint64_t raw = bits<uint64_t>(v);
+    if ((raw & 0x7fffffffffffffffull) <= 0x7ff0000000000000ull) continue;
+    const uint64_t q = raw | (uint64_t(1) << 51);
+    if (payload && payload != q) stop(conflict);
+    payload = q;
+  }
+}
+
+inline float arithmetic_flush(float x) {
+  const uint32_t v = bits<uint32_t>(x);
+  return bits<float>((v & 0x7f800000u) ? v : v & 0x80000000u);
+}
+
+// At the smallest normal, gradual rounding followed by FTZ can keep
+// one extra value. Re-evaluate the exact operation scaled by two. This
+// makes the spacing just below the threshold 2^-150 in the original
+// units. Never multiply a rounded answer by two.
+template <Arithmetic Op, rounding::Mode Mode>
+inline float arithmetic_ftz(float x, float y, float z, float value) {
+  const uint32_t raw = bits<uint32_t>(value);
+  if ((raw & 0x7fffffffu) != 0x00800000u) return arithmetic_flush(value);
+  using F = rounding::F32;
+  float twice;
+  if constexpr (Op == Arithmetic::mul || Op == Arithmetic::fma || Op == Arithmetic::mad) {
+    auto product = rounding::product(rounding::number<F>(x), rounding::number<F>(y));
+    auto addend = rounding::number<F>(z);
+    ++product.e;
+    ++addend.e;
+    twice = rounding::sum<F, Mode>(product, addend);
+  } else if constexpr (Op == Arithmetic::div) {
+    // At this boundary x is finite, normal and at most 4 in magnitude.
+    twice = rounding::div<F, Mode>(bits<float>(bits<uint32_t>(x) + 0x00800000u), y);
+  } else if constexpr (Op == Arithmetic::rcp) {
+    twice = rounding::div<F, Mode>(2.0f, x);
+  } else {
+    // Finite FP32 addends are exact multiples of 2^-149. A nonzero
+    // square root here cannot be near underflow.
+    return value;
+  }
+  return (bits<uint32_t>(twice) & 0x7fffffffu) >= 0x01000000u ? value : bits<float>(raw & 0x80000000u);
+}
+
+template <Arithmetic Op, rounding::Mode Mode, bool Flush, bool Saturate, class T>
+inline T arithmetic(const char* conflict, T x, T y = 0, T z = 0) {
+  if constexpr (std::is_same_v<T, uint64_t>) {
+    const auto lane = [=](unsigned shift) {
+      const auto a = bits<float>(uint32_t(x >> shift));
+      const auto b = bits<float>(uint32_t(y >> shift));
+      const auto c = bits<float>(uint32_t(z >> shift));
+      return uint64_t(bits<uint32_t>(arithmetic<Op, Mode, Flush, false>(conflict, a, b, c)));
+    };
+    return lane(0) | (lane(32) << 32);
+  } else {
+    using F = std::conditional_t<sizeof(T) == 4, rounding::F32, rounding::F64>;
+    if constexpr (std::is_same_v<T, double> &&
+                  (Op == Arithmetic::add || Op == Arithmetic::sub || Op == Arithmetic::mul ||
+                   Op == Arithmetic::fma || Op == Arithmetic::mad))
+      check_nan_order(conflict, x, y, z);
+    if constexpr (Flush) {
+      x = arithmetic_flush(x);
+      y = arithmetic_flush(y);
+      z = arithmetic_flush(z);
+    }
+    T v;
+    if constexpr (Op == Arithmetic::add) v = rounding::add<F, Mode>(x, y);
+    if constexpr (Op == Arithmetic::sub) v = rounding::sub<F, Mode>(x, y);
+    if constexpr (Op == Arithmetic::mul) v = rounding::mul<F, Mode>(x, y);
+    if constexpr (Op == Arithmetic::fma || Op == Arithmetic::mad) v = rounding::fma<F, Mode>(x, y, z);
+    if constexpr (Op == Arithmetic::div) v = rounding::div<F, Mode>(x, y);
+    if constexpr (Op == Arithmetic::rcp) v = rounding::div<F, Mode>(T(1), x);
+    if constexpr (Op == Arithmetic::sqrt) v = rounding::sqrt<F, Mode>(x);
+    if constexpr (Flush) v = arithmetic_ftz<Op, Mode>(x, y, z, v);
+    if constexpr (Saturate) {
+      const uint32_t raw = bits<uint32_t>(v);
+      if (raw > 0x7f800000u) return 0;
+      if (raw >= 0x3f800000u) return 1;
+    }
+    return v;
+  }
+}
+
+#pragma pop_macro("sqrt")
+#pragma pop_macro("fma")
+
 inline void prefetch(uint64_t addr) {
   running_lane();
   __builtin_prefetch(reinterpret_cast<const void*>(addr));

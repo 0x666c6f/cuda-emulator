@@ -261,6 +261,28 @@ for field, n in [('b8', 1), ('b8', 2), ('b16', 1), ('b32', 1), ('b32', 2), ('b32
     CACHE[f'ld.global.nc.{size}{field}'] = (n, field)
 
 
+# Explicit modes prevent contraction across instructions. The default-mode
+# multiply and add are not in this allowlist.
+def arithmetic_forms():
+    for name in ('add', 'sub', 'mul', 'fma', 'mad', 'div', 'rcp', 'sqrt'):
+        arity = 1 if name in ('rcp', 'sqrt') else 3 if name in ('fma', 'mad') else 2
+        for kind, reg in [('f64', 'd'), ('f32', 'f'), ('f32x2', 'l')]:
+            if kind == 'f32x2' and name not in ('add', 'sub', 'mul', 'fma'):
+                continue
+            sat = kind == 'f32' and name not in ('div', 'rcp', 'sqrt')
+            for rnd, mode in [('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')]:
+                for ftz in (['', '.ftz'] if kind != 'f64' else ['']):
+                    for clip in (['', '.sat'] if sat else ['']):
+                        op = f'{name}.{rnd}{ftz}{clip}.{kind}'
+                        flags = ('true' if ftz else 'false') + ', ' + ('true' if clip else 'false')
+                        fn = f'::emu::ptx::arithmetic<::emu::ptx::Arithmetic::{name}, ::emu::rounding::{mode}, {flags}>'
+                        yield op, (reg * (arity + 1), fn)
+
+
+ARITHMETIC = dict(arithmetic_forms())
+SCALAR.update(ARITHMETIC)
+
+
 class Program:
     def __init__(self, asm):
         self.asm = asm
@@ -443,6 +465,8 @@ class Program:
             kinds, fn = SCALAR[op]
             require(len(args) == len(kinds), 'wrong scalar operand count')
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            if op in ARITHMETIC:
+                src = f'"{op}: ambiguous NaN payloads", {src}'
             self.write(args[0], kinds[0], f'{fn}({src})')
         elif op in CACHE:
             self.cache(args)
