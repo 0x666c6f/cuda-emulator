@@ -131,7 +131,7 @@ Outside API 1.
 |---|---|
 | Reads | `tex1Dfetch`; `tex1D`, `tex2D`, `tex3D`, `texCubemap`, `tex1DLayered`, `tex2DLayered`, `texCubemapLayered`, each also with `Lod` and `Grad`; `tex2Dgather`. Also the forms that return through a pointer, and those with `isResident`, which is always true. |
 | Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32. |
-| Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the two calls that give the descriptions back |
+| Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the three calls that give the descriptions back; [resource views](../tests/texture/README.md#resource-views) with the 24 uncompressed formats |
 | Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; seamless cubemaps |
 
 In a `cudaMemcpy3D` with an array on one side, `srcPos.x` or `dstPos.x` of the memory counts texels, as on a GB10. The comment in
@@ -164,7 +164,7 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
   or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
 Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
-except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views, derivatives on a cubemap with a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, derivatives on a cubemap with a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
