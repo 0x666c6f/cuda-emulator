@@ -147,3 +147,8 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   with legacy NULL stream rejection and FNV-1a payload hash, and Driver & Runtime Batch prefetch/discard with legacy
   NULL stream and non-managed device pointer rejection) bit-for-bit against GB10 `sm_121a` (`gpuq` gate 787) with five
   planted negative controls.
+- `gb10_parity_mem_ext_multicast_sym.cu` + `gb10_golden_mem_ext_multicast_sym.txt` + `check_parity_mem_ext_multicast_sym.py`:
+  GB10 parity fixture closing out the remaining 17 GB10-testable `memory_vmm` entries (Runtime async symbol copies
+  with offset/OOB/FNV-1a hash, Driver & Runtime external memory and external semaphore lifecycle/errors,
+  `cuMulticastBindMem` GB10 `801` fail-closed behavior, `cuTensorMapEncodeIm2colWide` swizzle validation, and
+  `cudaLogsDumpToMemory`) bit-for-bit against GB10 `sm_121a` with five planted negative controls.
