@@ -77,18 +77,24 @@ def integer(q, size, s, mode, bits):
     return (low if q == -math.inf else high if q == math.inf else min(max(whole(q, mode), low), high)) & (1 << size) - 1
 
 
-def beside(name, s, p):
-    """The conversions of FP16 and the integer functions, or None. A NaN of FP16 is 7fff, one of FP32 7fffffff"""
-    n, high = p & 0xFFFFFFFF, p >> 32
+def beside(name, s, d, p):
+    """The conversions of FP16, the integer functions and those of bits, or None. A NaN of FP16 is 7fff, one of FP32 7fffffff"""
+    n, high, bits64 = p & 0xFFFFFFFF, p >> 32, d[0] if p % 8 else d[0] | 0x7FF0000000000001  # word64 of calls.h
     if name == "HALF_OF_FLOAT_RN": q = value(s[0], 32); return 0x7FFF if q == NAN else end(q, sign(s[0], 32), 16, "rn")
     if name == "FLOAT_OF_HALF": q = value(p & 0xFFFF, 16); return 0x7FFFFFFF if q == NAN else end(q, sign(p & 0xFFFF, 16), 32, "rn")
     if name == "__popc": return bin(n).count("1")
     if name == "__clz": return 32 - n.bit_length()
+    if name in ("__int_as_float", "__uint_as_float", "__float_as_int", "__float_as_uint"): return s[0]
+    if name in ("__longlong_as_double", "__double_as_longlong"): return bits64
+    if name == "__double2hiint": return bits64 >> 32
+    if name == "__double2loint": return bits64 & 0xFFFFFFFF
+    if name == "__hiloint2double": return s[3] << 32 | s[0]
+    if name == "__saturatef": q = value(s[0], 32); return 0 if q == NAN or q <= 0 else 0x3F800000 if q >= 1 else s[0]
     if name == "__byte_perm": both = (n | s[3] << 32).to_bytes(8, "little"); return sum(both[high >> 4 * i & 7] << 8 * i for i in range(4))
 
 
 def answer(name, given):
-    s, d, p = given; other = beside(name, s, p)
+    s, d, p = given; other = beside(name, s, d, p)
     if other is not None: return other
     base, mode = name[2:].rsplit("_", 1); bits = 32 if base[0] == "f" and base != "fma" else 64; W = s if bits == 32 else d
     v = [value(w, bits) for w in W[:3]]; g = [sign(w, bits) for w in W[:3]]

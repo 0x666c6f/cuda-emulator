@@ -57,6 +57,23 @@ install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
 
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(approx_ftz tests/approx_ftz/check.cpp)
+  target_link_libraries(approx_ftz PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME approx_ftz_values COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/approx_ftz/check.py" "$<TARGET_FILE:approx_ftz>")
+  add_executable(approx_replay tests/approx_ftz/replay.cpp)
+  target_link_libraries(approx_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME approx_ftz_replay COMMAND approx_replay)
+  set_tests_properties(approx_ftz_values approx_ftz_replay PROPERTIES TIMEOUT 90)
+
+  # Visit every input encoding even in Debug builds.
+  add_executable(approx_gb10 tests/approx_ftz/gb10.cpp)
+  target_link_libraries(approx_gb10 PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(approx_gb10 PRIVATE -O3)
+  add_test(NAME approx_ftz_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/approx_ftz/gb10.py" "$<TARGET_FILE:approx_gb10>")
+  set_tests_properties(approx_ftz_gb10 PROPERTIES TIMEOUT 240)
+
   foreach(part IN ITEMS finite pairs expand narrow specials)
     add_executable(small_${part} tests/small_float/${part}.cpp)
     target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)
@@ -106,6 +123,9 @@ if(BUILD_TESTING)
   add_test(NAME mxf4_rounding COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/rounding.py" "$<TARGET_FILE:mxf4_selectors>")
   set_tests_properties(mxf4_rounding PROPERTIES TIMEOUT 60)
+  add_test(NAME mxf4_grouped COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/grouped.py" "$<TARGET_FILE:mxf4_selectors>")
+  set_tests_properties(mxf4_grouped PROPERTIES TIMEOUT 60)
   add_test(NAME mxf4_boundaries COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_selectors/boundary.py" finite "$<TARGET_FILE:mxf4_selectors>")
   set_tests_properties(mxf4_boundaries PROPERTIES TIMEOUT 60)
@@ -117,7 +137,7 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_context/check.py" "$<TARGET_FILE:mxf4_context>" modes)
   add_test(NAME mxf4_running_lane COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxf4_context/check.py" "$<TARGET_FILE:mxf4_context>" context)
-  set_tests_properties(mxf4_mode_lifetime mxf4_running_lane PROPERTIES TIMEOUT 60)
+  set_tests_properties(mxf4_mode_lifetime mxf4_running_lane PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED vote_lane)
 
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
@@ -385,6 +405,10 @@ if(BUILD_TESTING)
     target_link_libraries(race_fence_O${level} PRIVATE cuda_emulator::races)
     target_compile_options(race_fence_O${level} PRIVATE -O${level})
     add_test(NAME race_fence_O${level} COMMAND race_fence_O${level})
+    add_executable(atomic_functions_races_O${level} tests/atomics/races.cpp)
+    target_link_libraries(atomic_functions_races_O${level} PRIVATE cuda_emulator::races)
+    target_compile_options(atomic_functions_races_O${level} PRIVATE -O${level})
+    add_test(NAME atomic_functions_races_O${level} COMMAND atomic_functions_races_O${level})
   endforeach()
   # The block votes and the plain barrier as an order of memory. Without the race check nothing stops.
   foreach(kind O0 O3 off)
@@ -701,6 +725,13 @@ if(BUILD_TESTING)
   target_link_libraries(atomics_fence PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME atomics_fence COMMAND atomics_fence)
 
+  add_executable(vector_types tests/vector_types/check.cpp)
+  target_link_libraries(vector_types PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_definitions(vector_types PRIVATE CUDA_EMU_ENABLE_VECTORS)
+  add_test(NAME vector_types COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vector_types/check.py" "$<TARGET_FILE:vector_types>")
+  add_test(NAME vector_types_switches COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vector_types/check.py" --switches "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(vector_types vector_types_switches PROPERTIES TIMEOUT 120)
+
   add_executable(kernel_names tests/kernel_names/check.cpp)
   target_link_libraries(kernel_names PRIVATE cuda_emulator::cuda_emulator)
   target_compile_definitions(kernel_names PRIVATE CUDA_EMU_MAKE_FLOAT4 CUDA_EMU_NOINLINE)
@@ -763,6 +794,16 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/integer/check.py" "$<TARGET_FILE:integer_functions>")
   set_tests_properties(integer_functions PROPERTIES TIMEOUT 90)
   add_abort_test(integer_base "__fns needs a base from 0 to 31" integer_functions)
+
+  add_executable(atomic_functions tests/atomics/check.cpp)
+  target_link_libraries(atomic_functions PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME atomic_functions COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/atomics/check.py" "$<TARGET_FILE:atomic_functions>")
+  set_tests_properties(atomic_functions PROPERTIES TIMEOUT 90)
+  add_abort_test(atomics_host "atomicMin outside a running fiber" atomic_functions)
+  add_abort_test(atomics_null "atomicInc needs an aligned word" atomic_functions)
+  add_abort_test(atomics_unaligned "atomicCAS_block needs an aligned word" atomic_functions)
+  add_abort_test(atomics_guard "atomicAdd_system outside launch shared memory" atomic_functions)
+  add_abort_test(atomics_weights "atomicExch to read-only weights" atomic_functions)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)

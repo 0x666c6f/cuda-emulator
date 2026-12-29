@@ -21,9 +21,12 @@ VOTES = (
     ("emu/cuda_emu.h", "inline T shuffle_index(",
      SHUFFLE + 'if (width != 32u) stop("a shuffle of another width than the warp"); if (from > 31u) stop("a shuffle reads past the warp"); ' + IN % "from"),
     ("emu/cuda_emu.h", "inline T shuffle_down(",
-     "static_assert(std::is_same<T, int>::value || std::is_same<T, uint32_t>::value || std::is_same<T, float>::value, "
-     '"__shfl_down_sync takes int, unsigned or float here"); if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp"); '
-     'if (width != 32) stop("a down shuffle of another width than the warp"); if (o > 31u) stop("a down shuffle by more than 31 lanes"); ' + IN % "o"),
+     "constexpr bool listed = " + " || ".join(f"std::is_same_v<T, {t}>" for t in
+     ("int", "uint32_t", "float", "long", "unsigned long", "long long", "unsigned long long", "double")) + "; "
+     'static_assert(listed || (std::is_class_v<T> && std::is_trivially_copyable_v<T> && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type"); '
+     'if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp"); if (width != 32) stop("a down shuffle of another width than the warp"); '
+     'if (o > 31u) stop("a down shuffle by more than 31 lanes"); uint32_t words[2] = {}, in[2]; memcpy(words, &v, sizeof v); '
+     "for (uint32_t k = 0; 4u * k < sizeof(T); ++k) { in[0] = words[k]; in[1] = o; memcpy(&words[k], warp_op("),
     ("emu/cuda_builtins.h", "uint32_t __ballot_sync(uint32_t mask, bool p)", MASK + "const uint32_t in = p; return emu::warp_op("),
     ("emu/cuda_builtins.h", "uint32_t __ballot_sync(uint32_t mask, int p)", MASK + "const uint32_t in = p != 0; return emu::warp_op("),
     ("emu/cuda_builtins.h", "inline int warp_vote(", NO_LANE),
@@ -36,6 +39,8 @@ VOTES = (
     ("emu/cuda_emu.h", "inline void running_lane()", NO_LANE),
     ("emu/cuda_emu.h", "void mma_k16(", "running_lane(); "),
     ("emu/mma_gb10.h", "void e4m3(", 'static_assert(BYTE_A < 4 && THREAD_A < 2 && BYTE_B < 4 && THREAD_B < 4, "selectors of scale_vec::1X"); running_lane(); '),
+    ("emu/mxf4_emu.h", "void mma_mxf4_grouped(",
+     'static_assert((BYTE_A == 0 || BYTE_A == 2) && THREAD_A < 2 && (BYTE_B == 0 || BYTE_B == 2) && THREAD_B < 4, "selectors of scale_vec::2X"); running_lane(); '),
     ("emu/mxf4_emu.h", "void mma_mxf4_fragments(",
      'static_assert((BYTE_A == 0 || BYTE_A == 2) && THREAD_A < 2 && (BYTE_B == 0 || BYTE_B == 2) && THREAD_B < 4, "selectors of scale_vec::2X"); if (!emu::B.cur || emu::B.cur->state != emu::RUN) emu::stop("MXFP4 outside a running lane"); '),
     ("emu/mma_exact.h", "inline void issue(", "running_lane(); "),
