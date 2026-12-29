@@ -809,7 +809,12 @@ if(BUILD_TESTING)
   add_test(NAME cluster_check COMMAND cluster_check)
   add_test(NAME cluster_races COMMAND cluster_races)
   add_test(NAME cluster_launches COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/launches.py" "$<TARGET_FILE:cluster_launches>")
-  set_tests_properties(cluster_gb10 cluster_check cluster_races cluster_launches PROPERTIES TIMEOUT 120)
+  add_executable(cluster_dims tests/cluster_dims/check.cpp tests/cluster_dims/tu_a.cpp tests/cluster_dims/tu_b.cpp tests/cluster_dims/tu_c.cpp tests/cluster_dims/tu_control.cpp)
+  target_link_libraries(cluster_dims PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME cluster_dims COMMAND cluster_dims "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt")
+  add_test(NAME cluster_dims_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dims/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt")
+  set_tests_properties(cluster_gb10 cluster_check cluster_races cluster_launches cluster_dims PROPERTIES TIMEOUT 120)
+  set_tests_properties(cluster_dims_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
 
   # Atomic XOR, the add of 64 bits and the memory fences.
   add_executable(atomics_fence tests/atomics_fence/check.cpp)

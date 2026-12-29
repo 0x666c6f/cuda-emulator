@@ -601,6 +601,121 @@ void choose_turns(std::function<uint32_t(uint32_t)> choose) {
   chooser = std::move(choose);
 }
 
+namespace {
+struct ClusterDimRange {
+  uintptr_t lo = 0, hi = 0;
+  dim3 dims = {0, 0, 0};
+  bool valid = false;
+};
+struct ClusterDimCache {
+  std::mutex lock;
+  std::vector<uintptr_t> loaded_bases;
+  std::vector<ClusterDimRange> ranges;
+};
+bool parse_u32_part(const char* begin, const char* end, uint32_t& out) {
+  while (begin < end && (*begin == ' ' || *begin == '\t')) ++begin;
+  while (end > begin && (end[-1] == ' ' || end[-1] == '\t')) --end;
+  if (begin == end) return false;
+  uint64_t val = 0;
+  for (const char* p = begin; p < end; ++p) {
+    if (*p < '0' || *p > '9') return false;
+    val = val * 10u + uint64_t(*p - '0');
+    if (val > UINT32_MAX) return false;
+  }
+  out = uint32_t(val);
+  return true;
+}
+bool parse_cdim_section_name(const char* name, dim3& dims) {
+  constexpr char kPrefix[] = ".cuda_emu_cdim.";
+  constexpr size_t kPrefixLen = sizeof(kPrefix) - 1;
+  if (strncmp(name, kPrefix, kPrefixLen) != 0) return false;
+  const char* p = name + kPrefixLen;
+  const char* dot1 = strchr(p, '.');
+  if (!dot1) return false;
+  const char* dot2 = strchr(dot1 + 1, '.');
+  if (!dot2 || strchr(dot2 + 1, '.')) return false;
+  return parse_u32_part(p, dot1, dims.x) && parse_u32_part(dot1 + 1, dot2, dims.y) && parse_u32_part(dot2 + 1, dot2 + 1 + strlen(dot2 + 1), dims.z);
+}
+void load_cdim_sections(uintptr_t base, const char* path, std::vector<ClusterDimRange>& out) {
+  FILE* f = fopen(path, "rb");
+  if (!f) return;
+  Elf64_Ehdr ehdr{};
+  const bool header_ok = fread(&ehdr, sizeof ehdr, 1, f) == 1 && memcmp(ehdr.e_ident, ELFMAG, SELFMAG) == 0 && ehdr.e_ident[EI_CLASS] == ELFCLASS64 &&
+                         ehdr.e_shentsize == sizeof(Elf64_Shdr) && ehdr.e_shnum > 0 && ehdr.e_shstrndx < ehdr.e_shnum;
+  if (!header_ok) {
+    fclose(f);
+    return;
+  }
+  std::vector<Elf64_Shdr> shdrs(ehdr.e_shnum);
+  if (fseek(f, long(ehdr.e_shoff), SEEK_SET) != 0 || fread(shdrs.data(), sizeof(Elf64_Shdr), ehdr.e_shnum, f) != ehdr.e_shnum) {
+    fclose(f);
+    return;
+  }
+  const Elf64_Shdr& shstr = shdrs[ehdr.e_shstrndx];
+  std::vector<char> strtab(shstr.sh_size + 1, '\0');
+  if (shstr.sh_size == 0 || fseek(f, long(shstr.sh_offset), SEEK_SET) != 0 || fread(strtab.data(), 1, shstr.sh_size, f) != shstr.sh_size) {
+    fclose(f);
+    return;
+  }
+  fclose(f);
+  const uintptr_t bias = ehdr.e_type == ET_DYN ? base : uintptr_t(0);
+  for (const Elf64_Shdr& s : shdrs) {
+    if (s.sh_type != SHT_PROGBITS || !(s.sh_flags & SHF_ALLOC) || s.sh_size == 0 || s.sh_name >= shstr.sh_size) continue;
+    const char* name = strtab.data() + s.sh_name;
+    if (strncmp(name, ".cuda_emu_cdim.", 15) != 0) continue;
+    ClusterDimRange entry{};
+    entry.lo = bias + uintptr_t(s.sh_addr);
+    entry.hi = entry.lo + uintptr_t(s.sh_size);
+    entry.valid = parse_cdim_section_name(name, entry.dims);
+    out.push_back(entry);
+  }
+}
+}  // namespace
+
+bool declared_cluster_dims(const void* kernel, dim3& dims) {
+  if (!kernel) return false;
+  const uintptr_t addr = reinterpret_cast<uintptr_t>(kernel);
+  struct Owner {
+    uintptr_t addr, base = 0;
+    const char* name = nullptr;
+    bool found = false;
+  } owner{addr};
+  dl_iterate_phdr(
+      [](dl_phdr_info* info, size_t, void* data) {
+        Owner* o = static_cast<Owner*>(data);
+        for (int i = 0; i < info->dlpi_phnum; ++i) {
+          const Elf64_Phdr& ph = info->dlpi_phdr[i];
+          if (ph.p_type != PT_LOAD) continue;
+          const uintptr_t lo = uintptr_t(info->dlpi_addr) + uintptr_t(ph.p_vaddr);
+          const uintptr_t hi = lo + uintptr_t(ph.p_memsz);
+          if (o->addr >= lo && o->addr < hi) {
+            o->base = uintptr_t(info->dlpi_addr);
+            o->name = (info->dlpi_name && info->dlpi_name[0]) ? info->dlpi_name : "/proc/self/exe";
+            o->found = true;
+            return 1;
+          }
+        }
+        return 0;
+      },
+      &owner);
+  if (!owner.found) return false;
+  static ClusterDimCache cache;
+  std::lock_guard<std::mutex> held(cache.lock);
+  if (std::find(cache.loaded_bases.begin(), cache.loaded_bases.end(), owner.base) == cache.loaded_bases.end()) {
+    cache.loaded_bases.push_back(owner.base);
+    load_cdim_sections(owner.base, owner.name, cache.ranges);
+  }
+  for (const ClusterDimRange& r : cache.ranges) {
+    if (addr >= r.lo && addr < r.hi) {
+      if (!r.valid) stop("__cluster_dims__ requires integer literal dimensions");
+      if (!r.dims.x || !r.dims.y || !r.dims.z) stop("a cluster without blocks in one dimension");
+      dims = r.dims;
+      return true;
+    }
+  }
+  return false;
+}
+
 /* One scheduling step. Execute each runnable lane once, then release
  * complete rendezvous. A true return means some lanes can make further
  * progress; false means the warp's lanes are all BLOCK/DONE. */
