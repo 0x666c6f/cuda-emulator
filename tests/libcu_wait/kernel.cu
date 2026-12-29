@@ -16,6 +16,15 @@
 #else
 #define HOLD(wait) wait
 #endif
+#ifdef EARLY  // a control for the race check: the publisher releases, and then it writes
+#define PUBLISH(write, release) \
+  release;                      \
+  write
+#else
+#define PUBLISH(write, release) \
+  write;                        \
+  release
+#endif
 constexpr cuda::thread_scope kBlock = cuda::thread_scope_block;
 constexpr int kRounds = 3;
 extern __shared__ __align__(16) unsigned char room[];
@@ -41,8 +50,8 @@ __global__ void atomic_wait(uint32_t* out, int publish) {
   for (int r = 0; r < kRounds; ++r) {
     uint32_t got;
     if (t == last) {
-      cells()[last] = mix(b, r, last);
-      if (publish) go->store(r + 1, cuda::memory_order_release), go->notify_all();
+      PUBLISH(cells()[last] = mix(b, r, last), if (publish) go->store(r + 1, cuda::memory_order_release));
+      go->notify_all();
       for (int n; (n = back->load(cuda::memory_order_acquire)) != int(last) * (r + 1);) back->wait(n, cuda::memory_order_acquire);
       got = sum_of_others(last);
     } else {
@@ -66,8 +75,7 @@ __global__ void latch_wait(uint32_t* out, int publish) {
     __syncthreads();
     uint32_t got;
     if (t == last) {
-      cells()[last] = mix(b, r, last);
-      if (publish) go->count_down();
+      PUBLISH(cells()[last] = mix(b, r, last), if (publish) go->count_down());
       back->wait();
       got = sum_of_others(last);
     } else {
@@ -91,8 +99,7 @@ __global__ void semaphore_wait(uint32_t* out, int publish) {
     __syncthreads();
     uint32_t got;
     if (t == last) {
-      cells()[last] = mix(b, r, last);
-      if (publish) go->release(last);
+      PUBLISH(cells()[last] = mix(b, r, last), if (publish) go->release(last));
       for (uint32_t i = 0; i < last; ++i) back->acquire();
       got = sum_of_others(last);
     } else {
@@ -115,8 +122,17 @@ __global__ void barrier_wait(uint32_t* out, int publish) {
   if (t == 0) new (all) Barrier(n);
   __syncthreads();
   for (int r = 0; r < kRounds; ++r) {
-    cells()[t] = mix(b, r, t);
     if (t == last && !publish) return;
+#ifdef EARLY
+    if (t == last) {
+      auto token = all->arrive();
+      cells()[t] = mix(b, r, t);
+      all->wait(static_cast<decltype(token)&&>(token));
+      all->arrive_and_wait();
+      continue;
+    }
+#endif
+    cells()[t] = mix(b, r, t);
     if (r % 2) {
       auto token = all->arrive();
       LOOKED(t == last);

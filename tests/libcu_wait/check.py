@@ -2,6 +2,7 @@
 """python3 -IB check.py judge FOLDER                     FOLDER/KIND.SHAPE of a GB10 against the rule and gb10.json
 python3 -IB check.py digests FOLDER                   their digests, for gb10.json
 python3 -IB check.py replay CXX LIBRARY LIBCUDACXX [CORE]  the emulator, whose headers are in emu or in CORE
+python3 -IB check.py races CXX LIBRARY RACES_LIBRARY LIBCUDACXX  under the race check: the launches as they are, and three mistakes
 python3 -IB check.py header CXX LIBRARY                the emulator's header with a stand-in for libcu++"""
 import array, concurrent.futures, hashlib, json, os, pathlib, re, resource, shutil, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).resolve().parent; EMU = HERE.parents[1] / "emu"; HEADER = "cuda/std/__thread/threading_support.h"; FULL = 0xFFFFFFFF
@@ -71,6 +72,26 @@ inline void sleep_for(long ns) { timespec t{0, ns}; while (nanosleep(&t, &t) == 
     print("a lane that yields or sleeps lets the others run, and stops when nobody comes; without the header, or its sleep, there is no end")
 
 
+def races(cxx, library, checked, libcu):
+    flags = ["-fsanitize=thread", "--param=tsan-distinguish-volatile=1", "-fno-lto", "-fno-builtin-memcpy", "-fno-builtin-memmove", "-fno-builtin-memset", "-DCUDA_EMU_SHARED_RACES", "-isystem", libcu, "-include", "nvcc.h"]; bad = []
+    with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+        work = pathlib.Path(folder)
+        def build(job):
+            # The options are for the compiler alone: with them the linker would add another library
+            name, more = job; p = subprocess.run([cxx, *FLAGS, *flags, *more, f"-I{EMU}", f"-I{EMU}/include", "-c", HERE / "main.cpp", "-o", work / f"{name}.o"], capture_output=True, text=True)
+            p = p if p.returncode else subprocess.run([cxx, "-pthread", work / f"{name}.o", checked, library, "-o", work / name], capture_output=True, text=True)
+            if p.returncode: sys.exit(p.stderr[-3000:])
+        list(pool.map(build, [("O1", ["-O1"]), ("O3", ["-O3"]), ("EARLY_O1", ["-O1", "-DEARLY"]), ("EARLY_O3", ["-O3", "-DEARLY"]), ("NO_WAIT", ["-O1", "-DNO_WAIT"])]))
+        orders = ["ascending", "descending", "seeded:1", "seeded:2", "interleaved:1", "interleaved:2"]
+        jobs = [(e, k, s, 1, o, *t) for e in ("O1", "O3", "EARLY_O1", "EARLY_O3", "NO_WAIT") for k, s in CASES for o in orders for t in ((), (3,)) if e != "NO_WAIT" or k < 3] + [("O1", k, 0, 0, "ascending") for k in range(4)]
+        for j, (code, out, err) in zip(jobs, pool.map(lambda j: ends([work / j[0], *j[1:4], *j[5:]], 60, CUDA_EMU_WARP_ORDER=j[4]), jobs)):
+            if j[0] in ("O1", "O3"): wrong = (err[-300:] if code else judge(j[1], j[2], out)) if j[3] else "" if code == -6 and NEVER in err else err[-300:] or "it ended"
+            else: wrong = "" if code == -6 and b"a data race in shared memory" in err else err[-300:] or "not noticed"
+            if wrong: bad.append((*j, wrong))
+    if bad: sys.exit("\n".join(map(str, bad[:20])) + f"\n{len(bad)} not as expected")
+    print(f"{len(CASES)} launches as on a GB10 under the race check, in {len(orders)} orders; each stops with a data race if the publisher releases before it writes, or if the waiters go on at once (not at the barrier, which then counts wrong), and with a message if nobody comes")
+
+
 def replay(cxx, library, libcu, core=EMU):
     bad = []; core = pathlib.Path(core)
     with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
@@ -104,6 +125,7 @@ def replay(cxx, library, libcu, core=EMU):
 
 if __name__ == "__main__":
     if sys.argv[1] == "replay": replay(*sys.argv[2:])
+    elif sys.argv[1] == "races": races(*sys.argv[2:])
     elif sys.argv[1] == "header": header(*sys.argv[2:])
     else:
         data = {(k, s): (pathlib.Path(sys.argv[2]) / f"{k}.{s}").read_bytes() for k, s in CASES}
