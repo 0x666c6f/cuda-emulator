@@ -910,6 +910,33 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
   set_tests_properties(runtime_driver_gb10_parity PROPERTIES TIMEOUT 60)
 
+  # Runtime & Driver API extensions (MemPools, Driver VMM, Symbols, Stream MemOps/Attrs, ProcAddr, Peer).
+  add_executable(runtime_api_ext_check tests/runtime_api/check_runtime_ext.cpp)
+  target_link_libraries(runtime_api_ext_check PRIVATE cuda_emulator::cuda_emulator -pthread)
+  add_test(NAME runtime_api_ext_check COMMAND runtime_api_ext_check)
+  set_tests_properties(runtime_api_ext_check PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_api_ext_check_races tests/runtime_api/check_runtime_ext.cpp)
+  target_link_libraries(runtime_api_ext_check_races PRIVATE cuda_emulator::races -pthread)
+  add_test(NAME runtime_api_ext_check_races COMMAND runtime_api_ext_check_races)
+  set_tests_properties(runtime_api_ext_check_races PROPERTIES TIMEOUT 60)
+
+  add_executable(driver_api_ext_check tests/runtime_api/check_driver_ext.cpp)
+  target_link_libraries(driver_api_ext_check PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME driver_api_ext_check COMMAND driver_api_ext_check)
+  set_tests_properties(driver_api_ext_check PROPERTIES TIMEOUT 60)
+
+  set_source_files_properties(tests/runtime_api/gb10_parity_ext.cu PROPERTIES
+    LANGUAGE CXX
+    COMPILE_OPTIONS "-x;c++;-include;launch_ex.h;-include;cuda_builtins.h")
+  add_executable(runtime_gb10_parity_ext tests/runtime_api/gb10_parity_ext.cu tests/runtime_api/cpu_shared_init.cpp)
+  target_link_libraries(runtime_gb10_parity_ext PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_ext COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_ext.py"
+    "$<TARGET_FILE:runtime_gb10_parity_ext>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_ext.json")
+  set_tests_properties(runtime_driver_gb10_parity_ext PROPERTIES TIMEOUT 60)
+
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
     add_executable(layout_prefix tests/layout_prefix/check.cpp)
