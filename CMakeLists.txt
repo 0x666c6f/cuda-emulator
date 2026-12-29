@@ -240,6 +240,8 @@ if(BUILD_TESTING)
 
   include(tests/cooperative_groups/async_copy/replay.cmake)
 
+  include(tests/cooperative_groups/sparse_sync/replay.cmake)
+
   add_executable(cooperative_groups_test tests/cooperative_groups/groups.cpp)
   target_link_libraries(cooperative_groups_test PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME cooperative_groups_gb10 COMMAND python3 -IB
