@@ -37,7 +37,7 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 | Part | Supported | Limits |
 |---|---|---|
 | Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, at most 1,024 threads, with y and z 1. At most 101,376 bytes of shared memory. See [the size of a launch](#the-size-of-a-launch). |
-| Blocks | One after the other, in configurable order | By default blocks never overlap in time, and a kernel whose blocks wait for each other does not end. For that there are [blocks side by side](#blocks-side-by-side). |
+| Blocks | One after the other, in configurable order. Opt-in [clusters](#clusters-and-distributed-shared-memory). | By default blocks never overlap in time, and a kernel whose blocks wait for each other does not end. For that there are [blocks side by side](#blocks-side-by-side). |
 | Threads | Fibers on one host thread. The default warp order is drawn anew at block barriers; opt-in fixed, seeded and interleaved orders are available. | A wrong order can be found, but one run does not show that there is no race. See [adversarial scheduling](#adversarial-scheduling-and-byte-comparison) and the [shared/registered-global race check](#opt-in-race-check-for-shared-memory). |
 | Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
 | Block count and all-true vote | Opt-in `__syncthreads_count(int)` returns how many threads of the block have a nonzero predicate. Opt-in `__syncthreads_and(int)` returns 1 if all have one and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_COUNT` or `CUDA_EMU_ENABLE_SYNCTHREADS_AND` before `cuda_builtins.h`. Outside API 1. All threads must take part: a kernel in which a thread ends before the vote stops. Same site limits as block barriers. They are macros of one argument, as `__syncthreads_or` is: put a predicate with a comma outside round brackets, such as `pick<1, 2>(x)`, in brackets of its own, or it does not compile. See [tests](../tests/block_votes/README.md). |
@@ -50,6 +50,27 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 
 Among atomics, [those on integers, `float` and `double`](#opt-in-atomic-functions) are supported, and none on numbers of 16 bits, vectors or 128 bits. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
+
+## FP32 contraction in W25 expert sums
+
+In a host translation of Sparkplug's `k_expert<X_W25, STAGE, 1>`, the four updates
+`total += scale * c` round the FP32 product and then the sum. The supported build
+uses `-ffp-contract=off`. A CUDA build can instead issue one FFMA per update,
+rounding the exact product plus the previous total once. The emulator cannot
+infer that choice from C++ source. Keep contraction off and select the operation
+at the affected site. Use `__fmaf_rn(scale, c, total)` for one rounding or
+`__fadd_rn(total, __fmul_rn(scale, c))` for two.
+
+For a complete 64-column group, [w25.h](../emu/w25.h) provides both choices
+explicitly, outside API 1. Its four FP16 matrix instructions keep their own
+[accumulation rule](#the-sum-inside-an-mma). The choice affects only the FP32
+scale and add after the fourth instruction. It leaves the order of the four W2
+partial sums to the caller. The helper does not cover the activation, rotation,
+route weighting or normalization. In particular, host `tanhf` may differ from
+CUDA's. A [separate two-stage test](../tests/w25/README.md) follows the
+measured activation instructions for two synthetic inputs. Both rounding modes
+match the corresponding GB10 outputs and the default build matches fused.
+These checks cover the routed rows before normalization, with clamp 2.5 only.
 
 ## Optional conversion and arithmetic headers
 
@@ -302,6 +323,18 @@ and a file that does not include the header keeps its own definitions.
 `__fns` stops for a base above 31, which CUDA does not define. The dot products with `char4`, `uchar4`, `short2` or `ushort2` are not there.
 The answers are those of a GB10 for the inputs of the [tests](../tests/integer/README.md).
 
+## Fast FP32 functions
+
+Include [fast_math.h](../emu/fast_math.h) for `__sinf`, `__cosf`, `__tanf`, `__sincosf`, `__expf`, `__exp10f`, `__logf`, `__log2f`, `__log10f`, `__powf` and
+`__tanhf` with CUDA's declarations. They are outside API 1. The answers have the bits of a GB10: for every FP32 input of the functions of one number, and
+for the 2^32 pairs of `__powf` in the [tests](../tests/fast_math/README.md). They do not depend on the C library.
+
+By default subnormals stay, as nvcc compiles them. Define `CUDA_EMU_FTZ` before the include for the answers under `nvcc -ftz=true`. It changes these
+functions alone, not `+` or `__fmul_rn`. A NaN comes out as 0x7fffffff, whatever its payload was.
+
+[approx_unit.h](../emu/approx_unit.h) has the unit behind them on words. It is internal, and of one GB10: another GPU may give other bits.
+The names without underscores, such as `sinf` and `expf`, are still those of the host's C library, which gives other last bits than a GB10.
+
 ## Opt-in vector constructors
 
 Define `CUDA_EMU_MAKE_UINT4` or `CUDA_EMU_MAKE_FLOAT4` before the first emulator
@@ -494,6 +527,40 @@ emu::run_grid(48, 768, 4 * kWords, [&] { k_ring(args); });
 - **The race check** follows them, also from one block to another ([rules](#fences-in-the-race-check)). `emu::shared_accesses_checked()` and `emu::global_accesses_checked()` then count for all blocks of the launch.
 
 See the [tests](../tests/blocks_together/README.md).
+
+## Clusters and distributed shared memory
+
+Define `CUDA_EMU_ENABLE_CLUSTER` before including `cuda_builtins.h` for the cluster names of CUDA's `sm_90_rt.h`, outside API 1. The atomics of that header are not among them.
+
+| Group | Names |
+|---|---|
+| Where a block is | `__clusterDim`, `__clusterIdx`, `__clusterGridDimInClusters`, `__clusterRelativeBlockIdx`, `__clusterRelativeBlockRank`, `__clusterSizeInBlocks`, `__clusterDimIsSpecified` |
+| Shared memory of another block | `__cluster_map_shared_rank`, `__cluster_query_shared_rank`, `__cluster_map_shared_multicast`, `__isClusterShared`, `__isCtaShared` |
+| Order | `__cluster_barrier_arrive`, `__cluster_barrier_arrive_relaxed`, `__cluster_barrier_wait`, `__threadfence_cluster` |
+
+```cpp
+emu::blocks_together(16, [] { emu::shared_region(smem, sizeof smem); });  // two clusters of 8 at once
+cudaLaunchAttribute at[1];
+at[0].id = cudaLaunchAttributeClusterDimension;                           // then cudaLaunchKernelEx, unchanged
+at[0].val.clusterDim.x = 8, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
+```
+
+`emu::run_grid(grid, block, cluster, smem, body)` of [cluster.h](../emu/cluster.h) does the same without a configuration. **The answers are those of a GB10** for 58 launches and 157,030 words: see the [tests](../tests/cluster/README.md).
+
+- **A launch** has clusters of up to 8 blocks, and of up to 12 with `cudaLaunchPortableClusterModeAllowNonPortable`, which is what one GB10 runs. A cluster that does not divide the grid, a larger one and one zero among the three stop. Three zeros, or no attribute, are a
+  launch without clusters: each block is then a cluster of its own, and all names work. A scheduling policy changes nothing.
+- **The blocks of a cluster** are there at once, so a cluster of more than one needs [blocks side by side](#blocks-side-by-side), with at least as many as it has. A host thread takes a block of the next cluster when all of this one have ended.
+- **The barrier** counts threads that have not ended, and all of these of a warp must be at the same instruction, as PTX says. A wait without an arrival and a second arrival before the wait stop. So does a barrier that can never complete, at once: `a cluster barrier that some threads of the cluster do not arrive at`.
+- **An address in another block** is an ordinary address: load, store and use an atomic on it. `cp.async` and `ldmatrix` take only the block's own. A floating-point `atomicAdd` there still follows the rule for global memory, which takes subnormal FP32 numbers as zeros; a GB10 follows the one for shared memory. `__shared__` variables of the kernel can be mapped too. Those of a library opened with `dlopen` must have been used in `ready()`.
+- **A block that has ended:** its shared memory then has the bytes 0xDD until its cluster has ended, and a write there stops. A write before a block has started is lost, as `run_grid` sets its memory at the start. On a device neither is defined.
+- **An address outside shared memory** stops in the three functions that need one, and so does a rank that the cluster does not have. A GB10 gives a number without a meaning there.
+- **`__cluster_map_shared_multicast`** gives the words of a GB10 for dynamic shared memory of a kernel without `__shared__` variables. Where nvcc puts such variables is not modeled, so with them the first word is another one. A wrapper of `cp.async.bulk` or another instruction
+  that takes the address asks `emu::cluster_multicast_target(address, rank)` where it writes.
+- **All orders:** `emu::choose_turns(f)` lets a test decide which block goes on wherever that is open, and so go through every order of the blocks of a small launch. The order of warps and lanes stays the one that is set.
+- **The [race check](#opt-in-race-check-for-shared-memory)** looks at accesses to shared memory of all blocks of the cluster. The barrier orders what is before the arrival with what is behind the wait, and nothing between them. A cluster fence is one of the
+  [fences](#fences-in-the-race-check) and counts between blocks of one cluster. PTX says that a relaxed arrival orders nothing. The check takes a cluster fence before it as part of it, as it does for a write behind a fence; that is our reading. It does not find a read in another block of the destination of a `cp.async` in flight.
+
+Not there: `cudaLaunchAttributePreferredClusterDimension`, which stops; `__cluster_dims__`, which does not compile; the function attributes for clusters; and barrier objects (`mbarrier`).
 
 ## A launch inside a launch
 
