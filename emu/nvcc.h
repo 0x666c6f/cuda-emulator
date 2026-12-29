@@ -27,6 +27,7 @@
 #define CUDA_EMU_ENABLE_ALL_SYNC
 #define CUDA_EMU_ENABLE_ANY_SYNC
 #define CUDA_EMU_ENABLE_BALLOT_INT
+#define CUDA_EMU_ENABLE_CLUSTER
 #define CUDA_EMU_ENABLE_CLZ
 #define CUDA_EMU_ENABLE_DDIV_RN
 #define CUDA_EMU_ENABLE_DOUBLE_RN
@@ -47,6 +48,7 @@
 
 // cuda_runtime.h comes with the first of these, and rounding.h with the second.
 #include "cuda_builtins.h"
+#include "fast_math.h"
 #include "fp32_pairs.h"
 #include "fsub_rn.h"
 #include "integer.h"

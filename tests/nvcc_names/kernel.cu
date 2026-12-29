@@ -50,7 +50,7 @@ __device__ unsigned long long word(float4 v) { return word(make_uint4(__float_as
   S("__mul64hi", __mul64hi((long long)a, (long long)b)) S("__vabsdiffu4", __vabsdiffu4((unsigned int)a, (unsigned int)b))    \
   S("min", min(int(a), int(b))) S("half_quotient", h / i16) S("max", max((unsigned int)a, (unsigned int)b))                                                  \
   S("__fsub_rn", __fsub_rn(x, y)) S("__fdiv_rn", __fdiv_rn(x, y)) S("__fmaf_rz", __fmaf_rz(x, y, x)) S("__fsqrt_rn", __fsqrt_rn(x)) \
-  S("__saturatef", __saturatef(x)) S("__int_as_float", __int_as_float(int(b)))                                                   \
+  S("__sinf", __sinf(x)) S("__expf", __expf(x)) S("__log2f", __log2f(x)) S("__powf", __powf(x, y)) S("__tanhf", __tanhf(x)) S("__saturatef", __saturatef(x)) S("__int_as_float", __int_as_float(int(b)))                                                   \
   S("__dadd_rn", __dadd_rn(u, v)) S("__dsub_rn", __dsub_rn(u, v)) S("__dmul_ru", __dmul_ru(u, v)) S("__ddiv_rn", __ddiv_rn(u, v)) \
   S("__longlong_as_double", __longlong_as_double((long long)b)) S("__double2float_rd", __double2float_rd(u))                     \
   S("__fadd2_rn", __fadd2_rn(make_float2(x, y), make_float2(y, y))) S("make_float4", make_float4(x, y, y, 1.5f)) S("alignof", (unsigned int)(alignof(uint2) + 16 * alignof(float2) + 256 * alignof(double2)))                 \

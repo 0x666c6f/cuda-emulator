@@ -295,6 +295,22 @@ crt/sm_80_rt.h | unsigned | __reduce_max_sync | unsigned, unsigned | function
 crt/sm_80_rt.h | unsigned | __reduce_min_sync | unsigned, unsigned | function
 crt/sm_80_rt.h | unsigned | __reduce_or_sync | unsigned, unsigned | function
 crt/sm_80_rt.h | unsigned | __reduce_xor_sync | unsigned, unsigned | function
+crt/sm_90_rt.h | dim3 | __clusterDim |  | function
+crt/sm_90_rt.h | dim3 | __clusterGridDimInClusters |  | function
+crt/sm_90_rt.h | dim3 | __clusterIdx |  | function
+crt/sm_90_rt.h | dim3 | __clusterRelativeBlockIdx |  | function
+crt/sm_90_rt.h | uint2 | __cluster_map_shared_multicast | const void *, unsigned | function
+crt/sm_90_rt.h | unsigned | __clusterDimIsSpecified |  | function
+crt/sm_90_rt.h | unsigned | __clusterRelativeBlockRank |  | function
+crt/sm_90_rt.h | unsigned | __clusterSizeInBlocks |  | function
+crt/sm_90_rt.h | unsigned | __cluster_query_shared_rank | const void * | function
+crt/sm_90_rt.h | unsigned | __isClusterShared | const void * | function
+crt/sm_90_rt.h | unsigned | __isCtaShared | const void * | function
+crt/sm_90_rt.h | void | __cluster_barrier_arrive |  | function
+crt/sm_90_rt.h | void | __cluster_barrier_arrive_relaxed |  | function
+crt/sm_90_rt.h | void | __cluster_barrier_wait |  | function
+crt/sm_90_rt.h | void | __threadfence_cluster |  | function
+crt/sm_90_rt.h | void * | __cluster_map_shared_rank | const void *, unsigned | function
 cuda_bf16.h | __nv_bfloat16 | __double2bfloat16 | const double | function
 cuda_bf16.h | __nv_bfloat16 | __float2bfloat16 | const float | function
 cuda_bf16.h | __nv_bfloat16 | __float2bfloat16_rd | const float | function
@@ -871,19 +887,28 @@ sm_32_atomic_functions.h | unsigned long long | atomicMin | unsigned long long *
 sm_32_atomic_functions.h | unsigned long long | atomicOr | unsigned long long *, unsigned long long | function
 sm_32_atomic_functions.h | unsigned long long | atomicXor | unsigned long long *, unsigned long long | function
 sm_32_intrinsics.h | char | __ldg | const char * | function
+sm_32_intrinsics.h | char2 | __ldg | const char2 * | function
+sm_32_intrinsics.h | char4 | __ldg | const char4 * | function
 sm_32_intrinsics.h | double | __ldg | const double * | function
 sm_32_intrinsics.h | double2 | __ldg | const double2 * | function
 sm_32_intrinsics.h | float | __ldg | const float * | function
 sm_32_intrinsics.h | float2 | __ldg | const float2 * | function
 sm_32_intrinsics.h | float4 | __ldg | const float4 * | function
 sm_32_intrinsics.h | int | __ldg | const int * | function
+sm_32_intrinsics.h | int2 | __ldg | const int2 * | function
+sm_32_intrinsics.h | int4 | __ldg | const int4 * | function
 sm_32_intrinsics.h | long | __ldg | const long * | function
 sm_32_intrinsics.h | long long | __ldg | const long long * | function
+sm_32_intrinsics.h | longlong2 | __ldg | const longlong2 * | function
 sm_32_intrinsics.h | short | __ldg | const short * | function
 sm_32_intrinsics.h | short2 | __ldg | const short2 * | function
+sm_32_intrinsics.h | short4 | __ldg | const short4 * | function
 sm_32_intrinsics.h | signed char | __ldg | const signed char * | function
+sm_32_intrinsics.h | uchar2 | __ldg | const uchar2 * | function
+sm_32_intrinsics.h | uchar4 | __ldg | const uchar4 * | function
 sm_32_intrinsics.h | uint2 | __ldg | const uint2 * | function
 sm_32_intrinsics.h | uint4 | __ldg | const uint4 * | function
+sm_32_intrinsics.h | ulonglong2 | __ldg | const ulonglong2 * | function
 sm_32_intrinsics.h | unsigned char | __ldg | const unsigned char * | function
 sm_32_intrinsics.h | unsigned int | __funnelshift_l | unsigned int, unsigned int, unsigned int | function
 sm_32_intrinsics.h | unsigned int | __funnelshift_lc | unsigned int, unsigned int, unsigned int | function
@@ -893,6 +918,8 @@ sm_32_intrinsics.h | unsigned int | __ldg | const unsigned int * | function
 sm_32_intrinsics.h | unsigned long | __ldg | const unsigned long * | function
 sm_32_intrinsics.h | unsigned long long | __ldg | const unsigned long long * | function
 sm_32_intrinsics.h | unsigned short | __ldg | const unsigned short * | function
+sm_32_intrinsics.h | ushort2 | __ldg | const ushort2 * | function
+sm_32_intrinsics.h | ushort4 | __ldg | const ushort4 * | function
 sm_60_atomic_functions.h | double | atomicAdd | double *, double | function
 sm_60_atomic_functions.h | double | atomicAdd_block | double *, double | function
 sm_60_atomic_functions.h | double | atomicAdd_system | double *, double | function

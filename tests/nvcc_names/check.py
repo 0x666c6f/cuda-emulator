@@ -75,6 +75,7 @@ def verify(cxx, tmp):
     if subprocess.run([cxx, *FLAGS, "-I", CORE, "-I", CORE / "include", "-include", "nvcc.h", f]).returncode: sys.exit("the FP16 names are there without cuda_fp16.h")
     # every line of nvcc.h does something: without it a declaration or kernel.cu is lost
     text = (CORE / "nvcc.h").read_text(); lines = [l for l in text.split("\n") if re.match(r"#(define CUDA_EMU_(?!NVCC$|SHUFFLES)|include|define __CUDACC__$)|CUDA_EMU_SHUFFLES", l)]
+    lines.remove('#include "fast_math.h"')  # glibc declares the same names, so without it kernel.cu compiles and does not link: nvcc_kernel has their values
     trees = []
     for i, line in enumerate(lines):
         if text.count(line + "\n") != 1: sys.exit(f"{line} is not there once")
