@@ -886,6 +886,13 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_names/check.py" values "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
   set_tests_properties(nvcc_names nvcc_kernel PROPERTIES TIMEOUT 180)
 
+  # Kernels that nvcc and this compiler both take, against what a GB10 gave.
+  foreach(fixture source ldg cvta warp_reduce warp_match)
+    add_test(NAME gb10_replay_${fixture} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/gb10_replay/replay.py" ${fixture} "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(gb10_replay_${fixture} PROPERTIES TIMEOUT 300)
+  endforeach()
+
   add_executable(float_bits tests/float_bits/check.cpp)
   target_link_libraries(float_bits PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME float_bits COMMAND python3 -IB

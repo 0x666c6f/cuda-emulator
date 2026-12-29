@@ -331,6 +331,12 @@ inline T shuffle_index(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
   return r;
 }
 
+/* CUDA's own classes for the pairs of FP16 and BF16 (fp16_class.h), which are not trivially copyable, there neither. */
+template <class T, class = void>
+inline constexpr bool pair_class = false;
+template <class T>
+inline constexpr bool pair_class<T, std::void_t<typename T::cuda_emu_pair>> = std::is_same_v<T, typename T::cuda_emu_pair>;
+
 /* shfl.sync.down.b32: lane i takes the value of lane i + o, or keeps its own where that is past lane 31. A device takes o
  * modulo 32, and one from each lane; here an o above 31, or lanes that disagree, stop. */
 template <class T>
@@ -338,7 +344,7 @@ inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
   constexpr bool listed = std::is_same_v<T, int> || std::is_same_v<T, uint32_t> || std::is_same_v<T, float> || std::is_same_v<T, long> || std::is_same_v<T, unsigned long> ||
                           std::is_same_v<T, long long> || std::is_same_v<T, unsigned long long> || std::is_same_v<T, double>;
   // And the numbers of 16 bits and the pairs of them, which have headers of their own.
-  static_assert(listed || (std::is_class_v<T> && std::is_trivially_copyable_v<T> && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type");
+  static_assert(listed || (std::is_class_v<T> && (std::is_trivially_copyable_v<T> || pair_class<T>) && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type");
   if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp");
   if (width != 32) stop("a down shuffle of another width than the warp");
   if (o > 31u) stop("a down shuffle by more than 31 lanes");
@@ -351,7 +357,7 @@ inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
     memcpy(&words[k], warp_op(shuffle_down_warp, in, 2).out, 4);
   }
   T r;
-  memcpy(&r, words, sizeof r);
+  memcpy(static_cast<void*>(&r), words, sizeof r);
   return r;
 }
 
