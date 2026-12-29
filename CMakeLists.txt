@@ -905,6 +905,47 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_control COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_control/check.py"
     "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_control PROPERTIES TIMEOUT 420)
+  # Experimental tools only. No instrumentation is linked into the library.
+  set(ptx_trace_source "${CMAKE_CURRENT_SOURCE_DIR}/tools/ptx_trace")
+  set(ptx_trace_binary "${CMAKE_CURRENT_BINARY_DIR}/ptx_trace")
+  file(MAKE_DIRECTORY "${ptx_trace_binary}")
+  function(ptx_observer target source)
+    add_executable(ptx_trace_${target} "${ptx_trace_source}/${source}")
+    target_link_libraries(ptx_trace_${target} PRIVATE cuda_emulator::sim)
+    target_compile_options(ptx_trace_${target} PRIVATE -Wall -Wextra -Werror)
+    if(NOT "${target}" STREQUAL "plain")
+      target_compile_definitions(ptx_trace_${target} PRIVATE CUDA_EMULATOR_PTX_TRACE=1)
+    endif()
+  endfunction()
+
+  ptx_observer(probe tests/probe.cpp)
+  add_test(NAME inline_ptx_trace_counters COMMAND ptx_trace_probe)
+  set_source_files_properties("${ptx_trace_source}/tests/flow.cu" PROPERTIES LANGUAGE CXX COMPILE_FLAGS "-x c++")
+  foreach(mode IN ITEMS plain flow)
+    ptx_observer(${mode} tests/flow.cu)
+    target_compile_definitions(ptx_trace_${mode} PRIVATE CUDA_EMU_ATOMIC_ADD_U32)
+    target_link_libraries(ptx_trace_${mode} PRIVATE atomic)
+  endforeach()
+  target_compile_definitions(ptx_trace_flow PRIVATE FLOW_REGS=14 FLOW_SMEM=512)
+  add_test(NAME inline_ptx_trace_flow COMMAND python3 -IB "${ptx_trace_source}/tests/check.py"
+           "$<TARGET_FILE:ptx_trace_flow>" "$<TARGET_FILE:ptx_trace_plain>")
+
+  foreach(entry IN ITEMS transfer sweep)
+    set(input "${ptx_trace_source}/tests/${entry}.ptx")
+    set(output "${ptx_trace_binary}/${entry}.inc")
+    add_custom_command(OUTPUT "${output}"
+      COMMAND python3 -IB "${ptx_trace_source}/decode.py" "${input}" --entry "${entry}" -o "${output}"
+      DEPENDS "${ptx_trace_source}/decode.py" "${input}" VERBATIM)
+    ptx_observer(${entry} tests/driver.cpp)
+    target_sources(ptx_trace_${entry} PRIVATE "${output}")
+    target_include_directories(ptx_trace_${entry} PRIVATE "${ptx_trace_binary}")
+  endforeach()
+  target_compile_definitions(ptx_trace_transfer PRIVATE TRACE_REGS=18 TRACE_STATIC=2048)
+  target_compile_definitions(ptx_trace_sweep PRIVATE SWEEP TRACE_REGS=40 TRACE_STATIC=0)
+  add_test(NAME inline_ptx_trace_replay COMMAND python3 -IB "${ptx_trace_source}/tests/replay.py"
+           "$<TARGET_FILE:ptx_trace_transfer>" "$<TARGET_FILE:ptx_trace_sweep>")
+  set_tests_properties(inline_ptx_trace_flow inline_ptx_trace_replay PROPERTIES TIMEOUT 300)
+
   set(CUDA_EMULATOR_PTX_FIXTURE "" CACHE PATH "Optional pinned crate for the inline PTX production replay")
   if(CUDA_EMULATOR_PTX_FIXTURE)
     add_test(NAME inline_ptx_production COMMAND ${inline_ptx_test} --fixture "${CUDA_EMULATOR_PTX_FIXTURE}")
