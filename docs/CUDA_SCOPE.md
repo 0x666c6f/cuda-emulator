@@ -43,6 +43,13 @@ gone. All other names in the headers are internal: they can change without a new
 Only unsigned 32-bit add, OR, AND, XOR and maximum and unsigned 64-bit add and XOR are supported among atomics. The emulator does not support textures, streams,
 events or the CUDA runtime itself.
 
+## Optional conversion and arithmetic headers
+
+The [small floating-point tests](../tests/small_float/README.md) cover the raw
+conversions in `cuda_fp4.h`, `cuda_fp6.h` and `cuda_fp8.h`, plus paired add,
+multiply and fused multiply-add in `fp32_pairs.h`. These follow CUDA 13.5
+and are outside API 1. Include the relevant header explicitly.
+
 ## Registered vector loads
 
 `__ldg` first checks that every byte belongs to the range passed to `emu::weights`.

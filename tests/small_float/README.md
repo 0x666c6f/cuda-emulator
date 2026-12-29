@@ -1,0 +1,85 @@
+# Raw conversions and paired FP32 arithmetic
+
+These optional headers follow the C-style functions in CUDA 13.5. Include only
+the emulator headers when compiling for the CPU. They work with the installed
+CMake target and stay outside API 1. No change to matrix operations or their
+rounding modes is required.
+
+| Header | Names | Formats |
+|---|---:|---|
+| `cuda_fp4.h` | 12 | E2M1 |
+| `cuda_fp6.h` | 12 | E2M3, E3M2 |
+| `cuda_fp8.h` | 32 | E4M3, E5M2, E8M0, UE5M3 |
+| `fp32_pairs.h` | 12 | `__fadd2`, `__fmul2`, `__ffma2` with `_rn`, `_rz`, `_ru`, `_rd` |
+
+The conversion names and types come from the corresponding CUDA headers.
+The FP32 names come from `crt/sm_100_rt.h`. The conversion inputs are raw
+FP16 and BF16 structs, float and double, and their two-lane counterparts.
+E8M0 omits the half forms. X occupies the low nibble for FP4 or the low
+byte for FP6 and FP8. Use valid enum members and zero the unused bits in
+FP6 inputs. There are no CUDA numeric wrapper classes, operators, vector
+memory operations or additional PTX parsing here. The existing emulator
+layout of `float2` stays in effect.
+
+## Rounding and special values
+
+* FP4 and FP6 saturate and send either sign of NaN to positive maximum.
+  All four rounding directions work, including signed underflow.
+* Signed FP8 narrows to nearest even. Without saturation, overflow gives a
+  signed NaN for E4M3 and signed infinity for E5M2. At 464 E4M3 still gives
+  448. At 61,440 E5M2 overflows. Finite saturation gives 448 or 57,344 in
+  magnitude. The CUDA host double conversion keeps the sign of a NaN and
+  one payload bit for E5M2. Narrower source types give positive 0x7f.
+* Both unsigned formats discard sign first. Downward rounding then equals
+  truncation. E8M0 code zero means 2^-127 and nearest ties go up. UE5M3
+  has a true zero and rounds nearest ties to even. Code 255 is NaN.
+  UE5M3 codes 248 through 254 expand to infinity in FP16.
+* Paired arithmetic performs two independent operations. Fused multiply-add
+  rounds once. The FP32 comparison uses integer multiples of 2^-298.
+  All comparisons include NaN bits. A match with a host header alone
+  establishes no device behavior.
+
+## Reproduce the comparisons
+
+Build with testing enabled, then run `ctest --test-dir build -R '^small_' --output-on-failure`.
+The four tests use 65,536 cases each. Every 16-bit source occurs in each
+lane. The wider sources include both signs of exact thresholds and their
+adjacent encodings, the largest finite inputs, infinities, NaNs, subnormals
+and signed zeros. Each expansion includes every legal ordered pair.
+The Python references use independent tables and exact dyadic midpoints
+or full integer arithmetic. The comparisons reject short and long output.
+
+| Test | Output words | Coverage |
+|---|---:|---|
+| small_finite | 7,077,888 | FP4 and FP6 in four rounding modes, both expansion targets |
+| small_expand | 917,504 | FP8 to raw half and BF16 where supported |
+| small_narrow | 9,437,184 | Signed and unsigned FP8, with and without saturation |
+| small_pairs | 1,572,864 | 12 paired operations, both lanes |
+
+For an independent host implementation, compile each conversion probe
+with the CUDA 13.5 include directory and no emulator include directory.
+Run the following from this test directory with a fresh work directory
+in `OUT` and the toolkit root in `CUDA`.
+
+```sh
+set -eu
+for test in finite expand narrow; do
+  g++ -O2 -std=c++17 -x c++ -I"$CUDA/include" "$test.cu" -o "$OUT/$test"
+  python3 -IB check.py "$test" "$OUT/$test"
+done
+```
+
+For a GB10 comparison, compile the three conversion sources and
+`capture.cu` with CUDA 13.5 and `nvcc -std=c++17 -arch=sm_121a -O3` instead.
+Run the executable inside a serialized GPU job. Use the same `check.py`
+invocation with part `pairs` for `capture.cu`. For a retained capture,
+feed `finite.py --generate` or `narrow.py --generate` output to the matching
+executable, save stdout and pass its filename to the matching Python
+script. Expansion takes no input. For paired arithmetic, run `samples.py`
+into `in.bin`, use that file as stdin and run `reference.py` on the saved
+output with `order` and `in.bin` in the working directory. Scripts print
+digests by operation or parameter combination in source order.
+
+The device probes call CUDA functions. CUDA 13.5 takes a software path for
+UE5M3 on this target. These probes cannot establish a native instruction
+for every form, memory ordering or throughput.
