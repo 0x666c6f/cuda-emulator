@@ -16,7 +16,7 @@ ROOT = HERE.parents[1]
 PASS = [sys.executable, '-IB', ROOT / 'tools' / 'inline_ptx.py']
 GOLD = json.loads((HERE / 'gb10.json').read_text())
 FLAGS = ['-std=c++17', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-ffp-contract=off',
-         '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
+         '-DCUDA_EMU_CORE_TYPES_ONLY', '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
 APPROX = ('ex2', 'rcp', 'rsqrt')
 
 
@@ -179,7 +179,8 @@ def main():
     mode.add_argument('--fixture', type=Path)
     options = parser.parse_args()
     options.optimization = '-O' + options.optimization
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-') as folder:
         runner = controls if options.controls else tiny if options.tiny else replay
         runner(options, Path(folder))

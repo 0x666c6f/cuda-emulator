@@ -35,6 +35,10 @@ in Actions and choose **Run workflow**. One Arm Linux job runs `shadow_draft`,
 six minutes total. These synthetic checks need only this checkout and say nothing
 about a device. Pushes and pull requests do not start them.
 
+## Unchanged CUDA source
+
+`g++ -include nvcc.h` gives a `.cu` file the names that nvcc gives it, with no switch and no header of the emulator. [What still differs](docs/CUDA_SCOPE.md#unchanged-source) is short.
+
 ## Block order
 
 Blocks run one after the other, by default in ascending order (x changes fastest). [An opt-in](docs/CUDA_SCOPE.md#blocks-side-by-side) has several there at once, for blocks that wait for each other.

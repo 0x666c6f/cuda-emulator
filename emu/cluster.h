@@ -30,6 +30,9 @@ bool non_portable_clusters(const void* kernel);
 template <class... P>
 void non_portable_clusters(void (*kernel)(P...), bool allowed) { non_portable_clusters(reinterpret_cast<const void*>(kernel), allowed); }
 
+/* True if `kernel` was declared with `__cluster_dims__(x[, y[, z]])`, writing its dimensions to `dims`. */
+bool declared_cluster_dims(const void* kernel, dim3& dims);
+
 /* Where the running block is. Without a cluster dimension each block is a cluster of its own. */
 struct ClusterPlace {
   bool given;

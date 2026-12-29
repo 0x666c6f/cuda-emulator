@@ -101,7 +101,8 @@ def replay_vectors(exe):
 
 
 def replay(exe, device):
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     records = {name: digest for digest, name in (line.split() for line in GOLDEN.read_text().splitlines())}
     if len(records) != 2 * len(SHAPES):
         raise SystemExit('missing surface records')

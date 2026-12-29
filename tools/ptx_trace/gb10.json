@@ -1,0 +1,363 @@
+{
+  "device": {
+    "compute_capability_major": 12,
+    "compute_capability_minor": 1,
+    "l2_cache_size": 25165824,
+    "max_blocks_per_multiprocessor": 24,
+    "max_registers_per_block": 65536,
+    "max_registers_per_multiprocessor": 65536,
+    "max_shared_memory_per_block_optin": 101376,
+    "max_shared_memory_per_multiprocessor": 102400,
+    "max_threads_per_block": 1024,
+    "max_threads_per_multiprocessor": 1536,
+    "multiprocessor_count": 48,
+    "reserved_shared_memory_per_block": 1024,
+    "warp_size": 32
+  },
+  "fixture_sha256": {
+    "cal-346.json": "9d3032b6242196ca27074e79f018fb8943d5fd465bab118ff5b4846d8cb8e4f4",
+    "cal-346.log": "c77dcb8e5feb52768674a92fb47c8e8988648ad2eec1c1f1a74d0d2d52dbd152",
+    "cal-349.json": "a2cf1a749993683b4186d5f2fdf3d739c22f6ffc7ec7133371fead42090cb792",
+    "cal-349.log": "2361b4e62c41b334e822f9557a8be8fc0ee40db67adb0217b4743713e81c5247",
+    "cal-352.json": "cf23cc8edeb1100b1eceeb01b31f263905db4d4d9b7c51d5e7340f8ce8e5945e",
+    "cal-352.log": "aebae84bbfa54b0ffdc0109be7f5ac1885098fdea2d022be2e97666776c632f2",
+    "cal-354.json": "b0e2e7c09b7478128a74013df453f07124619280b066b162a901dceed695d1fb",
+    "cal-354.log": "b80b3ea5cf1317cdd338399872e24d54b14e56e5e3bed7d4b1818266977d72be",
+    "cal-393.json": "fc6d1ef737c83a8be93d3f021b41161a4b7180ba6292366158e8492643d75062",
+    "cal-393.log": "5afa4ae99d15369806fead7f2a720641b507b44c6655eb349fb5a8d8654994ea",
+    "cal-395.json": "d23457ca45855a5cc592588d7374ba24be550464db738f3a7325399d65675852",
+    "cal-395.log": "58b50018d70bb94d68f22fae7125d3c23534adb150d464760750760ee4222fb2",
+    "cal-408.json": "0f417ae652f6e1895b3958486e686bc7bcde8f08285f612730bd610c2aa69c66",
+    "cal-408.log": "ce77cbf9103e532f9d94d6de2dc9d1c54b933cdf7a5f13871ddb11a4081d2013",
+    "gate523.json": "9dd33a8747ac4c7089ada2a0405ab7d520d4eb6e052d91930c50c0bc64c63bde",
+    "gate523.log": "0fea34bbfe7aeb5f745d783aa8bdd672d23d7bd5ad236a23caa329294d4809e5",
+    "gate541.json": "bb9ebb56d5dcc4388ffec9016c66ba650df1f6141aee8d91791a1365783a6bc7",
+    "gate541.log": "90bc3770c936971e88db99f8e3cd769d16de016adf0de2ac42ce76c250e216b9",
+    "observed.txt": "0fea34bbfe7aeb5f745d783aa8bdd672d23d7bd5ad236a23caa329294d4809e5",
+    "overlap.txt": "f071d6e9f25b7ffb85838c6185d9e7a0f80cd79b1e78a5d107f0c2fd468ef1a5"
+  },
+  "measurements": {
+    "__syncthreads": [
+      14.7,
+      44.9
+    ],
+    "bank_cycles": [
+      2.004,
+      2.044,
+      4.028,
+      32.003,
+      2.004,
+      4.003,
+      2.004
+    ],
+    "chase": {
+      "16": [
+        43.9,
+        43.9,
+        43.9
+      ],
+      "16384": [
+        452.3,
+        445.8,
+        448.7
+      ],
+      "2048": [
+        342.9,
+        342.8,
+        342.7
+      ],
+      "2097152": [
+        1414.9,
+        972.9,
+        969.8
+      ],
+      "64": [
+        43.4,
+        43.3,
+        43.3
+      ]
+    },
+    "clock_ghz": 2.491,
+    "cp_cg_1k": 500.78,
+    "cta_us": [
+      5.28,
+      7.95,
+      32.18
+    ],
+    "dram_read_gbs": [
+      218.7
+    ],
+    "dram_stride": [
+      27.0,
+      13.7,
+      15.4,
+      13.9
+    ],
+    "dram_write_gbs": [
+      177.6
+    ],
+    "global atomics, a word a lane": [
+      501.0,
+      147286.2
+    ],
+    "global atomics, a word an SM": [
+      16.4,
+      26346.6
+    ],
+    "jump_4_warps": [
+      16.39,
+      31.5
+    ],
+    "l1_warp_cycles": [
+      3.302,
+      3.378,
+      4.324,
+      4.018,
+      8.016,
+      16.011,
+      31.951,
+      3.291
+    ],
+    "l2_read_gbs": [
+      1979.7,
+      2085.2
+    ],
+    "l2_write_gbs": [
+      693.8,
+      563.3
+    ],
+    "launch_250_cycles_us": [
+      [
+        1.904,
+        1.838,
+        0.692,
+        0.505
+      ],
+      [
+        1.828,
+        1.753,
+        0.691,
+        0.495
+      ]
+    ],
+    "launch_standalone_us": [
+      2.401,
+      4.062,
+      8.128,
+      22.558
+    ],
+    "mix": {
+      "f2fp+lop3": 1.002,
+      "fma+lop3": 0.51,
+      "iadd+lop3": 1.002,
+      "imad+lop3": 0.539,
+      "mma+4 fma": 4.718,
+      "mma+ld.shared 64": 4.086,
+      "prmt+lop3": 1.002,
+      "shfl+ld.shared 64": 3.998,
+      "shl+lop3": 1.002
+    },
+    "one_sm_dram_gbs": 41.1,
+    "one_sm_l2_gbs": 63.9,
+    "ops": {
+      "add.bf16x2": [
+        0.5,
+        4.06
+      ],
+      "bfe": [
+        1.0,
+        8.06
+      ],
+      "clz": [
+        2.015,
+        24.04
+      ],
+      "cvt.bf16x2.f32": [
+        0.5,
+        4.06
+      ],
+      "cvt.f16x2.e2m1x2": [
+        0.5,
+        4.06
+      ],
+      "cvt.f16x2.e4m3x2": [
+        0.5,
+        4.06
+      ],
+      "cvt.f16x2.f32": [
+        0.5,
+        4.06
+      ],
+      "cvt.f32.f16": [
+        0.5,
+        5.05
+      ],
+      "cvt.f32.u32": [
+        0.5,
+        4.06
+      ],
+      "cvt.f32.u8": [
+        2.0,
+        18.0
+      ],
+      "cvt.u32.f32": [
+        2.0,
+        18.0
+      ],
+      "dadd": [
+        19.0,
+        64.01
+      ],
+      "ex2.approx": [
+        2.0,
+        18.0
+      ],
+      "fadd": [
+        0.255,
+        4.06
+      ],
+      "fma": [
+        0.257,
+        4.07
+      ],
+      "fmul": [
+        0.253,
+        4.06
+      ],
+      "iadd": [
+        0.25,
+        2.06
+      ],
+      "imad": [
+        0.5,
+        4.07
+      ],
+      "imul": [
+        0.5,
+        4.06
+      ],
+      "lop3": [
+        0.5,
+        4.07
+      ],
+      "min": [
+        0.261,
+        5.05
+      ],
+      "mma bf16 k16": [
+        4.001,
+        29.06
+      ],
+      "mma f16 k16": [
+        4.001,
+        29.06
+      ],
+      "mma mx e4m3 k32": [
+        4.001,
+        29.06
+      ],
+      "mma s8 k32": [
+        4.001,
+        27.06
+      ],
+      "mma u4s4 k64": [
+        35.373,
+        216.01
+      ],
+      "mma u8s8 k32": [
+        4.001,
+        27.06
+      ],
+      "mul.wide": [
+        1.0,
+        9.07
+      ],
+      "popc": [
+        2.0,
+        18.0
+      ],
+      "prmt": [
+        0.5,
+        4.06
+      ],
+      "setp+selp": [
+        0.534,
+        10.1
+      ],
+      "shfl.bfly": [
+        2.0,
+        28.0
+      ],
+      "shl": [
+        0.5,
+        4.06
+      ],
+      "vote.ballot": [
+        0.503,
+        18.05
+      ]
+    },
+    "shared atomics, a word a lane": [
+      6.1,
+      32.2
+    ],
+    "shared atomics, a word a warp": [
+      6.4,
+      32.9
+    ],
+    "shared_chase": 33.0,
+    "stream_dram_gbs": [
+      218.6,
+      226.8
+    ],
+    "stream_l2_gbs": [
+      2072.7,
+      2007.5
+    ],
+    "unhidden_fraction": 0.22177693351297365,
+    "unhidden_ratios": [
+      [
+        4,
+        8,
+        630.271971,
+        577.856004,
+        836.000025
+      ],
+      [
+        4,
+        16,
+        577.92002,
+        567.776024,
+        697.791994
+      ],
+      [
+        4,
+        32,
+        614.751995,
+        570.527971,
+        737.760007
+      ],
+      [
+        8,
+        8,
+        617.66398,
+        571.168005,
+        828.800023
+      ],
+      [
+        8,
+        16,
+        601.375997,
+        562.111974,
+        697.759986
+      ],
+      [
+        8,
+        32,
+        603.45602,
+        584.128022,
+        736.608028
+      ]
+    ]
+  }
+}

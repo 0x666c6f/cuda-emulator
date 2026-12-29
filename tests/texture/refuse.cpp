@@ -32,7 +32,32 @@ int main(int argc, char** argv) {
   if (what == "shape") tex3D<float>(object(array({4, 4, 0}, 0, f)), 1, 1, 1);
   if (what == "layers") tex2D<float>(object(array({4, 4, 3}, cudaArrayLayered, f)), 1, 1);
   if (what == "cube") tex2DLayered<float>(object(array({4, 4, 6}, cudaArrayCubemap, f)), 1, 1, 0);
-  if (what == "wide") object(array({16385, 0, 0}, 0, f));
+  if (what == "wide_cube") {
+    cudaMipmappedArray_t m = nullptr;
+    const cudaChannelFormatDesc byte = cudaCreateChannelDesc(8, 0, 0, 0, cudaChannelFormatKindUnsigned);
+    if (cudaMallocMipmappedArray(&m, &byte, {16385, 16385, 6}, 2, cudaArrayCubemap)) return 3;
+    cudaResourceDesc r = {};
+    r.resType = cudaResourceTypeMipmappedArray, r.res.mipmap.mipmap = m;
+    cudaTextureObject_t o;
+    if (cudaCreateTextureObject(&o, &r, &t, nullptr)) return 4;
+    texCubemapLod<unsigned char>(o, 1, 0, 0, 0); // this one is there
+    texCubemapGrad<unsigned char>(o, 1, 0, 0, {0, 0.1f, 0, 0}, {0, 0, 0.1f, 0});
+  }
+  if (what == "view_wide") { // the array counts, not the first level of the view
+    cudaResourceDesc r = {};
+    r.resType = cudaResourceTypeMipmappedArray, t.maxAnisotropy = 4, t.normalizedCoords = 1, t.maxMipmapLevelClamp = 9;
+    const cudaChannelFormatDesc four = cudaCreateChannelDesc(32, 32, 32, 32, cudaChannelFormatKindFloat);
+    cudaResourceViewDesc v = {};
+    v.format = cudaResViewFormatFloat4, v.height = 1, v.firstMipmapLevel = v.lastMipmapLevel = 1;
+    for (const int width : {8192, 8194}) { // the first one is there
+      if (cudaMallocMipmappedArray(&r.res.mipmap.mipmap, &four, {size_t(width), 1, 0}, 2)) return 3;
+      cudaTextureObject_t o;
+      v.width = width;
+      if (cudaCreateTextureObject(&o, &r, &t, &v)) return 4;
+      tex2DGrad<float4>(o, 0.5f, 0.5f, {0.1f, 0}, {0, 0.1f});
+      if (width == 8192) fputs("read\n", stderr);
+    }
+  }
   if (what == "view_layers" || what == "view_blocks") {
     cudaResourceDesc r = {};
     r.resType = cudaResourceTypeArray, r.res.array.array = array({4, 4, 3}, cudaArrayLayered, f);

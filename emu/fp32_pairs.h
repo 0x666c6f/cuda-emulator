@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #ifndef CUDA_EMU_FP32_PAIRS_H
 #define CUDA_EMU_FP32_PAIRS_H
+#ifdef CUDA_EMU_CORE_TYPES_ONLY
+#include "cuda_core_types.h"
+#else
 #include "cuda_runtime.h"
+#endif
 #include "rounding.h"
 static inline float2 __ffma2_rn(float2 x, float2 y, float2 z) {
   using namespace emu::rounding;

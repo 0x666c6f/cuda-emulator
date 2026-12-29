@@ -25,11 +25,14 @@ FAULTS = {
     "a sum begins with 1": ("cuda_emu.cpp", "    if (!any) r = v;\n", "    if (!any) r = v + (OP == Reduce::add_u32);\n", {"add unsigned"}, None),
     "xor is or": ("cuda_emu.cpp", "    else r ^= v;\n", "    else r |= v;\n", {"xor"}, set()),
     "lane 31 is left out": ("cuda_emu.cpp", "    if (!l[i]) continue;\n    const uint32_t v", "    if (!l[i] || (i == 31 && any)) continue;\n    const uint32_t v", None, None),
-    "the mask is not compared": ("cuda_emu.cpp", "there = f[j]->fn == f[i]->fn && f[j]->lane.in[0] == mask;", "there = f[j]->fn == f[i]->fn;", set(), CIRCLE | {"other masks"}),
-    "the operation is not compared": ("cuda_emu.cpp", "there = f[j]->fn == f[i]->fn && f[j]->lane.in[0] == mask;", "there = f[j]->lane.in[0] == mask;", set(),
+    "the mask is not compared": ("cuda_emu.cpp", "there = f[j]->fn == f[i]->fn && mask_of(j) == named;", "there = f[j]->fn == f[i]->fn;", set(), CIRCLE | {"other masks"}),
+    "the operation is not compared": ("cuda_emu.cpp", "there = f[j]->fn == f[i]->fn && mask_of(j) == named;", "there = mask_of(j) == named;", set(),
                                       {"another operation", "the same operation on int", "the same sum on int"}),
     "a mask can be without the caller": ("cuda_builtins.h", '  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a reduction does not have the calling lane");\n', "", set(), SELF),
-    "a reduction orders memory": ("cuda_emu.cpp", "    f[i]->fn(lanes);\n", "    f[i]->fn(lanes);\n    if (races_warp_mask) races_warp_mask(f[i]->tid.x / 32u, mask);\n", set(),
+    "a lane that has ended is waited for": ("cuda_emu.cpp", "ended |= uint32_t(f[i]->state == DONE) << i;", "ended |= 0u << i;", set(),
+                                            {"a lane that has ended", "a lane that has ended, of a part", "all but one have ended", "other masks", "one call fewer",
+                                             "a vote of the lanes outside the mask, which end"}),
+    "a reduction orders memory": ("cuda_emu.cpp", "    f[i]->fn(lanes);\n    B.cur = nullptr;\n", "    f[i]->fn(lanes);\n    B.cur = nullptr;\n    if (races_warp_mask) races_warp_mask(f[i]->tid.x / 32u, mask);\n", set(),
                                   {"a reduction between a write and a read", "one of a part"}),
 }
 ALL = {f"{what} {of}" for what in ("all", "pred") for of in ("double", "float", "int", "long", "long long", "unsigned", "unsigned long", "unsigned long long")}
@@ -38,7 +41,7 @@ MATCHES = {
     "one half of 64 bits is compared": ("cuda_emu.cpp", "l[j]->in + 1, 4 * WORDS)", "l[j]->in + 1, 4)", WIDE, set()),
     "all gives the lanes that match": ("cuda_emu.cpp", "(least & mask) == mask ? mask : 0u", "(least & mask) == mask ? mask : l[i]->out[0]", ALL, {"any of one group and all of another"}),
     "pred is always set": ("cuda_builtins.h", "*pred = all != 0; ", "*pred = 1; ", {n for n in ALL if n.startswith("pred")}, {"any of one group and all of another"}),
-    "any and all are one instruction": ("cuda_emu.cpp", "there = f[j]->fn == f[i]->fn && f[j]->lane.in[0] == mask;", "there = f[j]->lane.in[0] == mask;", set(), {"any and all", "32 and 64 bits"}),
+    "any and all are one instruction": ("cuda_emu.cpp", "there = f[j]->fn == f[i]->fn && mask_of(j) == named;", "there = mask_of(j) == named;", set(), {"any and all", "32 and 64 bits"}),
 }
 LIBRARY = """#define CUDA_EMU_ENABLE_REDUCE_SYNC
 #include "cuda_builtins.h"

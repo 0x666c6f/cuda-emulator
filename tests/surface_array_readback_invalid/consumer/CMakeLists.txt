@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.16)
+project(surface_array_readback_invalid_installed LANGUAGES CXX)
+
+find_package(cuda_emulator REQUIRED CONFIG PATHS "${CMAKE_PREFIX_PATH}" NO_DEFAULT_PATH)
+
+add_executable(job372_consumer consumer.cpp)
+target_link_libraries(job372_consumer PRIVATE cuda_emulator::cuda_emulator)
+target_compile_features(job372_consumer PRIVATE cxx_std_17)
+
+add_executable(job372_write_on_reject consumer.cpp)
+target_compile_definitions(job372_write_on_reject PRIVATE FAULT_WRITE_ON_REJECT=1)
+target_link_libraries(job372_write_on_reject PRIVATE cuda_emulator::cuda_emulator)
+target_compile_features(job372_write_on_reject PRIVATE cxx_std_17)

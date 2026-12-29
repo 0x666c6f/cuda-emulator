@@ -183,7 +183,7 @@ int refuse(const char* mode) {
   const auto is = [&](const char* one) { return name == one; };
   cudaLaunchAttribute at[2] = {};
   at[0].id = cudaLaunchAttributePriority;
-  at[1].id = 77;
+  at[1].id = cudaLaunchAttributeLaunchCompletionEvent;
   void (*kernel)(int) = k_ran;
   cudaLaunchConfig_t c = config(1, 32);
   const cudaLaunchConfig_t* given = &c;

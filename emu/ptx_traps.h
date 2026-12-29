@@ -5,6 +5,13 @@
 
 #ifdef CUDA_EMULATOR_TRANSLATE_PTX
 #include "ptx_inline.h"
+#include "ptx_tensor.h"
+#include "ptx_bulk.h"
+#include "ptx_tile.h"
+#include "ptx_surface.h"
+#ifdef CUDA_EMU_ENABLE_TEXTURES
+#include "ptx_texture.h"
+#endif
 
 // Include last, before device code. The marker is deliberately not legal C++
 // on its own. Skipping tools/inline_ptx.py must never send PTX to the host ISA.

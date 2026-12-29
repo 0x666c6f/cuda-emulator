@@ -18,12 +18,21 @@ namespace emu {
 [[noreturn]] void stop(const char* what);
 }
 
+/* Texels that are 0 at first. The system gives a page of them when it is written, so a large array takes only what is used. */
+struct ArrayBytes {
+  std::unique_ptr<unsigned char, void (*)(void*)> at{nullptr, free};
+  bool reserve(size_t bytes) {
+    at.reset(static_cast<unsigned char*>(calloc(bytes, 1)));
+    return bool(at);
+  }
+  unsigned char* data() const { return at.get(); }
+};
 struct cudaArray {
   cudaChannelFormatDesc desc;
   cudaExtent extent; // as the call gave it: a height of 0 is a 1D array
   unsigned flags;
   uint32_t channels, bits;
-  std::vector<unsigned char> bytes;
+  ArrayBytes bytes;
   bool of_mipmap = false;
 
   size_t texel() const { return channels * (bits / 8); }
@@ -65,6 +74,7 @@ struct Level {
   const unsigned char* bytes;
   uint32_t width, height, depth;
   size_t row, slice;
+  int digits = 21, deep_digits = 21; // that a normalised coordinate keeps after the point: in x and y, and in the depth
 };
 struct Texture {
   cudaResourceDesc resource;
@@ -73,7 +83,10 @@ struct Texture {
   Format format;
   unsigned flags = 0;
   bool line = false, volume = false; // an array without a height, an array with a depth that is no layers
+  bool plain = false;                // a line or a plane without layers, levels and gather: only these may have a side over 32,768
   std::vector<Level> levels;
+  Level whole = {};    // the first level of the array, also where a view starts at a later one: derivatives count in its texels
+  int32_t skipped = 0; // the levels before the first one of the view, in 1/256
   uint32_t border[4]; // in the bits of the format
 };
 std::mutex lock;
@@ -143,21 +156,20 @@ Place place_of(int64_t q, int fraction, bool linear) {
   const int64_t t = floor_div(q * 256 - (int64_t(128) << fraction) + (int64_t(1) << (fraction - 1)), fraction);
   return {floor_div(t, 8), uint32_t(t & 255)};
 }
-int fraction_of(uint32_t n) { return n > 8192 ? 22 : 21; }
 Axis axis_of(Place p, uint32_t n, cudaTextureAddressMode mode) {
   if (mode == cudaAddressModeClamp && (p.i < 0 || p.i >= int64_t(n) - 1)) p.k = 0; // both are the texel at the edge
   return {{texel_index(p.i, n, mode), texel_index(p.i + 1, n, mode)}, p.k};
 }
-/* Without a filter only the whole part of x counts. A normalised coordinate is first cut down to 21 bits after the point, or 22 for a side
- * over 8,192. */
-Axis place(double x, uint32_t n, cudaTextureAddressMode mode, bool normalized, bool linear) {
+/* A normalised coordinate on a side of n texels, in units of 2^-digits texels. It is first cut down to that many bits after the point. */
+int64_t on_line(double x, uint32_t n, cudaTextureAddressMode mode, int digits) {
   double v = x != x || fabs(x) < 0x1p-126 ? 0 : x;
-  if (normalized && (mode == cudaAddressModeWrap || mode == cudaAddressModeMirror)) v = isinf(x) ? 0 : fmod(v, 2.0);
-  v = std::min(std::max(v, -0x1p20), 0x1p20);
-  if (normalized) {
-    v = std::min(std::max(v, -16.0), 16.0);
-    return axis_of(place_of(int64_t(floor(ldexp(v, fraction_of(n)))) * n, fraction_of(n), linear), n, mode);
-  }
+  if (mode == cudaAddressModeWrap || mode == cudaAddressModeMirror) v = isinf(x) ? 0 : fmod(v, 2.0);
+  return int64_t(floor(ldexp(std::min(std::max(v, -16.0), 16.0), digits))) * n;
+}
+/* Without a filter only the whole part of x counts. */
+Axis place(double x, uint32_t n, cudaTextureAddressMode mode, bool normalized, bool linear, int digits) {
+  if (normalized) return axis_of(place_of(on_line(x, n, mode, digits), digits, linear), n, mode);
+  const double v = x != x || fabs(x) < 0x1p-126 ? 0 : std::min(std::max(x, -0x1p20), 0x1p20);
   if (!linear) return axis_of({int64_t(floor(v)), 0}, n, mode);
   const int64_t t = int64_t(floor(v * 256 - 127.5));
   return axis_of({floor_div(t, 8), uint32_t(t & 255)}, n, mode);
@@ -169,8 +181,10 @@ struct Sample {
   const Level* level;
   int32_t x, y, z; // kBorder in one of them: the border
   uint32_t weight; // in 1/256
-  bool there;      // a weight of zero may be a rounded one: a NaN or an infinity shows all the same
+  bool there;      // a weight of zero may be a rounded one: a NaN or an infinity shows all the same, and a number makes a negative zero positive
 };
+/* A read with several samples has weights in 1/1024, two digits more than others. Then a group is a sample. */
+constexpr int kDigits = 8, kDigitsOfMany = 10;
 /* Four texels that are blended together; the sums of two and more groups are added after that. */
 struct Group {
   Sample at[4];
@@ -233,13 +247,16 @@ Rounded round_away(uint64_t v, int e, int digits, int lowest) {
 /* The blend of floating-point texels. In each group the texels with a weight are cut, toward zero, four bits below the last bit of the
  * one with the largest exponent. The sums of a group are exact, and the result is rounded once: to FP32, or to 11 digits for
  * FP16 and sRGB texels. */
-uint32_t blend_float(const Texture& t, const std::vector<Group>& groups, uint32_t c) {
+uint32_t blend_float(const Texture& t, const std::vector<Group>& groups, uint32_t c, int digits) {
   const bool half = t.format.kind == Class::F16, curve = srgb(t, c);
   const int guard = curve ? 0 : 4, bias = curve ? 134 : half ? 137 : 150; // the biased exponent of a texel whose last digit is 1
   bool nan = false, plus = false, minus = false, negative = true;
   constexpr int none = -10000;
-  int64_t sum[4] = {0, 0, 0, 0};
-  int exponent[4] = {none, none, none, none};
+  constexpr size_t kMost = 32; // 16 samples in each of two levels
+  if (groups.size() > kMost) stop("a texture read with more samples than there are");
+  int64_t sum[kMost] = {};
+  int exponent[kMost];
+  std::fill(exponent, exponent + kMost, none);
   for (size_t n = 0; n < groups.size(); n++) {
     const Group& g = groups[n];
     int64_t m[4];
@@ -263,7 +280,10 @@ uint32_t blend_float(const Texture& t, const std::vector<Group>& groups, uint32_
         (frac ? nan : sign ? minus : plus) = true;
         continue;
       }
-      if (!g.at[i].weight) continue;
+      if (!g.at[i].weight) {
+        if (exp || (half && frac)) negative = false; // a number times zero is a positive zero
+        continue;
+      }
       if (!exp && (!half || !frac)) continue; // FP32 has no subnormals here
       m[i] = half ? (exp ? frac | 1024u : frac) : frac | 0x800000u;
       if (sign) m[i] = -m[i];
@@ -278,22 +298,27 @@ uint32_t blend_float(const Texture& t, const std::vector<Group>& groups, uint32_
       const int64_t a = cut <= 0 ? (m[i] < 0 ? -m[i] : m[i]) << -cut : cut > 62 ? 0 : (m[i] < 0 ? -m[i] : m[i]) >> cut;
       s += (m[i] < 0 ? -a : a) * g.at[i].weight;
     }
-    sum[n] = s, exponent[n] = top - guard - 8;
+    sum[n] = s, exponent[n] = top - guard - digits;
   }
   if (nan || (plus && minus)) return half ? 0x7FFFE000u : 0x7FFFFFFFu;
   if (plus || minus) return plus ? 0x7F800000u : 0xFF800000u;
   /* The groups are added in digits of base 16, two at a time: the two planes of a volume, then those of the next level. The last digit kept is 35
    * bits below the first power of 16 at or below the largest texel so far (of its biased exponent), and what is shifted to it is rounded down, as
-   * two's complement is. A group that cancels to zero counts with its largest texel all the same. */
+   * two's complement is. A group that cancels to zero counts with its largest texel all the same.
+   * Several samples of sRGB texels are added four at a time, but not across levels, and no digit under 2^-22 is kept. */
   const auto shifted = [](int64_t v, int down) { return down >= 0 ? v >> std::min(down, 63) : v * (int64_t(1) << -down); };
   int64_t total = 0;
   int unit = none;
-  for (size_t two = 0; two < groups.size(); two += 2) {
+  const bool fours = curve && digits == kDigitsOfMany;
+  for (size_t first = 0, end; first < groups.size(); first = end) {
+    end = std::min<size_t>(first + (fours ? 4 : 2), groups.size());
+    while (fours && groups[end - 1].at[0].level != groups[first].at[0].level) end--;
     int next = unit;
-    for (size_t i = two; i < two + 2 && i < groups.size(); i++)
-      if (exponent[i] != none) next = std::max(next, ((exponent[i] + guard + 8 + bias) & ~3) - 127 - (curve ? 15 : half ? 22 : 35));
+    for (size_t i = first; i < end; i++)
+      if (exponent[i] != none) next = std::max(next, ((exponent[i] + guard + digits + bias) & ~3) - 127 - (curve ? 15 : half ? 22 : 35));
+    if (fours) next = std::max(next, -22);
     total = shifted(total, next - unit), unit = next;
-    for (size_t i = two; i < two + 2 && i < groups.size(); i++)
+    for (size_t i = first; i < end; i++)
       if (exponent[i] != none) total += shifted(sum[i], unit - exponent[i]);
   }
   if (total == 0) return negative && !curve ? 0x80000000u : 0;
@@ -305,9 +330,9 @@ uint32_t blend_float(const Texture& t, const std::vector<Group>& groups, uint32_
   return sign | bits<uint32_t>(float(v)); // over the largest number: infinity
 }
 bool whole_number(const Texture& t) { return t.format.kind == Class::Raw || t.format.kind == Class::RawSigned; }
-/* Normalised integers are blended as they are. The sum has eight bits more: rounded to 16 bits, a tie up, it is the result. Eight-bit
+/* Normalised integers are blended as they are. The sum has the digits of the weights more: rounded to 16 bits, a tie up, it is the result. Eight-bit
  * texels are widened to 16 bits, the unsigned ones before the blend and the signed ones after it. */
-uint32_t blend_fixed(const Texture& t, const std::vector<Group>& groups, uint32_t c) {
+uint32_t blend_fixed(const Texture& t, const std::vector<Group>& groups, uint32_t c, int digits) {
   int64_t sum = 0;
   const uint32_t n = t.format.bits;
   const bool sign = t.format.kind == Class::Snorm || t.format.kind == Class::RawSigned, whole = whole_number(t);
@@ -319,15 +344,15 @@ uint32_t blend_fixed(const Texture& t, const std::vector<Group>& groups, uint32_
     }
   if (whole) return uint32_t((sum + (n == 32 ? 0 : 128)) >> 8); // between two mipmap levels
   if (sign && n == 8)
-    sum += (sum + (sum >> 12) * 16 + 64) >> 7;
+    sum = (sum * 129 + (sum >> (digits + 4)) * (1 << (digits - 4)) + (1 << (digits - 2))) >> (digits - 1);
   else
-    sum = (sum + 128) >> 8;
+    sum = (sum + (1 << (digits - 1))) >> digits;
   const double top = sign ? 32767 : 65535;
   return bits<uint32_t>(float(std::max(double(sum), -top) / top));
 }
 
-uint32_t blend(const Texture& t, const std::vector<Group>& groups, uint32_t c) {
-  return t.format.kind == Class::F32 || t.format.kind == Class::F16 || srgb(t, c) ? blend_float(t, groups, c) : blend_fixed(t, groups, c);
+uint32_t blend(const Texture& t, const std::vector<Group>& groups, uint32_t c, int digits = kDigits) {
+  return t.format.kind == Class::F32 || t.format.kind == Class::F16 || srgb(t, c) ? blend_float(t, groups, c, digits) : blend_fixed(t, groups, c, digits);
 }
 
 /* The four weights of a group with the share `whole` of 256, x inside y. The products are rounded so that the parts keep their sum. */
@@ -375,20 +400,20 @@ OnCube on_cube(const float at[3]) {
   if (a[1] >= a[0]) return y < 0 ? OnCube{3, x, -z, {x, y, z}} : OnCube{2, x, z, {x, y, z}};
   return x < 0 ? OnCube{1, z, -y, {x, y, z}} : OnCube{0, -z, -y, {x, y, z}};
 }
-/* (s + 1) / 2 of the way over a side of n texels, cut as a normalised coordinate is. */
-Place on_side(float s, uint32_t n, bool linear) {
-  const int fraction = fraction_of(n);
+/* (s + 1) / 2 of the way over a side of a level, cut as a normalised coordinate is, in units of 2^-digits texels. */
+int64_t along_side(float s, const Level& l) {
   const double v = std::min(std::max(double(s), -16.0), 16.0);
-  return place_of((int64_t(floor(ldexp(v, fraction - 1))) + (int64_t(1) << (fraction - 1))) * n, fraction, linear);
+  return (int64_t(floor(ldexp(v, l.digits - 1))) + (int64_t(1) << (l.digits - 1))) * l.width;
 }
-/* The texel at x, y of a face, which may lie one beyond one edge: then it is the one on the next face that touches it. */
+Place on_side(float s, const Level& l, bool linear) { return place_of(along_side(s, l), l.digits, linear); }
+/* The texel at x, y of a face, which may lie beyond one edge: then it is on the next face, which lies flat beside this one. */
 struct FaceTexel {
   int32_t face, x, y;
 };
 FaceTexel over_edge(int face, int32_t x, int32_t y, int32_t n) {
   if (x >= 0 && x < n && y >= 0 && y < n) return {face, x, y};
   const int32_t s = std::min(std::max(2 * x + 1 - n, -n), n), t = std::min(std::max(2 * y + 1 - n, -n), n); // -n and n are the edges
-  const int32_t in = n - 1; // the middle of the last row of the next face
+  const int32_t past = std::max({-1 - x, x - n, -1 - y, y - n}), in = n - 1 - 2 * past; // the middle of a row of the next face: the last, or one further in
   int32_t v[3];
   switch (face) {
     case 0: v[0] = in, v[1] = -t, v[2] = -s; break;
@@ -412,9 +437,17 @@ FaceTexel over_edge(int face, int32_t x, int32_t y, int32_t n) {
   return {next, (a + n - 1) / 2, (b + n - 1) / 2};
 }
 /* Four texels across the edges of a cube. At a corner only three faces meet: the weight of the missing texel goes to the others in three equal parts,
- * and what is left over by one to the opposite texel, by two to the other two. */
+ * and what is left over by one to the opposite texel, by two to the other two. A NaN or an infinity in one of these three shows, whatever its weight.
+ * One of several samples may be further out. If it has a texel in a corner, it is first moved back until it is beside it; at the end of a side it then
+ * has a weight of 255/256. */
 Group seamless_plane(const Level& l, Place x, Place y, int face, int32_t layer, uint32_t whole) {
   const int32_t n = int32_t(l.width);
+  const auto out = [n](int64_t v) { return v < 0 || v >= n; };
+  if ((out(x.i) || out(x.i + 1)) && (out(y.i) || out(y.i + 1)))
+    for (Place* const p : {&x, &y}) {
+      if (p->i < -1) *p = {-1, 0};
+      if (p->i >= n) *p = {n - 1, 255};
+    }
   uint32_t w[4];
   share(whole, x.k, y.k, w);
   Group g;
@@ -422,7 +455,7 @@ Group seamless_plane(const Level& l, Place x, Place y, int face, int32_t layer, 
   for (int i = 0; i < 4; i++) {
     const int32_t a = int32_t(x.i) + (i & 1), b = int32_t(y.i) + (i >> 1);
     const bool there = whole && (!(i & 1) || x.k) && (!(i >> 1) || y.k);
-    if ((a < 0 || a >= n) && (b < 0 || b >= n)) {
+    if (out(a) && out(b)) {
       missing = i;
       g.at[i] = {&l, 0, 0, 0, 0, false};
       continue;
@@ -433,7 +466,7 @@ Group seamless_plane(const Level& l, Place x, Place y, int face, int32_t layer, 
   if (missing >= 0) {
     const uint32_t beside = (w[missing] + 1) / 3;
     for (int i = 0; i < 4; i++)
-      if (i != missing) g.at[i].weight += i == 3 - missing ? w[missing] - 2 * beside : beside;
+      if (i != missing) g.at[i].weight += i == 3 - missing ? w[missing] - 2 * beside : beside, g.at[i].there = whole > 0;
   }
   return g;
 }
@@ -457,18 +490,22 @@ double move24(double to, double from) {
   if (isinf(to) || isinf(from)) return to == from ? 0 : isinf(to) ? to : -from;
   return to < from ? -sum_of(to, -from, 24) : sum_of(to, -from, 24);
 }
-/* A derivative in texels of a side: ten digits times ten digits. The multiplier leaves out what is below an eighth of the last place of
- * a derivative, row by row, and adds seven eighths before it cuts the product to ten digits. */
-double scaled10(double d, uint32_t side) {
-  const double a = d != d || fabs(d) < 0x1p-126 ? 0 : std::min(fabs(d), 0x1p100);
-  if (a == 0) return 0;
-  const int ea = ilogb(a) - 9, en = ilogb(double(side)) - 9;
-  const uint32_t m = uint32_t(ldexp(a, -ea)), n = uint32_t(ldexp(double(side), -en));
+/* Ten digits times ten digits. The multiplier leaves out what is below an eighth of the last place of a, row by row, and adds seven eighths before
+ * it cuts the product to ten digits. */
+double times10(double a, double b) {
+  if (a == 0 || b == 0) return 0;
+  const int ea = ilogb(a) - 9, eb = ilogb(b) - 9;
+  const uint32_t m = uint32_t(ldexp(fabs(a), -ea)), n = uint32_t(ldexp(fabs(b), -eb));
   uint32_t eighths = 7;
   for (int i = 0; i < 10; i++)
     if (n >> i & 1u) eighths += m << i >> 6;
-  const double p = cut10(ldexp(eighths, ea + en + 9 - 3));
-  return d < 0 ? -p : p;
+  const double p = cut10(ldexp(eighths, ea + eb + 9 - 3));
+  return (a < 0) != (b < 0) ? -p : p;
+}
+/* A derivative in texels of a side. */
+double scaled10(double d, uint32_t side) {
+  const double a = d != d || fabs(d) < 0x1p-126 ? 0 : std::min(fabs(d), 0x1p100);
+  return times10(d < 0 ? -a : a, side);
 }
 /* A length: the largest part, 11/32 of the middle one and 1/4 of the smallest. */
 struct Vector {
@@ -493,14 +530,18 @@ double both10(const Vector& a, const Vector& b, int sign) {
   const double large = cut10(round_to(v[0] * 11 / 16, unit(v[0], 10))), middle = round_to(v[1] * 121 / 512, unit(v[1], 12));
   return large + middle + cut_to(round_to(v[2] * 11 / 64, unit(v[2], 12)), unit(middle, 9));
 }
-/* The level for two derivatives in texels, in 1/256: the longest of both and, on one plane, of 11/16 of their sum and of their difference. */
+/* 256 log2, by the table of the levels. */
 constexpr int32_t kNoLevel = -(1 << 24), kLastLevel = 1 << 24;
+int32_t in_levels(double v) {
+  if (!(v > 0)) return kNoLevel;
+  const int e = ilogb(v);
+  return e * 256 + kLog2[int(ldexp(v, 8 - e)) - 256];
+}
+/* The level for two derivatives in texels, in 1/256: the longest of both and, on one plane, of 11/16 of their sum and of their difference. */
 int32_t level_of(const Vector& a, const Vector& b, bool one_plane = true) {
   double longest = std::max(length10(a), length10(b));
   if (one_plane) longest = std::max({longest, both10(a, b, 1), both10(a, b, -1)});
-  if (!(longest > 0)) return kNoLevel;
-  const int e = ilogb(longest);
-  return e * 256 + kLog2[int(ldexp(longest, 8 - e)) - 256];
+  return in_levels(longest);
 }
 /* tex3DGrad and the gradients of cubemaps are no instruction: the driver reads at at, at + dx and at + dy, and the unit takes the
  * differences of these three places. So a derivative has the rounding of the sum in it. */
@@ -580,7 +621,7 @@ int32_t layer_of(int32_t layer, uint32_t layers) { return int32_t(std::min(uint3
 void groups_of(const Texture& t, uint32_t level, const TextureRead& r, uint32_t whole, bool linear, std::vector<Group>* out) {
   const Level& l = t.levels[level];
   const bool norm = normalized(t);
-  const auto axis = [&](int d, uint32_t n, float v) { return place(v, n, mode_of(t, d), norm, linear); };
+  const auto axis = [&](int d, uint32_t n, float v) { return place(v, n, mode_of(t, d), norm, linear, d == 2 ? l.deep_digits : l.digits); };
   const auto flat = [&](float y, int32_t z) {
     out->push_back(plane(l, axis(0, l.width, r.at[0]), axis(1, l.height, y), z, whole));
   };
@@ -602,7 +643,7 @@ void groups_of(const Texture& t, uint32_t level, const TextureRead& r, uint32_t 
     case Shape::LayeredCube: {
       const OnCube c = on_cube(r.at);
       const int32_t layer = r.shape == Shape::Cube ? 0 : layer_of(r.layer, l.depth / 6);
-      const Place x = on_side(c.s, l.width, linear), y = on_side(c.t, l.width, linear);
+      const Place x = on_side(c.s, l, linear), y = on_side(c.t, l, linear);
       if (linear && t.desc.seamlessCubemap) out->push_back(seamless_plane(l, x, y, c.face, layer, whole));
       else { // without a filter, seamless is to stay on the face
         const bool stay = t.desc.seamlessCubemap;
@@ -614,6 +655,167 @@ void groups_of(const Texture& t, uint32_t level, const TextureRead& r, uint32_t 
     default: stop("this kind of texture read is not there");
   }
 }
+
+/* ---- several samples ------------------------------------------------------------------------------------------ */
+
+/* A gradient read with maxAnisotropy over 1 takes a row of samples along the longer side of its footprint, at the level of the shorter one.
+ * tests/texture/README.md has what was measured. */
+namespace several {
+
+/* What a GB10 was compared for. All else stops. */
+bool there(const Texture& t, const TextureRead& r) {
+  const bool cube = r.shape == Shape::Cube || r.shape == Shape::LayeredCube;
+  if ((!cube && r.shape != Shape::D2 && r.shape != Shape::Layered2) || t.line || !t.desc.normalizedCoords) return false;
+  for (int i = 0; i < (cube ? 3 : 0); i++)
+    if (t.desc.addressMode[i] != cudaAddressModeClamp) return false;
+  if (t.format.channels != 4 || whole_number(t) || (t.desc.sRGB && !srgb(t, 0))) return false;
+  if (t.whole.width > 8192 || t.whole.height > 8192) return false; // the array, not the view
+  if (t.desc.mipmapLevelBias != 0 || t.desc.minMipmapLevelClamp != 0 || !(t.desc.maxMipmapLevelClamp >= float(t.levels.size() - 1))) return false;
+  for (int i = 0; i < (cube ? 3 : 2); i++)
+    for (const float d : {r.dx[i], r.dy[i]})
+      if (d != 0 && !isnormal(d)) return false;
+  return true;
+}
+
+/* 256 log2 of the limits 2, 4, 6, 8, 10, 12 and 16, cut to sixteenths of a level. */
+int32_t limit_level(unsigned limit) {
+  static const int32_t of[] = {256, 512, 656, 768, 848, 912, 912, 1024};
+  return of[std::min(limit, 16u) / 2 - 1];
+}
+/* The step from sample to sample, one texel long, in 1/64 on each axis. Its direction is that of the longest of the two derivatives and of 11/16 of
+ * their sum and difference, compared in ten digits. If two are alike, the first counts of: a, the sum, b, the difference. The larger part has four
+ * digits and the smaller one the same step; both are taken in the middle of their step. */
+struct Direction {
+  int32_t at[2] = {0, 0};
+};
+Direction direction_of(const Vector& a, const Vector& b) {
+  const auto both = [](const Vector& v, const Vector& w, int sign) {
+    Vector of = {};
+    for (int i = 0; i < 2; i++) {
+      const double sum = sum10(v.at[i], sign * w.at[i]);
+      of.at[i] = sum > 0 ? copysign(cut10(round_to(sum * 11 / 16, unit(sum, 10))), v.at[i] + sign * w.at[i]) : 0;
+    }
+    return of;
+  };
+  const double la = cut10(length10(a)), lb = cut10(length10(b)), sum = cut10(both10(a, b, 1)), most10 = std::max({la, lb, sum, cut10(both10(a, b, -1))});
+  const Vector longest = la == most10 ? a : sum == most10 ? both(a, b, 1) : lb == most10 ? b : lb >= la ? both(b, a, -1) : both(a, b, -1);
+  const int large = fabs(longest.at[1]) > fabs(longest.at[0]);
+  const double most = fabs(longest.at[large]), least = fabs(longest.at[1 - large]);
+  Direction to;
+  if (!(most > 0)) return to;
+  const double step = unit(most, 3), x = floor(most / step) + 0.5, y = least >= step / 4 ? floor(least / step) + 0.5 : 0, one = sqrt(x * x + y * y);
+  to.at[large] = int32_t(copysign(floor(x / one * 64 + 0.5), longest.at[large]));
+  to.at[1 - large] = int32_t(copysign(floor(y / one * 64 + 0.5), longest.at[1 - large]));
+  return to;
+}
+/* 2^(-part/256) of 256, rounded: part is 0 to 255. */
+int32_t power_down(int32_t part) { return int32_t(floor(exp2(-part / 256.0) * 256 + 0.5)); }
+
+/* The samples in one level: the place of the first one from the middle and the distance to the next, in 1/128 of a texel, and the weights of all,
+ * in units of 1, 2 or 4 in 1,024. */
+struct Row {
+  int count = 1;
+  int32_t first[2] = {0, 0}, apart[2] = {0, 0};
+  uint32_t weight[16], unit = 4;
+};
+/* `ratio` is the 256 log2 of length / width, `share` the part of the level in 256ths. `beyond`, in 1/256, is how far the level of the read is past
+ * this one: the footprint is that much longer in texels of this level, and so are the steps, to 1/64. */
+Row row_of(int32_t ratio, const Direction& to, uint32_t share, uint32_t beyond) {
+  Row row;
+  const int32_t stretch = int32_t(floor(exp2(beyond / 256.0) * 64 + 0.25));
+  uint32_t inner = 1024, outer = 1024;
+  if (ratio > 0 && ratio <= 256) { // two halves, 1 - 1/ratio texels from the middle, to the nearest 1/128, a half up. That is stretched
+    row.count = 2, row.unit = 2, inner = outer = 512;
+    const int32_t part = 256 - (ratio == 256 ? 128 : power_down(ratio));
+    for (int i = 0; i < 2; i++) {
+      const int32_t away = ((to.at[i] * part + 64) >> 7) * stretch >> 6;
+      row.first[i] = -away, row.apart[i] = 2 * away;
+    }
+  } else if (ratio > 256) { // 1/ratio each, one texel apart: as many as it takes. The outer two share the rest
+    inner = uint32_t(power_down(ratio & 255)) * 4 >> (ratio >> 8);
+    for (row.count = 4; row.count * inner < 1024;) row.count += 2;
+    outer = (1024 - (row.count - 2) * inner) / 2, row.unit = inner > 256 ? 2 : 1;
+    for (int i = 0; i < 2; i++) {
+      const int32_t step = to.at[i] * stretch >> 6;
+      row.first[i] = -step * (row.count - 1), row.apart[i] = 2 * step;
+    }
+  }
+  const uint32_t all = 1024 / row.unit * share >> 8;
+  if (row.count == 1) row.weight[0] = all;
+  else if (share == 256)
+    for (int n = 0; n < row.count; n++) row.weight[n] = (n == 0 || n == row.count - 1 ? outer : inner) / row.unit;
+  else // From the middle outward the sums are rounded, a tie down in the first half and up in the second. The outer ones have the rest of a half.
+    for (int half = 0; half < 2; half++) {
+      const int middle = row.count / 2 - 1 + half, way = half ? 1 : -1;
+      uint32_t sum = 0;
+      for (int k = 0; k < row.count / 2 - 1; k++) {
+        const uint32_t next = ((k + 1) * (inner / row.unit) * share + 127 + half) >> 8;
+        row.weight[middle + way * k] = next - sum, sum = next;
+      }
+      row.weight[half ? row.count - 1 : 0] = all / 2 - sum;
+    }
+  return row;
+}
+/* Where the footprint of a read is, and how long. */
+struct Footprint {
+  int32_t ratio = 0, level; // 256 log2 of length / width, and the level for one sample or many
+  Direction to;
+};
+/* On a plane, from the two derivatives in texels of the first level. The width is the area over the length, or the length where that is less. The area
+ * ends at the last number of ten digits under 2^32. The ratio counts from a width of one texel on. */
+Footprint footprint_of(const Vector& a, const Vector& b, unsigned most) {
+  const double square = sum10(times10(a.at[0], b.at[1]), -times10(a.at[1], b.at[0]));
+  const int32_t length = level_of(a, b), area = in_levels(std::min(square, 0x1p32 - 0x1p22));
+  const int32_t width = length == kNoLevel || area == kNoLevel ? kNoLevel : std::min(area - length, length), limit = limit_level(most);
+  Footprint f;
+  f.ratio = std::min(length - std::max(width, 0), limit), f.level = length == kNoLevel ? length : std::max(width, length - limit), f.to = direction_of(a, b);
+  return f;
+}
+/* On a cube: the driver reads at at, at + dx and at + dy. On one face these three make a plane. Else there is one sample. */
+Footprint footprint_on_cube(const Level& l, const TextureRead& r, unsigned most) {
+  float at[3][3];
+  three_places(r, at);
+  const OnCube from = on_cube(at[0]), one = on_cube(at[1]), two = on_cube(at[2]);
+  if (one.face != from.face || two.face != from.face) {
+    Footprint f;
+    f.level = level_on_cube(l, r);
+    return f;
+  }
+  const auto move = [&](const OnCube& c) { return Vector{{scaled10(move24(c.s, from.s) / 2, l.width), scaled10(move24(c.t, from.t) / 2, l.width), 0}}; };
+  return footprint_of(move(one), move(two), most);
+}
+/* All samples of a read, a group each: those of its level, then those of the next one, which have a row of their own in its larger texels. A row on
+ * a cube stays at the edges of its face, or with a seamless filter goes on over the next face. */
+void groups_of(const Texture& t, const TextureRead& r, std::vector<Group>* out) {
+  const Level &l = t.levels[0], &whole = t.whole;
+  const bool cube = r.shape == Shape::Cube || r.shape == Shape::LayeredCube;
+  const Footprint f = cube ? footprint_on_cube(whole, r, t.desc.maxAnisotropy)
+                           : footprint_of({{scaled10(r.dx[0], whole.width), scaled10(r.dx[1], whole.height), 0}}, {{scaled10(r.dy[0], whole.width), scaled10(r.dy[1], whole.height), 0}}, t.desc.maxAnisotropy);
+  const int32_t at = std::min(std::max(biased(t.desc, f.level) - t.skipped, 0), int32_t(t.levels.size() - 1) * 256);
+  const bool between = t.desc.mipmapFilterMode == cudaFilterModeLinear, linear = t.desc.filterMode == cudaFilterModeLinear;
+  const uint32_t next = between ? uint32_t(at) & 255u : 0;
+  const OnCube c = cube ? on_cube(r.at) : OnCube{};
+  const int32_t layer = r.shape == Shape::LayeredCube ? layer_of(r.layer, l.depth / 6) : r.shape == Shape::Layered2 ? layer_of(r.layer, l.depth) : 0;
+  for (int i = 0; i < (next ? 2 : 1); i++) {
+    const Level& of = t.levels[(between ? at >> 8 : (at + 128) >> 8) + i];
+    const Row row = i ? row_of(f.ratio ? f.ratio + int32_t(next) - 256 : 0, f.to, next, 0) : row_of(f.ratio, f.to, 256 - next, next);
+    const uint32_t side[2] = {of.width, of.height};
+    int64_t middle[2];
+    for (int d = 0; d < 2; d++) middle[d] = cube ? along_side(d ? c.t : c.s, of) : on_line(r.at[d], side[d], mode_of(t, d), of.digits);
+    for (int n = 0; n < row.count; n++) {
+      Place on[2];
+      for (int d = 0; d < 2; d++) {
+        on[d] = place_of(middle[d] + int64_t(row.first[d] + n * row.apart[d]) * (int64_t(1) << (of.digits - 7)), of.digits, linear);
+      }
+      const bool over = cube && linear && t.desc.seamlessCubemap;
+      Group g = over ? seamless_plane(of, on[0], on[1], c.face, layer, row.weight[n])
+                     : plane(of, axis_of(on[0], side[0], mode_of(t, 0)), axis_of(on[1], side[1], mode_of(t, 1)), cube ? layer * 6 + c.face : layer, row.weight[n]);
+      for (Sample& s : g.at) s.weight *= row.unit;
+      out->push_back(g);
+    }
+  }
+}
+} // namespace several
 } // namespace
 
 Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
@@ -637,8 +839,8 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
   if (r.shape == Shape::Gather) {
     if (t.levels.size() > 1 || one_line) stop("tex2Dgather of anything but a 2D array is not there");
     const Level& l = t.levels[0];
-    const Axis x = place(r.at[0], l.width, mode_of(t, 0), normalized(t), true);
-    const Axis y = place(r.at[1], l.height, mode_of(t, 1), normalized(t), true);
+    const Axis x = place(r.at[0], l.width, mode_of(t, 0), normalized(t), true, l.digits);
+    const Axis y = place(r.at[1], l.height, mode_of(t, 1), normalized(t), true, l.digits);
     const int order[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
     const uint32_t c = uint32_t(r.layer);
     for (int i = 0; i < 4 && c < channels; i++) {
@@ -648,20 +850,27 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     return out;
   }
   // Such a read takes several samples, also without mipmap levels.
-  if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 && r.shape != Shape::D3 && r.shape != Shape::Layered1)
-    stop("a gradient read with maxAnisotropy over 1 is not there");
+  if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 && r.shape != Shape::D3 && r.shape != Shape::Layered1) {
+    if (!several::there(t, r)) stop("a gradient read with maxAnisotropy over 1 is not there");
+    std::vector<Group> samples;
+    several::groups_of(t, r, &samples);
+    for (uint32_t c = 0; c < channels; c++) out.word[c] = blend(t, samples, c, kDigitsOfMany);
+    return out;
+  }
   uint32_t level = 0, next = 0; // and the share of the next one
   bool filter = linear;         // one of the filters is on: the texel goes through the blend, also alone
   if (t.resource.resType == cudaResourceTypeMipmappedArray) {
     int32_t at = 0;
     if (r.detail == Detail::Level) at = in_256ths(r.level);
     if (r.detail == Detail::Gradient) {
-      const Level& l = t.levels[0];
+      const Level& l = t.whole;
+      if (cube && l.width > 16384) stop("a gradient read of a cubemap with a side over 16,384 is not there");
       if (r.shape == Shape::D3) at = level_in_volume(l, r);
       else if (cube) at = level_on_cube(l, r);
       else at = level_of({{scaled10(r.dx[0], l.width), scaled10(r.dx[1], l.height), 0}}, {{scaled10(r.dy[0], l.width), scaled10(r.dy[1], l.height), 0}});
     }
     if (r.detail != Detail::Base) at = biased(t.desc, at);
+    if (r.detail == Detail::Gradient) at -= t.skipped;
     at = std::max(std::min(at, in_256ths(t.desc.maxMipmapLevelClamp)), in_256ths(t.desc.minMipmapLevelClamp));
     at = std::min(std::max(at, 0), int32_t(t.levels.size() - 1) * 256);
     if (t.desc.mipmapFilterMode == cudaFilterModeLinear) level = uint32_t(at) >> 8, next = uint32_t(at) & 255u, filter = next || !whole_number(t);
@@ -684,7 +893,24 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
 using namespace emu;
 
 namespace {
-cudaError_t make_array(std::unique_ptr<cudaArray>* out, const cudaChannelFormatDesc* desc, cudaExtent e, unsigned flags) {
+/* The depth of a volume has 22 digits over 2,300 texels, and 23 over 16,384. The other two sides have the same digits: by the longer one 22 over 8,192, and 23
+ * over 16,384, or over 65,536 for a plain line or plane, but no less than the depth. So a GB10 has it; layers do not count. */
+void set_digits(Level* l, bool volume, bool plain) {
+  const uint32_t longer = std::max(l->width, l->height), depth = volume ? l->depth : 1;
+  l->deep_digits = depth > 16384 ? 23 : depth > 2300 ? 22 : 21;
+  l->digits = std::max(longer > (plain ? 65536u : 16384u) ? 23 : longer > 8192 ? 22 : 21, l->deep_digits);
+}
+/* The largest arrays of a GB10. It takes any two sides together, but a volume that is deeper than 16,384 may be 8,192 wide and high at most. */
+bool too_large(cudaExtent e, unsigned flags, bool mipmap) {
+  const auto over = [&](size_t width, size_t height, size_t depth) { return e.width > width || e.height > height || e.depth > depth; };
+  const bool surface = flags & cudaArraySurfaceLoadStore;
+  if (flags & cudaArrayCubemap) return over(32768, 32768, 2046);
+  if (flags & cudaArrayLayered) return over(32768, 32768, 2048);
+  if (e.depth) return over(16384, 16384, 16384) && (surface || over(8192, 8192, 32768));
+  if (mipmap || flags & cudaArrayTextureGather || (!e.height && surface)) return over(32768, 32768, 0);
+  return over(131072, 65536, 0);
+}
+cudaError_t make_array(std::unique_ptr<cudaArray>* out, const cudaChannelFormatDesc* desc, cudaExtent e, unsigned flags, bool mipmap) {
   auto a = std::make_unique<cudaArray>();
   if (!desc || !format_of(*desc, &a->channels, &a->bits)) return cudaErrorInvalidChannelDescriptor;
   const bool layered = flags & cudaArrayLayered, cube = flags & cudaArrayCubemap;
@@ -692,8 +918,9 @@ cudaError_t make_array(std::unique_ptr<cudaArray>* out, const cudaChannelFormatD
   if (!e.width || (layered && !e.depth) || (!layered && !cube && e.depth && !e.height)) return cudaErrorInvalidValue;
   if (cube && (e.width != e.height || (layered ? e.depth % 6 || !e.depth : e.depth != 6))) return cudaErrorInvalidValue;
   if ((flags & cudaArrayTextureGather) && (!e.height || e.depth)) return cudaErrorInvalidValue;
+  if (too_large(e, flags, mipmap)) return cudaErrorInvalidValue;
   a->desc = *desc, a->extent = e, a->flags = flags;
-  a->bytes.resize(a->texel() * a->width() * a->height() * a->depth());
+  if (!a->bytes.reserve(a->texel() * a->width() * a->height() * a->depth())) return cudaErrorMemoryAllocation;
   *out = std::move(a);
   return cudaSuccess;
 }
@@ -716,6 +943,7 @@ cudaError_t narrow(Texture* t, const cudaResourceViewDesc& v, bool* number, bool
   if (layered && uint64_t(v.firstLayer) + (uint64_t(v.lastLayer) - v.firstLayer + 1) * faces > a.depth()) stop("a resource view of layers that the array does not have");
   t->format.channels = channels, t->format.bits = bits, *number = type >= 6, *sign = type < 6 && type % 2;
   const size_t end = t->levels.size() - 1, first = std::min<size_t>(v.firstMipmapLevel, end), last = std::min<size_t>(v.lastMipmapLevel, end);
+  t->skipped = int32_t(first) * 256;
   t->levels = std::vector<Level>(t->levels.begin() + first, t->levels.begin() + last + 1);
   if (layered)
     for (Level& l : t->levels) l.bytes += v.firstLayer * l.slice, l.depth = (v.lastLayer - v.firstLayer + 1) * faces;
@@ -725,30 +953,41 @@ cudaError_t narrow(Texture* t, const cudaResourceViewDesc& v, bool* number, bool
 }
 } // namespace
 
-/* One side of a copy: an array, whose units are texels, or memory with a pitch. */
+/* One side of a copy: an array, or memory with a pitch. With an array on one side, the places of both are in texels, also that in x of the
+ * memory: so a GB10 has it, where the text of cuda_runtime_api.h has bytes. */
 cudaError_t emu::copy_with_arrays(const cudaMemcpy3DParms* p) {
   if (!p->srcArray == !p->srcPtr.ptr || !p->dstArray == !p->dstPtr.ptr) return cudaErrorInvalidValue;
   if (p->srcArray && p->dstArray && p->srcArray->texel() != p->dstArray->texel()) return cudaErrorInvalidValue;
-  const size_t unit = p->srcArray ? p->srcArray->texel() : p->dstArray ? p->dstArray->texel() : 1, row = p->extent.width * unit;
+  const cudaArray& array = p->srcArray ? *p->srcArray : *p->dstArray;
+  const size_t unit = array.texel(), row = p->extent.width * unit;
   struct Side {
     unsigned char* at;
     size_t pitch, slice;
   };
-  const auto side = [&](cudaArray_t a, const cudaPitchedPtr& m, const cudaPos& o, Side* s) {
+  const auto side = [&](cudaArray_t a, cudaPitchedPtr m, const cudaPos& o, Side* s) {
     if (a) {
       if (o.x > a->width() || p->extent.width > a->width() - o.x || o.y > a->height() || p->extent.height > a->height() - o.y ||
           o.z > a->depth() || p->extent.depth > a->depth() - o.z)
-        return false;
+        return cudaErrorInvalidValue;
       s->pitch = a->width() * a->texel(), s->slice = s->pitch * a->height();
-      s->at = a->bytes.data() + o.z * s->slice + o.y * s->pitch + o.x * a->texel();
-      return true;
+      s->at = a->bytes.data() + o.z * s->slice + o.y * s->pitch + o.x * unit;
+      return cudaSuccess;
     }
+    // One row needs no pitch, and one slice no number of rows: a 0 is then what the place and the extent take. Less than the extent has an error of its own.
+    const bool rows = p->extent.height > 1 || p->extent.depth > 1, slices = p->extent.depth > 1;
+    if ((rows && m.pitch < p->extent.width) || (slices && m.ysize < p->extent.height)) return cudaErrorInvalidPitchValue;
+    if ((m.pitch && m.pitch < o.x * unit + row) || (m.ysize && m.ysize < o.y + p->extent.height)) return cudaErrorInvalidValue;
+    if (!m.pitch) m.pitch = o.x * unit + row;
+    if (!m.ysize) m.ysize = o.y + p->extent.height;
     s->pitch = m.pitch, s->slice = m.pitch * m.ysize;
-    s->at = static_cast<unsigned char*>(m.ptr) + o.z * s->slice + o.y * s->pitch + o.x; // bytes, also for a copy with an array
-    return o.x + row <= m.pitch || (p->extent.height <= 1 && p->extent.depth <= 1);
+    s->at = static_cast<unsigned char*>(m.ptr) + o.z * s->slice + o.y * s->pitch + o.x * unit;
+    // CUDA takes the layers of a 1D array from memory of the device row by row, whatever ysize says. The first one is where ysize has it.
+    if (!array.extent.height && array.flags & cudaArrayLayered && p->kind == cudaMemcpyDeviceToDevice) s->slice = m.pitch;
+    return cudaSuccess;
   };
   Side from, to;
-  if (!side(p->srcArray, p->srcPtr, p->srcPos, &from) || !side(p->dstArray, p->dstPtr, p->dstPos, &to)) return cudaErrorInvalidValue;
+  if (const cudaError_t e = side(p->srcArray, p->srcPtr, p->srcPos, &from)) return e;
+  if (const cudaError_t e = side(p->dstArray, p->dstPtr, p->dstPos, &to)) return e;
   for (size_t z = 0; z < p->extent.depth; z++)
     for (size_t y = 0; y < p->extent.height; y++) memmove(to.at + z * to.slice + y * to.pitch, from.at + z * from.slice + y * from.pitch, row);
   return cudaSuccess;
@@ -763,7 +1002,7 @@ cudaChannelFormatDesc cudaCreateChannelDesc(int x, int y, int z, int w, enum cud
 cudaError_t cudaMalloc3DArray(cudaArray_t* array, const cudaChannelFormatDesc* desc, cudaExtent extent, unsigned int flags) {
   if (!array) return fail(cudaErrorInvalidValue);
   std::unique_ptr<cudaArray> a;
-  const cudaError_t e = make_array(&a, desc, extent, flags);
+  const cudaError_t e = make_array(&a, desc, extent, flags, false);
   if (!e) *array = a.release();
   return fail(e);
 }
@@ -785,7 +1024,7 @@ cudaError_t cudaMallocMipmappedArray(cudaMipmappedArray_t* out, const cudaChanne
   const auto half = [](size_t n, unsigned l) { return n ? std::max<size_t>(n >> l, 1) : 0; };
   for (unsigned l = 0; l < std::min(std::max(levels, 1u), most); l++) {
     std::unique_ptr<cudaArray> a;
-    if (const cudaError_t r = make_array(&a, desc, {half(e.width, l), half(e.height, l), stack ? e.depth : half(e.depth, l)}, flags)) return fail(r);
+    if (const cudaError_t r = make_array(&a, desc, {half(e.width, l), half(e.height, l), stack ? e.depth : half(e.depth, l)}, flags, true)) return fail(r);
     a->of_mipmap = true;
     m->levels.push_back(std::move(a));
   }
@@ -831,6 +1070,7 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
     case cudaResourceTypeArray:
       if (!resource->res.array.array) return fail(cudaErrorInvalidValue);
       whole(*resource->res.array.array);
+      t->plain = !t->volume && !(t->flags & (cudaArrayLayered | cudaArrayCubemap | cudaArrayTextureGather));
       add(*resource->res.array.array);
       break;
     case cudaResourceTypeMipmappedArray:
@@ -852,6 +1092,8 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
   } else if (resource->resType == cudaResourceTypePitch2D) {
     const auto& l = resource->res.pitch2D;
     if (!l.devPtr || !l.width || !l.height || l.pitchInBytes < l.width * texel || l.pitchInBytes % 32) return fail(cudaErrorInvalidValue);
+    if (l.width > 131072 || l.height > 65000 || l.pitchInBytes > 2097120) return fail(cudaErrorInvalidValue);
+    t->plain = true;
     t->levels.push_back({static_cast<const unsigned char*>(l.devPtr), uint32_t(l.width), uint32_t(l.height), 1, l.pitchInBytes, l.pitchInBytes * l.height});
   }
   const bool number = f.f == cudaChannelFormatKindFloat;
@@ -860,14 +1102,14 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
   if (!elements && (number || words)) return fail(cudaErrorInvalidNormSetting);
   const bool sign = f.f == cudaChannelFormatKindSigned;
   bool as_number = number, as_sign = sign;
+  t->whole = t->levels[0];
   if (view && resource->resType != cudaResourceTypeLinear && resource->resType != cudaResourceTypePitch2D) { // CUDA does not look at a view of plain memory
     const cudaError_t e = narrow(t.get(), *view, &as_number, &as_sign);
     if (e) return fail(e);
   }
   /* Through a view, words of 32 bits are whole numbers in every read mode, and smaller ones are fractions unless the array has whole numbers that small. */
   m.kind = as_number ? (m.bits == 16 ? Class::F16 : Class::F32) : m.bits < 32 && (!elements || number || words) ? (as_sign ? Class::Snorm : Class::Unorm) : as_sign ? Class::RawSigned : Class::Raw;
-  for (const Level& l : t->levels)
-    if (resource->resType != cudaResourceTypeLinear && std::max({l.width, l.height, l.depth}) > 16384) stop("a texture with a side over 16,384 is not there");
+  for (Level& l : t->levels) set_digits(&l, t->volume, t->plain);
   for (int c = 0; c < 4; c++) t->border[c] = srgb(*t, uint32_t(c)) ? srgb_code(d->borderColor[c]) : border_bits(m, d->borderColor[c]);
   const std::lock_guard<std::mutex> hold(lock);
   *object = next_object++;

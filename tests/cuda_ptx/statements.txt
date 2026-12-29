@@ -1,0 +1,1170 @@
++ . barrier.cluster.arrive;
++ . barrier.cluster.wait;
++ . barrier.cluster.arrive.release;
++ . barrier.cluster.arrive.relaxed;
++ . barrier.cluster.wait.acquire;
++ Rr bfind.u32 %0, %1;
++ Rr bfind.shiftamt.u32 %0, %1;
++ Rl bfind.u64 %0, %1;
++ Rl bfind.shiftamt.u64 %0, %1;
++ Rr bfind.s32 %0, %1;
++ Rr bfind.shiftamt.s32 %0, %1;
++ Rl bfind.s64 %0, %1;
++ Rl bfind.shiftamt.s64 %0, %1;
++ Rrr bmsk.clamp.b32 %0, %1, %2;
++ Rrr bmsk.wrap.b32 %0, %1, %2;
++ rr clusterlaunchcontrol.try_cancel.async.shared::cta.mbarrier::complete_tx::bytes.b128 [%0], [%1];
++ rr clusterlaunchcontrol.try_cancel.async.shared::cta.mbarrier::complete_tx::bytes.multicast::cluster::all.b128 [%0], [%1];
++ Rll { .reg .pred P_OUT; .reg .b128 B128_try_cancel_response; mov.b128 B128_try_cancel_response, {%1, %2}; clusterlaunchcontrol.query_cancel.is_canceled.pred.b128 P_OUT, B128_try_cancel_response; selp.b32 %0, 1, 0, P_OUT; }
++ Rll { .reg .b128 B128_try_cancel_response; mov.b128 B128_try_cancel_response, {%1, %2}; clusterlaunchcontrol.query_cancel.get_first_ctaid::x.b32.b128 %0, B128_try_cancel_response; }
++ Rll { .reg .b128 B128_try_cancel_response; mov.b128 B128_try_cancel_response, {%1, %2}; clusterlaunchcontrol.query_cancel.get_first_ctaid::y.b32.b128 %0, B128_try_cancel_response; }
++ Rll { .reg .b128 B128_try_cancel_response; mov.b128 B128_try_cancel_response, {%1, %2}; clusterlaunchcontrol.query_cancel.get_first_ctaid::z.b32.b128 %0, B128_try_cancel_response; }
++ RRRRll { .reg .b128 B128_try_cancel_response; mov.b128 B128_try_cancel_response, {%4, %5}; clusterlaunchcontrol.query_cancel.get_first_ctaid.v4.b32.b128 {%0, %1, %2, %3}, B128_try_cancel_response; }
++ rlrr cp.async.bulk.shared::cluster.global.mbarrier::complete_tx::bytes [%0], [%1], %2, [%3];
++ rlrr cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [%0], [%1], %2, [%3];
++ rrrr cp.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes [%0], [%1], %2, [%3];
++ rlrrrr cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes.ignore_oob [%0], [%1], %2, %3, %4, [%5];
++ lrr cp.async.bulk.global.shared::cta.bulk_group [%0], [%1], %2;
++ lrrh cp.async.bulk.global.shared::cta.bulk_group.cp_mask [%0], [%1], %2, %3;
++ rlrrh cp.async.bulk.shared::cluster.global.mbarrier::complete_tx::bytes.multicast::cluster [%0], [%1], %2, [%3], %4;
++ . cp.async.bulk.commit_group;
++ lrl cp.async.bulk.prefetch.L2.global.L2::cache_hint [%0], %1, %2;
++ lrl cp.async.bulk.prefetch.tensor.1d.L2.global.tile.L2::cache_hint [%0, {%1}], %2;
++ lrrl cp.async.bulk.prefetch.tensor.2d.L2.global.tile.L2::cache_hint [%0, {%1, %2}], %3;
++ lrrrl cp.async.bulk.prefetch.tensor.3d.L2.global.tile.L2::cache_hint [%0, {%1, %2, %3}], %4;
++ lrrrrl cp.async.bulk.prefetch.tensor.4d.L2.global.tile.L2::cache_hint [%0, {%1, %2, %3, %4}], %5;
++ lrrrrrl cp.async.bulk.prefetch.tensor.5d.L2.global.tile.L2::cache_hint [%0, {%1, %2, %3, %4, %5}], %6;
++ rlrr cp.async.bulk.tensor.1d.shared::cluster.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2}], [%3];
++ lrr cp.async.bulk.tensor.1d.global.shared::cta.tile.bulk_group [%0, {%1}], [%2];
++ rlrrr cp.async.bulk.tensor.2d.shared::cluster.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3}], [%4];
++ lrrr cp.async.bulk.tensor.2d.global.shared::cta.tile.bulk_group [%0, {%1, %2}], [%3];
++ rlrrrr cp.async.bulk.tensor.3d.shared::cluster.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3, %4}], [%5];
++ lrrrr cp.async.bulk.tensor.3d.global.shared::cta.tile.bulk_group [%0, {%1, %2, %3}], [%4];
++ rlrrrrr cp.async.bulk.tensor.4d.shared::cluster.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3, %4, %5}], [%6];
++ lrrrrr cp.async.bulk.tensor.4d.global.shared::cta.tile.bulk_group [%0, {%1, %2, %3, %4}], [%5];
++ rlrrrrrr cp.async.bulk.tensor.5d.shared::cluster.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3, %4, %5, %6}], [%7];
++ lrrrrrr cp.async.bulk.tensor.5d.global.shared::cta.tile.bulk_group [%0, {%1, %2, %3, %4, %5}], [%6];
++ rlrr cp.async.bulk.tensor.1d.shared::cta.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2}], [%3];
++ rlrrr cp.async.bulk.tensor.2d.shared::cta.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3}], [%4];
++ rlrrrr cp.async.bulk.tensor.3d.shared::cta.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3, %4}], [%5];
++ rlrrrrr cp.async.bulk.tensor.4d.shared::cta.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3, %4, %5}], [%6];
++ rlrrrrrr cp.async.bulk.tensor.5d.shared::cta.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3, %4, %5, %6}], [%7];
++ rlrrrrrr cp.async.bulk.tensor.2d.shared::cta.global.tile::gather4.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3, %4, %5, %6}], [%7];
++ rlrrh cp.async.bulk.tensor.1d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster [%0], [%1, {%2}], [%3], %4;
++ rlrrrh cp.async.bulk.tensor.2d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster [%0], [%1, {%2, %3}], [%4], %5;
++ rlrrrrh cp.async.bulk.tensor.3d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster [%0], [%1, {%2, %3, %4}], [%5], %6;
++ rlrrrrrh cp.async.bulk.tensor.4d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster [%0], [%1, {%2, %3, %4, %5}], [%6], %7;
++ rlrrrrrrh cp.async.bulk.tensor.5d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster [%0], [%1, {%2, %3, %4, %5, %6}], [%7], %8;
++ n cp.async.bulk.wait_group %0;
++ n cp.async.bulk.wait_group.read %0;
++ n cp.async.bulk.wait_group.sync_restrict::proxy::async %0;
+- r cp.async.mbarrier.arrive.b64 [%0];
+- r cp.async.mbarrier.arrive.noinc.b64 [%0];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.and.b32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.or.b32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.xor.b32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.min.u32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.max.u32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.add.u32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.inc.u32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.dec.u32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.min.s32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.max.s32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.add.s32 [%0], [%1], %2, [%3];
++ rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.add.u64 [%0], [%1], %2, [%3];
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.and.b32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.and.b64 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.or.b32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.or.b64 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.xor.b32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.xor.b64 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.min.u32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.max.u32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.add.u32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.inc.u32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.dec.u32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.min.s32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.max.s32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.add.s32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.min.u64 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.max.u64 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.add.u64 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.min.s64 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.max.s64 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.add.f32 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.add.f64 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.min.f16 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.max.f16 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.add.noftz.f16 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.min.bf16 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.max.bf16 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.global.shared::cta.bulk_group.add.noftz.bf16 [%0], [%1], %2;
++ lrr cp.reduce.async.bulk.tensor.1d.global.shared::cta.add.tile.bulk_group [%0, {%1}], [%2];
++ lrr cp.reduce.async.bulk.tensor.1d.global.shared::cta.min.tile.bulk_group [%0, {%1}], [%2];
++ lrr cp.reduce.async.bulk.tensor.1d.global.shared::cta.max.tile.bulk_group [%0, {%1}], [%2];
++ lrr cp.reduce.async.bulk.tensor.1d.global.shared::cta.inc.tile.bulk_group [%0, {%1}], [%2];
++ lrr cp.reduce.async.bulk.tensor.1d.global.shared::cta.dec.tile.bulk_group [%0, {%1}], [%2];
++ lrr cp.reduce.async.bulk.tensor.1d.global.shared::cta.and.tile.bulk_group [%0, {%1}], [%2];
++ lrr cp.reduce.async.bulk.tensor.1d.global.shared::cta.or.tile.bulk_group [%0, {%1}], [%2];
++ lrr cp.reduce.async.bulk.tensor.1d.global.shared::cta.xor.tile.bulk_group [%0, {%1}], [%2];
++ lrrr cp.reduce.async.bulk.tensor.2d.global.shared::cta.add.tile.bulk_group [%0, {%1, %2}], [%3];
++ lrrr cp.reduce.async.bulk.tensor.2d.global.shared::cta.min.tile.bulk_group [%0, {%1, %2}], [%3];
++ lrrr cp.reduce.async.bulk.tensor.2d.global.shared::cta.max.tile.bulk_group [%0, {%1, %2}], [%3];
++ lrrr cp.reduce.async.bulk.tensor.2d.global.shared::cta.inc.tile.bulk_group [%0, {%1, %2}], [%3];
++ lrrr cp.reduce.async.bulk.tensor.2d.global.shared::cta.dec.tile.bulk_group [%0, {%1, %2}], [%3];
++ lrrr cp.reduce.async.bulk.tensor.2d.global.shared::cta.and.tile.bulk_group [%0, {%1, %2}], [%3];
++ lrrr cp.reduce.async.bulk.tensor.2d.global.shared::cta.or.tile.bulk_group [%0, {%1, %2}], [%3];
++ lrrr cp.reduce.async.bulk.tensor.2d.global.shared::cta.xor.tile.bulk_group [%0, {%1, %2}], [%3];
++ lrrrr cp.reduce.async.bulk.tensor.3d.global.shared::cta.add.tile.bulk_group [%0, {%1, %2, %3}], [%4];
++ lrrrr cp.reduce.async.bulk.tensor.3d.global.shared::cta.min.tile.bulk_group [%0, {%1, %2, %3}], [%4];
++ lrrrr cp.reduce.async.bulk.tensor.3d.global.shared::cta.max.tile.bulk_group [%0, {%1, %2, %3}], [%4];
++ lrrrr cp.reduce.async.bulk.tensor.3d.global.shared::cta.inc.tile.bulk_group [%0, {%1, %2, %3}], [%4];
++ lrrrr cp.reduce.async.bulk.tensor.3d.global.shared::cta.dec.tile.bulk_group [%0, {%1, %2, %3}], [%4];
++ lrrrr cp.reduce.async.bulk.tensor.3d.global.shared::cta.and.tile.bulk_group [%0, {%1, %2, %3}], [%4];
++ lrrrr cp.reduce.async.bulk.tensor.3d.global.shared::cta.or.tile.bulk_group [%0, {%1, %2, %3}], [%4];
++ lrrrr cp.reduce.async.bulk.tensor.3d.global.shared::cta.xor.tile.bulk_group [%0, {%1, %2, %3}], [%4];
++ lrrrrr cp.reduce.async.bulk.tensor.4d.global.shared::cta.add.tile.bulk_group [%0, {%1, %2, %3, %4}], [%5];
++ lrrrrr cp.reduce.async.bulk.tensor.4d.global.shared::cta.min.tile.bulk_group [%0, {%1, %2, %3, %4}], [%5];
++ lrrrrr cp.reduce.async.bulk.tensor.4d.global.shared::cta.max.tile.bulk_group [%0, {%1, %2, %3, %4}], [%5];
++ lrrrrr cp.reduce.async.bulk.tensor.4d.global.shared::cta.inc.tile.bulk_group [%0, {%1, %2, %3, %4}], [%5];
++ lrrrrr cp.reduce.async.bulk.tensor.4d.global.shared::cta.dec.tile.bulk_group [%0, {%1, %2, %3, %4}], [%5];
++ lrrrrr cp.reduce.async.bulk.tensor.4d.global.shared::cta.and.tile.bulk_group [%0, {%1, %2, %3, %4}], [%5];
++ lrrrrr cp.reduce.async.bulk.tensor.4d.global.shared::cta.or.tile.bulk_group [%0, {%1, %2, %3, %4}], [%5];
++ lrrrrr cp.reduce.async.bulk.tensor.4d.global.shared::cta.xor.tile.bulk_group [%0, {%1, %2, %3, %4}], [%5];
++ lrrrrrr cp.reduce.async.bulk.tensor.5d.global.shared::cta.add.tile.bulk_group [%0, {%1, %2, %3, %4, %5}], [%6];
++ lrrrrrr cp.reduce.async.bulk.tensor.5d.global.shared::cta.min.tile.bulk_group [%0, {%1, %2, %3, %4, %5}], [%6];
++ lrrrrrr cp.reduce.async.bulk.tensor.5d.global.shared::cta.max.tile.bulk_group [%0, {%1, %2, %3, %4, %5}], [%6];
++ lrrrrrr cp.reduce.async.bulk.tensor.5d.global.shared::cta.inc.tile.bulk_group [%0, {%1, %2, %3, %4, %5}], [%6];
++ lrrrrrr cp.reduce.async.bulk.tensor.5d.global.shared::cta.dec.tile.bulk_group [%0, {%1, %2, %3, %4, %5}], [%6];
++ lrrrrrr cp.reduce.async.bulk.tensor.5d.global.shared::cta.and.tile.bulk_group [%0, {%1, %2, %3, %4, %5}], [%6];
++ lrrrrrr cp.reduce.async.bulk.tensor.5d.global.shared::cta.or.tile.bulk_group [%0, {%1, %2, %3, %4, %5}], [%6];
++ lrrrrrr cp.reduce.async.bulk.tensor.5d.global.shared::cta.xor.tile.bulk_group [%0, {%1, %2, %3, %4, %5}], [%6];
++ Rr { .reg .pred P_OUT; elect.sync _|P_OUT, %1; selp.b32 %0, 1, 0, P_OUT; }
++ . exit;
+- . fabric.submit;
+- . fabric.submit.op_restrict::fetching;
+- . fabric.submit.commit_group;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.and.b32 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.and.b32 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.xor.b32 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.xor.b32 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.or.b32 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.or.b32 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.and.b64 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.and.b64 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.xor.b64 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.xor.b64 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.or.b64 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.or.b64 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.exch.b32 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.exch.b32 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.cas.b32 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.cas.b32 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.exch.b64 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.exch.b64 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.cas.b64 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.cas.b64 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.exch.b128 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.exch.b128 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.cas.b128 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.cas.b128 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.u32 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.min.u32 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.u32 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.max.u32 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.u64 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.min.u64 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.u64 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.max.u64 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.f16x2 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.min.f16x2 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.f16x2 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.max.f16x2 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.bf16x2 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.min.bf16x2 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.bf16x2 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.max.bf16x2 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.u32 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.add.u32 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.u64 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.add.u64 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.f16x2 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.add.f16x2 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.bf16x2 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.add.bf16x2 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.f32 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.add.f32 [%0, %1], [%2], [%3], [%4], %5;
+- rlrrr fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.f64 [%0, %1], [%2], [%3], [%4];
+- rlrrrl fabric.try_atom.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.L2::cache_hint.relaxed.sys.add.f64 [%0, %1], [%2], [%3], [%4], %5;
+- rrlrr fabric.try_get.async.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.b128 [%0], [%1, %2], %3, [%4];
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.and.b32.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.xor.b32.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.or.b32.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.and.b64.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.xor.b64.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.or.b64.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.min.u32.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.max.u32.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.min.s32.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.max.s32.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.min.u64.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.max.u64.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.min.s64.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.max.s64.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.min.f16.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.max.f16.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.min.bf16.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.max.bf16.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.add.u32.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.add.u64.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.add.f16.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.add.bf16.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.add.f32.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.add.acc::f32.f16.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rrlrr fabric.try_pullred.async.multimem.shared::cta.mbarrier::complete_tx::bytes.mbarrier::report::fabric.relaxed.sys.add.acc::f32.bf16.sync [%0], [%1, %2], %3, [%4], 0xFFFFFFFF;
+- rlrrr fabric.try_put.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.b128 [%0, %1], [%2], %3, [%4];
+- rlrrrh fabric.try_put.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.cp_mask.relaxed.sys.b128 [%0, %1], [%2], %3, [%4], %5;
+- rllrrr fabric.try_put.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.b128 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_put.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.b128 [%0, %1], [%2], %3, [%4];
+- rlrrrh fabric.try_put.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.cp_mask.relaxed.sys.b128 [%0, %1], [%2], %3, [%4], %5;
+- rllrrr fabric.try_put.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.b128 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.and.b32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.and.b32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.and.b32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.and.b32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.xor.b32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.xor.b32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.xor.b32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.xor.b32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.or.b32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.or.b32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.or.b32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.or.b32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.and.b64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.and.b64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.and.b64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.and.b64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.xor.b64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.xor.b64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.xor.b64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.xor.b64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.or.b64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.or.b64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.or.b64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.or.b64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.u32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.u32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.u32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.u32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.u32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.u32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.u32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.u32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.s32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.s32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.s32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.s32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.s32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.s32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.s32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.s32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.u64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.u64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.u64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.u64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.u64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.u64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.u64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.u64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.s64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.s64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.s64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.s64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.s64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.s64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.s64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.s64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.f16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.f16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.f16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.f16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.f16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.f16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.f16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.f16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.bf16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.bf16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.min.bf16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.min.bf16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.bf16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.bf16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.max.bf16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.max.bf16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.u32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.u32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.u32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.u32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.u64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.u64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.u64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.u64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.f16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.f16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.f16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.f16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.bf16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.bf16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.bf16 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.bf16 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.f32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.f32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.f32 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.f32 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.f64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.f64 [%0, %1, %2], [%3], %4, [%5];
+- rlrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.relaxed.sys.add.f64 [%0, %1], [%2], %3, [%4];
+- rllrrr fabric.try_red.async.multimem.shared::cta.mbarrier::complete_tx::16B.mbarrier::report::fabric.counted::bytes.relaxed.sys.add.f64 [%0, %1, %2], [%3], %4, [%5];
+- n fabric.wait.sync_restrict::read %0;
++ . fence.sc.cta;
++ . fence.sc.gpu;
++ . fence.sc.sys;
++ . fence.sc.cluster;
++ . fence.acq_rel.cta;
++ . fence.acq_rel.gpu;
++ . fence.acq_rel.sys;
++ . fence.acq_rel.cluster;
++ . fence.acquire.cta;
++ . fence.acquire.cluster;
++ . fence.acquire.gpu;
++ . fence.acquire.sys;
++ . fence.release.cta;
++ . fence.release.cluster;
++ . fence.release.gpu;
++ . fence.release.sys;
++ . fence.alias.sync_restrict::read.release.sys;
++ . fence.mbarrier_init.release.cluster;
++ . fence.proxy.alias;
++ . fence.proxy.alias.acquire.sys;
++ . fence.proxy.alias.release.sys;
++ . fence.proxy.async;
++ . fence.proxy.async.global;
++ . fence.proxy.async.shared::cluster;
++ . fence.proxy.async.shared::cta;
++ . fence.proxy.async::generic.acquire.sync_restrict::shared::cluster.cluster;
++ . fence.proxy.async::generic.release.sync_restrict::shared::cta.cluster;
++ . fence.proxy.async::generic.release.sync_restrict::shared::cluster::read.cta;
++ . fence.proxy.async::generic.release.sync_restrict::shared::cluster::read.cluster;
+- . fence.proxy.fabric::fabric.alias.acquire.sys;
+- . fence.proxy.fabric::fabric.alias.release.sys;
+- . fence.proxy.fabric::generic.alias.acquire.sys;
+- . fence.proxy.fabric::generic.alias.release.sys;
+- . fence.proxy.generic::fabric.alias.acquire.sys;
+- . fence.proxy.generic::fabric.alias.release.sys;
++ . fence.proxy.tensormap::generic.release.cta;
++ . fence.proxy.tensormap::generic.release.cluster;
++ . fence.proxy.tensormap::generic.release.gpu;
++ . fence.proxy.tensormap::generic.release.sys;
++ . fence.acquire.sync_restrict::shared::cluster.cluster;
++ . fence.release.sync_restrict::shared::cta.cluster;
++ R mov.u32 %0, %%tid.x;
++ R mov.u32 %0, %%tid.y;
++ R mov.u32 %0, %%tid.z;
++ R mov.u32 %0, %%ntid.x;
++ R mov.u32 %0, %%ntid.y;
++ R mov.u32 %0, %%ntid.z;
++ R mov.u32 %0, %%laneid;
+- R mov.u32 %0, %%warpid;
++ R mov.u32 %0, %%nwarpid;
++ R mov.u32 %0, %%ctaid.x;
++ R mov.u32 %0, %%ctaid.y;
++ R mov.u32 %0, %%ctaid.z;
++ R mov.u32 %0, %%nctaid.x;
++ R mov.u32 %0, %%nctaid.y;
++ R mov.u32 %0, %%nctaid.z;
+- R mov.u32 %0, %%smid;
+- R mov.u32 %0, %%nsmid;
+- L mov.u64 %0, %%gridid;
++ R { .reg .pred P_OUT; mov.pred P_OUT, %%is_explicit_cluster; selp.b32 %0, 1, 0, P_OUT; }
++ R mov.u32 %0, %%clusterid.x;
++ R mov.u32 %0, %%clusterid.y;
++ R mov.u32 %0, %%clusterid.z;
++ R mov.u32 %0, %%nclusterid.x;
++ R mov.u32 %0, %%nclusterid.y;
++ R mov.u32 %0, %%nclusterid.z;
++ R mov.u32 %0, %%cluster_ctaid.x;
++ R mov.u32 %0, %%cluster_ctaid.y;
++ R mov.u32 %0, %%cluster_ctaid.z;
++ R mov.u32 %0, %%cluster_nctaid.x;
++ R mov.u32 %0, %%cluster_nctaid.y;
++ R mov.u32 %0, %%cluster_nctaid.z;
++ R mov.u32 %0, %%cluster_ctarank;
++ R mov.u32 %0, %%cluster_nctarank;
++ R mov.u32 %0, %%lanemask_eq;
++ R mov.u32 %0, %%lanemask_le;
++ R mov.u32 %0, %%lanemask_lt;
++ R mov.u32 %0, %%lanemask_ge;
++ R mov.u32 %0, %%lanemask_gt;
++ R mov.u32 %0, %%clock;
++ R mov.u32 %0, %%clock_hi;
++ L mov.u64 %0, %%clock64;
+- L mov.u64 %0, %%globaltimer;
+- R mov.u32 %0, %%globaltimer_lo;
+- R mov.u32 %0, %%globaltimer_hi;
+- R mov.u32 %0, %%total_smem_size;
+- R mov.u32 %0, %%aggr_smem_size;
++ R mov.u32 %0, %%dynamic_smem_size;
+- L mov.u64 %0, %%current_graph_exec;
++ Rr getctarank.shared::cluster.u32 %0, %1;
++ Rl ld.global.b8 %0, [%1];
++ Rl ld.global.L2::256B.b8 %0, [%1];
++ Hl ld.global.b16 %0, [%1];
++ Hl ld.global.L2::256B.b16 %0, [%1];
++ Rl ld.global.b32 %0, [%1];
++ Rl ld.global.L2::256B.b32 %0, [%1];
++ Ll ld.global.b64 %0, [%1];
++ Ll ld.global.L2::256B.b64 %0, [%1];
++ LLl { .reg .b128 B128_dest; ld.global.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLl { .reg .b128 B128_dest; ld.global.L2::256B.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLLLl ld.global.v4.b64 {%0, %1, %2, %3}, [%4];
++ Rll ld.global.L2::cache_hint.b8 %0, [%1], %2;
++ Rll ld.global.L2::cache_hint.L2::256B.b8 %0, [%1], %2;
++ Hll ld.global.L2::cache_hint.b16 %0, [%1], %2;
++ Hll ld.global.L2::cache_hint.L2::256B.b16 %0, [%1], %2;
++ Rll ld.global.L2::cache_hint.b32 %0, [%1], %2;
++ Rll ld.global.L2::cache_hint.L2::256B.b32 %0, [%1], %2;
++ Lll ld.global.L2::cache_hint.b64 %0, [%1], %2;
++ Lll ld.global.L2::cache_hint.L2::256B.b64 %0, [%1], %2;
++ LLll { .reg .b128 B128_dest; ld.global.L2::cache_hint.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLll { .reg .b128 B128_dest; ld.global.L2::cache_hint.L2::256B.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLLLll ld.global.L2::cache_hint.v4.b64 {%0, %1, %2, %3}, [%4], %5;
++ Rl ld.global.L1::evict_first.b8 %0, [%1];
++ Rl ld.global.L1::evict_first.L2::256B.b8 %0, [%1];
++ Hl ld.global.L1::evict_first.b16 %0, [%1];
++ Hl ld.global.L1::evict_first.L2::256B.b16 %0, [%1];
++ Rl ld.global.L1::evict_first.b32 %0, [%1];
++ Rl ld.global.L1::evict_first.L2::256B.b32 %0, [%1];
++ Ll ld.global.L1::evict_first.b64 %0, [%1];
++ Ll ld.global.L1::evict_first.L2::256B.b64 %0, [%1];
++ LLl { .reg .b128 B128_dest; ld.global.L1::evict_first.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLl { .reg .b128 B128_dest; ld.global.L1::evict_first.L2::256B.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLLLl ld.global.L1::evict_first.v4.b64 {%0, %1, %2, %3}, [%4];
++ Rll ld.global.L1::evict_first.L2::cache_hint.b8 %0, [%1], %2;
++ Rll ld.global.L1::evict_first.L2::cache_hint.L2::256B.b8 %0, [%1], %2;
++ Hll ld.global.L1::evict_first.L2::cache_hint.b16 %0, [%1], %2;
++ Hll ld.global.L1::evict_first.L2::cache_hint.L2::256B.b16 %0, [%1], %2;
++ Rll ld.global.L1::evict_first.L2::cache_hint.b32 %0, [%1], %2;
++ Rll ld.global.L1::evict_first.L2::cache_hint.L2::256B.b32 %0, [%1], %2;
++ Lll ld.global.L1::evict_first.L2::cache_hint.b64 %0, [%1], %2;
++ Lll ld.global.L1::evict_first.L2::cache_hint.L2::256B.b64 %0, [%1], %2;
++ LLll { .reg .b128 B128_dest; ld.global.L1::evict_first.L2::cache_hint.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLll { .reg .b128 B128_dest; ld.global.L1::evict_first.L2::cache_hint.L2::256B.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLLLll ld.global.L1::evict_first.L2::cache_hint.v4.b64 {%0, %1, %2, %3}, [%4], %5;
++ Rl ld.global.L1::evict_last.b8 %0, [%1];
++ Rl ld.global.L1::evict_last.L2::256B.b8 %0, [%1];
++ Hl ld.global.L1::evict_last.b16 %0, [%1];
++ Hl ld.global.L1::evict_last.L2::256B.b16 %0, [%1];
++ Rl ld.global.L1::evict_last.b32 %0, [%1];
++ Rl ld.global.L1::evict_last.L2::256B.b32 %0, [%1];
++ Ll ld.global.L1::evict_last.b64 %0, [%1];
++ Ll ld.global.L1::evict_last.L2::256B.b64 %0, [%1];
++ LLl { .reg .b128 B128_dest; ld.global.L1::evict_last.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLl { .reg .b128 B128_dest; ld.global.L1::evict_last.L2::256B.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLLLl ld.global.L1::evict_last.v4.b64 {%0, %1, %2, %3}, [%4];
++ Rll ld.global.L1::evict_last.L2::cache_hint.b8 %0, [%1], %2;
++ Rll ld.global.L1::evict_last.L2::cache_hint.L2::256B.b8 %0, [%1], %2;
++ Hll ld.global.L1::evict_last.L2::cache_hint.b16 %0, [%1], %2;
++ Hll ld.global.L1::evict_last.L2::cache_hint.L2::256B.b16 %0, [%1], %2;
++ Rll ld.global.L1::evict_last.L2::cache_hint.b32 %0, [%1], %2;
++ Rll ld.global.L1::evict_last.L2::cache_hint.L2::256B.b32 %0, [%1], %2;
++ Lll ld.global.L1::evict_last.L2::cache_hint.b64 %0, [%1], %2;
++ Lll ld.global.L1::evict_last.L2::cache_hint.L2::256B.b64 %0, [%1], %2;
++ LLll { .reg .b128 B128_dest; ld.global.L1::evict_last.L2::cache_hint.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLll { .reg .b128 B128_dest; ld.global.L1::evict_last.L2::cache_hint.L2::256B.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLLLll ld.global.L1::evict_last.L2::cache_hint.v4.b64 {%0, %1, %2, %3}, [%4], %5;
++ Rl ld.global.L1::no_allocate.b8 %0, [%1];
++ Rl ld.global.L1::no_allocate.L2::256B.b8 %0, [%1];
++ Hl ld.global.L1::no_allocate.b16 %0, [%1];
++ Hl ld.global.L1::no_allocate.L2::256B.b16 %0, [%1];
++ Rl ld.global.L1::no_allocate.b32 %0, [%1];
++ Rl ld.global.L1::no_allocate.L2::256B.b32 %0, [%1];
++ Ll ld.global.L1::no_allocate.b64 %0, [%1];
++ Ll ld.global.L1::no_allocate.L2::256B.b64 %0, [%1];
++ LLl { .reg .b128 B128_dest; ld.global.L1::no_allocate.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLl { .reg .b128 B128_dest; ld.global.L1::no_allocate.L2::256B.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLLLl ld.global.L1::no_allocate.v4.b64 {%0, %1, %2, %3}, [%4];
++ Rll ld.global.L1::no_allocate.L2::cache_hint.b8 %0, [%1], %2;
++ Rll ld.global.L1::no_allocate.L2::cache_hint.L2::256B.b8 %0, [%1], %2;
++ Hll ld.global.L1::no_allocate.L2::cache_hint.b16 %0, [%1], %2;
++ Hll ld.global.L1::no_allocate.L2::cache_hint.L2::256B.b16 %0, [%1], %2;
++ Rll ld.global.L1::no_allocate.L2::cache_hint.b32 %0, [%1], %2;
++ Rll ld.global.L1::no_allocate.L2::cache_hint.L2::256B.b32 %0, [%1], %2;
++ Lll ld.global.L1::no_allocate.L2::cache_hint.b64 %0, [%1], %2;
++ Lll ld.global.L1::no_allocate.L2::cache_hint.L2::256B.b64 %0, [%1], %2;
++ LLll { .reg .b128 B128_dest; ld.global.L1::no_allocate.L2::cache_hint.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLll { .reg .b128 B128_dest; ld.global.L1::no_allocate.L2::cache_hint.L2::256B.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLLLll ld.global.L1::no_allocate.L2::cache_hint.v4.b64 {%0, %1, %2, %3}, [%4], %5;
++ Rl ld.global.nc.b8 %0, [%1];
++ Rl ld.global.nc.L2::256B.b8 %0, [%1];
++ Hl ld.global.nc.b16 %0, [%1];
++ Hl ld.global.nc.L2::256B.b16 %0, [%1];
++ Rl ld.global.nc.b32 %0, [%1];
++ Rl ld.global.nc.L2::256B.b32 %0, [%1];
++ Ll ld.global.nc.b64 %0, [%1];
++ Ll ld.global.nc.L2::256B.b64 %0, [%1];
++ LLl { .reg .b128 B128_dest; ld.global.nc.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLl { .reg .b128 B128_dest; ld.global.nc.L2::256B.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLLLl ld.global.nc.v4.b64 {%0, %1, %2, %3}, [%4];
++ Rll ld.global.nc.L2::cache_hint.b8 %0, [%1], %2;
++ Rll ld.global.nc.L2::cache_hint.L2::256B.b8 %0, [%1], %2;
++ Hll ld.global.nc.L2::cache_hint.b16 %0, [%1], %2;
++ Hll ld.global.nc.L2::cache_hint.L2::256B.b16 %0, [%1], %2;
++ Rll ld.global.nc.L2::cache_hint.b32 %0, [%1], %2;
++ Rll ld.global.nc.L2::cache_hint.L2::256B.b32 %0, [%1], %2;
++ Lll ld.global.nc.L2::cache_hint.b64 %0, [%1], %2;
++ Lll ld.global.nc.L2::cache_hint.L2::256B.b64 %0, [%1], %2;
++ LLll { .reg .b128 B128_dest; ld.global.nc.L2::cache_hint.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLll { .reg .b128 B128_dest; ld.global.nc.L2::cache_hint.L2::256B.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLLLll ld.global.nc.L2::cache_hint.v4.b64 {%0, %1, %2, %3}, [%4], %5;
++ Rl ld.global.nc.L1::evict_first.b8 %0, [%1];
++ Rl ld.global.nc.L1::evict_first.L2::256B.b8 %0, [%1];
++ Hl ld.global.nc.L1::evict_first.b16 %0, [%1];
++ Hl ld.global.nc.L1::evict_first.L2::256B.b16 %0, [%1];
++ Rl ld.global.nc.L1::evict_first.b32 %0, [%1];
++ Rl ld.global.nc.L1::evict_first.L2::256B.b32 %0, [%1];
++ Ll ld.global.nc.L1::evict_first.b64 %0, [%1];
++ Ll ld.global.nc.L1::evict_first.L2::256B.b64 %0, [%1];
++ LLl { .reg .b128 B128_dest; ld.global.nc.L1::evict_first.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLl { .reg .b128 B128_dest; ld.global.nc.L1::evict_first.L2::256B.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLLLl ld.global.nc.L1::evict_first.v4.b64 {%0, %1, %2, %3}, [%4];
++ Rll ld.global.nc.L1::evict_first.L2::cache_hint.b8 %0, [%1], %2;
++ Rll ld.global.nc.L1::evict_first.L2::cache_hint.L2::256B.b8 %0, [%1], %2;
++ Hll ld.global.nc.L1::evict_first.L2::cache_hint.b16 %0, [%1], %2;
++ Hll ld.global.nc.L1::evict_first.L2::cache_hint.L2::256B.b16 %0, [%1], %2;
++ Rll ld.global.nc.L1::evict_first.L2::cache_hint.b32 %0, [%1], %2;
++ Rll ld.global.nc.L1::evict_first.L2::cache_hint.L2::256B.b32 %0, [%1], %2;
++ Lll ld.global.nc.L1::evict_first.L2::cache_hint.b64 %0, [%1], %2;
++ Lll ld.global.nc.L1::evict_first.L2::cache_hint.L2::256B.b64 %0, [%1], %2;
++ LLll { .reg .b128 B128_dest; ld.global.nc.L1::evict_first.L2::cache_hint.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLll { .reg .b128 B128_dest; ld.global.nc.L1::evict_first.L2::cache_hint.L2::256B.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLLLll ld.global.nc.L1::evict_first.L2::cache_hint.v4.b64 {%0, %1, %2, %3}, [%4], %5;
++ Rl ld.global.nc.L1::evict_last.b8 %0, [%1];
++ Rl ld.global.nc.L1::evict_last.L2::256B.b8 %0, [%1];
++ Hl ld.global.nc.L1::evict_last.b16 %0, [%1];
++ Hl ld.global.nc.L1::evict_last.L2::256B.b16 %0, [%1];
++ Rl ld.global.nc.L1::evict_last.b32 %0, [%1];
++ Rl ld.global.nc.L1::evict_last.L2::256B.b32 %0, [%1];
++ Ll ld.global.nc.L1::evict_last.b64 %0, [%1];
++ Ll ld.global.nc.L1::evict_last.L2::256B.b64 %0, [%1];
++ LLl { .reg .b128 B128_dest; ld.global.nc.L1::evict_last.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLl { .reg .b128 B128_dest; ld.global.nc.L1::evict_last.L2::256B.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLLLl ld.global.nc.L1::evict_last.v4.b64 {%0, %1, %2, %3}, [%4];
++ Rll ld.global.nc.L1::evict_last.L2::cache_hint.b8 %0, [%1], %2;
++ Rll ld.global.nc.L1::evict_last.L2::cache_hint.L2::256B.b8 %0, [%1], %2;
++ Hll ld.global.nc.L1::evict_last.L2::cache_hint.b16 %0, [%1], %2;
++ Hll ld.global.nc.L1::evict_last.L2::cache_hint.L2::256B.b16 %0, [%1], %2;
++ Rll ld.global.nc.L1::evict_last.L2::cache_hint.b32 %0, [%1], %2;
++ Rll ld.global.nc.L1::evict_last.L2::cache_hint.L2::256B.b32 %0, [%1], %2;
++ Lll ld.global.nc.L1::evict_last.L2::cache_hint.b64 %0, [%1], %2;
++ Lll ld.global.nc.L1::evict_last.L2::cache_hint.L2::256B.b64 %0, [%1], %2;
++ LLll { .reg .b128 B128_dest; ld.global.nc.L1::evict_last.L2::cache_hint.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLll { .reg .b128 B128_dest; ld.global.nc.L1::evict_last.L2::cache_hint.L2::256B.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLLLll ld.global.nc.L1::evict_last.L2::cache_hint.v4.b64 {%0, %1, %2, %3}, [%4], %5;
++ Rl ld.global.nc.L1::no_allocate.b8 %0, [%1];
++ Rl ld.global.nc.L1::no_allocate.L2::256B.b8 %0, [%1];
++ Hl ld.global.nc.L1::no_allocate.b16 %0, [%1];
++ Hl ld.global.nc.L1::no_allocate.L2::256B.b16 %0, [%1];
++ Rl ld.global.nc.L1::no_allocate.b32 %0, [%1];
++ Rl ld.global.nc.L1::no_allocate.L2::256B.b32 %0, [%1];
++ Ll ld.global.nc.L1::no_allocate.b64 %0, [%1];
++ Ll ld.global.nc.L1::no_allocate.L2::256B.b64 %0, [%1];
++ LLl { .reg .b128 B128_dest; ld.global.nc.L1::no_allocate.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLl { .reg .b128 B128_dest; ld.global.nc.L1::no_allocate.L2::256B.b128 B128_dest, [%2]; mov.b128 {%0, %1}, B128_dest; }
++ LLLLl ld.global.nc.L1::no_allocate.v4.b64 {%0, %1, %2, %3}, [%4];
++ Rll ld.global.nc.L1::no_allocate.L2::cache_hint.b8 %0, [%1], %2;
++ Rll ld.global.nc.L1::no_allocate.L2::cache_hint.L2::256B.b8 %0, [%1], %2;
++ Hll ld.global.nc.L1::no_allocate.L2::cache_hint.b16 %0, [%1], %2;
++ Hll ld.global.nc.L1::no_allocate.L2::cache_hint.L2::256B.b16 %0, [%1], %2;
++ Rll ld.global.nc.L1::no_allocate.L2::cache_hint.b32 %0, [%1], %2;
++ Rll ld.global.nc.L1::no_allocate.L2::cache_hint.L2::256B.b32 %0, [%1], %2;
++ Lll ld.global.nc.L1::no_allocate.L2::cache_hint.b64 %0, [%1], %2;
++ Lll ld.global.nc.L1::no_allocate.L2::cache_hint.L2::256B.b64 %0, [%1], %2;
++ LLll { .reg .b128 B128_dest; ld.global.nc.L1::no_allocate.L2::cache_hint.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLll { .reg .b128 B128_dest; ld.global.nc.L1::no_allocate.L2::cache_hint.L2::256B.b128 B128_dest, [%2], %3; mov.b128 {%0, %1}, B128_dest; }
++ LLLLll ld.global.nc.L1::no_allocate.L2::cache_hint.v4.b64 {%0, %1, %2, %3}, [%4], %5;
++ Rr ldmatrix.sync.aligned.m8n8.x1.shared.b16 {%0}, [%1];
++ RRr ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%0, %1}, [%2];
++ RRRRr ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0, %1, %2, %3}, [%4];
++ Rr ldmatrix.sync.aligned.m8n8.x1.trans.shared.b16 {%0}, [%1];
++ RRr ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16 {%0, %1}, [%2];
++ RRRRr ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0, %1, %2, %3}, [%4];
++ Rr ldmatrix.sync.aligned.m8n16.x1.shared.b8x16.b6x16_p32 {%0}, [%1];
++ Rr ldmatrix.sync.aligned.m8n16.x1.shared.b8x16.b4x16_p64 {%0}, [%1];
++ RRr ldmatrix.sync.aligned.m8n16.x2.shared.b8x16.b6x16_p32 {%0, %1}, [%2];
++ RRr ldmatrix.sync.aligned.m8n16.x2.shared.b8x16.b4x16_p64 {%0, %1}, [%2];
++ RRRRr ldmatrix.sync.aligned.m8n16.x4.shared.b8x16.b6x16_p32 {%0, %1, %2, %3}, [%4];
++ RRRRr ldmatrix.sync.aligned.m8n16.x4.shared.b8x16.b4x16_p64 {%0, %1, %2, %3}, [%4];
++ Lr mbarrier.arrive.shared.b64 %0, [%1];
++ Lrr mbarrier.arrive.shared::cta.b64 %0, [%1], %2;
++ Lr mbarrier.arrive.release.cta.shared::cta.b64 %0, [%1];
++ Lr mbarrier.arrive.release.cluster.shared::cta.b64 %0, [%1];
++ Lrr mbarrier.arrive.release.cta.shared::cta.b64 %0, [%1], %2;
++ Lrr mbarrier.arrive.release.cluster.shared::cta.b64 %0, [%1], %2;
++ r mbarrier.arrive.release.cluster.shared::cluster.b64 _, [%0];
++ rr mbarrier.arrive.release.cluster.shared::cluster.b64 _, [%0], %1;
++ Lrr mbarrier.arrive.relaxed.cta.shared::cta.b64 %0, [%1], %2;
++ Lrr mbarrier.arrive.relaxed.cluster.shared::cta.b64 %0, [%1], %2;
++ Lr mbarrier.arrive.relaxed.cta.shared::cta.b64 %0, [%1];
++ Lr mbarrier.arrive.relaxed.cluster.shared::cta.b64 %0, [%1];
++ rr mbarrier.arrive.relaxed.cluster.shared::cluster.b64 _, [%0], %1;
++ r mbarrier.arrive.relaxed.cluster.shared::cluster.b64 _, [%0];
++ Lrr mbarrier.arrive_drop.release.cta.shared::cta.b64 %0, [%1], %2;
++ Lrr mbarrier.arrive_drop.release.cluster.shared::cta.b64 %0, [%1], %2;
++ rr mbarrier.arrive_drop.release.cluster.shared::cluster.b64 _, [%0], %1;
++ Lrr mbarrier.arrive_drop.relaxed.cta.shared::cta.b64 %0, [%1], %2;
++ Lrr mbarrier.arrive_drop.relaxed.cluster.shared::cta.b64 %0, [%1], %2;
++ rr mbarrier.arrive_drop.relaxed.cluster.shared::cluster.b64 _, [%0], %1;
++ Lrr mbarrier.arrive_drop.noComplete.release.cta.shared::cta.b64 %0, [%1], %2;
++ Lrr mbarrier.arrive_drop.expect_tx.release.cta.shared::cta.b64 %0, [%1], %2;
++ Lrr mbarrier.arrive_drop.expect_tx.release.cluster.shared::cta.b64 %0, [%1], %2;
++ rr mbarrier.arrive_drop.expect_tx.release.cluster.shared::cluster.b64 _, [%0], %1;
++ Lrr mbarrier.arrive_drop.expect_tx.relaxed.cta.shared::cta.b64 %0, [%1], %2;
++ Lrr mbarrier.arrive_drop.expect_tx.relaxed.cluster.shared::cta.b64 %0, [%1], %2;
++ rr mbarrier.arrive_drop.expect_tx.relaxed.cluster.shared::cluster.b64 _, [%0], %1;
++ Lrr mbarrier.arrive.expect_tx.release.cta.shared::cta.b64 %0, [%1], %2;
++ Lrr mbarrier.arrive.expect_tx.release.cluster.shared::cta.b64 %0, [%1], %2;
++ rr mbarrier.arrive.expect_tx.release.cluster.shared::cluster.b64 _, [%0], %1;
++ Lrr mbarrier.arrive.expect_tx.relaxed.cta.shared::cta.b64 %0, [%1], %2;
++ Lrr mbarrier.arrive.expect_tx.relaxed.cluster.shared::cta.b64 %0, [%1], %2;
++ rr mbarrier.arrive.expect_tx.relaxed.cluster.shared::cluster.b64 _, [%0], %1;
++ Lrr mbarrier.arrive.noComplete.shared.b64 %0, [%1], %2;
++ Rr { .reg .pred P_OUT; mbarrier.check_layout.layout::v0.shared::cta.b64 P_OUT, [%1]; selp.b32 %0, 1, 0, P_OUT; }
++ Rr { .reg .pred P_OUT; mbarrier.check_layout.layout::v1.shared::cta.b64 P_OUT, [%1]; selp.b32 %0, 1, 0, P_OUT; }
++ rr mbarrier.complete_tx.relaxed.cta.shared::cta.b64 [%0], %1;
++ rr mbarrier.complete_tx.relaxed.cluster.shared::cta.b64 [%0], %1;
++ rr mbarrier.complete_tx.relaxed.cta.shared::cluster.b64 [%0], %1;
++ rr mbarrier.complete_tx.relaxed.cluster.shared::cluster.b64 [%0], %1;
++ rr mbarrier.expect_tx.relaxed.cta.shared::cta.b64 [%0], %1;
++ rr mbarrier.expect_tx.relaxed.cluster.shared::cta.b64 [%0], %1;
++ rr mbarrier.expect_tx.relaxed.cta.shared::cluster.b64 [%0], %1;
++ rr mbarrier.expect_tx.relaxed.cluster.shared::cluster.b64 [%0], %1;
++ rr mbarrier.init.shared.b64 [%0], %1;
++ rr mbarrier.init.layout::v0.shared.b64 [%0], %1;
++ rr mbarrier.init.layout::v1.shared.b64 [%0], %1;
++ r mbarrier.inval.shared.b64 [%0];
++ Rl mbarrier.pending_count.b64 %0, %1;
++ Rrl { .reg .pred P_OUT; mbarrier.test_wait.shared.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrl { .reg .pred P_OUT; mbarrier.test_wait.acquire.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrl { .reg .pred P_OUT; mbarrier.test_wait.acquire.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrl { .reg .pred P_OUT; mbarrier.test_wait.relaxed.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrl { .reg .pred P_OUT; mbarrier.test_wait.relaxed.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ RRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.test_wait.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.test_wait.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.test_wait.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.test_wait.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.test_wait.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.test_wait.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.test_wait.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.test_wait.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ Rrr { .reg .pred P_OUT; mbarrier.test_wait.parity.shared.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.test_wait.parity.acquire.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.test_wait.parity.acquire.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.test_wait.parity.relaxed.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.test_wait.parity.relaxed.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ RRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.test_wait.parity.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.test_wait.parity.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.test_wait.parity.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.test_wait.parity.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.test_wait.parity.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.test_wait.parity.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.test_wait.parity.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.test_wait.parity.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ Rrr { .reg .pred P_OUT; mbarrier.test_wait.parity.phase_type::conditional.acquire.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.test_wait.parity.phase_type::conditional.acquire.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.test_wait.parity.phase_type::conditional.relaxed.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.test_wait.parity.phase_type::conditional.relaxed.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrl { .reg .pred P_OUT; mbarrier.try_wait.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrlr { .reg .pred P_OUT; mbarrier.try_wait.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrl { .reg .pred P_OUT; mbarrier.try_wait.acquire.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrl { .reg .pred P_OUT; mbarrier.try_wait.acquire.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrlr { .reg .pred P_OUT; mbarrier.try_wait.acquire.cta.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrlr { .reg .pred P_OUT; mbarrier.try_wait.acquire.cluster.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrl { .reg .pred P_OUT; mbarrier.try_wait.relaxed.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrl { .reg .pred P_OUT; mbarrier.try_wait.relaxed.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrlr { .reg .pred P_OUT; mbarrier.try_wait.relaxed.cta.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrlr { .reg .pred P_OUT; mbarrier.try_wait.relaxed.cluster.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ RRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrl { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRrlr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3, %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrlr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3, %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrlr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3, %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrlr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3, %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRRrlr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4, %5; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrlr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4, %5; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrlr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4, %5; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrlr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4, %5; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ Rrr { .reg .pred P_OUT; mbarrier.try_wait.parity.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrrr { .reg .pred P_OUT; mbarrier.try_wait.parity.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.try_wait.parity.acquire.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.try_wait.parity.acquire.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrrr { .reg .pred P_OUT; mbarrier.try_wait.parity.acquire.cta.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrrr { .reg .pred P_OUT; mbarrier.try_wait.parity.acquire.cluster.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.try_wait.parity.relaxed.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.try_wait.parity.relaxed.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrrr { .reg .pred P_OUT; mbarrier.try_wait.parity.relaxed.cta.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrrr { .reg .pred P_OUT; mbarrier.try_wait.parity.relaxed.cluster.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ RRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.parity.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.parity.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.parity.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.parity.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.parity.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.parity.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.parity.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.parity.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ Rrr { .reg .pred P_OUT; mbarrier.try_wait.parity.phase_type::conditional.acquire.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.try_wait.parity.phase_type::conditional.acquire.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.try_wait.parity.phase_type::conditional.relaxed.cta.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ Rrr { .reg .pred P_OUT; mbarrier.try_wait.parity.phase_type::conditional.relaxed.cluster.shared::cta.b64 P_OUT, [%1], %2; selp.b32 %0, 1, 0, P_OUT; }
++ RRrrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.parity.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3, %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.parity.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3, %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.parity.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3, %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRrrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; mbarrier.try_wait.parity.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, [%2], %3, %4; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; }
++ RRRrrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.parity.phase_type::primary.acquire.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4, %5; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.parity.phase_type::primary.acquire.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4, %5; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.parity.phase_type::primary.relaxed.cta.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4, %5; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ RRRrrr { .reg .pred P_OUT_waitComplete; .reg .pred P_OUT_isReportSeen; .reg .b8 B_OUT_reportValue; mbarrier.try_wait.parity.phase_type::primary.relaxed.cluster.shared::cta.b64 P_OUT_waitComplete|P_OUT_isReportSeen, B_OUT_reportValue, [%3], %4, %5; selp.b32 %0, 1, 0, P_OUT_waitComplete; selp.b32 %1, 1, 0, P_OUT_isReportSeen; cvt.u32.u8 %2, B_OUT_reportValue; }
++ Rrrr { .reg .pred P_OUT; mbarrier.try_wait.parity.phase_type::conditional.acquire.cta.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrrr { .reg .pred P_OUT; mbarrier.try_wait.parity.phase_type::conditional.acquire.cluster.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrrr { .reg .pred P_OUT; mbarrier.try_wait.parity.phase_type::conditional.relaxed.cta.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
++ Rrrr { .reg .pred P_OUT; mbarrier.try_wait.parity.phase_type::conditional.relaxed.cluster.shared::cta.b64 P_OUT, [%1], %2, %3; selp.b32 %0, 1, 0, P_OUT; }
+- Rl multimem.ld_reduce.weak.global.min.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cta.global.min.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cluster.global.min.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.gpu.global.min.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.sys.global.min.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cta.global.min.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cluster.global.min.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.gpu.global.min.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.sys.global.min.u32 %0, [%1];
+- Ll multimem.ld_reduce.weak.global.min.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cta.global.min.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cluster.global.min.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.gpu.global.min.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.sys.global.min.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cta.global.min.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cluster.global.min.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.gpu.global.min.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.sys.global.min.u64 %0, [%1];
+- Rl multimem.ld_reduce.weak.global.min.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cta.global.min.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cluster.global.min.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.gpu.global.min.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.sys.global.min.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cta.global.min.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cluster.global.min.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.gpu.global.min.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.sys.global.min.s32 %0, [%1];
+- Ll multimem.ld_reduce.weak.global.min.s64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cta.global.min.s64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cluster.global.min.s64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.gpu.global.min.s64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.sys.global.min.s64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cta.global.min.s64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cluster.global.min.s64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.gpu.global.min.s64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.sys.global.min.s64 %0, [%1];
+- Rl multimem.ld_reduce.weak.global.max.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cta.global.max.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cluster.global.max.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.gpu.global.max.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.sys.global.max.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cta.global.max.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cluster.global.max.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.gpu.global.max.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.sys.global.max.u32 %0, [%1];
+- Ll multimem.ld_reduce.weak.global.max.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cta.global.max.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cluster.global.max.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.gpu.global.max.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.sys.global.max.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cta.global.max.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cluster.global.max.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.gpu.global.max.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.sys.global.max.u64 %0, [%1];
+- Rl multimem.ld_reduce.weak.global.max.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cta.global.max.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cluster.global.max.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.gpu.global.max.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.sys.global.max.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cta.global.max.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cluster.global.max.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.gpu.global.max.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.sys.global.max.s32 %0, [%1];
+- Ll multimem.ld_reduce.weak.global.max.s64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cta.global.max.s64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cluster.global.max.s64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.gpu.global.max.s64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.sys.global.max.s64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cta.global.max.s64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cluster.global.max.s64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.gpu.global.max.s64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.sys.global.max.s64 %0, [%1];
+- Rl multimem.ld_reduce.weak.global.add.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cta.global.add.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cluster.global.add.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.gpu.global.add.u32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.sys.global.add.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cta.global.add.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cluster.global.add.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.gpu.global.add.u32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.sys.global.add.u32 %0, [%1];
+- Ll multimem.ld_reduce.weak.global.add.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cta.global.add.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cluster.global.add.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.gpu.global.add.u64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.sys.global.add.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cta.global.add.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cluster.global.add.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.gpu.global.add.u64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.sys.global.add.u64 %0, [%1];
+- Rl multimem.ld_reduce.weak.global.add.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cta.global.add.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cluster.global.add.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.gpu.global.add.s32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.sys.global.add.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cta.global.add.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cluster.global.add.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.gpu.global.add.s32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.sys.global.add.s32 %0, [%1];
+- Rl multimem.ld_reduce.weak.global.and.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cta.global.and.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cluster.global.and.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.gpu.global.and.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.sys.global.and.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cta.global.and.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cluster.global.and.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.gpu.global.and.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.sys.global.and.b32 %0, [%1];
+- Rl multimem.ld_reduce.weak.global.or.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cta.global.or.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cluster.global.or.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.gpu.global.or.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.sys.global.or.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cta.global.or.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cluster.global.or.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.gpu.global.or.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.sys.global.or.b32 %0, [%1];
+- Rl multimem.ld_reduce.weak.global.xor.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cta.global.xor.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.cluster.global.xor.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.gpu.global.xor.b32 %0, [%1];
+- Rl multimem.ld_reduce.relaxed.sys.global.xor.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cta.global.xor.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.cluster.global.xor.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.gpu.global.xor.b32 %0, [%1];
+- Rl multimem.ld_reduce.acquire.sys.global.xor.b32 %0, [%1];
+- Ll multimem.ld_reduce.weak.global.and.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cta.global.and.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cluster.global.and.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.gpu.global.and.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.sys.global.and.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cta.global.and.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cluster.global.and.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.gpu.global.and.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.sys.global.and.b64 %0, [%1];
+- Ll multimem.ld_reduce.weak.global.or.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cta.global.or.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cluster.global.or.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.gpu.global.or.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.sys.global.or.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cta.global.or.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cluster.global.or.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.gpu.global.or.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.sys.global.or.b64 %0, [%1];
+- Ll multimem.ld_reduce.weak.global.xor.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cta.global.xor.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.cluster.global.xor.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.gpu.global.xor.b64 %0, [%1];
+- Ll multimem.ld_reduce.relaxed.sys.global.xor.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cta.global.xor.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.cluster.global.xor.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.gpu.global.xor.b64 %0, [%1];
+- Ll multimem.ld_reduce.acquire.sys.global.xor.b64 %0, [%1];
+- lr multimem.red.relaxed.cta.global.min.u32 [%0], %1;
+- lr multimem.red.relaxed.cluster.global.min.u32 [%0], %1;
+- lr multimem.red.relaxed.gpu.global.min.u32 [%0], %1;
+- lr multimem.red.relaxed.sys.global.min.u32 [%0], %1;
+- lr multimem.red.release.cta.global.min.u32 [%0], %1;
+- lr multimem.red.release.cluster.global.min.u32 [%0], %1;
+- lr multimem.red.release.gpu.global.min.u32 [%0], %1;
+- lr multimem.red.release.sys.global.min.u32 [%0], %1;
+- ll multimem.red.relaxed.cta.global.min.u64 [%0], %1;
+- ll multimem.red.relaxed.cluster.global.min.u64 [%0], %1;
+- ll multimem.red.relaxed.gpu.global.min.u64 [%0], %1;
+- ll multimem.red.relaxed.sys.global.min.u64 [%0], %1;
+- ll multimem.red.release.cta.global.min.u64 [%0], %1;
+- ll multimem.red.release.cluster.global.min.u64 [%0], %1;
+- ll multimem.red.release.gpu.global.min.u64 [%0], %1;
+- ll multimem.red.release.sys.global.min.u64 [%0], %1;
+- lr multimem.red.relaxed.cta.global.min.s32 [%0], %1;
+- lr multimem.red.relaxed.cluster.global.min.s32 [%0], %1;
+- lr multimem.red.relaxed.gpu.global.min.s32 [%0], %1;
+- lr multimem.red.relaxed.sys.global.min.s32 [%0], %1;
+- lr multimem.red.release.cta.global.min.s32 [%0], %1;
+- lr multimem.red.release.cluster.global.min.s32 [%0], %1;
+- lr multimem.red.release.gpu.global.min.s32 [%0], %1;
+- lr multimem.red.release.sys.global.min.s32 [%0], %1;
+- ll multimem.red.relaxed.cta.global.min.s64 [%0], %1;
+- ll multimem.red.relaxed.cluster.global.min.s64 [%0], %1;
+- ll multimem.red.relaxed.gpu.global.min.s64 [%0], %1;
+- ll multimem.red.relaxed.sys.global.min.s64 [%0], %1;
+- ll multimem.red.release.cta.global.min.s64 [%0], %1;
+- ll multimem.red.release.cluster.global.min.s64 [%0], %1;
+- ll multimem.red.release.gpu.global.min.s64 [%0], %1;
+- ll multimem.red.release.sys.global.min.s64 [%0], %1;
+- lr multimem.red.relaxed.cta.global.max.u32 [%0], %1;
+- lr multimem.red.relaxed.cluster.global.max.u32 [%0], %1;
+- lr multimem.red.relaxed.gpu.global.max.u32 [%0], %1;
+- lr multimem.red.relaxed.sys.global.max.u32 [%0], %1;
+- lr multimem.red.release.cta.global.max.u32 [%0], %1;
+- lr multimem.red.release.cluster.global.max.u32 [%0], %1;
+- lr multimem.red.release.gpu.global.max.u32 [%0], %1;
+- lr multimem.red.release.sys.global.max.u32 [%0], %1;
+- ll multimem.red.relaxed.cta.global.max.u64 [%0], %1;
+- ll multimem.red.relaxed.cluster.global.max.u64 [%0], %1;
+- ll multimem.red.relaxed.gpu.global.max.u64 [%0], %1;
+- ll multimem.red.relaxed.sys.global.max.u64 [%0], %1;
+- ll multimem.red.release.cta.global.max.u64 [%0], %1;
+- ll multimem.red.release.cluster.global.max.u64 [%0], %1;
+- ll multimem.red.release.gpu.global.max.u64 [%0], %1;
+- ll multimem.red.release.sys.global.max.u64 [%0], %1;
+- lr multimem.red.relaxed.cta.global.max.s32 [%0], %1;
+- lr multimem.red.relaxed.cluster.global.max.s32 [%0], %1;
+- lr multimem.red.relaxed.gpu.global.max.s32 [%0], %1;
+- lr multimem.red.relaxed.sys.global.max.s32 [%0], %1;
+- lr multimem.red.release.cta.global.max.s32 [%0], %1;
+- lr multimem.red.release.cluster.global.max.s32 [%0], %1;
+- lr multimem.red.release.gpu.global.max.s32 [%0], %1;
+- lr multimem.red.release.sys.global.max.s32 [%0], %1;
+- ll multimem.red.relaxed.cta.global.max.s64 [%0], %1;
+- ll multimem.red.relaxed.cluster.global.max.s64 [%0], %1;
+- ll multimem.red.relaxed.gpu.global.max.s64 [%0], %1;
+- ll multimem.red.relaxed.sys.global.max.s64 [%0], %1;
+- ll multimem.red.release.cta.global.max.s64 [%0], %1;
+- ll multimem.red.release.cluster.global.max.s64 [%0], %1;
+- ll multimem.red.release.gpu.global.max.s64 [%0], %1;
+- ll multimem.red.release.sys.global.max.s64 [%0], %1;
+- lr multimem.red.relaxed.cta.global.add.u32 [%0], %1;
+- lr multimem.red.relaxed.cluster.global.add.u32 [%0], %1;
+- lr multimem.red.relaxed.gpu.global.add.u32 [%0], %1;
+- lr multimem.red.relaxed.sys.global.add.u32 [%0], %1;
+- lr multimem.red.release.cta.global.add.u32 [%0], %1;
+- lr multimem.red.release.cluster.global.add.u32 [%0], %1;
+- lr multimem.red.release.gpu.global.add.u32 [%0], %1;
+- lr multimem.red.release.sys.global.add.u32 [%0], %1;
+- ll multimem.red.relaxed.cta.global.add.u64 [%0], %1;
+- ll multimem.red.relaxed.cluster.global.add.u64 [%0], %1;
+- ll multimem.red.relaxed.gpu.global.add.u64 [%0], %1;
+- ll multimem.red.relaxed.sys.global.add.u64 [%0], %1;
+- ll multimem.red.release.cta.global.add.u64 [%0], %1;
+- ll multimem.red.release.cluster.global.add.u64 [%0], %1;
+- ll multimem.red.release.gpu.global.add.u64 [%0], %1;
+- ll multimem.red.release.sys.global.add.u64 [%0], %1;
+- lr multimem.red.relaxed.cta.global.add.s32 [%0], %1;
+- lr multimem.red.relaxed.cluster.global.add.s32 [%0], %1;
+- lr multimem.red.relaxed.gpu.global.add.s32 [%0], %1;
+- lr multimem.red.relaxed.sys.global.add.s32 [%0], %1;
+- lr multimem.red.release.cta.global.add.s32 [%0], %1;
+- lr multimem.red.release.cluster.global.add.s32 [%0], %1;
+- lr multimem.red.release.gpu.global.add.s32 [%0], %1;
+- lr multimem.red.release.sys.global.add.s32 [%0], %1;
+- lr multimem.red.relaxed.cta.global.and.b32 [%0], %1;
+- lr multimem.red.relaxed.cluster.global.and.b32 [%0], %1;
+- lr multimem.red.relaxed.gpu.global.and.b32 [%0], %1;
+- lr multimem.red.relaxed.sys.global.and.b32 [%0], %1;
+- lr multimem.red.release.cta.global.and.b32 [%0], %1;
+- lr multimem.red.release.cluster.global.and.b32 [%0], %1;
+- lr multimem.red.release.gpu.global.and.b32 [%0], %1;
+- lr multimem.red.release.sys.global.and.b32 [%0], %1;
+- lr multimem.red.relaxed.cta.global.or.b32 [%0], %1;
+- lr multimem.red.relaxed.cluster.global.or.b32 [%0], %1;
+- lr multimem.red.relaxed.gpu.global.or.b32 [%0], %1;
+- lr multimem.red.relaxed.sys.global.or.b32 [%0], %1;
+- lr multimem.red.release.cta.global.or.b32 [%0], %1;
+- lr multimem.red.release.cluster.global.or.b32 [%0], %1;
+- lr multimem.red.release.gpu.global.or.b32 [%0], %1;
+- lr multimem.red.release.sys.global.or.b32 [%0], %1;
+- lr multimem.red.relaxed.cta.global.xor.b32 [%0], %1;
+- lr multimem.red.relaxed.cluster.global.xor.b32 [%0], %1;
+- lr multimem.red.relaxed.gpu.global.xor.b32 [%0], %1;
+- lr multimem.red.relaxed.sys.global.xor.b32 [%0], %1;
+- lr multimem.red.release.cta.global.xor.b32 [%0], %1;
+- lr multimem.red.release.cluster.global.xor.b32 [%0], %1;
+- lr multimem.red.release.gpu.global.xor.b32 [%0], %1;
+- lr multimem.red.release.sys.global.xor.b32 [%0], %1;
+- ll multimem.red.relaxed.cta.global.and.b64 [%0], %1;
+- ll multimem.red.relaxed.cluster.global.and.b64 [%0], %1;
+- ll multimem.red.relaxed.gpu.global.and.b64 [%0], %1;
+- ll multimem.red.relaxed.sys.global.and.b64 [%0], %1;
+- ll multimem.red.release.cta.global.and.b64 [%0], %1;
+- ll multimem.red.release.cluster.global.and.b64 [%0], %1;
+- ll multimem.red.release.gpu.global.and.b64 [%0], %1;
+- ll multimem.red.release.sys.global.and.b64 [%0], %1;
+- ll multimem.red.relaxed.cta.global.or.b64 [%0], %1;
+- ll multimem.red.relaxed.cluster.global.or.b64 [%0], %1;
+- ll multimem.red.relaxed.gpu.global.or.b64 [%0], %1;
+- ll multimem.red.relaxed.sys.global.or.b64 [%0], %1;
+- ll multimem.red.release.cta.global.or.b64 [%0], %1;
+- ll multimem.red.release.cluster.global.or.b64 [%0], %1;
+- ll multimem.red.release.gpu.global.or.b64 [%0], %1;
+- ll multimem.red.release.sys.global.or.b64 [%0], %1;
+- ll multimem.red.relaxed.cta.global.xor.b64 [%0], %1;
+- ll multimem.red.relaxed.cluster.global.xor.b64 [%0], %1;
+- ll multimem.red.relaxed.gpu.global.xor.b64 [%0], %1;
+- ll multimem.red.relaxed.sys.global.xor.b64 [%0], %1;
+- ll multimem.red.release.cta.global.xor.b64 [%0], %1;
+- ll multimem.red.release.cluster.global.xor.b64 [%0], %1;
+- ll multimem.red.release.gpu.global.xor.b64 [%0], %1;
+- ll multimem.red.release.sys.global.xor.b64 [%0], %1;
+- lr multimem.st.weak.global.b32 [%0], %1;
+- lr multimem.st.relaxed.cta.global.b32 [%0], %1;
+- lr multimem.st.relaxed.cluster.global.b32 [%0], %1;
+- lr multimem.st.relaxed.gpu.global.b32 [%0], %1;
+- lr multimem.st.relaxed.sys.global.b32 [%0], %1;
+- lr multimem.st.release.cta.global.b32 [%0], %1;
+- lr multimem.st.release.cluster.global.b32 [%0], %1;
+- lr multimem.st.release.gpu.global.b32 [%0], %1;
+- lr multimem.st.release.sys.global.b32 [%0], %1;
+- ll multimem.st.weak.global.b64 [%0], %1;
+- ll multimem.st.relaxed.cta.global.b64 [%0], %1;
+- ll multimem.st.relaxed.cluster.global.b64 [%0], %1;
+- ll multimem.st.relaxed.gpu.global.b64 [%0], %1;
+- ll multimem.st.relaxed.sys.global.b64 [%0], %1;
+- ll multimem.st.release.cta.global.b64 [%0], %1;
+- ll multimem.st.release.cluster.global.b64 [%0], %1;
+- ll multimem.st.release.gpu.global.b64 [%0], %1;
+- ll multimem.st.release.sys.global.b64 [%0], %1;
++ l prefetch.global.L1 [%0];
++ l prefetch.global.L2 [%0];
++ l prefetch.global.L1::32B.valid_addr [%0];
++ l prefetch.global.L2::evict_last [%0];
++ l prefetch.global.L2::evict_normal [%0];
++ l prefetch.tensormap [%0];
++ Rrrr prmt.b32 %0, %1, %2, %3;
++ Rrrr prmt.b32.f4e %0, %1, %2, %3;
++ Rrrr prmt.b32.b4e %0, %1, %2, %3;
++ Rrrr prmt.b32.rc8 %0, %1, %2, %3;
++ Rrrr prmt.b32.ecl %0, %1, %2, %3;
++ Rrrr prmt.b32.ecr %0, %1, %2, %3;
++ Rrrr prmt.b32.rc16 %0, %1, %2, %3;
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.inc.u32 [%0], %1, [%2];
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.dec.u32 [%0], %1, [%2];
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.min.u32 [%0], %1, [%2];
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.max.u32 [%0], %1, [%2];
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.add.u32 [%0], %1, [%2];
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.min.s32 [%0], %1, [%2];
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.max.s32 [%0], %1, [%2];
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.add.s32 [%0], %1, [%2];
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.and.b32 [%0], %1, [%2];
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.or.b32 [%0], %1, [%2];
++ rrr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.xor.b32 [%0], %1, [%2];
++ rlr red.async.relaxed.cluster.shared::cluster.mbarrier::complete_tx::bytes.add.u64 [%0], %1, [%2];
++ Hhr shl.b16 %0, %1, %2;
++ Rrr shl.b32 %0, %1, %2;
++ Llr shl.b64 %0, %1, %2;
++ Hhr shr.b16 %0, %1, %2;
++ Rrr shr.b32 %0, %1, %2;
++ Llr shr.b64 %0, %1, %2;
++ Hhr shr.s16 %0, %1, %2;
++ Rrr shr.s32 %0, %1, %2;
++ Llr shr.s64 %0, %1, %2;
++ lr st.global.b8 [%0], %1;
++ lh st.global.b16 [%0], %1;
++ lr st.global.b32 [%0], %1;
++ ll st.global.b64 [%0], %1;
++ lll { .reg .b128 B128_src; mov.b128 B128_src, {%1, %2}; st.global.b128 [%0], B128_src; }
++ lllll st.global.v4.b64 [%0], {%1, %2, %3, %4};
++ lrl st.global.L2::cache_hint.b8 [%0], %1, %2;
++ lhl st.global.L2::cache_hint.b16 [%0], %1, %2;
++ lrl st.global.L2::cache_hint.b32 [%0], %1, %2;
++ lll st.global.L2::cache_hint.b64 [%0], %1, %2;
++ llll { .reg .b128 B128_src; mov.b128 B128_src, {%1, %2}; st.global.L2::cache_hint.b128 [%0], B128_src, %3; }
++ llllll st.global.L2::cache_hint.v4.b64 [%0], {%1, %2, %3, %4}, %5;
++ lr st.global.L1::evict_first.b8 [%0], %1;
++ lh st.global.L1::evict_first.b16 [%0], %1;
++ lr st.global.L1::evict_first.b32 [%0], %1;
++ ll st.global.L1::evict_first.b64 [%0], %1;
++ lll { .reg .b128 B128_src; mov.b128 B128_src, {%1, %2}; st.global.L1::evict_first.b128 [%0], B128_src; }
++ lllll st.global.L1::evict_first.v4.b64 [%0], {%1, %2, %3, %4};
++ lrl st.global.L1::evict_first.L2::cache_hint.b8 [%0], %1, %2;
++ lhl st.global.L1::evict_first.L2::cache_hint.b16 [%0], %1, %2;
++ lrl st.global.L1::evict_first.L2::cache_hint.b32 [%0], %1, %2;
++ lll st.global.L1::evict_first.L2::cache_hint.b64 [%0], %1, %2;
++ llll { .reg .b128 B128_src; mov.b128 B128_src, {%1, %2}; st.global.L1::evict_first.L2::cache_hint.b128 [%0], B128_src, %3; }
++ llllll st.global.L1::evict_first.L2::cache_hint.v4.b64 [%0], {%1, %2, %3, %4}, %5;
++ lr st.global.L1::evict_last.b8 [%0], %1;
++ lh st.global.L1::evict_last.b16 [%0], %1;
++ lr st.global.L1::evict_last.b32 [%0], %1;
++ ll st.global.L1::evict_last.b64 [%0], %1;
++ lll { .reg .b128 B128_src; mov.b128 B128_src, {%1, %2}; st.global.L1::evict_last.b128 [%0], B128_src; }
++ lllll st.global.L1::evict_last.v4.b64 [%0], {%1, %2, %3, %4};
++ lrl st.global.L1::evict_last.L2::cache_hint.b8 [%0], %1, %2;
++ lhl st.global.L1::evict_last.L2::cache_hint.b16 [%0], %1, %2;
++ lrl st.global.L1::evict_last.L2::cache_hint.b32 [%0], %1, %2;
++ lll st.global.L1::evict_last.L2::cache_hint.b64 [%0], %1, %2;
++ llll { .reg .b128 B128_src; mov.b128 B128_src, {%1, %2}; st.global.L1::evict_last.L2::cache_hint.b128 [%0], B128_src, %3; }
++ llllll st.global.L1::evict_last.L2::cache_hint.v4.b64 [%0], {%1, %2, %3, %4}, %5;
++ lr st.global.L1::no_allocate.b8 [%0], %1;
++ lh st.global.L1::no_allocate.b16 [%0], %1;
++ lr st.global.L1::no_allocate.b32 [%0], %1;
++ ll st.global.L1::no_allocate.b64 [%0], %1;
++ lll { .reg .b128 B128_src; mov.b128 B128_src, {%1, %2}; st.global.L1::no_allocate.b128 [%0], B128_src; }
++ lllll st.global.L1::no_allocate.v4.b64 [%0], {%1, %2, %3, %4};
++ lrl st.global.L1::no_allocate.L2::cache_hint.b8 [%0], %1, %2;
++ lhl st.global.L1::no_allocate.L2::cache_hint.b16 [%0], %1, %2;
++ lrl st.global.L1::no_allocate.L2::cache_hint.b32 [%0], %1, %2;
++ lll st.global.L1::no_allocate.L2::cache_hint.b64 [%0], %1, %2;
++ llll { .reg .b128 B128_src; mov.b128 B128_src, {%1, %2}; st.global.L1::no_allocate.L2::cache_hint.b128 [%0], B128_src, %3; }
++ llllll st.global.L1::no_allocate.L2::cache_hint.v4.b64 [%0], {%1, %2, %3, %4}, %5;
++ rrr st.async.weak.shared::cluster.mbarrier::complete_tx::bytes.b32 [%0], %1, [%2];
++ rlr st.async.weak.shared::cluster.mbarrier::complete_tx::bytes.b64 [%0], %1, [%2];
++ rrrr st.async.weak.shared::cluster.mbarrier::complete_tx::bytes.v2.b32 [%0], {%1, %2}, [%3];
++ rllr st.async.weak.shared::cluster.mbarrier::complete_tx::bytes.v2.b64 [%0], {%1, %2}, [%3];
++ rrrrrr st.async.weak.shared::cluster.mbarrier::complete_tx::bytes.v4.b32 [%0], {%1, %2, %3, %4}, [%5];
++ rr stmatrix.sync.aligned.m8n8.x1.shared.b16 [%0], {%1};
++ rrr stmatrix.sync.aligned.m8n8.x2.shared.b16 [%0], {%1, %2};
++ rrrrr stmatrix.sync.aligned.m8n8.x4.shared.b16 [%0], {%1, %2, %3, %4};
++ rr stmatrix.sync.aligned.m8n8.x1.trans.shared.b16 [%0], {%1};
++ rrr stmatrix.sync.aligned.m8n8.x2.trans.shared.b16 [%0], {%1, %2};
++ rrrrr stmatrix.sync.aligned.m8n8.x4.trans.shared.b16 [%0], {%1, %2, %3, %4};
++ rr stmatrix.sync.aligned.m16n8.x1.trans.shared.b8 [%0], {%1};
++ rrr stmatrix.sync.aligned.m16n8.x2.trans.shared.b8 [%0], {%1, %2};
++ rrrrr stmatrix.sync.aligned.m16n8.x4.trans.shared.b8 [%0], {%1, %2, %3, %4};
++ ll tensormap.replace.tile.global_address.global.b1024.b64 [%0], %1;
++ rl tensormap.replace.tile.global_address.shared::cta.b1024.b64 [%0], %1;
++ lr tensormap.replace.tile.rank.global.b1024.b32 [%0], %1;
++ rr tensormap.replace.tile.rank.shared::cta.b1024.b32 [%0], %1;
++ lnr tensormap.replace.tile.box_dim.global.b1024.b32 [%0], %1, %2;
++ rnr tensormap.replace.tile.box_dim.shared::cta.b1024.b32 [%0], %1, %2;
++ lnr tensormap.replace.tile.global_dim.global.b1024.b32 [%0], %1, %2;
++ rnr tensormap.replace.tile.global_dim.shared::cta.b1024.b32 [%0], %1, %2;
++ lnl tensormap.replace.tile.global_stride.global.b1024.b64 [%0], %1, %2;
++ rnl tensormap.replace.tile.global_stride.shared::cta.b1024.b64 [%0], %1, %2;
++ lnr tensormap.replace.tile.element_stride.global.b1024.b32 [%0], %1, %2;
++ rnr tensormap.replace.tile.element_stride.shared::cta.b1024.b32 [%0], %1, %2;
++ ln tensormap.replace.tile.elemtype.global.b1024.b32 [%0], %1;
++ rn tensormap.replace.tile.elemtype.shared::cta.b1024.b32 [%0], %1;
++ ln tensormap.replace.tile.interleave_layout.global.b1024.b32 [%0], %1;
++ rn tensormap.replace.tile.interleave_layout.shared::cta.b1024.b32 [%0], %1;
++ ln tensormap.replace.tile.swizzle_mode.global.b1024.b32 [%0], %1;
++ rn tensormap.replace.tile.swizzle_mode.shared::cta.b1024.b32 [%0], %1;
++ ln tensormap.replace.tile.fill_mode.global.b1024.b32 [%0], %1;
++ rn tensormap.replace.tile.fill_mode.shared::cta.b1024.b32 [%0], %1;
++ ln tensormap.replace.tile.swizzle_atomicity.global.b1024.b32 [%0], %1;
++ rn tensormap.replace.tile.swizzle_atomicity.shared::cta.b1024.b32 [%0], %1;
++ . trap;

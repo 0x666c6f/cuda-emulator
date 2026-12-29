@@ -1,0 +1,62 @@
+{
+ "declaration": "size_t __cvta_generic_to_shared(const void *)",
+ "header": "sm_20_intrinsics.h",
+ "portable": [
+  "from the start",
+  "to the end",
+  "in 32 bits",
+  "unlike the pointers",
+  "rest of alignment"
+ ],
+ "not portable, recorded alone": "where each object starts",
+ "launches": [
+  {
+   "number": 0,
+   "variables": true,
+   "blocks": 1,
+   "threads": 32,
+   "launch bytes": 16,
+   "offsets sha256": "bce17142a9392e3b36d9d728e30ac44afaba1702180292201ee65c4e1bd2ce9f"
+  },
+  {
+   "number": 1,
+   "variables": true,
+   "blocks": 6,
+   "threads": 96,
+   "launch bytes": 1000,
+   "offsets sha256": "18bfd2dbfedf83f185997ba0b1e1954d7de7ac895fc925faca3658a41083bcb7"
+  },
+  {
+   "number": 2,
+   "variables": true,
+   "blocks": 5,
+   "threads": 256,
+   "launch bytes": 40000,
+   "offsets sha256": "5a71735970ff36885cdc7a8676332c81cb81ef8d10e73b200ff12f728c705682"
+  },
+  {
+   "number": 3,
+   "variables": false,
+   "blocks": 1,
+   "threads": 64,
+   "launch bytes": 1,
+   "offsets sha256": "babcd06d55e3887ad3748a271b89777eafb39ad7afbc1ee26ea7f1dde09f4b38"
+  },
+  {
+   "number": 4,
+   "variables": false,
+   "blocks": 7,
+   "threads": 96,
+   "launch bytes": 4096,
+   "offsets sha256": "26b6f84cc4a85c43efea0d0b26990387259a3a8554a1c50a4808327b224c29c1"
+  },
+  {
+   "number": 5,
+   "variables": false,
+   "blocks": 4,
+   "threads": 32,
+   "launch bytes": 48000,
+   "offsets sha256": "7020b86240ea3eb3e4df4760ed64671bca793a9b4f6b99fbd77dd96ab872ac2d"
+  }
+ ]
+}

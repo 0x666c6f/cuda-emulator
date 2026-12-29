@@ -6,6 +6,10 @@ The 40 spellings correspond to 30 groups in
 the production census, which groups several cache modifiers together and stops at uppercase
 letters. No CUDA intrinsic name, API number or launch ABI changes.
 
+See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and ternary forms.
+[Integer bit operations](PTX_BITS.md) covers field limits, offsets, shifts, permutations, truth tables and packed dot products.
+[CTA barrier states](PTX_MBARRIER.md) lists the supported private arrival tokens, waits and copy completion forms.
+
 ## Using the pass
 
 Include `ptx_traps.h` **after** the host and emulator headers and **before** the code that uses
@@ -19,6 +23,30 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target cuda_emulator_sim hosttest_smoke
 ctest --test-dir build -R 'inline_ptx|plain_ptx|volatile_ptx' --output-on-failure
 ```
+
+### `<cuda/ptx>` of CUDA
+
+The functions of `cuda::ptx` work from CUDA's own header, which has a statement of PTX in each. Put the toolkit's `include/cccl` behind the emulator's `include`, and [nvcc.h](CUDA_SCOPE.md#unchanged-source) in front of the source:
+
+```sh
+g++ $flags -include nvcc.h -Iemu -Iemu/include -isystem /usr/local/cuda-13.5/include/cccl -x c++ -E -P -DCUDA_EMULATOR_TRANSLATE_PTX kernel.cu -o "$work/input.ii"
+python3 -IB tools/inline_ptx.py "$work/input.ii" -o "$work/lowered.ii"
+```
+
+`ptx_traps.h` is only for `asm` of your own, and then comes after `<cuda/ptx>`. Without the translation the header is empty, so a call does not compile.
+
+| Of the header's functions | What there is |
+|---|---|
+| `cp_async_bulk`, `cp_reduce_async_bulk`, both of tensors, `tensormap_replace`, `st_async`, `red_async`, `mbarrier`, `fence_proxy` | [As a GB10 has them](PTX_BULK.md) |
+| `ld`, `st`, `ldmatrix`, `stmatrix`, `prefetch`, `fence`, `barrier_cluster`, `elect_sync`, `exit`, `getctarank`, `get_sreg` | All but the registers of `smid`, `warpid`, `gridid`, `globaltimer`, `total_smem_size`, `aggr_smem_size` and `current_graph_exec` |
+| `bfind`, `bmsk`, `prmt`, `shl`, `shr` | [As a GB10 has them](PTX_BITS.md) |
+| `clusterlaunchcontrol` | The next cluster in the order of the launch that has not started never does, and the caller gets its first block. A cluster can so take all of the work, more than on a GB10. Not in a launch with a preferred cluster dimension |
+| `multimem`, `fabric` | Not there. They need several GPUs |
+| `tcgen05`, `cta_group`, `gather4` with a multicast, `scatter4`, overrides | Not there, as on an `sm_121a` |
+
+Of the 1,170 statements of the header that `ptxas` 13.5 takes for an `sm_121a`, the translator has 661. [Their list and the replay against a GB10](../tests/cuda_ptx/README.md). `<cuda/tma>` needs DLPack, which the toolkit does not have, and was not tried.
+
+### One file
 
 To translate one file directly, keep the same compile options for preprocessing and compilation.
 Use a fresh output directory and stop if a command fails.
@@ -45,7 +73,7 @@ after the marker, checks each whole PTX template, and leaves each C++ operand fo
 It binds output lvalues and snapshots input register bits once, executes instructions in order,
 then writes outputs. A repeated placeholder reads the same register. Volatile outputs are consumed
 even if dead, and a `"memory"` clobber adds compiler barriers. The supported syntax includes
-adjacent strings, braced `.reg` locals, numbered `%0` operands, `h/r/l/f` registers,
+adjacent strings, braced `.reg` locals, numbered `%0` operands, `h/r/l/f/d/q` registers,
 `=` and `+` outputs, and `"n"` immediate waits. Addresses use 64-bit generic pointers and
 32-bit shared addresses from `__cvta_generic_to_shared`. No C++ expression is evaluated by Python.
 
@@ -58,6 +86,12 @@ including inline helpers that might never execute. Only marked asm is in scope. 
 not translate host launch syntax, implement CUDA scheduling, parse external PTX modules, or
 make arbitrary host pointers safe. It rejects a global load or nonempty copy source
 inside the current registered shared allocation.
+
+See also the [269 global cache load and store opcodes](PTX_CACHE.md) emitted for the CUDA memory intrinsics.
+
+See [explicit arithmetic](PTX_ARITHMETIC.md) for the underflow experiment and the 20 partial FP64 forms.
+
+See [block synchronization and asynchronous transfers](PTX_CONTROL.md) for full-block votes, waits, predicated copies and policy-qualified loads.
 
 ## Hardware evidence by instruction
 
@@ -99,12 +133,42 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `griddepcontrol.wait`, `griddepcontrol.launch_dependents` | Compiler barriers within a serial `run_grid` launch | Issued in M and production. No overlapping grids or detection of missing dependencies |
 | `ex2.approx.ftz.f32`, `rcp.approx.ftz.f32`, `rsqrt.approx.ftz.f32` | `approx_unit::ex2`, `rcp`, `rsqrt` on raw register bits | Three independent captures with 1,048,576 words each from the first S column. |
 
+All other matrix products, `ldmatrix`, `stmatrix` and `movmatrix` of an `sm_121a` are taken too: see [their replay and limits](../tests/ptx_tensor/README.md).
+
+And with `CUDA_EMU_ENABLE_TEXTURES` for the whole build, reads of texture objects:
+
+### Texture reads
+
+| | What is there |
+|---|---|
+| `tex`, `tex.base`, `tex.level`, `tex.grad` | `.1d`, `.2d`, `.3d`, `.a1d`, `.a2d`, `.cube` and `.acube` with `.f32` coordinates, and `.1d` with `.s32` for linear memory |
+| `tld4` | Each component of `.2d` |
+| Types | `.v4.u32`, `.v4.s32` and `.v4.f32` give the same words. `.v4.f16` and `.v2.f16x2` round each word, taken as FP32, to nearest even |
+| The predicate <code>&#124;p</code> | Always true: no array here is sparse |
+| A value to compare with | Read and without effect, as on a GB10 for arrays of colors. Not with `.grad` |
+
+The words are [those of a GB10](../tests/ptx_texture/README.md), as in [C++](CUDA_SCOPE.md#opt-in-texture-objects). Refused by name: offsets, `.s32` coordinates of arrays, samplers of their own, `tld4` of layers and cubes, `txq`, and `.2dms`.
+
+### Surface reads and writes
+
+`suld.b` and `sust.b` work on the objects of [`emu::Surface`](CUDA_SCOPE.md#surface-object-access), without a switch: `.1d`, `.2d`, `.3d`, `.a1d` and `.a2d`, one, two or four numbers of 8 to 64 bits up to 16 bytes, with `.trap`, `.clamp` and `.zero`. Those are 330 names, and each
+moves [the bytes that a GB10 moves](../tests/ptx_surface/README.md). x counts bytes. A number of 8 bits may be in a register of 16 or 32 bits, and a read leaves 0 above it.
+
+These stop: `.a2d` on a cubemap, which `emu::Surface` has as a type of its own, and a name with another number of bytes than an element of the surface has. Refused by name: cache operators (`suld.b.2d.ca`), `sust.p`, `sured`, and `suq`. `emu::Surface` keeps no format, and
+has no atomic operation.
+
+Taken without a switch are `cp.async.bulk`, `cp.async.bulk.tensor`, both as reductions, `tensormap`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies and tiles of tensors](PTX_BULK.md).
+
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,
 and checks the entire range of `.nc` loads against `emu::weights`. Shared rows and copies must lie
 inside the registered dynamic shared region. A partial copy cannot read past the declared source
 length. Its zero tail becomes visible at the same group wait. Existing launch, warp participation,
 and race-check restrictions still apply. The test makes no assertion about partially completed
 copies before the wait.
+
+See [precision conversions](PTX_CONVERT.md) for the additional 236 spellings and the FP64 to FP32 boundary.
+
+See [the GB10 approximation tests](PTX_APPROX.md) for the complete root sweeps and the measured integer polynomial.
 
 ## Very small products
 
@@ -129,6 +193,12 @@ same inputs missed 2,274 words with a floor at -159, 2,438 at -157, and 43,108
 when retaining the sign of a negative sum smaller than the least subnormal.
 The rule above and the translated replay both matched every word. These are
 observations for the specified forms, not an assertion about other tensor shapes.
+
+See [masked warp instructions](PTX_WARP.md) for shuffles, votes, comparisons, reductions and lane registers.
+
+See [floating atomic additions](PTX_ATOMIC_ADD.md) for per-component updates and exhaustive short-format tests.
+
+See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address forms.
 
 ## Reproducing the evidence
 
@@ -158,6 +228,11 @@ give the host math library CUDA semantics. For example, a separate sweep of `cla
 on an Arm host exposed 126 signaling BF16 NaNs per scale for which the C++ `fmaxf(x, 0)`
 path preserved a quieted NaN instead of returning the device's positive zero. That helper
 is outside the four-kernel parity result.
+The same option enables [five more kernel definitions and a device helper sweep](PTX_KERNELS.md).
+It also enables [the intact router translation unit and all four global kernels](PTX_UNITS.md).
+These tests combine `device_math.h` with the inline pass and reproduce the GB10 results for
+all 1,260 previously divergent `clamp_tanh` outputs. They compare 11,758,244 output words
+including inactive values and guards and detect two injected instruction errors.
 
 To rebuild the device probes with CUDA 13.5, set `crate` to that same directory. The explicit
 code target avoids generating a generic compute pass without the architecture-specific features.
@@ -184,6 +259,8 @@ cd "$d"
 for name in ex2 rcp rsqrt; do ./probe "$name"; done
 sha256sum *.in *.out ex2 rcp rsqrt
 ```
+
+See [128-bit atomics](PTX_ATOMIC.md) for the register interface and ordering checks.
 
 Reference semantics are in NVIDIA's [Inline PTX Assembly guide](https://docs.nvidia.com/cuda/inline-ptx-assembly/index.html)
 and [PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html). The source of

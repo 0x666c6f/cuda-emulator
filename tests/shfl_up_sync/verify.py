@@ -22,18 +22,13 @@ LEGAL_WORDS = 97 * THREADS  # offsets 0 to 31 and the running sum, which come fi
 FROZEN = ("bfb7a87ba473dd5f1e8264b08fbb3cb48459d36dee9aa813d06affaf8d6ca8bf",  # these
           "961af01b0eb676e03f9ac37b9a5e1b803e06c31036ca4b2a51655b58c1c60880")  # the offsets of FAR
 STOPS = {
-    "part": "a shuffle over part of a warp",
-    "half": "a shuffle over part of a warp",
-    "disagree": "a shuffle's lanes disagree on the offset",
-    "disagree far": "a shuffle's lanes disagree on the offset",
-    "absent": "a warp instruction this lane does not take part in",
+    "part": "the mask of a shuffle does not have the calling lane",
+    "absent": "a shuffle reads a lane that does not take part in it",
     "mixed": "the lanes of a warp are at different instructions",
-    "xor": "a shuffle reads past the warp",
 }
 RULE = "(i >= o ? i - o : i)"
-LOW = "in[1] = KIND == 1 ? o & 31u : o;"
-AGREE = 'if (o != l[0]->in[1]) stop("a shuffle\'s lanes disagree on the offset");'
-VALUE = "memcpy(in, &v, 4);\n  " + LOW
+LOW = "const uint32_t o = l[i]->in[1] & 31u;"
+VALUE = "memcpy(in, &v, sizeof v);\n  in[1] = o;"
 # {fault: (text of cuda_emu.h or cuda_emu.cpp, instead, first wrong word as (type, offset, thread), refusals lost, what "own" does)}
 FAULTS = {
     "before the start wraps": (RULE, "((i - o) & 31u)", ("int", 1, 0), [], "wrong"),
@@ -42,15 +37,12 @@ FAULTS = {
     "one lane too far": (RULE, "(i > o ? i - o - 1u : i)", ("int", 0, 1), [], "wrong"),
     "down instead of up": (RULE, "(i + o <= 31u ? i + o : i)", ("int", 1, 0), [], "wrong"),
     "xor instead of up": ("KIND == 0 ? i ^ o", "KIND <= 1 ? i ^ o", ("int", 1, 0), [], "wrong"),
-    "converts the value": (VALUE, "in[0] = (uint32_t)(int64_t)v;\n  " + LOW, ("float", 0, 0), [], "right"),
-    "the whole offset": (LOW, "in[1] = o;", ("int", 33, 1), [], "stops"),
-    "six bits of the offset": (LOW, "in[1] = KIND == 1 ? o & 63u : o;", ("int", 33, 1), [], "stops"),
-    "four bits of the offset": (LOW, "in[1] = KIND == 1 ? o & 15u : o;", ("int", 16, 16), [], "right"),
-    "no more than 31": (LOW, "in[1] = KIND == 1 && o > 31u ? 31u : o;", ("int", 32, 31), ["disagree far"], "stops"),
-    "xor takes five bits too": (LOW, "in[1] = o & 31u;", None, ["xor"], "right"),
-    "no mask check": ('if (mask != 0xFFFFFFFFu) stop("a shuffle over part of a warp");\n  uint32_t in[2];\n  ' + VALUE,
-                      "(void)mask;\n  uint32_t in[2];\n  " + VALUE, None, ["part", "half"], "right"),
-    "no agreement check": (AGREE, "", None, ["disagree", "disagree far"], "right"),
+    "converts the value": (VALUE, "in[0] = (uint32_t)(int64_t)v;\n  in[1] = o;", ("float", 0, 0), [], "right"),
+    "the whole offset": (LOW, "const uint32_t o = l[i]->in[1];", ("int", 33, 1), [], "wrong"),
+    "six bits of the offset": (LOW, "const uint32_t o = l[i]->in[1] & 63u;", ("int", 33, 1), [], "wrong"),
+    "four bits of the offset": (LOW, "const uint32_t o = l[i]->in[1] & 15u;", ("int", 16, 16), [], "right"),
+    "no more than 31": (LOW, "const uint32_t o = l[i]->in[1] > 31u ? 31u : l[i]->in[1];", ("int", 32, 31), [], "wrong"),
+    "no mask check": ("if (sizeof(T) > 4 || mask != 0xFFFFFFFFu || width != 32u) return shuffle_part<KIND", "if (false) return shuffle_part<KIND", None, ["part"], "right"),
 }
 
 
@@ -115,8 +107,6 @@ def verify(folder):
 
     def own(name):
         ran = run(name, "own")
-        if stopped(ran, STOPS["disagree"]):
-            return "stops"
         return "right" if ran.returncode == 0 and ran.stdout == struct.pack("<32I", *up(words()[:32], 1)) else "wrong"
 
     library = []
@@ -125,9 +115,9 @@ def verify(folder):
         subprocess.run([*compiler(CORE), "-c", CORE / file, "-o", library[-1]], check=True)
     program("check")
 
-    for name in ("double", "long long", "short", "uint2"):
+    for name in ("short", "uint2"):
         ran = subprocess.run([*compiler(CORE), f"-DREFUSED_TYPE={name}", "-fsyntax-only", HERE / "check.cpp"], capture_output=True, text=True)
-        report(ran.returncode == 1 and "32-bit shuffles" in ran.stderr, f"{name} does not compile")
+        report(ran.returncode == 1 and "shuffles of 32 or 64 bits" in ran.stderr, f"{name} does not compile")
     for seed in SEEDS:
         ran = run("check", "values", seed)
         legal = ran.stdout[:4 * LEGAL_WORDS] == raw[:4 * LEGAL_WORDS]

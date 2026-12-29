@@ -30,7 +30,11 @@
 #include <utility>
 #include <vector>
 
+#ifdef CUDA_EMU_CORE_TYPES_ONLY
+#include <cuda_core_types.h> /* dim3, uint2 and the like, and the qualifiers, without the host's runtime API */
+#else
 #include <cuda_runtime.h> /* include/cuda_runtime.h, not the toolkit's: dim3, uint2 and the like, and the qualifiers */
+#endif
 
 #include "arith.h"
 #include "fdiv_rn.h"
@@ -68,9 +72,15 @@ void weights(const void* base, size_t bytes);
 void check_weight(const void* p, size_t bytes);
 [[noreturn]] void stop(const char* what);
 
+/* The types that CUDA's `__ldg` and its loads and stores with a cache hint take: integers, float and double, the 16-bit numbers, and their vectors of two and four up to 16 bytes, but none of
+ * `long`. By their members, as a file has only the vectors that it asks for. */
+template <class T, class = void> struct loadable : std::bool_constant<std::is_arithmetic_v<T> && !std::is_same_v<T, bool> && sizeof(T) <= 8> {};
+template <class T> struct loadable<T, std::void_t<decltype(T::code)>> : std::bool_constant<sizeof(T) == 2> {};
+template <class T> struct loadable<T, std::void_t<decltype(T::x), decltype(T::y)>>
+    : std::bool_constant<loadable<decltype(T::x)>::value && !std::is_same_v<decltype(T::x), long> && !std::is_same_v<decltype(T::x), unsigned long> && sizeof(T) <= 16 &&
+                         (sizeof(T) == 2 * sizeof(T::x) || sizeof(T) == 4 * sizeof(T::x))> {};
 template <class T>
-inline constexpr bool vector_weight = std::is_same_v<T, uint2> || std::is_same_v<T, float2> ||
-                                      std::is_same_v<T, uint4> || std::is_same_v<T, float4>;
+inline constexpr bool vector_weight = std::is_class_v<T> && loadable<T>::value;
 /* All that __ldg asks of an address, and the first thing it does. It reads nothing there, so a test can ask it about any address. */
 template <class T>
 __forceinline__ void check_load(const T* p) {
@@ -82,19 +92,23 @@ __forceinline__ void check_load(const T* p) {
 }
 }  // namespace emu
 
-// Three-component vectors serve as indices, but have no read-only load.
+// No vector of one, three or more than 16 bytes, and nothing of a file's own.
 template <class T>
-static inline std::enable_if_t<!std::is_same_v<std::remove_cv_t<T>, uint3>, T> __ldg(const T* p) {
+static inline std::enable_if_t<emu::loadable<std::remove_cv_t<T>>::value, T> __ldg(const T* p) {
   emu::check_load<T>(p);
   if constexpr (emu::vector_weight<std::remove_cv_t<T>>) {
     std::remove_cv_t<T> value;
-    memcpy(&value, p, sizeof value);
+    memcpy(static_cast<void*>(&value), p, sizeof value);
     return value;
   } else {
     return *p;
   }
 }
-static inline uint64_t __cvta_generic_to_shared(const void* p) { return (uint64_t)(uintptr_t)p; }
+namespace emu {
+bool device_shared();
+uint64_t to_shared(const void* p);
+}  // namespace emu
+static inline uint64_t __cvta_generic_to_shared(const void* p) { if (emu::device_shared()) return emu::to_shared(p); return (uint64_t)(uintptr_t)p; }
 static inline uint32_t __byte_perm(uint32_t x, uint32_t y, uint32_t s) {
   const uint64_t v = ((uint64_t)y << 32) | x;
   uint32_t r = 0;
@@ -133,7 +147,7 @@ struct Copy {
   uint32_t bytes, group;
 };
 
-enum State { RUN, WARP, BLOCK, DONE };
+enum State { RUN, WARP, BLOCK, DONE, LOOK }; /* LOOK: it saw that it has to wait, and looks again when others had a turn */
 
 struct Fiber {
   jmp_buf at;
@@ -177,6 +191,16 @@ void run_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
  * shared region of its own by shared_region(), and set what else the kernel reads of the host thread, such as p1::emu_rounding. The launch stops when `limit`
  * turns go by and no block ends. */
 void blocks_together(uint32_t blocks, std::function<void()> ready = {}, uint64_t limit = 1000000);
+/* A cooperative launch, outside API 1: all blocks of the grid are there together and can meet at the barrier below. It needs blocks_together() for as many blocks as the grid
+ * has, or stops before the first one runs. Only this launch is one, and the next run_grid() is not. */
+void run_cooperative_grid(dim3 grid, dim3 dims, size_t smem, std::function<void()> body);
+/* Whether the running launch is one. The barrier stops in another, before the lane does anything else. */
+bool cooperative();
+/* The barrier of all threads of a cooperative grid, in two parts or in one. Each part is also a barrier of the block, as in CUDA's cooperative_groups: barrier 0. What is before
+ * the arrival of a thread is before what any thread does behind its wait. grid_wait() takes what grid_arrive() gave. */
+uint64_t grid_arrive();
+void grid_wait(uint64_t arrival);
+void grid_sync();
 /* Grids this thread has started: every launch, by whatever name the source calls it, ends in run_grid. Who keeps a log by
  * wrapping the names of launches compares its length with this one, and sees a name that was not wrapped. */
 uint64_t launch_count();
@@ -188,6 +212,12 @@ void yield(State s);
 void fence(bool other_blocks = true);
 /* The next atomic access of the running lane holds inside its block alone, for the race check. Outside API 1. */
 void block_atomic();
+/* Whether an address is in the shared memory of a block of the running cluster, or of the running block. cluster.h has CUDA's names for it. */
+bool cluster_shared(const void* p, bool own_block_only);
+/* An atomic that is none of the compiler's, in two steps, between which no other lane runs. The first gives the old bytes. The second tells the race check of n accesses in a row, each to an
+ * object of its own, and writes the new bytes, or none for null. Outside API 1. */
+void atomic_old(const void* word, void* old, size_t bytes);
+void atomic_new(void* word, const void* value, size_t element, size_t n, bool in_block);
 /* The scheduler owns generation/participant state outside the public ABI layout. */
 void block_sync(const void* barrier);    // of a block vote: every thread at the same place in the source
 void block_barrier(const void* barrier); // of __syncthreads(): the same, but for one_block_barrier()
@@ -195,12 +225,55 @@ void block_barrier(const void* barrier); // of __syncthreads(): the same, but fo
  * The lanes of a warp must still be at the same one, and a block vote meets only itself. */
 void one_block_barrier(bool on);
 void warp_barrier(const void* site, uint32_t mask);
+/* The 16 barriers of a block, by number and not by place in the source: for all warps that have not ended, or for as many as `threads` are. Barrier 0 is that of __syncthreads(). Outside API 1. */
+void named_barrier(uint32_t id);
+void named_barrier_count(uint32_t id, uint32_t threads);
+
+/* The running lane waits for what another lane, block or copy does, and looks again when others had a turn. A launch stops when all that its lanes do is look. Outside API 1. */
+void look_again();
+/* A clock that no device has: it goes up at each look at it, and when a lane looks again. Outside API 1. */
+uint64_t clock_cycles();
+void sleep_lane(uint32_t nanoseconds);
+
+/* mbarrier.*.shared.b64, outside API 1. A state is what a GB10 gives: the parity of the phase in bit 63, and below it 2^20 less the arrivals that are missing.
+ * Layout v1 has a report of each phase besides, which only instructions write that the emulator does not have: it is always 0. It counts up to 511 arrivals. */
+void mbarrier_init(uint64_t* word, uint32_t count, uint32_t layout = 0);
+void mbarrier_inval(uint64_t* word);
+uint64_t mbarrier_arrive(uint64_t* word, bool drop);
+enum class Touch { all, arrival, wait }; /* what an instruction does to the word, for the race check: `all` sets it up or makes it invalid */
+bool mbarrier_wait(uint64_t* word, bool parity, bool sleep); /* test_wait, or try_wait, which gives others a turn before it says no */
+constexpr uint32_t mbarrier_pending(uint64_t state) { return 0x100000u - uint32_t(state >> 43 & 0xFFFFFu); }
+/* cp.async.mbarrier.arrive.shared.b64: one more arrival, which comes when all copies are there that the lane has issued so far. They come when a lane waits for them, and not before. */
+void copies_arrive_on(uint64_t* word);
 
 /* p … p + n lies in the launch's shared memory, at a multiple of `align`. */
 inline void check_shared(const void* p, size_t n, size_t align, const char* what) {
   const uint8_t* q = (const uint8_t*)p;
   if (q < B.sm || q + n > B.sm + B.sm_size || ((uintptr_t)(q - B.sm) & (align - 1))) stop(what);
 }
+
+/* In which memory an address is: that of the block, that of the running lane, whose variables are on its stack, or else global memory. */
+inline bool in_shared(const void* p) { return uintptr_t(p) - uintptr_t(B.sm) < B.sm_cap; }
+bool in_local(const void* p);
+/* Also a `__shared__` variable with a size of its own, which is not in the region of the launch. */
+bool in_block(const void* p);
+/* From the number that __cvta_generic_to_… gave back to the pointer. It can also be the low 32 bits of it. A number of another block, unless it is one of the cluster, or of another
+ * lane stops, as does one of another memory. */
+void* from_shared(uint64_t number);
+void* from_local(uint64_t number);
+void* from_global(uint64_t number);
+uint64_t to_local(const void* p);
+uint64_t to_global(const void* p);  // with device_shared_addresses() an address in another memory stops here already
+/* Opt-in, outside API 1, for the later launches of this host thread: the number of a place in shared memory is that of a GB10 and not the host's address. It is rank * 2^24 + 1024 + the
+ * place, the same in every block, and only such a number leads back. The launch memory begins `variables` bytes behind the 1024: what the kernel's `__shared__` variables take, with
+ * the padding, which only its compiler knows. A kernel without any needs nothing else. */
+void device_shared_addresses(bool on, uint32_t variables = 0);
+/* A `__shared__` variable of the running kernel, for device_shared_addresses(): each lane says it at the start, for one after the other as they stand in the source. The number of a variable that was
+ * not said stops, and so does that of the place right behind one. Without the switch this does nothing. */
+void shared_variable(const void* variable, size_t bytes, size_t align);
+/* Whether the switch is on, and where the launch memory begins in the window of a block: 1024 without it. */
+bool device_shared();
+uint32_t shared_start();
 
 /* Opt-in checks for warp-private, word-written scratch. Instrument every access to the region.
  * A byte or halfword load consumes the word containing it. These calls never yield. */
@@ -260,6 +333,8 @@ inline void copy_async(void* dst, const void* src, uint32_t bytes) {
   memset(dst, 0xA5, bytes);
   B.cur->copies.push_back({dst, src, bytes, B.cur->group});
 }
+/* The same with fewer bytes of the source, and zeros behind them. They come as a copy of their own. */
+void copy_async_filled(void* dst, const void* src, uint32_t bytes, uint32_t from_source);
 inline void copies_commit() { B.cur->group++; }
 template <int N>
 inline void copies_wait() {
@@ -282,9 +357,17 @@ template <int KIND> /* 0 xor, 1 up */
 void shuffle_warp(Lane* const l[32]);
 void shuffle_index_warp(Lane* const l[32]);
 void shuffle_down_warp(Lane* const l[32]);
+/* The same over the lanes of a mask, or of parts of a warp: in[0] the mask, then the operand, the width and the word of the lane. The scheduler has them meet as the reductions below. */
+enum class Way { index, up, down, exclusive };
+template <Way WAY>
+void shuffle_part_warp(Lane* const l[32]);
 void ballot_warp(Lane* const l[32]);
 template <bool ALL> /* any or all */
 void vote_warp(Lane* const l[32]);
+/* The same votes over the lanes of a mask, in the way of the reductions below, and uni: all of them or none. */
+enum class Vote { any, all, uni, ballot };
+template <Vote OP>
+void vote_part_warp(Lane* const l[32]);
 void ldmatrix_warp(Lane* const l[32]);
 void ldmatrix_x2_warp(Lane* const l[32]);
 /* __activemask(): the lanes of a warp that wait at this place in the source when no lane of the warp can do anything else. */
@@ -302,46 +385,67 @@ void match_warp(Lane* const l[32]);
 inline void sync_warp(Lane* const[32]) { stop("unlabelled __syncwarp; rebuild with the current emulator headers"); }
 inline void sync_warp_site(Lane* const[32]) { stop("__syncwarp requires a scheduler rendezvous"); }
 
-/* An up shuffle takes the low five bits of its offset, as shfl.sync.up does. An xor shuffle by more than 31 stops. */
+/* shfl.sync over a part of a warp. Each lane has its own operand, of which the low five bits count. A lane that has ended or is not in the mask gives no word: who reads one stops. */
+template <Way WAY, class T>
+inline T shuffle_part(uint32_t mask, T v, uint32_t operand, uint32_t width) {
+  static_assert(sizeof(T) <= 8);
+  if (!B.cur || B.cur->state != RUN) stop("a shuffle outside a running lane");
+  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a shuffle does not have the calling lane");
+  if (!width || width > 32u || (width & (width - 1u))) stop("the width of a shuffle is no power of two up to 32");
+  uint32_t words[2] = {}, in[4] = {mask, operand, width};
+  memcpy(words, &v, sizeof v);
+  for (uint32_t k = 0; 4u * k < sizeof(T); ++k) {  // 64 bits go in two shuffles, as on a device
+    in[3] = words[k];
+    words[k] = warp_op(shuffle_part_warp<WAY>, in, 4).out[0];
+  }
+  memcpy(static_cast<void*>(&v), words, sizeof v);
+  return v;
+}
+/* CUDA's own classes for the pairs of FP16 and BF16 (fp16_class.h), which are not trivially copyable, there neither. */
+template <class T, class = void>
+inline constexpr bool pair_class = false;
+template <class T>
+inline constexpr bool pair_class<T, std::void_t<typename T::cuda_emu_pair>> = std::is_same_v<T, typename T::cuda_emu_pair>;
+
+/* A number of 16 bits or a pair of them, which have headers of their own. */
+template <class T>
+inline constexpr bool short_class = std::is_class_v<T> && (std::is_trivially_copyable_v<T> || pair_class<T>) && (sizeof(T) == 2 || sizeof(T) == 4);
+template <class T>
+inline constexpr bool shuffled_type = short_class<T> || (std::is_enum_v<T> && sizeof(T) == 4) || (std::is_arithmetic_v<T> && (sizeof(T) == 4 || sizeof(T) == 8));
+
+/* As shfl.sync, both take the low five bits of the operand of each lane. */
 template <int KIND, class T>
-inline T shuffle(uint32_t mask, T v, uint32_t o) {
-  static_assert(sizeof(T) == 4, "32-bit shuffles");
-  if (mask != 0xFFFFFFFFu) stop("a shuffle over part of a warp");
-  uint32_t in[2];
-  memcpy(in, &v, 4);
-  in[1] = KIND == 1 ? o & 31u : o;
+inline T shuffle(uint32_t mask, T v, uint32_t o, uint32_t width = 32) {
+  static_assert(shuffled_type<T>, "shuffles of 32 or 64 bits, FP16 and BF16");
+  if (sizeof(T) > 4 || mask != 0xFFFFFFFFu || width != 32u) return shuffle_part<KIND == 0 ? Way::exclusive : Way::up>(mask, v, o, width);
+  uint32_t in[2] = {};
+  memcpy(in, &v, sizeof v);
+  in[1] = o;
   T r;
-  memcpy(&r, warp_op(shuffle_warp<KIND>, in, 2).out, 4);
+  memcpy(static_cast<void*>(&r), warp_op(shuffle_warp<KIND>, in, 2).out, sizeof r);
   return r;
 }
 
-/* Each lane names the lane it reads. The checks come before the yield, while the current fiber is the lane at fault. A
- * device takes the source modulo 32; here a source past the warp stops, as in the xor shuffle above. */
+/* Each lane names the lane it reads, modulo the width. */
 template <class T>
 inline T shuffle_index(uint32_t mask, T v, uint32_t from, uint32_t width = 32) {
-  static_assert(sizeof(T) == 4, "32-bit shuffles");
-  if (mask != 0xFFFFFFFFu) stop("a shuffle over part of a warp");
-  if (width != 32u) stop("a shuffle of another width than the warp");
-  if (from > 31u) stop("a shuffle reads past the warp");
-  uint32_t in[2];
-  memcpy(in, &v, 4);
+  static_assert(shuffled_type<T>, "shuffles of 32 or 64 bits, FP16 and BF16");
+  if (sizeof(T) > 4 || mask != 0xFFFFFFFFu || width != 32u) return shuffle_part<Way::index>(mask, v, from, width);
+  uint32_t in[2] = {};
+  memcpy(in, &v, sizeof v);
   in[1] = from;
   T r;
-  memcpy(&r, warp_op(shuffle_index_warp, in, 2).out, 4);
+  memcpy(static_cast<void*>(&r), warp_op(shuffle_index_warp, in, 2).out, sizeof r);
   return r;
 }
 
-/* shfl.sync.down.b32: lane i takes the value of lane i + o, or keeps its own where that is past lane 31. A device takes o
- * modulo 32, and one from each lane; here an o above 31, or lanes that disagree, stop. */
+/* shfl.sync.down.b32: lane i takes the value of lane i + o, or keeps its own where that is past the last lane. Each lane has its own o, modulo 32. */
 template <class T>
 inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
   constexpr bool listed = std::is_same_v<T, int> || std::is_same_v<T, uint32_t> || std::is_same_v<T, float> || std::is_same_v<T, long> || std::is_same_v<T, unsigned long> ||
                           std::is_same_v<T, long long> || std::is_same_v<T, unsigned long long> || std::is_same_v<T, double>;
-  // And the numbers of 16 bits and the pairs of them, which have headers of their own.
-  static_assert(listed || (std::is_class_v<T> && std::is_trivially_copyable_v<T> && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type");
-  if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp");
-  if (width != 32) stop("a down shuffle of another width than the warp");
-  if (o > 31u) stop("a down shuffle by more than 31 lanes");
+  static_assert(listed || short_class<T>, "__shfl_down_sync does not take this type");
+  if (mask != 0xFFFFFFFFu || width != 32) return shuffle_part<Way::down>(mask, v, o, uint32_t(width));
   // 64 bits go in two shuffles, as on a device.
   uint32_t words[2] = {}, in[2];
   memcpy(words, &v, sizeof v);
@@ -351,7 +455,7 @@ inline T shuffle_down(uint32_t mask, T v, uint32_t o, int width) {
     memcpy(&words[k], warp_op(shuffle_down_warp, in, 2).out, 4);
   }
   T r;
-  memcpy(&r, words, sizeof r);
+  memcpy(static_cast<void*>(&r), words, sizeof r);
   return r;
 }
 

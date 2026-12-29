@@ -10,9 +10,32 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
+#include <atomic>
+#include <thread>
 
 using U = uint32_t;
 constexpr U n = 1u << 23;
+
+// Run body(i) for i in [0, count) on several threads. Every item is still checked.
+template<class F>
+static bool parallel_all(unsigned count, F body) {
+  unsigned hw = std::thread::hardware_concurrency();
+  unsigned workers = hw == 0 ? 1 : (hw > 8 ? 8 : hw);
+  if (workers > count) workers = count ? count : 1;
+  std::atomic<unsigned> next{0};
+  std::atomic<bool> ok{true};
+  auto loop = [&] {
+    for (unsigned i = next++; i < count; i = next++) {
+      if (!ok.load(std::memory_order_relaxed)) return;
+      if (!body(i)) ok.store(false, std::memory_order_relaxed);
+    }
+  };
+  std::vector<std::thread> pool;
+  for (unsigned w = 1; w < workers; ++w) pool.emplace_back(loop);
+  loop();
+  for (auto& t : pool) t.join();
+  return ok.load();
+}
 
 static bool rejected(emu::Gb10ApproxFtz& t, const unsigned char* p, size_t size) {
   U out = 42;
@@ -20,7 +43,7 @@ static bool rejected(emu::Gb10ApproxFtz& t, const unsigned char* p, size_t size)
 }
 
 static bool check_steps(const emu::ApproxFtzCapture& raw, const unsigned char* steps) {
-  for (unsigned j = 0; j < 4; ++j) {
+  return parallel_all(4, [&](unsigned j) {
     U prev = 0;
     for (U i = 0; i < n; ++i) {
       U v;
@@ -29,8 +52,8 @@ static bool check_steps(const emu::ApproxFtzCapture& raw, const unsigned char* s
       if (delta != ((steps[(j*n+i)/4] >> (2*(i%4))) & 3u)) return false;
       prev = v;
     }
-  }
-  return true;
+    return true;
+  });
 }
 
 // Exercise every interpolation segment and both reciprocal square root
@@ -38,7 +61,7 @@ static bool check_steps(const emu::ApproxFtzCapture& raw, const unsigned char* s
 // The separate compare.cpp sweep covers the remaining combinations.
 template<unsigned op>
 static bool arithmetic(const emu::Gb10ApproxFtz& table) {
-  for (U bin = 0; bin < 512; ++bin) {
+  return parallel_all(512, [&](unsigned bin) {
     const bool whole = bin == 127 || (op == 2 && bin == 128);
     const U count = whole ? n : 4096;
     for (U i = 0; i < count; ++i) {
@@ -55,8 +78,8 @@ static bool arithmetic(const emu::Gb10ApproxFtz& table) {
         return false;
       }
     }
-  }
-  return true;
+    return true;
+  });
 }
 
 template<unsigned op>
@@ -114,12 +137,16 @@ int main(int argc, char** argv) {
   std::vector<unsigned char>().swap(data);
   FILE* f = std::fopen(argv[1], "r");
   if (!f) return 9;
+  std::vector<unsigned long long> digests(512 * 3);
   for (unsigned bin = 0; bin < 512; ++bin) {
-    unsigned long long e, r, s;
-    if (std::fscanf(f, "%llx %llx %llx", &e, &r, &s) != 3) return 10;
-    if (!column<0>(t, raw, bin, e) || !column<1>(t, raw, bin, r) ||
-        !column<2>(t, raw, bin, s)) return 11;
+    if (std::fscanf(f, "%llx %llx %llx", &digests[bin*3], &digests[bin*3+1], &digests[bin*3+2]) != 3) return 10;
   }
+  if (!parallel_all(512, [&](unsigned bin) {
+    const unsigned long long e = digests[bin*3], r = digests[bin*3+1], s = digests[bin*3+2];
+    if (!column<0>(t, raw, bin, e) || !column<1>(t, raw, bin, r) ||
+        !column<2>(t, raw, bin, s)) return false;
+    return true;
+  })) return 11;
   char extra;
   if (std::fscanf(f, " %c", &extra) != EOF || std::ferror(f) || std::fclose(f)) return 12;
   if (raw && munmap(mapped, st.st_size)) return 13;

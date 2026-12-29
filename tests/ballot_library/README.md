@@ -43,7 +43,7 @@ these 176 functions must be undefined, and the program must have them.
 | 5 | each of the six, with five sets of lanes that call the library's, in five warp orders | 34,560 words are right. The floats are NaN with a payload |
 | 84 | one lane at another of the six or the ballot than the rest, and on the other side | stops: different instructions |
 | 14 | each of the library's with a part of the mask, and on the host | stops with the message it has in a program |
-| 3 | an xor, up or down shuffle of both sides with two offsets | stops: the lanes disagree |
+| 3 | an xor, up or down shuffle of both sides with two offsets | runs: each lane has its own |
 | 12 | a lane writes, each of the six on both sides, a lane reads, without `__syncwarp` and with it | the first stops with the race check, else they run |
 
 `rows_*` has the row load on both sides, and 58 cases. All rows are in shared memory, aligned, and written before:
@@ -90,9 +90,15 @@ has a second one. With shown names the two are one variable. With hidden names o
 | of both, with the same rounding | that rounding |
 | of both, with two roundings | stops: `the lanes of an MXFP4 mma disagree on the rounding` |
 
+CTest runs it as three tests. `ballot_library_package` installs the package, and fails if the two others do not have each of the 42 programs once. `ballot_library_cuda_emulator` and `ballot_library_races` then build and run 21 programs each at the same time, without the race check and with it. Together they print the lines of `check.py` without options. They refuse a package of other sources.
+
+All compiles use `CMAKE_CXX_COMPILER_LAUNCHER` of the build, if it is set. The package has the same path each time, so a compiler cache has the 71 compiled files of the test again when their sources are as before. The programs always run.
+
 ```sh
 python3 -IB tests/ballot_library/check.py --faults
 ```
+
+With `--shard cuda_emulator` or `--shard races` it is half of the programs of each fault.
 
 `--faults` also reads the text of an emulator without the check for a running lane, which must be refused, and builds 15 copies with a fault that is safe to run. Wrong cases with shown names, hidden ones and `-Bsymbolic`. For all but `rows` they
 are the same with the race check:
