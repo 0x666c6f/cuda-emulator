@@ -436,6 +436,26 @@ if(BUILD_TESTING)
     add_abort_test(dsub_rn_${mode} "dsub_rn has no exact NaN encoding" dsub_rn)
   endforeach()
 
+  # Replay measured words on the CPU. The capture kernel is manual only.
+  add_executable(fp8_gb10 tests/fp8_gb10/check.cpp)
+  target_link_libraries(fp8_gb10 PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp8_gb10_words COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8_gb10/check.py" "$<TARGET_FILE:fp8_gb10>")
+  set_tests_properties(fp8_gb10_words PROPERTIES TIMEOUT 60)
+
+  foreach(format e4m3x2 e5m2x2 ue8m0x2)
+    add_executable(${format}_values tests/${format}/check.cpp)
+    target_link_libraries(${format}_values PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME ${format}_values COMMAND ${format}_values)
+    set_tests_properties(${format}_values PROPERTIES TIMEOUT 60)
+  endforeach()
+  add_executable(e4m3x2_warp tests/e4m3x2/warp.cpp)
+  target_link_libraries(e4m3x2_warp PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME e4m3x2_warp COMMAND e4m3x2_warp "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3x2/gb10.txt")
+  add_test(NAME ue8m0x2_gb10 COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ue8m0x2/replay.py" "$<TARGET_FILE:ue8m0x2_values>")
+  set_tests_properties(e4m3x2_warp ue8m0x2_gb10 PROPERTIES TIMEOUT 60)
+
   add_executable(sqrt_bf16_rn tests/sqrt_bf16_rn/check.cpp)
   target_link_libraries(sqrt_bf16_rn PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME sqrt_bf16_rn_values COMMAND python3 -IB
