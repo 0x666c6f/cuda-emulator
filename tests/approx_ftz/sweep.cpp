@@ -41,15 +41,15 @@ int main(int argc, char** argv) {
     for (U s = 0; s < 2; ++s) {
       const U w = v | (s << 31);
       const float x = bits<float>(w);
-      exp.add(w, emu::ex2_approx_ftz(x), std::exp2(double(x)));
+      exp.add(w, emu::portable_approx::ex2_approx_ftz(x), std::exp2(double(x)));
     }
   }
   for (U f = part << 20; f < (part+1) << 20; ++f) {
     for (U e = 127; e <= 128; ++e) {
       const U w = (e << 23) | f;
       const float x = bits<float>(w);
-      if (e == 127) inv.add(w, emu::rcp_approx_ftz(x), 1.0 / double(x));
-      root.add(w, emu::rsqrt_approx_ftz(x), 1.0 / std::sqrt(double(x)));
+      if (e == 127) inv.add(w, emu::portable_approx::rcp_approx_ftz(x), 1.0 / double(x));
+      root.add(w, emu::portable_approx::rsqrt_approx_ftz(x), 1.0 / std::sqrt(double(x)));
     }
   }
   exp.report("ex2");
