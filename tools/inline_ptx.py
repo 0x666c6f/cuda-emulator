@@ -327,10 +327,13 @@ OUTWARD = set(BULK_OPS) - {'add.s64', 'add.f16', 'add.bf16', 'min.f32', 'max.f32
 IN_CLUSTER = {f'{op}.{t}' for op in ('add', 'min', 'max') for t in ('u32', 's32')} | {'add.u64', 'inc.u32', 'dec.u32', 'and.b32', 'or.b32', 'xor.b32'}
 STORES = {vector + t: (n, 'r' if t[1:] == '32' else 'l') for vector, n in (('', 1), ('v2.', 2), ('v4.', 4))
           for t in ('b32', 'u32', 's32', 'f32', 'b64', 'u64', 's64', 'f64') if n < 4 or t[1:] == '32'}
+# The fields of a tensor map: a dimension first where there are several (n), and the new value as a register of 32 or 64 bits or as an immediate
+MAP_FIELDS = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr',
+              **dict.fromkeys(('elemtype', 'interleave_layout', 'swizzle_mode', 'fill_mode', 'swizzle_atomicity'), 'n')}
 FENCES = {'fence.proxy.' + x for x in (
     'alias', 'alias.acquire.sys', 'alias.release.sys', 'async', 'async.global', 'async.shared::cta', 'async.shared::cluster', 'async::generic.acquire.sync_restrict::shared::cluster.cluster',
     'async::generic.release.sync_restrict::shared::cta.cluster', 'async::generic.release.sync_restrict::shared::cluster::read.cta',
-    'async::generic.release.sync_restrict::shared::cluster::read.cluster')} | {'fence.mbarrier_init.release.cluster'}
+    'async::generic.release.sync_restrict::shared::cluster::read.cluster', *('tensormap::generic.release.' + s for s in ('cta', 'cluster', 'gpu', 'sys')))} | {'fence.mbarrier_init.release.cluster'}
 
 
 # Only ordinary implicit/explicit relaxed access. CUDA 13.5 emits the
@@ -506,6 +509,53 @@ MB_WAIT = {f'mbarrier.{name}{parity}{order}{space}.b64': (name == 'try_wait', bo
 MB_OPS = set(MB_ARRIVE) | set(MB_WAIT) | MB_INIT | MB_INVAL | MB_COPY | {'mbarrier.pending_count.b64'}
 
 
+def bit_operations():
+    """Exact operand widths. No implicit promotions across a PTX register."""
+    table = {}
+    ns = '::emu::ptx::bitops::'
+
+    def add(op, kinds, function):
+        table[op] = kinds, ns + function
+
+    for suffix, k in [('32', 'r'), ('64', 'l')]:
+        add('brev.b' + suffix, k * 2, 'reverse')
+        add('clz.b' + suffix, 'r' + k, 'leading')
+        add('popc.b' + suffix, 'r' + k, 'count_ones')
+        add('bfi.b' + suffix, k * 3 + 'rr', 'insert')
+        for s, signed in [('s', 'true'), ('u', 'false')]:
+            add('bfe.' + s + suffix, k * 2 + 'rr', f'extract<{signed}>')
+            for tag, shift in [('', 'false'), ('.shiftamt', 'true')]:
+                add(f'bfind{tag}.{s}{suffix}', 'r' + k, f'find<{signed}, {shift}>')
+    add('fns.b32', 'rrrr', 'nth')
+    for mode, clamp in [('wrap', 'false'), ('clamp', 'true')]:
+        add(f'bmsk.{mode}.b32', 'rrr', f'mask<{clamp}>')
+        for s, flag in [('s', 'true'), ('u', 'false')]:
+            add(f'szext.{mode}.{s}32', 'rrr', f'size_extend<{flag}, {clamp}>')
+        for side, left in [('l', 'true'), ('r', 'false')]:
+            add(f'shf.{side}.{mode}.b32', 'rrrr', f'funnel<{left}, {clamp}>')
+    for suffix, k in [('16', 'h'), ('32', 'r'), ('64', 'l')]:
+        add('shl.b' + suffix, k * 2 + 'r', 'left')
+        for kind in 'bus':
+            add('shr.' + kind + suffix, k * 2 + 'r', f'right<{str(kind == "s").lower()}>')
+        for name, symbol in [('and', '&'), ('or', '|'), ('xor', '^'), ('not', '~'), ('cnot', '!')]:
+            table[f'{name}.b{suffix}'] = (k * (2 if symbol in '~!' else 3), symbol)
+    for name, symbol in [('and', '&&'), ('or', '||'), ('xor', '!='), ('not', '!')]:
+        table[f'{name}.pred'] = ('pp' if symbol == '!' else 'ppp', symbol)
+    for mode in ('generic', 'f4e', 'b4e', 'rc8', 'rc16', 'ecl', 'ecr'):
+        op = 'prmt.b32' + ('' if mode == 'generic' else '.' + mode)
+        add(op, 'rrrr', f'permute<{ns}Perm::{mode}>')
+    for variant in ('dp4a', 'dp2a.lo', 'dp2a.hi'):
+        for a in 'su':
+            for b in 'su':
+                flags = variant != 'dp4a', variant.endswith('.hi'), a == 's', b == 's'
+                add(f'{variant}.{a}32.{b}32', 'rrrr', 'dot<' + ', '.join(str(v).lower() for v in flags) + '>')
+    return table
+
+
+BIT_OPS = bit_operations()
+LOP3 = {'lop3.b32': None, 'lop3.or.b32': '||', 'lop3.and.b32': '&&'}
+
+
 class Program:
     def __init__(self, asm):
         self.asm = asm
@@ -625,7 +675,16 @@ class Program:
             if len(dest) == 2:
                 self.write(dest[1], 'p', predicate)
 
-    def mbarrier(self, args):
+    def keeps_state(self, args):
+        """Whether no operand of the statement is the state of an mbarrier, so that nothing outside of it sees one. .noComplete has no other form."""
+        if '.noComplete' in self.op:
+            return True
+        i = 0 if self.op in MB_ARRIVE else 1 if self.op == 'mbarrier.pending_count.b64' else 2 if self.op in MB_WAIT and not MB_WAIT[self.op][1] else None
+        if i is None or len(args) <= i or args[i].startswith('%'):
+            return i is None or len(args) <= i
+        return i == 0 or args[i] in self.tokens or not getattr(self.regs.get(args[i]), 'readable', False)
+
+    def private_mbarrier(self, args):
         op = self.op
         prefix = '::emu::ptx::'
         error = f'"{op}: invalid shared object, count or phase"'
@@ -848,6 +907,8 @@ class Program:
             return True
         if op.startswith('mbarrier.'):
             return self.mbarrier(args, emit)
+        if self.tile(args, emit):
+            return True
         policy = lambda: self.code.append(f'::emu::ptx::policy({self.read(args.pop(), "l")});')
         cluster = lambda token: self.spot(token, '.shared::cluster')
         m = re.fullmatch(r'cp\.async\.bulk\.(commit_group|wait_group)(\.read|\.sync_restrict::proxy::async)?', op)
@@ -925,6 +986,81 @@ class Program:
             emit(f'copy{which}({to}, {source}, {size}, {self.spot(args[3], space)})')
         return True
 
+    def tile(self, args, emit):
+        """Tiles of tensors and the instructions on a tensor map. False for another instruction."""
+        op, ns = self.op, 'tensor::'
+        m = re.fullmatch(r'tensormap\.replace\.tile\.(\w+)(\.global|\.shared::cta)?\.b1024\.(b32|b64)', op)
+        if m:
+            kind = MAP_FIELDS.get(m[1])
+            if not kind or (m[3] == 'b64') != (kind[-1] == 'l'):
+                return False
+            require(len(args) == 1 + len(kind), 'wrong operand count')
+            which = ''
+            if len(kind) == 2:
+                require(re.fullmatch('[0-4]', args[1]) or getattr(self.regs.get(args[1]), 'kind', '') == 'n', 'expected a dimension from 0 to 4')
+                which = ', ::emu::ptx::bulk::tensor::up_to<' + (args[1] if args[1].isdigit() else self.read(args[1], 'n')) + ', 4>()'
+            most = {'interleave_layout': 2, 'swizzle_mode': 3, 'fill_mode': 1, 'swizzle_atomicity': 3, 'elemtype': 15}.get(m[1])
+            if most is None:
+                value = self.read(args[-1], 'l') if kind[-1] == 'l' else self.word(args[-1])
+            else:
+                require(args[-1].isdigit() or getattr(self.regs.get(args[-1]), 'kind', '') == 'n', 'expected an immediate')
+                value = '::emu::ptx::bulk::tensor::up_to<' + (args[-1] if args[-1].isdigit() else self.read(args[-1], 'n')) + f', {most}>()'
+            emit(f'{ns}replace<::emu::ptx::bulk::tensor::Part::{m[1]}>({self.spot(args[0], ".shared::cta" if "shared" in (m[2] or "") else "")}, {value}{which})')
+            return True
+        if re.fullmatch(r'tensormap\.cp_fenceproxy\.global\.shared::cta\.tensormap::generic\.release\.(cta|cluster|gpu|sys)\.sync\.aligned', op):
+            require(len(args) == 3 and args[2] == '128', 'expected two addresses and 128')
+            site = self.prefix + 'site' + str(len(self.opcodes))
+            self.code.append(f'static char {site}[2];')
+            emit(f'{ns}copy_map({site}, {self.spot(args[0], "")}, {self.spot(args[1], ".shared::cta")})')
+            return True
+        if re.fullmatch(r'fence\.proxy\.tensormap::generic\.acquire\.(cta|cluster|gpu|sys)', op):
+            require(len(args) == 2 and args[1] == '128', 'expected an address and 128')
+            emit(f'{ns}acquire({self.spot(args[0], "")})')
+            return True
+        if op == 'prefetch.tensormap':
+            require(len(args) == 1, 'expected an address')
+            emit(f'{ns}prefetch_map({self.spot(args[0], "")})')
+            return True
+        m = re.fullmatch(r'cp\.(reduce\.)?async\.bulk\.(prefetch\.)?tensor\.([1-5])d\.(L2\.global|global\.shared::cta|shared::(?:cta|cluster)\.global)((?:\.[\w:]+)*)', op)
+        if not m or bool(m[2]) != m[4].startswith('L2') or m[1] and not m[4].startswith('global'):
+            return False
+        parts = m[5].split('.')[1:]
+        have, rank = set(parts), int(m[3])
+        out, cluster = m[4].startswith('global'), 'cluster' in m[4]
+        need = set() if m[2] else {'bulk_group'} if out else {COMPLETE}
+        may = {'tile', 'L2::cache_hint'} | ({'multicast::cluster'} if cluster else set())
+        operation = have & {'add', 'min', 'max', 'inc', 'dec', 'and', 'or', 'xor'} if m[1] else set()
+        gather = 'tile::gather4' in have and m[4].startswith('shared::cta') and rank == 2 and 'tile' not in have
+        if gather:
+            may.add('tile::gather4')
+        if len(have) != len(parts) or not need <= have or have - need - may - operation or len(operation) != bool(m[1]):
+            return False
+        if 'L2::cache_hint' in have:
+            require(len(args) > 1, 'expected a cache policy')
+            self.code.append(f'::emu::ptx::policy({self.read(args.pop(), "l")});')
+        require(len(args) == (1 if m[2] else 2 if out else 3) + ('multicast::cluster' in have), 'wrong operand count')
+        source = args[0] if out or m[2] else args[1]
+        found = re.fullmatch(r'\[\s*(%?\w+)\s*,\s*\{([^{}]*)\}\s*\]', source)
+        require(found, 'expected [tensor map, {coordinates}]')
+        items = [x.strip() for x in found[2].split(',')]
+        require(len(items) == (5 if gather else rank), 'wrong number of coordinates')
+        values = ', '.join(f'::int32_t({"-" + self.word(x[1:]) if re.fullmatch("-[0-9]+", x) else self.word(x)})' for x in items)
+        where = f'{self.read(found[1], "l")}, at'
+        if m[2]:
+            call = f'prefetch<{rank}>({where})'
+        elif out:
+            kind = next(iter(operation), '')
+            name = f'reduce_out<{rank}, ::emu::ptx::bulk::Op::{kind}{"_" * (kind in ("and", "or", "xor"))}>' if kind else f'copy_out<{rank}>'
+            call = f'{name}({where}, {self.spot(args[1], ".shared::cta")})'
+        else:
+            space = '.shared::cluster' if cluster else '.shared::cta'
+            to, word = self.spot(args[0], space), self.spot(args[2], space)
+            mask = f', {self.read(args[3], "h")}' if 'multicast::cluster' in have else ''
+            name = f'multicast<{rank}>' if mask else 'gather4' if gather else f'copy<{rank}, ::emu::ptx::bulk::Space::{space[9:]}>'
+            call = f'{name}({to}, {where}, {word}{mask})'
+        self.code.append(f'{{ const ::int32_t at[5] = {{{values}}}; ::emu::ptx::bulk::tensor::{call}; }}')
+        return True
+
     def spot(self, token, space):
         """The address in brackets: 64 bits for global memory and without a space, and 32 in shared memory, where a GB10 does not look at the upper half of 64."""
         m = re.fullmatch(r'\[\s*(%?\w+)\s*(?:\+\s*([0-9]{1,6})\s*)?\]', token)
@@ -945,6 +1081,8 @@ class Program:
         which = f'<::emu::ptx::bulk::Space::{"cluster" if space.endswith("cluster") else "cta"}>'
         if space.endswith('cluster') and what in ('init', 'inval', 'test_wait', 'try_wait'):
             return False
+        if what not in ('test_wait', 'try_wait'):
+            self.tokens.clear()
         if what == 'inval':
             require(len(args) == 1, 'wrong operand count')
             emit(f'inval({self.spot(args[0], space)})')
@@ -1048,6 +1186,56 @@ class Program:
             values = ', '.join(self.raw(x, 'rf') for x in items)
             self.code.append(f'const ::uint32_t r[] = {{{values}}}; ::emu::mma::stmatrix(form, {pointer}, r);')
 
+    def bit_operation(self, args):
+        op = self.op
+        kinds, fn = BIT_OPS[op]
+        require(len(args) == len(kinds), 'wrong bit operation operand count')
+        src = []
+        for i, (token, k) in enumerate(zip(args[1:], kinds[1:]), start=1):
+            if k != 'r':
+                src.append(self.read(token, k))
+            elif op == 'fns.b32' and i == 3 and re.fullmatch(r'-[1-9][0-9]{0,9}', token):
+                require(int(token) >= -2147483648, 'offset outside s32')
+                src.append(str(int(token) & 0xffffffff) + 'u')
+            else:
+                value = self.word(token)
+                if token not in self.regs:
+                    if op.startswith(('bfe.', 'bfi.')) and i >= len(kinds) - 2:
+                        require(int(token, 0) <= 255, 'position and length must be in 0..255')
+                    if op == 'fns.b32' and i == 2:
+                        require(int(token, 0) < 32, 'base outside 0..31')
+                src.append(value)
+        if op.startswith(('bfe.', 'bfi.')):
+            src.append(f'"{op}: position and length must be in 0..255"')
+        if fn in ('~', '!'):
+            value = f'{fn}{src[0]}'
+        elif fn in ('&', '|', '^', '&&', '||', '!='):
+            value = f'{src[0]} {fn} {src[1]}'
+        else:
+            value = f'{fn}({", ".join(src)})'
+        self.write(args[0], kinds[0], value)
+
+    def truth(self, args):
+        combine = LOP3[self.op]
+        require(len(args) == (6 if combine else 5), 'wrong logic operand count')
+        dest = [item.strip() for item in args[0].split('|')]
+        require(len(dest) == (2 if combine else 1), 'expected a word and a predicate with .or or .and')
+        q = self.read(args[5], 'p') if combine else None
+        values = ', '.join(self.word(t) for t in args[1:4])
+        token = args[4]
+        if token in self.regs:
+            table = self.read(token, 'n')
+        else:
+            require(re.fullmatch(r'0|[1-9][0-9]{0,2}|0[xX][0-9a-fA-F]{1,8}', token) and int(token, 0) <= 255,
+                    'expected an 8-bit truth table immediate')
+            table = self.word(token)
+        name = self.prefix + 'logic' + str(len(self.opcodes))
+        self.code.append(f'const ::uint32_t {name} = ::emu::ptx::bitops::logic<{table}>({values});')
+        if not combine or dest[0] != '_':
+            self.write(dest[0], 'r', name)
+        if combine:
+            self.write(dest[1], 'p', f'({name} != 0) {combine} {q}')
+
     def instruction(self, args):
         op = self.op
         if op in SCALAR:
@@ -1057,6 +1245,10 @@ class Program:
             if op in ARITHMETIC:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
             self.write(args[0], kinds[0], f'{fn}({src})')
+        elif op in BIT_OPS:
+            self.bit_operation(args)
+        elif op in LOP3:
+            self.truth(args)
         elif op in FLOAT_ADDS:
             self.add_components(args)
         elif op in ATOM128:
@@ -1065,6 +1257,8 @@ class Program:
             self.move128(args)
         elif op in CACHE:
             self.cache(args)
+        elif op in MB_OPS and self.keeps_state(args):
+            self.private_mbarrier(args)
         elif self.tensor(args) or self.bulk(args):
             pass
         elif op in MMA:
@@ -1108,8 +1302,6 @@ class Program:
                 if dst in self.shared_inputs:
                     dst = f'::emu::ptx::SharedInput{{{dst}, {dst}_full}}'
                 self.code.append(f'::emu::ptx::copy<{args[2]}>({dst}, {src}{count});')
-        elif op in MB_OPS:
-            self.mbarrier(args)
         elif op in WARP:
             self.warp(args)
         elif op in BARRIER:

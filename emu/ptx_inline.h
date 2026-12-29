@@ -9,6 +9,7 @@
 #include "approx_unit.h"
 #include "mma_gb10.h"
 #include "mma_s8.h"
+#include "ptx_bits.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
 

@@ -2296,7 +2296,8 @@ cudaError_t CUDARTAPI cudaHostGetFlags(unsigned int* pFlags, void* pHost) {
   const uintptr_t addr = reinterpret_cast<uintptr_t>(pHost);
   if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
     if (rec->kind == AllocKind::HostPinned) {
-      *pFlags = rec->flags;
+      *pFlags = (rec->flags & ~static_cast<unsigned int>(cudaHostAllocPortable)) |
+                static_cast<unsigned int>(cudaHostAllocMapped);
       return cudaSuccess;
     }
   }
@@ -3188,7 +3189,8 @@ CUresult CUDAAPI cuMemHostGetFlags(unsigned int* pFlags, void* p) {
   const uintptr_t addr = reinterpret_cast<uintptr_t>(p);
   if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
     if (rec->kind == AllocKind::HostPinned) {
-      *pFlags = rec->flags;
+      *pFlags = (rec->flags & ~static_cast<unsigned int>(CU_MEMHOSTALLOC_PORTABLE)) |
+                static_cast<unsigned int>(CU_MEMHOSTALLOC_DEVICEMAP);
       return CUDA_SUCCESS;
     }
   }
@@ -3611,7 +3613,8 @@ CUresult CUDAAPI cuMemsetD2D32Async(CUdeviceptr dstDevice, size_t dstPitch, unsi
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, ui, 4u);
 }
 
-static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpointer_attribute attr, CUdeviceptr ptr) {
+static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpointer_attribute attr, CUdeviceptr ptr,
+                                      bool allow_unregistered) {
   if (!data) return CUDA_ERROR_INVALID_VALUE;
   const uintptr_t addr = static_cast<uintptr_t>(ptr);
   const AllocRecord* rec = s.find_alloc_locked(addr);
@@ -3628,20 +3631,35 @@ static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpoint
         mt = (rec->kind == AllocKind::HostPinned) ? CU_MEMORYTYPE_HOST : CU_MEMORYTYPE_DEVICE;
       } else if (reg) {
         mt = CU_MEMORYTYPE_HOST;
-      } else {
+      } else if (!allow_unregistered) {
         return CUDA_ERROR_INVALID_VALUE;
       }
       memcpy(data, &mt, sizeof(mt));
       return CUDA_SUCCESS;
     }
     case CU_POINTER_ATTRIBUTE_DEVICE_POINTER: {
-      if (!rec && !reg) return CUDA_ERROR_INVALID_VALUE;
+      if (!rec && !reg) {
+        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
+        CUdeviceptr zero = 0;
+        memcpy(data, &zero, sizeof(zero));
+        return CUDA_SUCCESS;
+      }
       memcpy(data, &ptr, sizeof(ptr));
       return CUDA_SUCCESS;
     }
     case CU_POINTER_ATTRIBUTE_HOST_POINTER: {
-      if (rec && rec->kind == AllocKind::Device) return CUDA_ERROR_INVALID_VALUE;
-      if (!rec && !reg) return CUDA_ERROR_INVALID_VALUE;
+      if (rec && rec->kind == AllocKind::Device) {
+        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
+        void* nullp = nullptr;
+        memcpy(data, &nullp, sizeof(nullp));
+        return CUDA_SUCCESS;
+      }
+      if (!rec && !reg) {
+        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
+        void* nullp = nullptr;
+        memcpy(data, &nullp, sizeof(nullp));
+        return CUDA_SUCCESS;
+      }
       void* hp = reinterpret_cast<void*>(addr);
       memcpy(data, &hp, sizeof(hp));
       return CUDA_SUCCESS;
@@ -3657,14 +3675,24 @@ static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpoint
       return CUDA_SUCCESS;
     }
     case CU_POINTER_ATTRIBUTE_RANGE_START_ADDR: {
-      if (!rec && !reg) return CUDA_ERROR_INVALID_VALUE;
+      if (!rec && !reg) {
+        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
+        CUdeviceptr zero = 0;
+        memcpy(data, &zero, sizeof(zero));
+        return CUDA_SUCCESS;
+      }
       CUdeviceptr start = rec ? static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(rec->ptr))
                               : static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(reg->ptr));
       memcpy(data, &start, sizeof(start));
       return CUDA_SUCCESS;
     }
     case CU_POINTER_ATTRIBUTE_RANGE_SIZE: {
-      if (!rec && !reg) return CUDA_ERROR_INVALID_VALUE;
+      if (!rec && !reg) {
+        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
+        size_t zero = 0;
+        memcpy(data, &zero, sizeof(zero));
+        return CUDA_SUCCESS;
+      }
       size_t sz = rec ? rec->size : reg->size;
       memcpy(data, &sz, sizeof(sz));
       return CUDA_SUCCESS;
@@ -3695,7 +3723,7 @@ CUresult CUDAAPI cuPointerGetAttribute(void* data, CUpointer_attribute attribute
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  return query_ptr_attr_locked(s, data, attribute, ptr);
+  return query_ptr_attr_locked(s, data, attribute, ptr, false);
 }
 
 CUresult CUDAAPI cuPointerGetAttributes(unsigned int numAttributes, CUpointer_attribute* attributes, void** data, CUdeviceptr ptr) {
@@ -3706,7 +3734,7 @@ CUresult CUDAAPI cuPointerGetAttributes(unsigned int numAttributes, CUpointer_at
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (numAttributes > 0 && (!attributes || !data)) return CUDA_ERROR_INVALID_VALUE;
   for (unsigned int i = 0; i < numAttributes; ++i) {
-    const CUresult r = query_ptr_attr_locked(s, data[i], attributes[i], ptr);
+    const CUresult r = query_ptr_attr_locked(s, data[i], attributes[i], ptr, true);
     if (r != CUDA_SUCCESS) return r;
   }
   return CUDA_SUCCESS;

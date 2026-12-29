@@ -7,6 +7,7 @@
 #define CUDA_EMU_BULK_H
 
 #include <functional>
+#include <vector>
 
 #include "cuda_emu.h"
 
@@ -22,6 +23,12 @@ uint8_t* window(uint32_t address, size_t bytes, bool own, const char* what);
 /* The same place in the block of this rank. */
 uint8_t* at_rank(uint8_t* p, uint32_t rank);
 
+/* Where a block's shared memory has this byte. */
+uint32_t offset_of(const uint8_t* p);
+
+struct Piece {
+  uint32_t at, bytes;
+};
 /* A copy into shared memory that tells the barrier `word` in the same block of each byte that has come. It comes when a lane waits at that barrier, in one piece or in
  * two, and at the latest when the block that started it or the one that gets it ends. bring(from, to) has bytes from … to − 1 come. */
 struct Incoming {
@@ -31,6 +38,7 @@ struct Incoming {
   uint32_t bytes, unit;
   bool replaces;  // what is there is lost at once. Not so for a reduction
   std::function<void(uint32_t, uint32_t)> bring;
+  std::vector<Piece> pieces = {};  // the places behind `to` that the bytes get, if these are not the next ones in the same order
 };
 void start(Incoming copy);
 

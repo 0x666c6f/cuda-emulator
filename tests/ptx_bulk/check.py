@@ -1,6 +1,6 @@
 """Bulk copies, bulk reductions and the transactions of an mbarrier through tools/inline_ptx.py. README.md says what each part holds.
 
-check.py PART CXX OPT LIBRARY…    states, copies, reductions, cluster: against the GB10's digests in gb10.txt, in three orders of the blocks
+check.py PART CXX OPT LIBRARY…    states, copies, reductions, cluster, loads, stores, maps, tiles_cluster: against the GB10's digests in gb10.txt, in three orders of the blocks
                                   faults: one change in the PTX each, which must show
                                   names, stops, races
 check.py digests FOLDER           the lines of gb10.txt from what replay wrote there"""
@@ -21,7 +21,8 @@ FLAGS = ['-std=c++17', '-U_FORTIFY_SOURCE', '-fno-strict-aliasing', '-fno-extern
 RACES = ['-DCUDA_EMU_SHARED_RACES', '-fno-lto', '-fsanitize=thread', '--param=tsan-distinguish-volatile=1', '-fno-builtin-memcpy', '-fno-builtin-memmove', '-fno-builtin-memset']  # of cuda_emulator::races
 REDUCED = re.findall(r'X\(\d+, "([\w.]+)", (\d+)\)', (HERE / 'replay.cu').read_text())
 SENT = re.findall(r'X\(\d+, "([\w.]+)"\)', (HERE / 'replay.cu').read_text())
-PARTS = ['states', 'copies', 'reductions', 'cluster']
+TILES = ['loads', 'stores', 'maps', 'tiles_cluster']  # of tensors.cu
+PARTS = ['states', 'copies', 'reductions', 'cluster', *TILES]
 
 
 def run(*cmd, **more):
@@ -58,6 +59,12 @@ def pieces(part, data):
     if part == 'cluster':
         size = len(data) // len(SENT)
         return {name: data[i * size:(i + 1) * size] for i, name in enumerate(SENT)}
+    if part in TILES:  # each group after its name and its length
+        out, at = {}, 0
+        while at < len(data):
+            name, length = data[at:at + 32].rstrip(b'\0').decode().split()
+            out[name], at = data[at + 32:at + 32 + int(length)], at + 32 + int(length)
+        return out
     return {'all': data}
 
 
@@ -75,8 +82,12 @@ def output(program, part, work, order='ascending'):
     return out.read_bytes() if done.returncode == 0 else done.stderr
 
 
+def source(part):
+    return 'tensors.cu' if part in TILES else 'replay.cu'
+
+
 def replay(work, part):
-    program = built(work, 'replay', 'replay.cu')
+    program = built(work, 'replay', source(part))
     want = recorded(part)
     assert want
     for order in ('ascending', 'descending', 'seeded:3'):
@@ -98,6 +109,14 @@ FAULTS = {
     'an arrival that does not drop out': ('states', ('arrive_drop.relaxed.cta', 'arrive.relaxed.cta')),
     'a multicast to its own block': ('cluster', ('multicast::cluster.mbarrier::complete_tx::bytes [%0], [%1], 128, [%2], %3;', 'mbarrier::complete_tx::bytes [%0], [%1], 128, [%2];')),
     'too few bytes expected': ('cluster', ('_, [%0], 256;', '_, [%0], 240;')),
+    'two coordinates the other way round': ('loads', ('"{%4, %5, %6}"', '"{%4, %6, %5}"')),
+    'a row of a gather4 twice': ('loads', ('"{%4, %5, %6, %7, %8}" "], [%2]" "" ";" : : "r"(to), "l"(map), "r"(word), "h"((uint16_t)mask), "r"(at[0]), "r"(at[1]), "r"(at[2]), "r"(at[3]), "r"(at[4]), "l"((L)0) : "memory"); break;\n  }',
+                                           '"{%4, %5, %6, %7, %7}" "], [%2]" "" ";" : : "r"(to), "l"(map), "r"(word), "h"((uint16_t)mask), "r"(at[0]), "r"(at[1]), "r"(at[2]), "r"(at[3]), "r"(at[4]), "l"((L)0) : "memory"); break;\n  }')),
+    'the greater one for the smaller': ('stores', ('"min" ".tile', '"max" ".tile')),
+    'one more than the rank of a map': ('maps', ('(c.rank - 1)', '(c.rank)')),
+    'a type of its number in CUtensorMapDataType': ('maps', ('"n"(9)', '"n"(8)')),
+    'a multicast with two coordinates the other way round': ('tiles_cluster', ('"5d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster" " [%0], [%1, " "{%4, %5, %6, %7, %8}"',
+                                                                                 '"5d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster" " [%0], [%1, " "{%4, %5, %7, %6, %8}"')),
     'another reduction between blocks': ('cluster', ('"max.u32" " [%0], [%1], 256', '"min.u32" " [%0], [%1], 256')),
 }
 
@@ -105,7 +124,7 @@ FAULTS = {
 def faults(work):
     def result(i, part, change):
         (work / str(i)).mkdir()
-        return output(built(work, f'fault{i}', 'replay.cu', changes=[change]), part, work / str(i))
+        return output(built(work, f'fault{i}', source(part), changes=[change]), part, work / str(i))
     with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(lambda x: result(x[0], *x[1]), enumerate(FAULTS.values())))
     for (what, (part, _)), data in zip(FAULTS.items(), results):
@@ -147,7 +166,7 @@ ALIGNED = 'a bulk copy: a shared address that is not a multiple of 16'
 OUTSIDE = "bulk or mbarrier: an address outside the block's shared memory"
 STOPS = {0: None, 2: 'a bulk copy of bytes that are no multiple of 16', 3: ALIGNED, 4: 'a bulk copy: a global address that is null or not a multiple of 16', 5: 'a bulk copy: a shared address in place of a global one',
          6: OUTSIDE, 7: '__cluster_map_shared_rank to a block that the cluster does not have', 8: 'an mbarrier instruction on a word that mbarrier.init has not set up', 9: 'an mbarrier that waits for more than 1048575 bytes',
-         10: 'more arrivals at an mbarrier than its phase still expects', 11: 'what they wait for never comes', 12: 'a thread ends with a cp.async.bulk to global memory it never waited for',
+         10: 'mbarrier.arrive.shared::cta.b64: invalid shared object, count or phase', 11: 'what they wait for never comes', 12: 'a thread ends with a cp.async.bulk to global memory it never waited for',
          13: 'a thread ends with a cp.async.bulk to global memory it never waited for', 14: 'mbarrier.inval while a bulk copy to the mbarrier is on its way', 15: 'cp.async.bulk.ignore_oob ignores up to 15 bytes',
          16: 'a bulk copy: a shared address in place of a global one', 17: 'st.async or red.async: an address that is not a multiple of the size', 18: None, 19: None, 20: None, 21: None, 22: None}
 
@@ -159,12 +178,23 @@ def stopped(program, table):
     print(f'{sum(w is not None for w in table.values())} cases stopped, each with its words, {sum(w is None for w in table.values())} did not')
 
 
+TILE_STOPS = {0: None, 1: 'a tensor map at an address that is not a multiple of 64', 2: 'no tensor map', 3: 'a tensor map of another rank than the instruction', 4: 'a tile at a shared address that is not a multiple of 128',
+              5: 'a tile that starts at a place in dimension 0 that is no multiple of 16 bytes', 6: 'a tile out of shared memory that starts before its tensor', 7: 'CU_TENSOR_MAP_SWIZZLE_128B_ATOM_64B: a GB10 stops',
+              8: 'CU_TENSOR_MAP_INTERLEAVE_16B and a swizzle: a GB10 stops', 9: 'CU_TENSOR_MAP_INTERLEAVE_32B and not CU_TENSOR_MAP_SWIZZLE_32B', 10: 'CU_TENSOR_MAP_SWIZZLE_128B_ATOM_32B_FLIP_8B: a GB10 stops',
+              11: 'a GB10 stops at this operation on the type of the tensor map', 12: 'tile::gather4 with a tensor map whose box has more than one row', 13: 'a tensor map in shared memory',
+              14: 'a tensor map of a packed type', 15: 'a tile for shared::cluster with a swizzle whose atoms are not of 16 bytes', 16: 'what they wait for never comes', 17: 'tensormap.replace: a value that is out of range',
+              18: 'tensormap.replace.tile.elemtype from TF32 to a type without it', 19: 'a tensor map of cuTensorMapEncodeIm2col', 20: 'a thread ends with a cp.async.bulk to global memory it never waited for',
+              21: 'warp', 22: None, 24: None}
+
+
 def stops(work):
     stopped(built(work, 'stops', 'stops.cu'), STOPS)
+    stopped(built(work, 'tile_stops', 'tile_stops.cu'), TILE_STOPS)
 
 
 def races(work):
     stopped(built(work, 'stops', 'stops.cu', *RACES), {0: None, 1: 'of the destination of a cp.async.bulk in flight', 2: 'a bulk copy of bytes that are no multiple of 16', 12: 'the race check does not know bulk copies to global memory', 17: 'st.async or red.async: an address that is not a multiple of the size', 19: None, 20: None, 22: 'the race check does not know reductions in shared memory', 23: 'a data race in shared memory'})
+    stopped(built(work, 'tile_stops', 'tile_stops.cu', *RACES), {0: None, 4: 'a tile at a shared address that is not a multiple of 128', 20: 'the race check does not know bulk copies to global memory', 22: None, 23: 'a data race in shared memory', 24: None})
 
 
 if __name__ == '__main__':
