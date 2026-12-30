@@ -620,6 +620,16 @@ SCALAR.update(integer_conversions())
 
 
 
+# Scalar signed or unsigned 16-bit integers to FP16/BF16.
+for dest, bfloat in (('f16', 'false'), ('bf16', 'true')):
+    for source, ctype in (('s16', '::int16_t'), ('u16', '::uint16_t')):
+        for ptx, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+            for suffix, sat in (('', 'false'), ('.sat', 'true')) if dest == 'f16' else (('', 'false'),):
+                op = f'cvt.{ptx}{suffix}.{dest}.{source}'
+                fn = f'::emu::ptx::int16_to_short<{ctype}, {bfloat}, ::emu::rounding::{mode}, {sat}>'
+                SCALAR[op] = ('hh', fn)
+
+
 def shared_conversion(expr):
     """Recognize only a cast of a complete call, not arithmetic on its low word."""
     cast = re.match(r'\(\s*(?:uint32_t|unsigned(?:\s+int)?)\s*\)\s*(__cvta_generic_to_shared\s*\()', expr)
