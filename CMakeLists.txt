@@ -677,6 +677,11 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(small_float_cross_tu_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_test(NAME e5m2x2_underflow_neighbors_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/e5m2x2_underflow_neighbors_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(e5m2x2_underflow_neighbors_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_test(NAME small_includes_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/small_float/installed.py" "${CMAKE_CXX_COMPILER}"
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
