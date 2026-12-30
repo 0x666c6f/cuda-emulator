@@ -34,7 +34,7 @@ CORE = set("""
 LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 SYSTEM.add('string_view')
 SYSTEM.update({'cerrno', 'cfenv', 'charconv'})  # PTX initializer parsing and rounding
-CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
+CORE |= {'emu/mma_forms.h', 'emu/mma_sum.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
 CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
 SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
@@ -43,7 +43,7 @@ CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
 CORE |= {'emu/bulk.h', 'emu/ptx_bulk.h', 'emu/ptx_tile.h'}  # bulk copies, tiles of tensors and the transactions of an mbarrier
-CORE.add('emu/include/cuda_tile.h')  # CUDA Tile C++
+CORE |= {'emu/include/cuda_tile.h', 'emu/include/cuda_tf32.h', 'emu/tile_math.cpp', 'emu/tile_math.h'}  # CUDA Tile C++
 CORE.add('emu/ptx_texture.h')  # tex and tld4 from inline PTX
 CORE.add('emu/ptx_surface.h')  # suld.b and sust.b from inline PTX
 CORE.add('emu/include/cuda/ptx')  # the functions of <cuda/ptx>, from CUDA's own header

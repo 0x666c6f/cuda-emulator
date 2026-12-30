@@ -19,7 +19,7 @@ target_compile_options(cuda_emulator_sim PUBLIC
   -fno-extern-tls-init
   -ffp-contract=off
 )
-target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp emu/tile_math.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)
@@ -1266,7 +1266,7 @@ if(BUILD_TESTING)
       "${test_compiler}" 1 ${libraries})
     set_tests_properties(inline_ptx_bulk_${part} PROPERTIES TIMEOUT 420)
   endforeach()
-  foreach(part real whole casts shapes types stops faults refused) # CUDA Tile C++, which needs C++20
+  foreach(part real whole casts shapes sums products atomics views functions small layouts types stops faults refused) # CUDA Tile C++, which needs C++20
     add_test(NAME tile_cxx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/tile_cxx/check.py" ${part}
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
     set_tests_properties(tile_cxx_${part} PROPERTIES TIMEOUT 420)
