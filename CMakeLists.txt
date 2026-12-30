@@ -422,6 +422,11 @@ if(BUILD_TESTING)
   add_test(NAME e2m1x2_f32 COMMAND e2m1x2_f32)
   set_tests_properties(e2m1x2_f32 PROPERTIES TIMEOUT 20)
 
+  add_test(NAME e2m1x2_first_exact_tie_zero_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2m1x2_first_exact_tie_zero_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(e2m1x2_first_exact_tie_zero_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_executable(e2m1x2_mxf4 tests/e2m1x2/warp.cpp)
   target_link_libraries(e2m1x2_mxf4 PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME e2m1x2_mxf4 COMMAND e2m1x2_mxf4)
