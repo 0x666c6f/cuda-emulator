@@ -29,6 +29,12 @@
 #include "runtime_state.h"
 #include "texture.h"
 
+namespace emu {  // cuda_emu.cpp: a kernel can call these too (docs/CUDA_SCOPE.md, launches from a kernel)
+bool copy_from_kernel(void* to, const void* from, size_t bytes, int kind, cudaStream_t stream, cudaError_t& said);
+bool set_from_kernel(void* to, int value, size_t bytes, cudaStream_t stream);
+void not_from_kernel();
+}  // namespace emu
+
 namespace {
 
 struct ErrorEntry {
@@ -2418,6 +2424,7 @@ cudaError_t CUDARTAPI cudaMemcpy(void* dst, const void* src, size_t count, enum 
 }
 
 cudaError_t CUDARTAPI cudaMemcpyAsync(void* dst, const void* src, size_t count, enum cudaMemcpyKind kind, cudaStream_t stream) {
+  if (cudaError_t said; emu::copy_from_kernel(dst, src, count, kind, stream, said)) return said;
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
@@ -2442,6 +2449,7 @@ cudaError_t CUDARTAPI cudaMemcpy2D(void* dst, size_t dpitch, const void* src, si
 }
 
 cudaError_t CUDARTAPI cudaMemcpy2DAsync(void* dst, size_t dpitch, const void* src, size_t spitch, size_t width, size_t height, enum cudaMemcpyKind kind, cudaStream_t stream) {
+  emu::not_from_kernel();
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
@@ -2510,6 +2518,7 @@ cudaError_t CUDARTAPI cudaMemcpy3D(const struct cudaMemcpy3DParms* p) {
 }
 
 cudaError_t CUDARTAPI cudaMemcpy3DAsync(const struct cudaMemcpy3DParms* p, cudaStream_t stream) {
+  emu::not_from_kernel();
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
@@ -2535,6 +2544,7 @@ cudaError_t CUDARTAPI cudaMemset(void* devPtr, int value, size_t count) {
 }
 
 cudaError_t CUDARTAPI cudaMemsetAsync(void* devPtr, int value, size_t count, cudaStream_t stream) {
+  if (emu::set_from_kernel(devPtr, value, count, stream)) return cudaSuccess;
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
@@ -2561,6 +2571,7 @@ cudaError_t CUDARTAPI cudaMemset2D(void* devPtr, size_t pitch, int value, size_t
 }
 
 cudaError_t CUDARTAPI cudaMemset2DAsync(void* devPtr, size_t pitch, int value, size_t width, size_t height, cudaStream_t stream) {
+  emu::not_from_kernel();
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
@@ -2600,6 +2611,7 @@ cudaError_t CUDARTAPI cudaMemset3D(struct cudaPitchedPtr pitchedDevPtr, int valu
 }
 
 cudaError_t CUDARTAPI cudaMemset3DAsync(struct cudaPitchedPtr pitchedDevPtr, int value, struct cudaExtent extent, cudaStream_t stream) {
+  emu::not_from_kernel();
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);

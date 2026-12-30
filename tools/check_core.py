@@ -15,6 +15,7 @@ CORE = set("""
     emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
     emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
     emu/cache_hints.h emu/fp16_class.h emu/fp16_raw.h
+    emu/device_launch.h
     emu/device_math.h
     emu/include/vector_functions.h emu/include/vector_types.h
     emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h emu/include/cuda/std/__thread/threading_support.h
@@ -38,6 +39,7 @@ SYSTEM.update({'cerrno', 'cfenv', 'charconv'})  # PTX initializer parsing and ro
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
 CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
 SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
+CORE |= {'emu/launch_syntax.h', 'emu/last_error.h'}  # launches in unchanged source, after tools/launch_syntax.py
 CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
 CORE.add('emu/ptx_cvt_int.h')  # integer-to-integer conversions from inline PTX
 CORE.add('emu/ptx_mov.h')  # scalar mov and vector pack/unpack from inline PTX
