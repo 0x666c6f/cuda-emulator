@@ -16,7 +16,24 @@
 #undef __CUDACC__
 #endif
 
+#ifdef CUDA_EMU_CCCL  // as nvc++, which makes host and device code in one pass
+#define _NVHPC_CUDA
+#define __NVCOMPILER
+#endif
+
 #include_next <nv/target>
+
+#ifdef CUDA_EMU_CCCL
+#undef __NVCOMPILER
+#undef _NVHPC_CUDA
+namespace emu::cccl {
+constexpr bool on(nv::target::detail::target_description t) {  // a constant is one of the host
+  return __builtin_is_constant_evaluated() || !in_kernel() ? t.targets & nv::target::detail::all_hosts : (t.targets & nv::target::detail::sm_121_bit) != 0;
+}
+}
+#undef _NV_TARGET_IF
+#define _NV_TARGET_IF(cond, t, ...) (if (::emu::cccl::on _NV_ARCH_COND(cond)) { _NV_BLOCK_EXPAND(t) } else {_NV_BLOCK_EXPAND(__VA_ARGS__)})
+#endif
 
 #ifdef CUDA_EMU_NVCC
 #pragma pop_macro("__CUDACC__")

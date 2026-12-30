@@ -169,7 +169,8 @@ WARP = set(REDUX) | set(SHUFFLE) | set(VOTE) | set(MATCH) | {
 
 
 TYPES = dict(p='bool', b='::uint8_t', h='::uint16_t', r='::uint32_t', l='::uint64_t', f='float', d='double')
-LOCAL = {'.pred': 'p', '.b8': 'b', '.b16': 'h', '.b32': 'r', '.b64': 'l', '.f32': 'f', '.f64': 'd'}
+LOCAL = {'.pred': 'p', '.b8': 'b', '.b16': 'h', '.b32': 'r', '.b64': 'l', '.f32': 'f', '.f64': 'd',
+         **{f'.{sign}{bits}': kind for bits, kind in ((8, 'b'), (16, 'h'), (32, 'r'), (64, 'l')) for sign in 'us'}}
 # Output register, then source registers. Arguments stay in PTX order.
 SCALAR = {
     'ex2.approx.ftz.f32': ('ff', '::emu::ptx::measured<0>'),
@@ -473,11 +474,19 @@ for direction, policies in [('ld', ('ca', 'cg', 'cs', 'lu', 'cv')), ('st', ('wb'
                 if (field.startswith('b') and count != 1) or count * width > 16:
                     continue
                 CACHE[f'{direction}.global.{policy}.{size}{field}'] = (count, field)
+                CACHE[f'{direction}.{policy}.{size}{field}'] = (count, field)
+                if policy == 'ca':
+                    CACHE[f'ld.global.nc.{size}{field}'] = (count, field)
 for field, n in [('b8', 1), ('b8', 2), ('b16', 1), ('b32', 1), ('b32', 2), ('b32', 4), ('b64', 1), ('b64', 2)]:
     size = '' if n == 1 else f'v{n}.'
     CACHE[f'ld.global.nc.{size}{field}'] = (n, field)
 
 
+for direction, orders in (('ld', ('relaxed', 'acquire')), ('st', ('relaxed', 'release'))):
+    for order in orders:
+        for scope in ('cta', 'cluster', 'gpu', 'sys'):
+            for n, field in [(1, 'u8'), (1, 'u16'), (1, 'u32'), (1, 'u64'), (1, 'b8'), (1, 'b16'), (1, 'b32'), (1, 'b64'), (1, 'f32'), (1, 'f64'), (1, 'b128'), (2, 'u32'), (2, 'u64'), (4, 'u16'), (4, 'u32')]:
+                CACHE[f'{direction}.{order}.{scope}.{"" if n == 1 else f"v{n}."}{field}'] = (n, field)
 # As <cuda/ptx> of CUDA 13.5 has them: which cache keeps the line changes no value here.
 for head in ('ld.global', 'ld.global.nc', 'st.global'):
     for keep in ('', '.L1::evict_first', '.L1::evict_last', '.L1::no_allocate'):
@@ -508,6 +517,8 @@ def arithmetic_forms():
 
 
 ARITHMETIC = dict(arithmetic_forms())
+# Other names of the same instructions. A sum without a rounding is one the compiler may join with a product before it, and CUB has it without one.
+SPELLINGS = {'vote.ballot.sync.b32': 'vote.sync.ballot.b32', 'selp.s32': 'selp.b32', 'add.f32': 'add.rn.f32', 'add.f64': 'add.rn.f64'}
 SCALAR.update(ARITHMETIC)
 
 
@@ -660,6 +671,11 @@ def carry_operations():
 
 
 CARRY_OPS = carry_operations()
+for sign in 'us':
+    SCALAR.setdefault(f'add.{sign}32', ('rrr', '::emu::ptx::sum<::uint32_t>'))
+    SCALAR.setdefault(f'add.{sign}64', ('lll', '::emu::ptx::sum<::uint64_t>'))
+SCALAR.setdefault('cvt.u16.u8', ('hb', '::uint16_t'))
+SCALAR.setdefault('cvt.u8.u16', ('bh', '::uint8_t'))
 
 
 class Program:
@@ -774,7 +790,7 @@ class Program:
         else:
             result = site + '_value'
             if op in SHUFFLE:
-                inputs = ', '.join([mask, self.read(args[1], 'r'), self.word(args[2]), self.word(args[3])])
+                inputs = ', '.join([mask, self.raw(args[1], 'rf'), self.word(args[2]), self.word(args[3])])
                 fn = f'::emu::ptx::exchange<::emu::ptx::Shuffle::{SHUFFLE[op]}>'
                 self.code.append(f'const auto {result} = {fn}({inputs}, "{op}: source outside mask");')
                 value, predicate = result + '.word', result + '.valid'
@@ -783,7 +799,10 @@ class Program:
                 fn = '::emu::ptx::matching<' + ('true' if mode == 'all' else 'false') + '>'
                 self.code.append(f'const auto {result} = {fn}({mask}, {self.read(args[1], kind)});')
                 value, predicate = result, result + ' != 0'
-            self.write(dest[0], 'r', value)
+            if op in SHUFFLE and getattr(self.regs.get(dest[0]), 'kind', '') == 'f':
+                self.write(dest[0], 'f', f'::emu::bits<float>({value})')
+            else:
+                self.write(dest[0], 'r', value)
             if len(dest) == 2:
                 self.write(dest[1], 'p', predicate)
 
@@ -945,7 +964,7 @@ class Program:
         ptr = self.address(address, 'l')
         n, field = CACHE[self.op]
         width = int(field[1:]) // 8
-        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
         items = [value] if n == 1 else self.vector(value, n)
         reg = self.regs.get(items[0])
         require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
@@ -953,7 +972,7 @@ class Program:
         if load:
             weights = 'true' if '.nc.' in self.op else 'false'
             sign = 'true' if field.startswith('s') else 'false'
-            call = f'::emu::ptx::cache_load<{ty}, {width}, {n}, {weights}, {sign}>({ptr})'
+            call = f'::emu::ptx::{"ordered" if self.op.split(".")[1] in ("relaxed", "acquire") and kind != "q" else "cache"}_load<{ty}, {width}, {n}, {weights}, {sign}>({ptr})'
             self.result(value, kind, n, call)
         else:
             values = ', '.join(self.read(x, kind) for x in items)
@@ -1390,6 +1409,11 @@ class Program:
         value = f'::uint32_t({self.raw(m[1], "rl")})' if space else self.read(m[1], 'l')
         return value + (f' + {m[2]}u' if m[2] else '')
 
+    def shared_place(self, token):
+        """[register] of 32 bits as it is, which can still have the whole address of the host, and what else spot() takes."""
+        reg = self.regs.get(token[1:-1].strip())
+        return self.spot(token, '.shared') if '+' in token or reg and reg.kind == 'l' else self.address(token, 'r')
+
     def mbarrier(self, args, emit):
         op = self.op
         if op == 'mbarrier.pending_count.b64':
@@ -1800,8 +1824,13 @@ class Program:
                 ptr = self.address(args[1], 'l')
                 self.result(args[0], kind, n, f'::emu::ptx::load<{TYPES[kind]}, {n}, {weights}>({ptr})')
             else:
-                require(len(args) in (3, 4) and args[2] in COPIES[op], 'unsupported copy size or arity')
-                dst, src = self.address(args[0], 'r'), self.address(args[1], 'l')
+                size = self.regs.get(args[2]) if len(args) in (3, 4) else None
+                if size and size.kind == 'n':  # a constant of the program
+                    args[2] = self.read(args[2], 'n')
+                    self.code.append(f'static_assert({" || ".join(f"{args[2]} == {n}" for n in COPIES[op])}, "{op}: a size it does not have");')
+                else:
+                    require(len(args) in (3, 4) and args[2] in COPIES[op], 'unsupported copy size or arity')
+                dst, src = self.shared_place(args[0]), self.spot(args[1], '')
                 count = ', ' + self.extent(args[3], args[2]) if len(args) == 4 else ''
                 if dst in self.shared_inputs:
                     dst = f'::emu::ptx::SharedInput{{{dst}, {dst}_full}}'
@@ -1829,8 +1858,25 @@ class Program:
         else:
             raise Refuse('unsupported opcode')
 
+    def guarded(self, guard, rest):
+        """@p and @!p before an instruction of one lane: it runs or it does not, and what it would write keeps its value."""
+        fields = rest.split(None, 1)
+        self.op = SPELLINGS.get(fields[0], fields[0])
+        truth = self.read(guard[2], 'p')
+        require(self.op in SCALAR or self.op in BIT_OPS or self.op.startswith('mov.'), 'a predicate before this instruction is not supported')
+        self.opcodes.append(self.op)
+        before = {name: (reg.readable, reg.written) for name, reg in self.regs.items()}
+        self.code.append(f'if ({guard[1]}{truth}) {{')
+        self.instruction(operands(fields[1].strip() if len(fields) > 1 else ''))
+        self.code.append('}')
+        for name, reg in self.regs.items():
+            reg.readable, reg.written = before[name]
+
     def compile(self):
         text = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', self.asm.template, flags=re.S).strip()
+        if not text:  # it only keeps the compiler from looking through its operands
+            require(all(self.regs['%' + str(i)].readable for i, _ in enumerate(self.asm.operands)), 'an output that nothing writes')
+            return ' '.join(['do {', *self.code, *(f'::emu::ptx::output({name}_out, {name});' for name in self.outputs), '} while (false)'])
         scoped = text.startswith('{') and text.endswith('}')
         if scoped:
             text = text[1:-1].strip()
@@ -1838,7 +1884,11 @@ class Program:
         for line in text[:-1].split(';'):
             fields = line.split(None, 1)
             require(fields, 'empty instruction')
-            self.op = fields[0]
+            guard = re.fullmatch(r'@(!?)([a-zA-Z_%][\w%]*)', fields[0])
+            if guard and len(fields) == 2:
+                self.guarded(guard, fields[1])
+                continue
+            self.op = SPELLINGS.get(fields[0], fields[0])
             args = fields[1].strip() if len(fields) > 1 else ''
             if self.op.startswith('@') or self.op.endswith(':'):
                 self.op = line.strip()
@@ -1890,6 +1940,9 @@ def translate(source, strict=False):
             pos = statement.parse_operands()
         except Refuse as error:
             raise Refuse(f'{statement.template}: {error}') from error
+        if not statement.operands and re.fullmatch(r'\.globl \w+', statement.template):
+            out.append('__asm__(' + json.dumps(statement.template) + ')')  # not PTX: libstdc++'s <iostream> links its start with this
+            continue
         program = Program(statement)
         try:
             code = program.compile()

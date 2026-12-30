@@ -70,7 +70,7 @@ inline void launch_config(const cudaLaunchConfig_t* config, const void* kernel, 
   }
   if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
   if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
-  if (block.x > 1024u) stop("a larger block than a device takes");
+  if (too_large(block)) stop("a larger block than a device takes");
   run_grid(grid, block, cluster, smem, std::move(body), non_portable_clusters(kernel), preferred); /* checks the clusters, the rest of the block, and the shared memory */
 }
 

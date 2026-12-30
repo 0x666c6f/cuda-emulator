@@ -77,11 +77,12 @@ after the marker, checks each whole PTX template, and leaves each C++ operand fo
 It binds output lvalues and snapshots input register bits once, executes instructions in order,
 then writes outputs. A repeated placeholder reads the same register. Volatile outputs are consumed
 even if dead, and a `"memory"` clobber adds compiler barriers. The supported syntax includes
-adjacent strings, braced `.reg` locals, numbered `%0` operands, `h/r/l/f/d/q` registers,
+adjacent strings, braced `.reg` locals (also typed ones such as `.u8` and `.s32`, and predicates),
+`@p` and `@!p` before one instruction, numbered `%0` operands, `h/r/l/f/d/q` registers,
 `=` and `+` outputs, and `"n"` immediate waits. Addresses use 64-bit generic pointers and
 32-bit shared addresses from `__cvta_generic_to_shared`. No C++ expression is evaluated by Python.
 
-Unknown instructions, unimplemented modifiers, invalid register flow, predicates, labels and
+Unknown instructions, unimplemented modifiers, invalid register flow, unset predicates, labels and
 unsupported operand shapes stop the **entire statement** before any operand is evaluated.
 `--strict` rejects such a unit at translation, including unreachable code. A malformed C++
 interface, unsupported constraint or missing marker is a translation error. The compiler checks
