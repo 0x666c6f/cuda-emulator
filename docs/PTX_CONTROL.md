@@ -51,11 +51,16 @@ beside each stays as it was. The control stores the count of the turn before, an
 352,640 wrong ones on both. Of three planted faults one, a count that each arrival publishes, passes
 the kernel above.
 
+[A second one](../tests/ptx_control/repeated/votes/kernel.cu) has `bar.red.and` and `bar.red.or` in the
+same way. The answer at one place changes at least 12 times in each block of 40 turns, mostly between
+all true and one false, or nobody and one. All 588,800 answers are those of a GB10. With the other
+operator the same 314,304 are wrong on both.
+
 The race check, the orders of the warps and the faults are of the CPU alone. To ask a GPU:
 
 ```sh
 cd tests/ptx_control/repeated && nvcc -x cu -std=c++17 -O3 -arch=sm_121 kernel.cu -o counts
-python3 -IB cases.py cases.bin && ./counts cases.bin | cmp - <(xz -dc gb10.xz)
+python3 -IB cases.py cases.bin && ./counts cases.bin | cmp - <(xz -dc gb10.xz)   # and the same in votes/
 ```
 
 ## Limits
