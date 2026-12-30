@@ -489,6 +489,27 @@ for head in ('ld.global', 'ld.global.nc', 'st.global'):
                         CACHE.setdefault(name, (size, field))
 
 
+def const_ld_forms():
+    """All 39 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 ld.const scalar, .v2, .v4, and .b128 forms."""
+    table = {}
+    types = [
+        ('b8', 1, False), ('u8', 1, False), ('s8', 1, True),
+        ('b16', 2, False), ('u16', 2, False), ('s16', 2, True),
+        ('b32', 4, False), ('u32', 4, False), ('s32', 4, True), ('f32', 4, False),
+        ('b64', 8, False), ('u64', 8, False), ('s64', 8, True), ('f64', 8, False),
+        ('b128', 16, False),
+    ]
+    for vec, n in (('', 1), ('.v2', 2), ('.v4', 4)):
+        for t, width, signed in types:
+            if n * width > 16:
+                continue
+            table[f'ld.const{vec}.{t}'] = (n, t, width, signed)
+    return table
+
+
+CONST_LD = const_ld_forms()
+
+
 # Explicit modes prevent contraction across instructions. The default-mode
 # multiply and add are not in this allowlist.
 def arithmetic_forms():
@@ -958,6 +979,20 @@ class Program:
         else:
             values = ', '.join(self.read(x, kind) for x in items)
             self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::cache_store<{width}>({ptr}, v); }}')
+
+    def const_ld(self, args):
+        require(len(args) == 2, 'expected destination and constant address')
+        n, field, width, signed = CONST_LD[self.op]
+        value, address = args
+        ptr = self.address(address, 'l')
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        sgn = 'true' if signed else 'false'
+        call = f'::emu::ptx::const_ld::load<{ty}, {width}, {n}, {sgn}>({ptr})'
+        self.result(value, kind, n, call)
 
     def shared_ldst(self, args):
         require(len(args) == 2, 'expected a register or vector and a shared address')
@@ -1759,6 +1794,8 @@ class Program:
             self.move128(args)
         elif op in CACHE:
             self.cache(args)
+        elif op in CONST_LD:
+            self.const_ld(args)
         elif op in MB_OPS and self.has_private_barrier(args):
             self.private_barrier(args)
         elif op in MB_ARRIVE and MB_ARRIVE[op][1]:
