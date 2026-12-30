@@ -13,8 +13,8 @@ struct Nothing {
 #define LAUNCH(call, n) Nothing{}
 #include "modes.cu"
 
-/* What a wrong caller could ask for. check.py wants each to be noticed. */
-enum Fault { NONE, NEXT_TEXEL, SWAPPED_SIDES, NUMBERS_AS_FP32, NO_OFFSET, OPPOSITE_OFFSET, OFFSET_IN_X_ONLY, OFFSET_IN_THE_COORDINATE };
+/* What a wrong caller could ask for. check.py wants each to be noticed, but WHOLE_ON_MEMORY: linear memory by whole coordinates is as tex1Dfetch. */
+enum Fault { NONE, NEXT_TEXEL, SWAPPED_SIDES, NUMBERS_AS_FP32, NO_OFFSET, OPPOSITE_OFFSET, OFFSET_IN_X_ONLY, OFFSET_IN_THE_COORDINATE, WHOLE_ON_MEMORY, NEXT_ON_MEMORY };
 
 static emu::TextureRead read_of(const Case& c, const Query& q) {
   using emu::Detail;
@@ -36,6 +36,10 @@ static std::vector<unsigned> words_of(cudaTextureObject_t t, const Case& c, int 
   for (const Query& q : c.queries) {
     const Asked a = asked_of(q);
     emu::TextureRead r = read_of(c, q);
+    if (c.op == FETCH1D && (fault == WHOLE_ON_MEMORY || fault == NEXT_ON_MEMORY)) {
+      r.shape = emu::Shape::D1, r.whole = true, r.texel[0] = fault == NEXT_ON_MEMORY ? (int)((unsigned)r.layer + 1) : r.layer;
+      r.layer = 0;
+    }
     if (way == WHOLE || way == BOTH) {
       r.whole = true, r.level = (float)a.level;
       for (int i = 0; i < dims; i++) r.texel[i] = a.texel[i];

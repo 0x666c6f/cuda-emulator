@@ -45,6 +45,12 @@ def main():
         if {w for _, w in bad} != ways:
             sys.exit(f'{name}: went unnoticed, or changed other reads than it is about')
         print(f'{name}: {len(bad)} digests differ')
+    # Linear memory by whole coordinates gives the words of tex1Dfetch, and the next texel does not.
+    fetches = {(n, 0) for n, line in enumerate(golden) if line[1] == 'tex1Dfetch'}
+    memory, after = (differing(run(program, len(FAULTS) + k), golden) for k in (1, 2))
+    if memory or len(fetches) != 53 or after != fetches:
+        sys.exit(f'linear memory by whole coordinates: {len(memory)} digests differ, and {len(after)} of {len(fetches)} by the next texel')
+    print(f'linear memory by whole coordinates: {len(fetches)} digests like the GB10')
     for number, words in enumerate(STOPS):
         done = subprocess.run([program, 'stop', str(number)], capture_output=True, text=True, timeout=100, preexec_fn=no_core)
         if done.returncode != -6 or words not in done.stderr:
