@@ -2060,6 +2060,13 @@ if(BUILD_TESTING)
   set_tests_properties(texture_aniso_cube PROPERTIES TIMEOUT 300)
   set_tests_properties(texture_aniso_level texture_aniso_samples texture_aniso_diagonal texture_aniso_leaning PROPERTIES TIMEOUT 120)
   add_test(NAME texture_calls COMMAND texture_refuse calls)
+  # Filtered reads with a border at NaN and at infinities, also from an installed emulator that was moved.
+  add_executable(texture_border_nan_replay tests/texture_border_nan/replay.cpp)
+  target_link_libraries(texture_border_nan_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_border_nan COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_border_nan/check.py" "$<TARGET_FILE:texture_border_nan_replay>")
+  add_test(NAME texture_border_nan_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_border_nan/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_border_nan PROPERTIES TIMEOUT 120)
+  set_tests_properties(texture_border_nan_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)
   # Sides around 16,384 and at CUDA's limits: which textures are made and bound, and reads of them, also with a filter. The first is a reference without the
   # emulator.
   add_executable(texture_long_sides tests/texture/long_sides.cpp)
