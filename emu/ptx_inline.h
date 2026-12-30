@@ -12,6 +12,7 @@
 #include "mma_s8.h"
 #include "ptx_bits.h"
 #include "ptx_mov.h"
+#include "ptx_atom_order.h"
 #include "ptx_carry.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
