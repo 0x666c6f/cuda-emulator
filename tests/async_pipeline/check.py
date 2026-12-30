@@ -6,6 +6,7 @@ golden.txt has a SHA-256 for each kernel, of the bytes a GB10 gave."""
 import concurrent.futures, hashlib, os, pathlib, subprocess, sys
 
 ORDERS = "legacy ascending descending seeded:1 seeded:2 interleaved:5".split()
+LIMIT = 80  # seconds for one program, which needs about 6 of a processor. Two rounds of it have to end before the TIMEOUT of CTest
 
 
 def digests(text):
@@ -26,12 +27,14 @@ for name in sys.argv[2:]: del golden[name]
 
 
 def run(order):
-    done = subprocess.run([sys.argv[1]], capture_output=True, text=True, env={**os.environ, "CUDA_EMU_WARP_ORDER": order}, timeout=80)
-    if done.returncode: return [f"stopped: {done.stderr.strip()}"]
+    try: done = subprocess.run([sys.argv[1]], capture_output=True, text=True, env={**os.environ, "CUDA_EMU_WARP_ORDER": order}, timeout=LIMIT)
+    except subprocess.TimeoutExpired: return f"no end after {LIMIT} s: a program that hangs, or a machine that is too busy"
+    if done.returncode: return f"stopped: {done.stderr.strip()}"
     got = digests(done.stdout)
-    return [name for name in golden.keys() | got.keys() if golden.get(name) != got.get(name)]
+    wrong = sorted(name for name in golden.keys() | got.keys() if golden.get(name) != got.get(name))
+    return ", ".join(wrong) + " WRONG" if wrong else ""
 
 
 with concurrent.futures.ThreadPoolExecutor(3) as pool: results = list(pool.map(run, ORDERS))
-for order, wrong in zip(ORDERS, results): print(f"{order}: {', '.join(sorted(wrong)) + ' WRONG' if wrong else f'{len(golden)} kernels as on a GB10'}")
+for order, wrong in zip(ORDERS, results): print(f"{order}: {wrong or f'{len(golden)} kernels as on a GB10'}")
 sys.exit(any(results))

@@ -166,8 +166,9 @@ int64_t on_line(double x, uint32_t n, cudaTextureAddressMode mode, int digits) {
   if (mode == cudaAddressModeWrap || mode == cudaAddressModeMirror) v = isinf(x) ? 0 : fmod(v, 2.0);
   return int64_t(floor(ldexp(std::min(std::max(v, -16.0), 16.0), digits))) * n;
 }
-/* Without a filter only the whole part of x counts. */
-Axis place(double x, uint32_t n, cudaTextureAddressMode mode, bool normalized, bool linear, int digits) {
+/* Without a filter only the whole part of x counts. An offset moves the texels of this level, before the address mode. */
+Axis place(double x, uint32_t n, cudaTextureAddressMode mode, bool normalized, bool linear, int digits, int32_t offset) {
+  const auto axis_of = [offset](Place p, uint32_t n, cudaTextureAddressMode mode) { return emu::axis_of({p.i + offset, p.k}, n, mode); };
   if (normalized) return axis_of(place_of(on_line(x, n, mode, digits), digits, linear), n, mode);
   const double v = x != x || fabs(x) < 0x1p-126 ? 0 : std::min(std::max(x, -0x1p20), 0x1p20);
   if (!linear) return axis_of({int64_t(floor(v)), 0}, n, mode);
@@ -621,7 +622,9 @@ int32_t layer_of(int32_t layer, uint32_t layers) { return int32_t(std::min(uint3
 void groups_of(const Texture& t, uint32_t level, const TextureRead& r, uint32_t whole, bool linear, std::vector<Group>* out) {
   const Level& l = t.levels[level];
   const bool norm = normalized(t);
-  const auto axis = [&](int d, uint32_t n, float v) { return place(v, n, mode_of(t, d), norm, linear, d == 2 ? l.deep_digits : l.digits); };
+  // A line is the row y = 0 of a plane, and an offset to the left also moves it to y = -1, where a border shows.
+  const int32_t offset[3] = {r.offset[0], r.shape == Shape::D1 ? -(r.offset[0] < 0) : r.offset[1], r.offset[2]};
+  const auto axis = [&](int d, uint32_t n, float v) { return place(v, n, mode_of(t, d), norm, linear, d == 2 ? l.deep_digits : l.digits, offset[d]); };
   const auto flat = [&](float y, int32_t z) {
     out->push_back(plane(l, axis(0, l.width, r.at[0]), axis(1, l.height, y), z, whole));
   };
@@ -816,6 +819,25 @@ void groups_of(const Texture& t, const TextureRead& r, std::vector<Group>* out) 
   }
 }
 } // namespace several
+
+/* One texel by whole coordinates: no filter, no address mode, and no bias or limits of the levels. Without a level it is one of the first level, and all
+ * outside is 0. With a level what is outside gives the nearest texel and layer, and only a level that is not there gives 0. */
+Texel whole_texel(const Texture& t, const TextureRead& r) {
+  Texel out = {{0, 0, 0, 0}, true};
+  const bool nearest = r.detail == Detail::Level, line = r.shape == Shape::Layered1, layered = line || r.shape == Shape::Layered2;
+  if (nearest && !(r.level >= 0 && r.level < float(t.levels.size()))) return out;
+  const Level& l = t.levels[nearest ? size_t(r.level) : 0];
+  const int64_t side[3] = {l.width, line ? 1 : l.height, l.depth};
+  int64_t at[3] = {int64_t(r.texel[0]) + r.offset[0], line ? 0 : int64_t(r.texel[1]) + r.offset[1], 0};
+  if (r.shape == Shape::D3) at[2] = int64_t(r.texel[2]) + r.offset[2];
+  if (layered) at[2] = nearest ? layer_of(r.layer, l.depth) : r.layer;
+  for (int i = 0; i < 3; i++) {
+    if (nearest) at[i] = std::min(std::max<int64_t>(at[i], 0), side[i] - 1);
+    if (at[i] < 0 || at[i] >= side[i]) return out;
+  }
+  for (uint32_t c = 0; c < t.format.channels; c++) out.word[c] = point_value(t, raw_channel(t, {&l, int32_t(at[0]), int32_t(at[1]), int32_t(at[2]), 256, true}, c), c);
+  return out;
+}
 } // namespace
 
 Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
@@ -824,7 +846,18 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
   const Texture& t = *found;
   Texel out = {{0, 0, 0, 0}, true};
   const uint32_t channels = t.format.channels;
-  const bool memory = t.resource.resType == cudaResourceTypeLinear;
+  const bool memory = t.resource.resType == cudaResourceTypeLinear, moved = r.offset[0] || r.offset[1] || r.offset[2];
+  if (moved) {
+    if (memory || r.shape == Shape::Fetch || r.shape == Shape::Cube || r.shape == Shape::LayeredCube) stop("a texture offset on linear memory or a cubemap is not there");
+    for (const int32_t offset : r.offset)
+      if (offset < -8 || offset > 7) stop("a texture offset outside -8 to 7 is not there");
+  }
+  if ((moved || r.whole) && !memory && t.view.format) stop("a texture offset or whole coordinates through a resource view are not there");
+  if (memory && r.whole && r.shape == Shape::D1 && r.detail == Detail::Base) { // the same as tex1Dfetch
+    TextureRead fetch = r;
+    fetch.shape = Shape::Fetch, fetch.layer = r.texel[0], fetch.whole = false;
+    return read_texture(object, fetch);
+  }
   if (memory != (r.shape == Shape::Fetch)) return out;
   if (memory) {
     const Level& l = t.levels[0];
@@ -836,11 +869,20 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
   const bool cube = t.flags & cudaArrayCubemap, layered = t.flags & cudaArrayLayered, one_line = t.line;
   const bool fits = r.shape == Shape::Cube || r.shape == Shape::LayeredCube ? cube && layered == (r.shape == Shape::LayeredCube) : cube ? false : r.shape == Shape::D3 ? t.volume : r.shape == Shape::Layered1 ? layered && one_line : r.shape == Shape::Layered2 ? layered && !one_line : !layered && !t.volume;
   if (!fits) stop("a texture read with another number of dimensions than its array");
+  if (r.whole) {
+    if (cube || r.shape == Shape::Gather) stop("whole coordinates for a cubemap or tex2Dgather are not there");
+    if (r.shape == Shape::D1) return out; // these are for linear memory alone
+    if (r.detail != Detail::Gradient) return whole_texel(t, r);
+    TextureRead bare = r; // with derivatives the bits of the numbers are coordinates in FP32
+    for (int i = 0; i < 3; i++) bare.at[i] = bits<float>(uint32_t(r.texel[i]));
+    bare.whole = false;
+    return read_texture(object, bare);
+  }
   if (r.shape == Shape::Gather) {
     if (t.levels.size() > 1 || one_line) stop("tex2Dgather of anything but a 2D array is not there");
     const Level& l = t.levels[0];
-    const Axis x = place(r.at[0], l.width, mode_of(t, 0), normalized(t), true, l.digits);
-    const Axis y = place(r.at[1], l.height, mode_of(t, 1), normalized(t), true, l.digits);
+    const Axis x = place(r.at[0], l.width, mode_of(t, 0), normalized(t), true, l.digits, r.offset[0]);
+    const Axis y = place(r.at[1], l.height, mode_of(t, 1), normalized(t), true, l.digits, r.offset[1]);
     const int order[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
     const uint32_t c = uint32_t(r.layer);
     for (int i = 0; i < 4 && c < channels; i++) {
@@ -851,20 +893,20 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
   }
   // Such a read takes several samples, also without mipmap levels.
   if (r.detail == Detail::Gradient && t.desc.maxAnisotropy > 1 && r.shape != Shape::D3 && r.shape != Shape::Layered1) {
-    if (!several::there(t, r)) stop("a gradient read with maxAnisotropy over 1 is not there");
+    if (moved || !several::there(t, r)) stop("a gradient read with maxAnisotropy over 1 is not there");
     std::vector<Group> samples;
     several::groups_of(t, r, &samples);
     for (uint32_t c = 0; c < channels; c++) out.word[c] = blend(t, samples, c, kDigitsOfMany);
     return out;
   }
   uint32_t level = 0, next = 0; // and the share of the next one
-  bool filter = linear;         // one of the filters is on: the texel goes through the blend, also alone
+  // One of the filters is on: the texel goes through the blend, also alone. So it does with maxAnisotropy over 1, but not in a volume.
+  bool filter = linear || (t.desc.maxAnisotropy > 1 && r.shape != Shape::D3 && !whole_number(t));
   if (t.resource.resType == cudaResourceTypeMipmappedArray) {
     int32_t at = 0;
     if (r.detail == Detail::Level) at = in_256ths(r.level);
     if (r.detail == Detail::Gradient) {
       const Level& l = t.whole;
-      if (cube && l.width > 16384) stop("a gradient read of a cubemap with a side over 16,384 is not there");
       if (r.shape == Shape::D3) at = level_in_volume(l, r);
       else if (cube) at = level_on_cube(l, r);
       else at = level_of({{scaled10(r.dx[0], l.width), scaled10(r.dx[1], l.height), 0}}, {{scaled10(r.dy[0], l.width), scaled10(r.dy[1], l.height), 0}});
@@ -1103,6 +1145,7 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
   const bool sign = f.f == cudaChannelFormatKindSigned;
   bool as_number = number, as_sign = sign;
   t->whole = t->levels[0];
+  if (d->seamlessCubemap && !(t->flags & cudaArrayCubemap)) return fail(cudaErrorInvalidValue); // also of plain memory
   if (view && resource->resType != cudaResourceTypeLinear && resource->resType != cudaResourceTypePitch2D) { // CUDA does not look at a view of plain memory
     const cudaError_t e = narrow(t.get(), *view, &as_number, &as_sign);
     if (e) return fail(e);
