@@ -487,7 +487,10 @@ int main(int argc, char** argv) {
       for (U i = 0; i < all.size(); i++) {
         In& in = all[i];
         do {
-          in.c = draw(r, i % 6 < 3 ? 13 + i % 3 : r.below(11), r.below(4), false, 4096), in.was = draw(r, i % 6 < 3 ? r.below(11) : 13 + i % 3, r.below(4), false, 4096);
+          const U type = i % 6 < 3 ? 13 + i % 3 : r.below(11), shape = r.below(4);  // one draw a statement: compilers order the arguments of a call as they like
+          in.c = draw(r, type, shape, false, 4096);
+          const U other = i % 6 < 3 ? r.below(11) : 13 + i % 3, its = r.below(4);
+          in.was = draw(r, other, its, false, 4096);
           if (in.c.type > 13) in.c.swizzle = r.below(2) * 3;
         } while (in.was.swizzle > 3 || in.was.rank > in.c.rank);
         in.c.how = i / 6 % 2, in.other = encoded(in.was, tensor.p + 4096), in.map = in.other;
