@@ -1389,6 +1389,9 @@ if(BUILD_TESTING)
   set_tests_properties(inline_ptx_arithmetic PROPERTIES TIMEOUT 420)
   add_test(NAME inline_ptx_control_repeated COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_control/repeated/check.py"
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  add_test(NAME inline_ptx_int16_to_short COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_int16_to_short/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_int16_to_short PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_control_repeated_votes COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_control/repeated/check.py"
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" votes)
   set_tests_properties(inline_ptx_control_repeated inline_ptx_control_repeated_votes PROPERTIES TIMEOUT 300 PROCESSORS 3)
