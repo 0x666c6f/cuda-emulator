@@ -21,6 +21,8 @@ last result that is not 0 is that of the number just above -150. With `-ftz=true
 | C3160001 | 00000000 | 00000000 | and 0 from there on |
 | FF800000 | 00000000 | 00000000 | -infinity |
 
+For 420 of the 492 inputs the answer is a subnormal number, and 0 with `-ftz=true`. For the others both modes give the same.
+
 The answers are a GB10's: `tests/fast_math/golden.txt` has digests of its `exp2f` for all 2^32 inputs in both modes. The emulator gives both for all inputs, and this table is out of these. The digests are of CUDA
 13.0 (V13.0.88); 13.5 (V13.5.79) gave the same answers for all inputs. The regular test compares 2^20 inputs, each 4,097th word there, and passes with another answer for -150, for -126, or for each tie.
 
