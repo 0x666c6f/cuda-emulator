@@ -183,8 +183,9 @@ static_assert((Block(), true) && std::is_trivially_destructible<Block>::value, "
 extern thread_local Block B;
 /* The threads of a block, and where one is among them: x first, then y, then z. 32 that follow each other are a warp, and the last one can have fewer. */
 inline bool too_large(dim3 block) { return block.x > 1024u || block.y > 1024u || block.z > 64u || uint64_t(block.x) * block.y * block.z > 1024u; }
-inline uint32_t block_threads() { return B.dims.x * B.dims.y * B.dims.z; }
-inline uint32_t thread_number(const Fiber& f) { return f.tid.x + B.dims.x * (f.tid.y + B.dims.y * f.tid.z); }
+/* Always inline: the race check calls them, and without optimization the link may take the copy of a kernel file, which calls the race check. */
+[[gnu::always_inline]] inline uint32_t block_threads() { return B.dims.x * B.dims.y * B.dims.z; }
+[[gnu::always_inline]] inline uint32_t thread_number(const Fiber& f) { return f.tid.x + B.dims.x * (f.tid.y + B.dims.y * f.tid.z); }
 inline uint32_t lane_number() { return thread_number(*B.cur) % 32u; }
 
 /* Where `extern __shared__` arrays of the kernel file live. */
