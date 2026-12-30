@@ -473,6 +473,7 @@ struct AllocRecord {
   uint64_t buffer_id = 0;
   CUcontext ctx = nullptr;
   CUmemoryPool pool = nullptr;
+  unsigned long long pool_handle_types = 0;  // kept here, for a pool can go before its memory
   int read_mostly = 0;
   int preferred_location = cudaInvalidDeviceId;
   int accessed_by = cudaInvalidDeviceId;
@@ -492,6 +493,7 @@ struct HostRegRecord {
   size_t size = 0;
   unsigned int flags = 0;
   unsigned int sync_memops = 0;
+  uint64_t buffer_id = 0;
 };
 
 struct StreamRecord {
@@ -1419,6 +1421,7 @@ static cudaError_t do_alloc_locked(RuntimeState& s, void** out, size_t size, All
   rec.buffer_id = s.next_buffer_id++;
   rec.ctx = ctx;
   rec.pool = pool;
+  if (const auto from = s.mempools.find(pool); from != s.mempools.end()) rec.pool_handle_types = from->second.handle_types;
   if (pool) {
     auto pit = s.mempools.find(pool);
     if (pit != s.mempools.end()) {
@@ -2285,7 +2288,7 @@ cudaError_t CUDARTAPI cudaHostRegister(void* ptr, size_t size, unsigned int flag
   (void)s.ensure_rt_ctx_locked();
   const uintptr_t addr = reinterpret_cast<uintptr_t>(ptr);
   if (s.host_reg_overlaps_locked(addr, size)) return rt_ret(cudaErrorHostMemoryAlreadyRegistered);
-  s.host_regs.emplace(addr, HostRegRecord{ptr, size, flags});
+  s.host_regs.emplace(addr, HostRegRecord{ptr, size, flags, 0u, s.next_buffer_id++});
   return cudaSuccess;
 }
 
@@ -3247,7 +3250,7 @@ CUresult CUDAAPI cuMemHostRegister_v2(void* p, size_t bytesize, unsigned int Fla
   if (!p || bytesize == 0 || (Flags & ~valid_mask) != 0) return CUDA_ERROR_INVALID_VALUE;
   const uintptr_t addr = reinterpret_cast<uintptr_t>(p);
   if (s.host_reg_overlaps_locked(addr, bytesize)) return CUDA_ERROR_HOST_MEMORY_ALREADY_REGISTERED;
-  s.host_regs.emplace(addr, HostRegRecord{p, bytesize, Flags});
+  s.host_regs.emplace(addr, HostRegRecord{p, bytesize, Flags, 0u, s.next_buffer_id++});
   return CUDA_SUCCESS;
 }
 
@@ -3490,6 +3493,27 @@ CUresult CUDAAPI cuMemcpy3DAsync_v2(const CUDA_MEMCPY3D* pCopy, CUstream hStream
   return do_cu_memcpy_3d_locked(s, pCopy);
 }
 
+// The piece of memory behind an address, as GB10 reports it: allocations have whole pages of 2 MiB, registered memory whole pages of the
+// host, and pools are made of pieces of 32 MiB. GB10 also puts small allocations together in one piece, here each has its own.
+struct MemoryPiece {
+  CUdeviceptr base;
+  size_t size;
+  uint64_t id;
+};
+
+static MemoryPiece memory_piece(const AllocRecord* rec, const HostRegRecord* reg, uintptr_t addr) {
+  if (reg) {
+    const uintptr_t page = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE)), start = reinterpret_cast<uintptr_t>(reg->ptr);
+    const uintptr_t base = start & ~(page - 1u);
+    return {base, ((start + reg->size + page - 1u) & ~(page - 1u)) - base, reg->buffer_id << 16};
+  }
+  const uintptr_t start = reinterpret_cast<uintptr_t>(rec->ptr);
+  constexpr size_t kPage = size_t{2} << 20, kPoolPiece = size_t{32} << 20;
+  if (!rec->pool) return {start, (rec->size + kPage - 1u) & ~(kPage - 1u), rec->buffer_id << 16};
+  const size_t piece = (addr - start) / kPoolPiece;
+  return {start + piece * kPoolPiece, kPoolPiece, (rec->buffer_id << 16) + piece};
+}
+
 static CUresult do_memset_elem_locked(const RuntimeState& s, CUdeviceptr dst, size_t pitch, size_t width, size_t height,
                                       uint32_t val, size_t elem_bytes) {
   if (width == 0 || height == 0) return CUDA_SUCCESS;
@@ -3657,7 +3681,7 @@ static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpoint
   const HostRegRecord* reg = rec ? nullptr : s.find_host_reg_locked(addr);
   switch (attr) {
     case CU_POINTER_ATTRIBUTE_CONTEXT: {
-      CUcontext c = rec ? rec->ctx : (reg ? s.primary_ctx_handle() : nullptr);
+      CUcontext c = rec ? (rec->pool ? nullptr : rec->ctx) : (reg ? s.primary_ctx_handle() : nullptr);
       memcpy(data, &c, sizeof(c));
       return CUDA_SUCCESS;
     }
@@ -3685,10 +3709,9 @@ static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpoint
     }
     case CU_POINTER_ATTRIBUTE_HOST_POINTER: {
       if (rec && rec->kind == AllocKind::Device) {
-        if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
-        void* nullp = nullptr;
+        void* nullp = nullptr;  // written also when the single query fails
         memcpy(data, &nullp, sizeof(nullp));
-        return CUDA_SUCCESS;
+        return allow_unregistered ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
       }
       if (!rec && !reg) {
         if (!allow_unregistered) return CUDA_ERROR_INVALID_VALUE;
@@ -3734,7 +3757,7 @@ static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpoint
       return CUDA_SUCCESS;
     }
     case CU_POINTER_ATTRIBUTE_BUFFER_ID: {
-      unsigned long long bid = rec ? static_cast<unsigned long long>(rec->buffer_id) : 0ull;
+      unsigned long long bid = rec ? rec->buffer_id : (reg ? reg->buffer_id : 0ull);
       memcpy(data, &bid, sizeof(bid));
       return CUDA_SUCCESS;
     }
@@ -3744,12 +3767,86 @@ static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpoint
       return CUDA_SUCCESS;
     }
     case CU_POINTER_ATTRIBUTE_SYNC_MEMOPS: {
-      unsigned int sync_val = rec ? rec->sync_memops : (reg ? reg->sync_memops : 0u);
+      unsigned int sync_val = rec ? (rec->kind == AllocKind::Managed ? 1u : rec->sync_memops) : (reg ? reg->sync_memops : 0u);
       memcpy(data, &sync_val, sizeof(sync_val));
+      return CUDA_SUCCESS;
+    }
+    case CU_POINTER_ATTRIBUTE_IS_LEGACY_CUDA_IPC_CAPABLE:
+    case CU_POINTER_ATTRIBUTE_IS_HW_DECOMPRESS_CAPABLE: {
+      const unsigned int yes = (rec && rec->kind == AllocKind::Device && !rec->pool) ? 1u : 0u;
+      memcpy(data, &yes, sizeof(yes));
+      return CUDA_SUCCESS;
+    }
+    case CU_POINTER_ATTRIBUTE_ALLOWED_HANDLE_TYPES: {
+      const unsigned long long types = rec ? rec->pool_handle_types : 0ull;
+      memcpy(data, &types, sizeof(types));
+      return CUDA_SUCCESS;
+    }
+    case CU_POINTER_ATTRIBUTE_IS_GPU_DIRECT_RDMA_CAPABLE: {
+      const unsigned int no = 0u;
+      memcpy(data, &no, sizeof(no));
+      return CUDA_SUCCESS;
+    }
+    case CU_POINTER_ATTRIBUTE_ACCESS_FLAGS: {
+      const unsigned int flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
+      memcpy(data, &flags, sizeof(flags));
+      return CUDA_SUCCESS;
+    }
+    case CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE: {
+      const CUmemoryPool pool = rec ? rec->pool : nullptr;
+      memcpy(data, &pool, sizeof(pool));
+      return CUDA_SUCCESS;
+    }
+    case CU_POINTER_ATTRIBUTE_MAPPING_SIZE:
+    case CU_POINTER_ATTRIBUTE_MAPPING_BASE_ADDR:
+    case CU_POINTER_ATTRIBUTE_MEMORY_BLOCK_ID: {
+      if (!rec && !reg) return CUDA_ERROR_NOT_SUPPORTED;
+      const MemoryPiece piece = memory_piece(rec, reg, addr);
+      const unsigned long long value = attr == CU_POINTER_ATTRIBUTE_MAPPING_SIZE        ? piece.size
+                                       : attr == CU_POINTER_ATTRIBUTE_MAPPING_BASE_ADDR ? piece.base : piece.id;
+      memcpy(data, &value, sizeof(value));
       return CUDA_SUCCESS;
     }
     default:
       return CUDA_ERROR_NOT_SUPPORTED;
+  }
+}
+
+// Memory that CUDA does not know. One query fails and leaves the output alone. A list query gives the pointer itself, no device, and
+// leaves the outputs for the range alone.
+static bool unknown_memory_locked(const RuntimeState& s, CUdeviceptr ptr) {
+  const uintptr_t addr = static_cast<uintptr_t>(ptr);
+  return !s.find_alloc_locked(addr) && !s.find_host_reg_locked(addr) && !s.find_vmm_reservation_locked(addr, 1u);
+}
+
+static CUresult query_unknown_ptr_attr(void* data, CUpointer_attribute attr, CUdeviceptr ptr) {
+  if (!data) return CUDA_ERROR_INVALID_VALUE;
+  const auto put = [data](auto value) {
+    memcpy(data, &value, sizeof(value));
+    return CUDA_SUCCESS;
+  };
+  switch (attr) {
+    case CU_POINTER_ATTRIBUTE_DEVICE_POINTER:
+    case CU_POINTER_ATTRIBUTE_HOST_POINTER: return put(ptr);
+    case CU_POINTER_ATTRIBUTE_DEVICE_ORDINAL: return put(-1);
+    case CU_POINTER_ATTRIBUTE_RANGE_START_ADDR:
+    case CU_POINTER_ATTRIBUTE_RANGE_SIZE: return CUDA_SUCCESS;
+    case CU_POINTER_ATTRIBUTE_ACCESS_FLAGS: return put(static_cast<unsigned int>(CU_MEM_ACCESS_FLAGS_PROT_READWRITE));
+    case CU_POINTER_ATTRIBUTE_MEMORY_TYPE:
+    case CU_POINTER_ATTRIBUTE_SYNC_MEMOPS:
+    case CU_POINTER_ATTRIBUTE_IS_MANAGED:
+    case CU_POINTER_ATTRIBUTE_IS_LEGACY_CUDA_IPC_CAPABLE:
+    case CU_POINTER_ATTRIBUTE_MAPPED:
+    case CU_POINTER_ATTRIBUTE_IS_GPU_DIRECT_RDMA_CAPABLE:
+    case CU_POINTER_ATTRIBUTE_IS_HW_DECOMPRESS_CAPABLE: return put(0u);
+    case CU_POINTER_ATTRIBUTE_CONTEXT:
+    case CU_POINTER_ATTRIBUTE_BUFFER_ID:
+    case CU_POINTER_ATTRIBUTE_ALLOWED_HANDLE_TYPES:
+    case CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE:
+    case CU_POINTER_ATTRIBUTE_MAPPING_SIZE:
+    case CU_POINTER_ATTRIBUTE_MAPPING_BASE_ADDR:
+    case CU_POINTER_ATTRIBUTE_MEMORY_BLOCK_ID: return put(0ull);
+    default: return CUDA_ERROR_NOT_SUPPORTED;
   }
 }
 
@@ -3759,6 +3856,7 @@ CUresult CUDAAPI cuPointerGetAttribute(void* data, CUpointer_attribute attribute
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (unknown_memory_locked(s, ptr)) return CUDA_ERROR_INVALID_VALUE;
   return query_ptr_attr_locked(s, data, attribute, ptr, false);
 }
 
@@ -3769,8 +3867,10 @@ CUresult CUDAAPI cuPointerGetAttributes(unsigned int numAttributes, CUpointer_at
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (numAttributes > 0 && (!attributes || !data)) return CUDA_ERROR_INVALID_VALUE;
+  const bool unknown = unknown_memory_locked(s, ptr);
   for (unsigned int i = 0; i < numAttributes; ++i) {
-    const CUresult r = query_ptr_attr_locked(s, data[i], attributes[i], ptr, true);
+    const CUresult r = unknown ? query_unknown_ptr_attr(data[i], attributes[i], ptr)
+                               : query_ptr_attr_locked(s, data[i], attributes[i], ptr, true);
     if (r != CUDA_SUCCESS) return r;
   }
   return CUDA_SUCCESS;
