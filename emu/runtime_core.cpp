@@ -1285,6 +1285,7 @@ static RuntimeState& state() {
 static cudaError_t check_capture_sync_locked(RuntimeState& s, CUstream stream);
 static cudaError_t check_capture_global_sync_locked(RuntimeState& s);
 static StreamRecord* active_capture_stream_locked(RuntimeState& s, CUstream stream, cudaError_t* out_err);
+static cudaError_t check_synchronous_copy_locked(RuntimeState& s);
 static cudaError_t capture_record_memcpy1d_locked(RuntimeState& s, StreamRecord& sr, void* dst, const void* src,
                                                   size_t count, enum cudaMemcpyKind kind);
 static cudaError_t capture_record_memcpy2d_locked(RuntimeState& s, StreamRecord& sr, void* dst, size_t dpitch,
@@ -2443,6 +2444,9 @@ cudaError_t CUDARTAPI cudaMemcpy(void* dst, const void* src, size_t count, enum 
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = count != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memcpy_1d_locked(s, dst, src, count));
 }
@@ -2467,6 +2471,9 @@ cudaError_t CUDARTAPI cudaMemcpy2D(void* dst, size_t dpitch, const void* src, si
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = width != 0 && height != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memcpy_2d_locked(s, dst, dpitch, src, spitch, width, height, true));
 }
@@ -2535,6 +2542,9 @@ cudaError_t CUDARTAPI cudaMemcpy3D(const struct cudaMemcpy3DParms* p) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = p && p->extent.width != 0 && p->extent.height != 0 && p->extent.depth != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memcpy_3d_rt_locked(s, p));
 }
@@ -2557,6 +2567,9 @@ cudaError_t CUDARTAPI cudaMemset(void* devPtr, int value, size_t count) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = count != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   if (count == 0) return cudaSuccess;
   if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count)) return rt_ret(cudaErrorInvalidValue);
@@ -2586,6 +2599,9 @@ cudaError_t CUDARTAPI cudaMemset2D(void* devPtr, size_t pitch, int value, size_t
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = width != 0 && height != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memset_2d_locked(s, devPtr, pitch, value, width, height));
 }
@@ -2625,6 +2641,9 @@ cudaError_t CUDARTAPI cudaMemset3D(struct cudaPitchedPtr pitchedDevPtr, int valu
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = extent.width != 0 && extent.height != 0 && extent.depth != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memset_3d_locked(s, pitchedDevPtr, value, extent));
 }
@@ -3338,6 +3357,8 @@ CUresult CUDAAPI cuMemFreeAsync(CUdeviceptr dptr, CUstream hStream) {
 CUresult CUDAAPI cuMemcpy(CUdeviceptr dst, CUdeviceptr src, size_t ByteCount) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3366,6 +3387,8 @@ CUresult CUDAAPI cuMemcpyAsync(CUdeviceptr dst, CUdeviceptr src, size_t ByteCoun
 CUresult CUDAAPI cuMemcpyHtoD_v2(CUdeviceptr dstDevice, const void* srcHost, size_t ByteCount) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3391,6 +3414,8 @@ CUresult CUDAAPI cuMemcpyHtoDAsync_v2(CUdeviceptr dstDevice, const void* srcHost
 CUresult CUDAAPI cuMemcpyDtoH_v2(void* dstHost, CUdeviceptr srcDevice, size_t ByteCount) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3439,6 +3464,8 @@ static CUresult do_cu_memcpy_2d_locked(const RuntimeState& s, const CUDA_MEMCPY2
 CUresult CUDAAPI cuMemcpy2D_v2(const CUDA_MEMCPY2D* pCopy) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3488,6 +3515,8 @@ static CUresult do_cu_memcpy_3d_locked(const RuntimeState& s, const CUDA_MEMCPY3
 CUresult CUDAAPI cuMemcpy3D_v2(const CUDA_MEMCPY3D* pCopy) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3536,6 +3565,8 @@ static CUresult do_memset_elem_locked(const RuntimeState& s, CUdeviceptr dst, si
 CUresult CUDAAPI cuMemsetD8_v2(CUdeviceptr dstDevice, unsigned char uc, size_t N) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3545,6 +3576,8 @@ CUresult CUDAAPI cuMemsetD8_v2(CUdeviceptr dstDevice, unsigned char uc, size_t N
 CUresult CUDAAPI cuMemsetD16_v2(CUdeviceptr dstDevice, unsigned short us, size_t N) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3554,6 +3587,8 @@ CUresult CUDAAPI cuMemsetD16_v2(CUdeviceptr dstDevice, unsigned short us, size_t
 CUresult CUDAAPI cuMemsetD32_v2(CUdeviceptr dstDevice, unsigned int ui, size_t N) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3563,6 +3598,8 @@ CUresult CUDAAPI cuMemsetD32_v2(CUdeviceptr dstDevice, unsigned int ui, size_t N
 CUresult CUDAAPI cuMemsetD2D8_v2(CUdeviceptr dstDevice, size_t dstPitch, unsigned char uc, size_t Width, size_t Height) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3573,6 +3610,8 @@ CUresult CUDAAPI cuMemsetD2D8_v2(CUdeviceptr dstDevice, size_t dstPitch, unsigne
 CUresult CUDAAPI cuMemsetD2D16_v2(CUdeviceptr dstDevice, size_t dstPitch, unsigned short us, size_t Width, size_t Height) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3583,6 +3622,8 @@ CUresult CUDAAPI cuMemsetD2D16_v2(CUdeviceptr dstDevice, size_t dstPitch, unsign
 CUresult CUDAAPI cuMemsetD2D32_v2(CUdeviceptr dstDevice, size_t dstPitch, unsigned int ui, size_t Width, size_t Height) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -4890,6 +4931,9 @@ cudaError_t CUDARTAPI cudaMemcpyPeer(void* dst, int dstDevice, const void* src, 
   }
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = count != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memcpy_1d_locked(s, dst, src, count));
 }
@@ -5767,6 +5811,8 @@ CUresult CUDAAPI cuMemcpyPeer(CUdeviceptr dstDevice, CUcontext dstContext, CUdev
                               size_t ByteCount) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -5930,6 +5976,18 @@ static void invalidate_capture_id_locked(RuntimeState& s, uint64_t cap_id) {
       kv.second.capture_status = cudaStreamCaptureStatusInvalidated;
     }
   }
+}
+
+// Synchronous copies and sets use the default stream, which waits for all streams that are not CU_STREAM_NON_BLOCKING.
+// While such a stream records, they are refused and end the recording. It stays an error until cuStreamEndCapture.
+static cudaError_t check_synchronous_copy_locked(RuntimeState& s) {
+  cudaError_t r = cudaSuccess;
+  for (auto& kv : s.streams) {
+    if (kv.second.capture_status == cudaStreamCaptureStatusNone || (kv.second.flags & CU_STREAM_NON_BLOCKING) != 0) continue;
+    invalidate_capture_id_locked(s, kv.second.capture_id);
+    r = cudaErrorStreamCaptureImplicit;
+  }
+  return r;
 }
 
 static cudaError_t check_capture_global_sync_locked(RuntimeState& s) {
