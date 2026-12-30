@@ -710,6 +710,14 @@ def shared_ldst_forms():
 SHARED_LDST = shared_ldst_forms()
 
 
+# Round either 16-bit floating format to a signed or unsigned int32.
+for source, bf in (('f16', 'false'), ('bf16', 'true')):
+    for dest, ctype in (('s32', '::int32_t'), ('u32', '::uint32_t')):
+        for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+            op = f'cvt.{ptx}.{dest}.{source}'
+            SCALAR[op] = ('rh', f'::emu::ptx::short_to_int32<{ctype}, {bf}, ::emu::rounding::{mode}>')
+
+
 def carry_operations():
     """PTX ISA 9.5 Section 9.7.2 extended-precision carry-chain forms accepted by ptxas for sm_121a (56 forms)."""
     ns = '::emu::ptx::carry::'

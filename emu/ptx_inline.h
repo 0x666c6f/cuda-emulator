@@ -121,6 +121,12 @@ inline uint16_t ue8m0_scale(float hi, float lo) {
   return ue8m0_detail::pack(bits<uint32_t>(hi), bits<uint32_t>(lo), Up, Sat);
 }
 
+template <class Dest, bool Bfloat, rounding::Mode Mode>
+inline Dest short_to_int32(uint16_t word) {
+  const float value = Bfloat ? bits<float>(uint32_t(word) << 16) : float_of_half(word);
+  return rounding::integer<rounding::F32, Dest, Mode>(value);
+}
+
 inline uint16_t e4m3_pair(float hi, float lo) {
   return cvt_rn_satfinite_e4m3x2_f32(bits<uint32_t>(hi), bits<uint32_t>(lo));
 }
