@@ -196,7 +196,8 @@ template <class A> void saturated(const std::string& name) {
   std::vector<A> a = numbers<A>(r, 0);
   for (int i = 0; i < kAll / 2; i++) {  // half of them near the ends of the whole numbers
     const int bits = 7 + r.below(r.below(2) ? 3 : 58);
-    a[2 * i] = A(float(r.below(2) ? 1 : -1) * __builtin_ldexpf(1 + (int(r.below(65)) - 32) * 0x1p-10f, bits));
+    const float sign = r.below(2) ? 1 : -1;  // one draw a statement: compilers order those of one expression as they like
+    a[2 * i] = A(sign * __builtin_ldexpf(1 + (int(r.below(65)) - 32) * 0x1p-10f, bits));
   }
 #define X(T) run<typename ToBy<T, ct::saturate_none_t>::Cast, T>(name + " to " #T " whole", a, a, a), run<typename ToBy<T, ct::saturate_finite_t>::Cast, T>(name + " to " #T " saturated", a, a, a);
   X(int8_t) X(uint8_t) X(int16_t) X(uint16_t) X(int32_t) X(uint32_t) X(int64_t) X(uint64_t)
@@ -412,7 +413,11 @@ template <class T> std::vector<T> matrix(Random& r, int blocks, int each, bool f
       else if (block < 15) w = r.below(3) ? w & sign : low | unit;
       if ((w & (sign - 1)) >= inf && (block < 11 || block > 12)) w = low | unit;
       if (sizeof(T) == 8 && (w & (sign - 1)) > inf) w = inf;  // tileiras picks between two NaNs of FP64
-    } else if (sizeof(T) == 4 && block > 5) w = (r.below(2) ? sign : sign - 1) + (block > 11 ? 1 : 0) * (uint64_t(r.below(400000)) - 200000);  // beside the ends of 32 bits
+    } else if (sizeof(T) == 4 && block > 5) {  // beside the ends of 32 bits
+      w = r.below(2) ? sign : sign - 1;
+      const uint64_t past = uint64_t(r.below(400000)) - 200000;
+      w += block > 11 ? past : 0;
+    }
     else if (block > 12) w = block % 2 ? sign : sign - 1;
     v[i] = with<T>(w);
   }
@@ -636,7 +641,8 @@ template <class T> std::vector<std::vector<T>> codes() {
         w = r.next();
         const int kind = r.below(4);
         if (kMantissa<T> || std::is_same_v<T, __nv_tf32>) {
-          const float x = (kind == 1 ? float(int(r.below(1 << 24)) - (1 << 23)) * 0x1p-21f : kind == 2 ? float(int(r.below(1 << 24)) - (1 << 23)) * 0x1p-7f : float(2 * r.below(16) + 17) * 0x1p-5f) * (kind == 3 ? with<float>((120 + r.below(16)) << 23) : 1.f);
+          float x = (kind == 1 ? float(int(r.below(1 << 24)) - (1 << 23)) * 0x1p-21f : kind == 2 ? float(int(r.below(1 << 24)) - (1 << 23)) * 0x1p-7f : float(2 * r.below(16) + 17) * 0x1p-5f);
+          if (kind == 3) x *= with<float>((120 + r.below(16)) << 23);
           const double y = x;
           if (kind) std::is_same_v<T, double> ? memcpy(&w, &y, 8) : (w = 0, memcpy(&w, &x, 4));
         } else if (kind) w = kind == 1 ? uint64_t(int64_t(r.below(600)) - 300) : kind == 2 ? r.below(1 << 20) : w >> r.below(64);
