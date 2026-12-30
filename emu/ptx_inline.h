@@ -189,6 +189,20 @@ inline float narrow_ftz(double x) {
   return bits<float>(sign | (carry ? 0x00800000u : 0u));
 }
 
+struct WideIntBfloat {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 7;
+  static constexpr int E = 8;
+};
+
+// Round the original integer directly. An FP32 intermediate can erase the
+// distinction between a BF16 midpoint and the integer on either side.
+template <class Source, rounding::Mode Mode, class Reg>
+inline uint16_t wide_int_to_bfloat(Reg word) {
+  return rounding::from<WideIntBfloat, Source, Mode>(bits<Source>(word));
+}
+
 template <class Dest, class Source, rounding::Mode Mode, bool Flush>
 inline Dest convert_value(Source x) {
   if constexpr (std::is_integral_v<Dest>) return rounding::integer<Layout<Source>, Dest, Mode>(x);

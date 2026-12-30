@@ -247,6 +247,14 @@ MMA = {
 }
 MATRIX = {'ldmatrix.sync.aligned.m8n8.x2.shared.b16': 2, 'ldmatrix.sync.aligned.m8n8.x4.shared.b16': 4}
 
+# Direct integer-to-BF16 rounding for the two wide register classes.
+for source, reg, ctype in (('s32', 'r', '::int32_t'), ('u32', 'r', '::uint32_t'),
+                           ('s64', 'l', '::int64_t'), ('u64', 'l', '::uint64_t')):
+    for ptx, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        op = f'cvt.{ptx}.bf16.{source}'
+        SCALAR[op] = ('h' + reg, f'::emu::ptx::wide_int_to_bfloat<{ctype}, ::emu::rounding::{mode}>')
+
+
 def tensor_names():
     """The matrix products and row instructions of an sm_121a, as emu/mma_forms.h spells them."""
     f8, f4 = ['e4m3', 'e5m2'], ['e4m3', 'e5m2', 'e3m2', 'e2m3', 'e2m1']
