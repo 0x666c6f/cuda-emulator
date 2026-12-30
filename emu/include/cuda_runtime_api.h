@@ -55,6 +55,11 @@ extern cudaError_t CUDARTAPI cudaLaunchKernel(
 extern cudaError_t CUDARTAPI cudaLaunchKernel_ptsz(
     const void* func, struct dim3 grid, struct dim3 block, void** args, size_t shared, cudaStream_t stream);
 
+extern cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+    int* numBlocks, const void* func, int blockSize, size_t dynamicSMemSize);
+extern cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags(
+    int* numBlocks, const void* func, int blockSize, size_t dynamicSMemSize, unsigned int flags);
+
 #ifdef CUDA_API_PER_THREAD_DEFAULT_STREAM
 #define cudaLaunchKernel cudaLaunchKernel_ptsz
 #endif

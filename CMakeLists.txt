@@ -20,6 +20,7 @@ target_compile_options(cuda_emulator_sim PUBLIC
   -ffp-contract=off
 )
 target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/block_occupancy.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)
@@ -2460,6 +2461,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_device_runtime_version/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(installed_device_runtime_version PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    add_test(NAME block_occupancy_public_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/block_occupancy_refusal_installed/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "")
+    set_tests_properties(block_occupancy_public_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME whole_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_edges/check.py")

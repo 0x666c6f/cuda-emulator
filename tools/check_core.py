@@ -44,6 +44,7 @@ CORE.add('emu/ptx_mov.h')  # scalar mov and vector pack/unpack from inline PTX
 CORE.add('emu/ptx_shared_ldst.h')  # shared-memory scalar and vector ld/st from inline PTX
 CORE.add('emu/ptx_carry.h')  # extended-precision integer carry-chain operations from inline PTX
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
+CORE |= {'emu/block_occupancy.cpp', 'emu/block_occupancy.h'}
 CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
