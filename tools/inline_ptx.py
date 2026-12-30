@@ -594,6 +594,17 @@ SPELLINGS = {'vote.ballot.sync.b32': 'vote.sync.ballot.b32', 'selp.s32': 'selp.b
 SCALAR.update(ARITHMETIC)
 
 
+# Wide physical sources are verified for narrow integer inputs widened to
+# a word or doubleword. The instruction's source type still selects the
+# low byte or halfword and its signedness.
+WIDE_INT_SOURCES = {
+    f'cvt{sat}.{dest}.{source}'
+    for dest in ('s32', 'u32', 's64', 'u64') for source in ('s8', 'u8', 's16', 'u16')
+    for sat in (('', '.sat') if dest.startswith('u') and source.startswith('s') else ('',))
+}
+
+
+
 def integer_conversions():
     """All 102 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.9 integer-to-integer cvt[.sat] forms."""
     types = [
@@ -794,6 +805,9 @@ class Program:
 
     def read(self, token, kind):
         reg = self.regs.get(token)
+        if (reg and reg.readable and kind in ('b', 'h') and reg.kind in ('r', 'l')
+                and self.op in WIDE_INT_SOURCES):
+            return f'{TYPES[kind]}({reg.name})'
         require(reg and reg.kind == kind and reg.readable, f'expected initialized {kind} register, got {token}')
         return reg.name
 

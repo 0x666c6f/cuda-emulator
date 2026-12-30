@@ -53,7 +53,7 @@ cuda_emu_ptx_asm volatile("bad;");
   if (MODE("read")) asm("add.rn.bf16x2 %0,%0,%0;" : "=r"(out));
   if (MODE("write")) asm("add.rn.bf16x2 %0,%0,%0;" :: "r"(out));
   if (MODE("unset")) asm("griddepcontrol.wait;" : "+r"(out));
-  if (MODE("wrong")) asm("cvt.u32.u16 %0,%1;" : "=r"(out) : "r"(out));
+  if (MODE("wrong")) asm("cvt.u32.u16 %0,%1;" : "=r"(out) : "f"(float(out)));
   if (MODE("local")) asm("{.reg .b16 t; cvt.u32.u16 %0,t;}" : "=r"(out));
   if (MODE("vector")) asm("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%0,%0},[%1];" : "=r"(out) : "r"(out));
   if (MODE("policy")) {
