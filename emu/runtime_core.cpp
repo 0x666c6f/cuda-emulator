@@ -1578,6 +1578,11 @@ static bool cu_require_init_and_ctx(RuntimeState& s, ContextRecord** out_ctx, CU
   return true;
 }
 
+/* A row has to end within a pitch that is given, and the rows of a layer within its height. */
+static bool cu_box_fits(size_t x, size_t width, size_t pitch, size_t y, size_t rows, size_t height) {
+  return (pitch == 0 || (width <= pitch && x <= pitch - width)) && (height == 0 || (rows <= height && y <= height - rows));
+}
+
 static const void* cu_src_ptr(CUmemorytype mt, const void* host, CUdeviceptr dev, size_t x, size_t y, size_t z, size_t pitch, size_t height) {
   const uint8_t* base = (mt == CU_MEMORYTYPE_HOST) ? static_cast<const uint8_t*>(host)
                                                    : reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(dev));
@@ -3428,9 +3433,12 @@ static CUresult do_cu_memcpy_2d_locked(const RuntimeState& s, const CUDA_MEMCPY2
     return CUDA_ERROR_NOT_SUPPORTED;
   }
   if (p->WidthInBytes == 0 || p->Height == 0) return CUDA_SUCCESS;
-  const size_t spitch = p->srcPitch ? p->srcPitch : p->WidthInBytes;
-  const size_t dpitch = p->dstPitch ? p->dstPitch : p->WidthInBytes;
-  if (p->WidthInBytes > spitch || p->WidthInBytes > dpitch) return CUDA_ERROR_INVALID_VALUE;
+  if (!cu_box_fits(p->srcXInBytes, p->WidthInBytes, p->srcPitch, 0, 0, 0) ||
+      !cu_box_fits(p->dstXInBytes, p->WidthInBytes, p->dstPitch, 0, 0, 0)) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  const size_t spitch = p->srcPitch ? p->srcPitch : p->srcXInBytes + p->WidthInBytes;
+  const size_t dpitch = p->dstPitch ? p->dstPitch : p->dstXInBytes + p->WidthInBytes;
   const void* src = cu_src_ptr(p->srcMemoryType, p->srcHost, p->srcDevice, p->srcXInBytes, p->srcY, 0, spitch, 0);
   void* dst = cu_dst_ptr(p->dstMemoryType, p->dstHost, p->dstDevice, p->dstXInBytes, p->dstY, 0, dpitch, 0);
   return rt_to_cu(do_memcpy_2d_locked(s, dst, dpitch, src, spitch, p->WidthInBytes, p->Height, false));
@@ -3469,10 +3477,15 @@ static CUresult do_cu_memcpy_3d_locked(const RuntimeState& s, const CUDA_MEMCPY3
     return CUDA_ERROR_NOT_SUPPORTED;
   }
   if (p->WidthInBytes == 0 || p->Height == 0 || p->Depth == 0) return CUDA_SUCCESS;
-  const size_t spitch = p->srcPitch ? p->srcPitch : p->WidthInBytes;
-  const size_t dpitch = p->dstPitch ? p->dstPitch : p->WidthInBytes;
-  const size_t sh = p->srcHeight ? p->srcHeight : p->Height;
-  const size_t dh = p->dstHeight ? p->dstHeight : p->Height;
+  if (!cu_box_fits(p->srcXInBytes, p->WidthInBytes, p->srcPitch, p->srcY, p->Height, p->srcHeight) ||
+      !cu_box_fits(p->dstXInBytes, p->WidthInBytes, p->dstPitch, p->dstY, p->Height, p->dstHeight)) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  /* A pitch or height of 0 means the smallest that holds the offset and the copy, as on GB10. */
+  const size_t spitch = p->srcPitch ? p->srcPitch : p->srcXInBytes + p->WidthInBytes;
+  const size_t dpitch = p->dstPitch ? p->dstPitch : p->dstXInBytes + p->WidthInBytes;
+  const size_t sh = p->srcHeight ? p->srcHeight : p->srcY + p->Height;
+  const size_t dh = p->dstHeight ? p->dstHeight : p->dstY + p->Height;
   if (p->WidthInBytes > spitch || p->WidthInBytes > dpitch) return CUDA_ERROR_INVALID_VALUE;
   for (size_t z = 0; z < p->Depth; ++z) {
     for (size_t y = 0; y < p->Height; ++y) {
@@ -6280,6 +6293,10 @@ static cudaError_t capture_record_memcpy3d_rt_locked(RuntimeState& s, StreamReco
 static cudaError_t capture_record_memcpy3d_cu_locked(RuntimeState& s, StreamRecord& sr, const CUDA_MEMCPY3D* p) {
   if (!p) return cudaErrorInvalidValue;
   if (p->srcMemoryType == CU_MEMORYTYPE_ARRAY || p->dstMemoryType == CU_MEMORYTYPE_ARRAY) return cudaErrorNotSupported;
+  if (!cu_box_fits(p->srcXInBytes, p->WidthInBytes, p->srcPitch, p->srcY, p->Height, p->srcHeight) ||
+      !cu_box_fits(p->dstXInBytes, p->WidthInBytes, p->dstPitch, p->dstY, p->Height, p->dstHeight)) {
+    return cudaErrorInvalidValue;
+  }
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(
       s, sr.capture_graph, sr.capture_deps.empty() ? nullptr : sr.capture_deps.data(),
@@ -6339,7 +6356,10 @@ static cudaError_t capture_record_memcpy2d_cu_locked(RuntimeState& s, StreamReco
   if (!p) return cudaErrorInvalidValue;
   if (p->srcMemoryType == CU_MEMORYTYPE_ARRAY || p->dstMemoryType == CU_MEMORYTYPE_ARRAY) return cudaErrorNotSupported;
   if (p->WidthInBytes == 0 || p->Height == 0) return cudaSuccess;
-  if ((p->srcPitch && p->WidthInBytes > p->srcPitch) || (p->dstPitch && p->WidthInBytes > p->dstPitch)) return cudaErrorInvalidValue;
+  if (!cu_box_fits(p->srcXInBytes, p->WidthInBytes, p->srcPitch, 0, 0, 0) ||
+      !cu_box_fits(p->dstXInBytes, p->WidthInBytes, p->dstPitch, 0, 0, 0)) {
+    return cudaErrorInvalidValue;
+  }
   if ((p->srcMemoryType == CU_MEMORYTYPE_HOST ? p->srcHost == nullptr : p->srcDevice == 0) ||
       (p->dstMemoryType == CU_MEMORYTYPE_HOST ? p->dstHost == nullptr : p->dstDevice == 0)) {
     return cudaErrorInvalidValue;
