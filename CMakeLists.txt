@@ -199,6 +199,11 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp4x4_packed PROPERTIES TIMEOUT 90)
 
+  add_test(NAME fp4x2_packed_specials_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4x2_packed_specials_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(fp4x2_packed_specials_installed PROPERTIES TIMEOUT 180)
+
   add_test(NAME fp4x4_packed_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4x4_packed_installed/check.py" "${CMAKE_CXX_COMPILER}"
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
@@ -522,6 +527,11 @@ if(BUILD_TESTING)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
 
+  add_test(NAME surface_2d_layered_zero_y_low_read_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_2d_layered_zero_y_low_read/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_2d_layered_zero_y_low_read_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
   add_test(NAME surface_2d_layered_trap_y_high_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_2d_layered_trap_y_high/check.py"
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -656,11 +666,6 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4_scalar_specials_installed/check.py" "${CMAKE_CXX_COMPILER}"
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(fp4_scalar_specials_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
-
-  add_test(NAME e2m1x2_packed_halfway_installed COMMAND python3 -IB
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2m1x2_packed_halfway_installed/check.py" "${CMAKE_CXX_COMPILER}"
-    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
-  set_tests_properties(e2m1x2_packed_halfway_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
   add_test(NAME small_float_composition_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/small_float_composition_installed/check.py" "${CMAKE_CXX_COMPILER}"
@@ -1586,6 +1591,20 @@ if(BUILD_TESTING)
   add_test(NAME cluster_races COMMAND cluster_races)
   add_test(NAME cluster_launches COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/launches.py" "$<TARGET_FILE:cluster_launches>")
   add_test(NAME cluster_preferred COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/preferred.py" "$<TARGET_FILE:cluster_preferred>")
+  # Standalone GB10 model, deliberately independent of the runtime.
+  add_executable(cluster_occupancy_probe tests/cluster_occupancy/probe.cpp)
+  target_compile_features(cluster_occupancy_probe PRIVATE cxx_std_17)
+  add_test(NAME cluster_occupancy_replay COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/check.py" "$<TARGET_FILE:cluster_occupancy_probe>")
+  set_tests_properties(cluster_occupancy_replay PROPERTIES TIMEOUT 30)
+
+  add_executable(thread_last_error_probe tests/thread_last_error/probe.cpp)
+  target_compile_features(thread_last_error_probe PRIVATE cxx_std_17)
+  target_link_libraries(thread_last_error_probe PRIVATE -pthread)
+  add_test(NAME thread_last_error COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/thread_last_error/check.py" "$<TARGET_FILE:thread_last_error_probe>")
+  set_tests_properties(thread_last_error PROPERTIES TIMEOUT 30)
+
   add_executable(cluster_dims tests/cluster_dims/check.cpp tests/cluster_dims/tu_a.cpp tests/cluster_dims/tu_b.cpp tests/cluster_dims/tu_c.cpp tests/cluster_dims/tu_control.cpp)
   target_link_libraries(cluster_dims PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME cluster_dims COMMAND cluster_dims "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt")
@@ -2050,6 +2069,13 @@ if(BUILD_TESTING)
   add_test(NAME texture_modes_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_modes/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_modes PROPERTIES TIMEOUT 120)
   set_tests_properties(texture_modes_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+  # Derivatives on cubemaps with several channels and levels, also from an installed emulator that was moved.
+  add_executable(texture_cube_levels_replay tests/texture_cube_levels/replay.cpp)
+  target_link_libraries(texture_cube_levels_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_cube_levels COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_cube_levels/check.py" "$<TARGET_FILE:texture_cube_levels_replay>")
+  add_test(NAME texture_cube_levels_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_cube_levels/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_cube_levels PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_cube_levels_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   add_abort_test(dead "a read of a texture object that does not live" texture_refuse)
   add_abort_test(shape "a texture read with another number of dimensions than its array" texture_refuse)
   add_abort_test(layers "a texture read with another number of dimensions than its array" texture_refuse)
@@ -2371,6 +2397,14 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_jit_link.txt")
   set_tests_properties(runtime_driver_gb10_parity_jit_link PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_gb10_parity_streams_events tests/runtime_api/gb10_parity_streams_events.cpp)
+  target_link_libraries(runtime_gb10_parity_streams_events PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_streams_events COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_streams_events.py"
+    "$<TARGET_FILE:runtime_gb10_parity_streams_events>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_streams_events.txt")
+  set_tests_properties(runtime_driver_gb10_parity_streams_events PROPERTIES TIMEOUT 60)
+
   add_executable(runtime_gb10_parity_graphs_update tests/runtime_api/gb10_parity_graphs_update.cpp)
   target_link_libraries(runtime_gb10_parity_graphs_update PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME runtime_driver_gb10_parity_graphs_update COMMAND python3 -IB
@@ -2381,6 +2415,11 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_test(NAME double2ull_job1133_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/double2ull_job1133_installed/run.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(double2ull_job1133_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_test(NAME ull2float_job1027_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/ull2float_job1027_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -2534,6 +2573,11 @@ if(BUILD_TESTING)
     set_tests_properties(norm_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME ilogb_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ilogb_edges/check.py")
+    add_test(NAME ilogb_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/ilogb_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(ilogb_edges ilogb_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME fmod_multiples COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fmod_multiples/check.py")
     add_test(NAME fmod_multiples_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fmod_multiples/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(fmod_multiples fmod_multiples_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
@@ -2557,6 +2601,11 @@ if(BUILD_TESTING)
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME atan2_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/atan2_edges/check.py")
     set_tests_properties(atan2_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME pairs_double COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/pairs_double/check.py")
+    add_test(NAME pairs_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/pairs_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(pairs_double pairs_double_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     add_test(NAME cluster_mode_installed COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_mode_installed/check.py"
@@ -2640,6 +2689,11 @@ if(BUILD_TESTING)
     add_test(NAME ldexp_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ldexp_edges/check.py")
     add_test(NAME ldexp_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/ldexp_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(ldexp_edges ldexp_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME log2_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/log2_edges/check.py")
+    add_test(NAME log2_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/log2_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(log2_edges log2_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME remainder_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/remainder_edges/check.py")
@@ -2753,6 +2807,18 @@ if(BUILD_TESTING)
     set_tests_properties(cluster_dsmem_4x1x2_xz2 cluster_dsmem_4x1x2_xz2_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_executable(cluster_dsmem_packed64_first_2x2x2 tests/cluster_dsmem_packed64_first_2x2x2/check.cpp)
+    target_link_libraries(cluster_dsmem_packed64_first_2x2x2 PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_packed64_first_2x2x2 COMMAND cluster_dsmem_packed64_first_2x2x2
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_packed64_first_2x2x2/gb10.txt")
+    add_test(NAME cluster_dsmem_packed64_first_2x2x2_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_packed64_first_2x2x2/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_packed64_first_2x2x2/gb10.txt"
+      "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_packed64_first_2x2x2 cluster_dsmem_packed64_first_2x2x2_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_executable(cluster_multicast_2x2x1_probe tests/cluster_multicast_2x2x1_probe/check.cpp)
     target_link_libraries(cluster_multicast_2x2x1_probe PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_multicast_2x2x1_probe COMMAND cluster_multicast_2x2x1_probe
@@ -2769,6 +2835,25 @@ if(BUILD_TESTING)
     target_link_libraries(cluster_fence PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_fence COMMAND cluster_fence
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence/gb10.txt")
+    add_test(NAME cluster_fence_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence/gb10.txt"
+      "$<CONFIG>")
+    set_tests_properties(cluster_fence_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    add_executable(cluster_fence_ordering_installed tests/cluster_fence_ordering_installed/check.cpp)
+    target_link_libraries(cluster_fence_ordering_installed PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_fence_ordering_installed COMMAND cluster_fence_ordering_installed
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence_ordering_installed/gb10.txt")
+    add_test(NAME cluster_fence_ordering_installed_pkg COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence_ordering_installed/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence_ordering_installed/gb10.txt"
+      "$<CONFIG>")
+    set_tests_properties(cluster_fence_ordering_installed cluster_fence_ordering_installed_pkg
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
     set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range cluster_peer_mapping cluster_fence
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
