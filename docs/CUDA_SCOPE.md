@@ -512,6 +512,17 @@ all 2^32 inputs: [tests](../tests/device_math/README.md). `jnf(n, 0)` for n of 2
 A result past 64 bits is undefined for CUDA. `lroundf` and its like give there what a GB10 does: the nearest end of the range, and -2^63 for a NaN.
 The host has to round to nearest.
 
+## Complex numbers
+
+`#include <cuComplex.h>` has CUDA's `cuFloatComplex`, `cuDoubleComplex` and `cuComplex` with all their functions: `cuCadd`, `cuCsub`, `cuCmul`, `cuCdiv`, `cuCabs`, `cuCfma`, `cuConj`, `cuCreal`, `cuCimag`, `make_cuDoubleComplex`, those of `float` with an `f` at the end, and the two conversions. It needs `CUDA_EMU_ENABLE_VECTORS`, which `nvcc.h` sets. Outside API 1.
+
+The results have the bits of a GB10. nvcc fuses products with sums inside these functions, and the header does the same operations. Two limits:
+
+- **Across functions** nvcc fuses as well: in `cuCadd(a, cuCdiv(b, c))` the last product of the quotient goes into the sum. Here each function rounds its result, so the last bit can differ
+- **`-fmad=false`** switches all of that off. Define `CUDA_EMU_NO_FMAD` for such a program, and functions of functions are the same too. Only which of several NaNs comes out is then not modeled
+
+[The tests](../tests/cu_complex/README.md) have the captures.
+
 ## Opt-in vector constructors
 
 Define `CUDA_EMU_MAKE_UINT4` or `CUDA_EMU_MAKE_FLOAT4` before the first emulator
