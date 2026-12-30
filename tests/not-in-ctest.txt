@@ -1,0 +1,47 @@
+# Folders of tests/ that CTest does not run, with the reason. See fixtures.cmake.
+bf16_relu2: not in CTest, its owner gives the reason
+cli_shadow: not in CTest, its owner gives the reason
+clz_core: not in CTest, its owner gives the reason
+columns_exponent: run by standalone-fixtures.yml
+columns_nan: not in CTest, its owner gives the reason
+columns_y_off16: not in CTest, its owner gives the reason
+device_limit_refusal_installed: not in CTest, its owner gives the reason
+dsa_window: not in CTest, its owner gives the reason
+e5m2x2: named by a variable in CMakeLists.txt
+ex2_rcp_installed: not in CTest, its owner gives the reason
+fixed_digits: not in CTest, its owner gives the reason
+float_bits_installed: not in CTest, its owner gives the reason
+fmad_explicit: not in CTest, its owner gives the reason
+fp32_pair_fused: not in CTest, its owner gives the reason
+fp32_pair_nonfused: not in CTest, its owner gives the reason
+fp8_composition_installed: not in CTest, its owner gives the reason
+fp8_packed_installed: not in CTest, its owner gives the reason
+graph_launch_attribute_types: not in CTest, its owner gives the reason
+host_rounding: not in CTest, its owner gives the reason
+indexed_shuffle: not in CTest, its owner gives the reason
+installed_driver_array_descriptor_abi: run by tests/array_descriptor_hosted
+installed_driver_jit_option_abi: run by tests/driver_jit_option_hosted
+installed_driver_launch_attribute_abi: run by tests/driver_launch_abi_hosted
+installed_memory_pool_descriptor_abi: run by tests/memory_pool_descriptor_hosted
+installed_runtime_array_descriptor_layout: run by tests/runtime_array_descriptor_hosted
+installed_sqrt_bf16: not in CTest, its owner gives the reason
+k07_ring: not in CTest, its owner gives the reason
+l2_write_count: not in CTest, its owner gives the reason
+longlong_as_double: not in CTest, its owner gives the reason
+mxf4_grouped_installed: not in CTest, its owner gives the reason
+mxf8_underflow_installed: not in CTest, its owner gives the reason
+normalization_width512: not in CTest, its owner gives the reason
+packed_bf16_e2m1: not in CTest, its owner gives the reason
+paged_hole: not in CTest, its owner gives the reason
+prefix_copy: not in CTest, its owner gives the reason
+proof_deps: not in CTest, its owner gives the reason
+relocated_import: not in CTest, its owner gives the reason
+rsq_installed: not in CTest, its owner gives the reason
+shadow_draft: run by standalone-fixtures.yml
+shfl_down_sync: not in CTest, its owner gives the reason
+shfl_up_sync: not in CTest, its owner gives the reason
+short2: not in CTest, its owner gives the reason
+vector_dot_installed: not in CTest, its owner gives the reason
+vision_prefix: not in CTest, its owner gives the reason
+warp_match: named by a variable in CMakeLists.txt
+warp_reductions: named by a variable in CMakeLists.txt

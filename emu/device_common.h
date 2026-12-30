@@ -18,7 +18,7 @@ static inline unsigned long long int ullmin(unsigned long long int a, unsigned l
 static inline unsigned long long int ullmax(unsigned long long int a, unsigned long long int b) { return a < b ? b : a; }
 
 // min and max as CUDA has them. An int beside an unsigned int becomes unsigned. A zero with a sign is less than one without, and a number is taken before
-// a NaN. Two NaNs give 0x7FFFFFFF in FP32, and one of the two in FP64.
+// a NaN. Two NaNs give 0x7FFFFFFF in FP32, and one of the two in FP64. With CUDA_EMU_FTZ a subnormal float is a zero, also beside a double, and a NaN float beside a double is 0x7FFFFFFF.
 #define CUDA_EMU_ORDERED(R, A, B)                                                          \
   static inline R min(const A a, const B b) { return (R)a < (R)b ? (R)a : (R)b; }          \
   static inline R max(const A a, const B b) { return (R)a < (R)b ? (R)b : (R)a; }
@@ -38,14 +38,32 @@ template <class F> inline typename F::Value extreme(typename F::Value a, typenam
   return a == b ? ((__builtin_signbit(a) != 0) != larger ? a : b) : (a < b) != larger ? a : b;
 }
 }  // namespace emu
-static inline float min(const float a, const float b) { return emu::extreme<emu::rounding::F32>(a, b, false); }
-static inline float max(const float a, const float b) { return emu::extreme<emu::rounding::F32>(a, b, true); }
-#define CUDA_EMU_ORDERED(A, B)                                                                                                    \
-  static inline double min(const A a, const B b) { return emu::extreme<emu::rounding::F64>(double(a), double(b), false); }        \
-  static inline double max(const A a, const B b) { return emu::extreme<emu::rounding::F64>(double(a), double(b), true); }
-CUDA_EMU_ORDERED(double, double)
-CUDA_EMU_ORDERED(float, double)
-CUDA_EMU_ORDERED(double, float)
+namespace emu {
+inline float operand(float v) {
+#ifdef CUDA_EMU_FTZ
+  if (__builtin_fabsf(v) < __FLT_MIN__) return __builtin_copysignf(0, v);
+#endif
+  return v;
+}
+inline double operand(double v) { return v; }
+// Beside a double
+inline double wide(double v) { return v; }
+inline double wide(float v) {
+#ifdef CUDA_EMU_FTZ
+  if (v != v) return __builtin_nanf("0x3fffff");
+#endif
+  return operand(v);
+}
+}  // namespace emu
+static inline float min(const float a, const float b) { return emu::extreme<emu::rounding::F32>(emu::operand(a), emu::operand(b), false); }
+static inline float max(const float a, const float b) { return emu::extreme<emu::rounding::F32>(emu::operand(a), emu::operand(b), true); }
+// Two NaNs in FP64 give the second one, and a float beside a double is the second for nvcc
+#define CUDA_EMU_ORDERED(A, B, first, second)                                                                                          \
+  static inline double min(const A a, const B b) { return emu::extreme<emu::rounding::F64>(emu::wide(first), emu::wide(second), false); }    \
+  static inline double max(const A a, const B b) { return emu::extreme<emu::rounding::F64>(emu::wide(first), emu::wide(second), true); }
+CUDA_EMU_ORDERED(double, double, a, b)
+CUDA_EMU_ORDERED(float, double, b, a)
+CUDA_EMU_ORDERED(double, float, a, b)
 #undef CUDA_EMU_ORDERED
 
 [[maybe_unused]] static const int warpSize = 32;
