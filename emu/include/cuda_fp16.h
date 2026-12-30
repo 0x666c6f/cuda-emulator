@@ -16,6 +16,8 @@ struct half {
   uint16_t code;
 };
 #endif
+#define CUDA_EMU_HAS_HALF
+#include "../cache_hints.h"
 namespace emu {
 // The number with this word. T{word} is that only where T is a plain struct: the class makes a number of that value.
 template <class T> inline T of_word(uint16_t word) {

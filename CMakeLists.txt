@@ -1869,6 +1869,8 @@ if(BUILD_TESTING)
   target_link_libraries(cache_hints PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME cache_hints COMMAND cache_hints)
   add_test(NAME cache_hints_permissive COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cache_hints/permissive.py" "${CMAKE_CXX_COMPILER}")
+  add_test(NAME cache_store_guards_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cache_hints/guards/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(cache_store_guards_installed PROPERTIES TIMEOUT 240 PROCESSORS 4)
   # Both once more with CUDA's classes of FP16 and BF16.
   foreach(test atomics_wide cache_hints)
     add_executable(${test}_classes tests/${test}/check.cpp)
