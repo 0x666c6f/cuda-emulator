@@ -2760,6 +2760,11 @@ if(BUILD_TESTING)
     set_tests_properties(cluster_geometry_reject cluster_geometry_reject_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_test(NAME driver_cluster_zero_width_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_cluster_zero_width_installed/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_INSTALL_LIBDIR}")
+    set_tests_properties(driver_cluster_zero_width_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_executable(cluster_launch_attribute_order tests/cluster_launch_attribute_order/check.cpp)
     target_link_libraries(cluster_launch_attribute_order PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_launch_attribute_order COMMAND cluster_launch_attribute_order)
