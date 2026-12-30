@@ -25,6 +25,8 @@ bits of that quotient as well, with its sign. All of them are exact. Without `de
 - ties, x = (k + 1/2) y, with even and odd k up to 2^40 + 1 and with small, common and large y, their neighbors, all signs, and
 - random pairs, many of them with a subnormal y and no rest.
 
+They are out of 32,940 pairs that a GB10 was asked. The header gives its answers for all of these, bit for bit, with the bits of the quotient and the NaNs.
+
 The comparison is bit for bit. The mark is `exact` for the 1,320 pairs with a number as result, whose answers `check.py` also computes from the definitions with whole fractions, and `gb10` for the 300 with a NaN.
 
 ```sh
