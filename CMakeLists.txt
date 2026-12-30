@@ -2529,6 +2529,11 @@ if(BUILD_TESTING)
     add_test(NAME rnorm3d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/rnorm3d_edges/check.py")
     set_tests_properties(rnorm3d_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME sincosf_quadrants COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/sincosf_quadrants/check.py")
+    add_test(NAME sincosf_quadrants_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sincosf_quadrants/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(sincosf_quadrants sincosf_quadrants_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME call_configuration_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/call_configuration/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
