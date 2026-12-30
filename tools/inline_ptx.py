@@ -470,6 +470,15 @@ for suffix, kind, generic in [('.u64', 'l', True), ('.shared::cluster.u32', 'r',
     ADDRESS['getctarank' + suffix] = ('rank', 'cluster', 'r' + kind, generic)
 
 
+# Each packed extremum selects an integer lane independently.
+for _pick in ('min', 'max'):
+    for _width in (8, 16):
+        for _sign, _relu in (('s', ''), ('u', ''), ('s', '.relu')):
+            SCALAR[f'{_pick}{_relu}.{_sign}{_width}x{32 // _width}'] = (
+                'rrr', f'::emu::ptx::packed_extrema<{_width}, {str(_sign == "s").lower()}, '
+                       f'{str(_pick == "max").lower()}, {str(bool(_relu)).lower()}>')
+
+
 POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
             'createpolicy.fractional.L2::evict_last.b64': 'evict_last'}
 # Full-CTA barrier, optionally with a voting predicate.
