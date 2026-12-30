@@ -1799,6 +1799,7 @@ if(BUILD_TESTING)
   add_executable(cache_hints tests/cache_hints/check.cpp)
   target_link_libraries(cache_hints PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME cache_hints COMMAND cache_hints)
+  add_test(NAME cache_hints_permissive COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cache_hints/permissive.py" "${CMAKE_CXX_COMPILER}")
   # Both once more with CUDA's classes of FP16 and BF16.
   foreach(test atomics_wide cache_hints)
     add_executable(${test}_classes tests/${test}/check.cpp)
