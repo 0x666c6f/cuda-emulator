@@ -23,11 +23,18 @@ using Elem = std::conditional_t<
     std::conditional_t<Width == 2, uint16_t,
                        std::conditional_t<Width == 4, uint32_t, uint64_t>>>;
 
-inline void* resolve_shared(uint64_t addr, size_t total_bytes) {
+inline void* resolve_shared(uint64_t addr, size_t total_bytes, bool displaced) {
   void* p = ::emu::from_shared(addr);
   if (!p) ::emu::stop("ptx shared ld/st: null shared address");
   if ((reinterpret_cast<uintptr_t>(p) & (total_bytes - 1u)) != 0u) {
     ::emu::stop("ptx shared ld/st: misaligned shared address");
+  }
+  if (displaced) {
+    // from_shared also permits a one-past pointer for address conversion.
+    // The entire effective access must remain in this CTA's shared memory.
+    const auto last = reinterpret_cast<const void*>(uintptr_t(p) + total_bytes - 1);
+    if (!::emu::cluster_shared(p, true) || !::emu::cluster_shared(last, true))
+      ::emu::stop("ptx shared ld/st: displaced access outside CTA shared memory");
   }
   return p;
 }
@@ -97,9 +104,9 @@ inline void raw_write(void* dst, const void* src, size_t total_bytes) {
 }
 
 template <class Reg, unsigned Width, unsigned N, bool Signed, bool Volatile>
-inline Vec<Reg, N> load(uint64_t addr) {
+inline Vec<Reg, N> load(uint64_t addr, bool displaced = false) {
   constexpr size_t total_bytes = size_t(Width) * N;
-  const void* src = resolve_shared(addr, total_bytes);
+  const void* src = resolve_shared(addr, total_bytes, displaced);
   Vec<Reg, N> out{};
   if constexpr (Width == sizeof(Reg)) {
     raw_read<Volatile>(out.v, src, total_bytes);
@@ -117,9 +124,9 @@ inline Vec<Reg, N> load(uint64_t addr) {
 }
 
 template <unsigned Width, bool Volatile, class Reg, unsigned N>
-inline void store(uint64_t addr, const Reg (&vals)[N]) {
+inline void store(uint64_t addr, const Reg (&vals)[N], bool displaced = false) {
   constexpr size_t total_bytes = size_t(Width) * N;
-  void* dst = resolve_shared(addr, total_bytes);
+  void* dst = resolve_shared(addr, total_bytes, displaced);
   if constexpr (Width == sizeof(Reg)) {
     raw_write<Volatile>(dst, vals, total_bytes);
   } else {
