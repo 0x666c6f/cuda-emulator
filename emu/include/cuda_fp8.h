@@ -5,6 +5,8 @@
 #include "../small_float.h"
 #include "cuda_bf16.h"
 
+#include <type_traits>
+
 using __nv_fp8_storage_t = uint8_t;
 using __nv_fp8x2_storage_t = uint16_t;
 using __nv_fp8x4_storage_t = uint32_t;
@@ -90,6 +92,10 @@ inline uint8_t ue5m3(uint64_t x, __nv_saturation_t sat, cudaRoundMode mode) {
   const uint64_t mag = x & ((uint64_t(1) << (M + E)) - 1);
   if (mag > inf) return 255;
   if (mag == inf) return sat == __NV_NOSAT ? 255 : 254;
+  // CUDA 13.5 uses nearest-even for unrecognized UE5M3 rounding codes.
+  using RoundBits = std::make_unsigned_t<std::underlying_type_t<cudaRoundMode>>;
+  if (bits<RoundBits>(mode) > cudaRoundMinInf)
+    mode = cudaRoundNearest;
   unsigned code = narrow<E, M>(mag, {5, 3}, mode);
   if (code == 255 && (sat != __NV_NOSAT || mode == cudaRoundZero || mode == cudaRoundMinInf))
     return 254;
