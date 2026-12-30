@@ -2482,6 +2482,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(float2ll_job1251_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME order_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/order_steps/check.py")
+    add_test(NAME order_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/order_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(order_steps order_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME double2ull_job1133_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/double2ull_job1133_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
