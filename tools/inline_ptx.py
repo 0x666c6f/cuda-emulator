@@ -462,6 +462,15 @@ def conversions():
 
 
 SCALAR.update(conversions())
+
+# FP32 narrowing to short scalar bit registers.
+for _dest, _fraction in (('f16', 10), ('bf16', 7)):
+    for _suffix, _mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        for _ftz, _flush in (('', 'false'), ('.ftz', 'true')):
+            _name = f'cvt.{_suffix}{_ftz}.{_dest}.f32'
+            _fn = f'::emu::ptx::narrow_fp32_short<{_fraction}, ::emu::rounding::{_mode}, {_flush}>'
+            SCALAR[_name] = ('hf', _fn)
+
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}
