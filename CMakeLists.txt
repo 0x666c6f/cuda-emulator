@@ -265,6 +265,11 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp8x2_ue5m3_packed PROPERTIES TIMEOUT 90)
 
+  add_test(NAME fp8x2_ue5m3_packed_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8x2_ue5m3_packed_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(fp8x2_ue5m3_packed_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_test(NAME ue5m3x2_packed_boundaries_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/ue5m3x2_packed_boundaries_installed/check.py" "${CMAKE_CXX_COMPILER}"
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
