@@ -2099,6 +2099,13 @@ if(BUILD_TESTING)
   add_test(NAME texture_aniso_samples COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/aniso_level.py" "$<TARGET_FILE:texture_aniso_samples>" samples)
   add_executable(texture_aniso_diagonal tests/texture/aniso_samples.cpp)
   target_compile_definitions(texture_aniso_diagonal PRIVATE ANISO_DIAGONAL)
+  # tex2Dgather from several mipmap levels without normalized coordinates, also from an installed emulator that was moved.
+  add_executable(texture_gather_unnormalized_replay tests/texture_gather_unnormalized/replay.cpp)
+  target_link_libraries(texture_gather_unnormalized_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_gather_unnormalized COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_gather_unnormalized/check.py" "$<TARGET_FILE:texture_gather_unnormalized_replay>")
+  add_test(NAME texture_gather_unnormalized_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_gather_unnormalized/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_gather_unnormalized PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_gather_unnormalized_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   add_executable(texture_aniso_leaning tests/texture/aniso_samples.cpp)
   target_compile_definitions(texture_aniso_leaning PRIVATE ANISO_DIAGONAL ANISO_LEANING ANISO_SEED=90210u)
   foreach(kind diagonal leaning)
@@ -2822,6 +2829,18 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(cluster_map_shared_rank_endpoints
       cluster_map_shared_rank_endpoints_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    add_executable(cluster_launch_grid_attribute_three_axis
+      tests/cluster_launch_grid_attribute_three_axis/check.cpp)
+    target_link_libraries(cluster_launch_grid_attribute_three_axis PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_launch_grid_attribute_three_axis
+      COMMAND cluster_launch_grid_attribute_three_axis)
+    add_test(NAME cluster_launch_grid_attribute_three_axis_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_launch_grid_attribute_three_axis/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_launch_grid_attribute_three_axis
+      cluster_launch_grid_attribute_three_axis_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
