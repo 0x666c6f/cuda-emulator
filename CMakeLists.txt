@@ -845,7 +845,7 @@ if(BUILD_TESTING)
 
   add_executable(mma_rows tests/mma_rows/check.cpp)
   target_link_libraries(mma_rows PRIVATE cuda_emulator::cuda_emulator)
-  foreach(part names device model stops)
+  foreach(part names device model stops idle)
     add_test(NAME mma_rows_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_rows/check.py" "$<TARGET_FILE:mma_rows>" ${part})
     set_tests_properties(mma_rows_${part} PROPERTIES TIMEOUT 120)
   endforeach()
