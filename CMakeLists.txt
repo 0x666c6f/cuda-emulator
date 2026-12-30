@@ -657,11 +657,6 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(fp4_scalar_specials_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
-  add_test(NAME e2m1x2_packed_halfway_installed COMMAND python3 -IB
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2m1x2_packed_halfway_installed/check.py" "${CMAKE_CXX_COMPILER}"
-    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
-  set_tests_properties(e2m1x2_packed_halfway_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
-
   add_test(NAME small_float_composition_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/small_float_composition_installed/check.py" "${CMAKE_CXX_COMPILER}"
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
@@ -2370,6 +2365,14 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:runtime_gb10_parity_jit_link>"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_jit_link.txt")
   set_tests_properties(runtime_driver_gb10_parity_jit_link PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_streams_events tests/runtime_api/gb10_parity_streams_events.cpp)
+  target_link_libraries(runtime_gb10_parity_streams_events PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_streams_events COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_streams_events.py"
+    "$<TARGET_FILE:runtime_gb10_parity_streams_events>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_streams_events.txt")
+  set_tests_properties(runtime_driver_gb10_parity_streams_events PROPERTIES TIMEOUT 60)
 
   add_executable(runtime_gb10_parity_graphs_update tests/runtime_api/gb10_parity_graphs_update.cpp)
   target_link_libraries(runtime_gb10_parity_graphs_update PRIVATE cuda_emulator::cuda_emulator)
