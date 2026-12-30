@@ -165,7 +165,7 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
   has the arithmetic of one, except of a volume or of whole numbers. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
 Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
-except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, derivatives on a cubemap with a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
@@ -376,6 +376,7 @@ See the [tests](../tests/atomics/README.md) [those of the wider and narrower typ
 
 Define `CUDA_EMU_ENABLE_CACHE_HINTS` before `cuda_builtins.h` for `__ldca`, `__ldcg`, `__ldcs`, `__ldcv`, `__ldlu`, `__stcg`, `__stcs`, `__stwb` and `__stwt`, outside API 1. They take CUDA's integers, `float`, `double`, FP16, BF16, and vectors of two or four of them up to
 16 bytes. For all of the vectors define `CUDA_EMU_ENABLE_VECTORS` too. There is no cache here, so a hint changes nothing. An address outside global memory or not aligned to the size stops, and so does a store to the registered weights. In the race check they are plain accesses.
+As in CUDA, a pointer to `volatile` memory is refused, by a store also one to `const`, and a template that asks (`decltype`, `std::void_t`) gets that answer. `__ldg` refuses `volatile` memory in the same way.
 On a GB10 all nine and `__ldg` gave the bytes of a plain copy for each of CUDA's 34 types, also of NaNs ([test](../tests/cache_hints/kernel.h)). `__ldg` takes the same types.
 
 ## From an address back to a pointer

@@ -39,6 +39,8 @@ CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside th
 SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
 CORE.add('emu/ptx_cvt_int.h')  # integer-to-integer conversions from inline PTX
+CORE.add('emu/ptx_mov.h')  # scalar mov and vector pack/unpack from inline PTX
+CORE.add('emu/ptx_carry.h')  # extended-precision integer carry-chain operations from inline PTX
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix

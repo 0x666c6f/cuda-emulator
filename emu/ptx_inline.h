@@ -7,10 +7,13 @@
 #include "e2m1x2.h"
 #include "e4m3x2.h"
 #include "approx_unit.h"
+#include "bulk.h"
 #include "mma_gb10.h"
 #include "mma_s8.h"
 #include "ptx_bits.h"
 #include "ptx_cvt_int.h"
+#include "ptx_mov.h"
+#include "ptx_carry.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
 
@@ -958,19 +961,19 @@ inline uint64_t* mbar_word(uint64_t addr, const char* op) {
 }
 
 inline uint64_t mbar_arrive(uint64_t* p, uint32_t count, bool drop, bool partial, const char* op) {
-  // One indivisible instruction. The scheduler checks lifetime and
-  // alignment before reading the word. No unit arrival switches fibers.
+  // One scheduler update even when the count exceeds one. A transaction
+  // can delay a phase transition after the last ordinary arrival.
   if (!count || count > 0xfffffu) stop(op);
-  const auto state = mbarrier_arrive(p, drop);
-  const uint32_t pending = mbarrier_pending(state);
-  if (count > pending || (partial && count == pending)) stop(op);
+  // The scheduler returns the validated old state without mutating it
+  // when both increments are zero. No fiber switch or transaction can
+  // intervene. Report an excess with the full instruction spelling, also
+  // when the pending field has wrapped to zero with bytes outstanding.
+  const auto before = ::emu::bulk::arrive(p, 0, 0, false);
+  if (count > (mbarrier_pending(before) & 0xfffffu)) stop(op);
+  const auto state = ::emu::bulk::arrive(p, count, 0, drop);
+  if (partial && ((*p ^ state) >> 63)) stop(op);
   // A drop must leave at least one expected arrival in the next phase.
-  // This is the scheduler's live v0 encoding after the first unit drop.
-  if (drop) {
-    const uint32_t left = (0x100000u - uint32_t(*p >> 1 & 0xfffffu)) & 0xfffffu;
-    if (count > left) stop(op);
-  }
-  for (uint32_t n = 1; n < count; ++n) mbarrier_arrive(p, drop);
+  if (drop && !(*p >> 1 & 0xfffffu)) stop(op);
   return state;
 }
 

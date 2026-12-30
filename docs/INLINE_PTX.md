@@ -14,7 +14,11 @@ See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and
 
 Include `ptx_traps.h` **after** the host and emulator headers and **before** the code that uses
 inline PTX. It can be in a test harness that includes unchanged device code. Without the switch,
-`asm` and `asm volatile` still stop at use, now showing the statement. With the switch, the header
+all combinations of `asm`, `__asm` or `__asm__` with no qualifier, `volatile`, `__volatile`
+or `__volatile__` stop at use, showing the statement before evaluating its operands.
+The keyword aliases are for GNU inline syntax. A variable qualifier such as `volatile int x`
+is unaffected. Other assembly syntax (for instance `asm goto`) is outside the subset.
+With the switch, the header
 inserts a marker that fails C++ compilation if the pass is skipped. Use GNU C++17 and Python 3.
 Here is the complete CPU replay from the source tree.
 
@@ -224,6 +228,16 @@ See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address for
 `inline_ptx_gb10` compares three input and six output SHA-256 digests in
 [gb10.json](../tests/inline_ptx/gb10.json). It then swaps the inputs of the FP16 pack in the
 preprocessed source, recompiles and requires only the scalar output digest to change.
+[The spelling probe](../tests/inline_ptx/aliases.cu) tests all 12 combinations on
+every 16-bit input. Each statement converts a different permutation of the inputs
+and increments two distinct counters, once in the output expression and once in
+the input. On a GB10, CUDA 13.5.79 with `-std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a`
+and each of `-Xptxas=-O0` and `-Xptxas=-O3` produced identical `aliases.out`.
+The 65,536 rows each have 12 zero extensions and two evaluation counts.
+[The check](../tests/inline_ptx/check.py) pins the source and result digests.
+It also requires 24 named stops on an unknown opcode before the input can run.
+The spelling variants add no CUDA instructions to the coverage total.
+
 `inline_ptx_fail_closed` exercises the default traps, malformed templates, strict mode,
 out-of-bounds copies, invalid policies, local registers and ignored row addresses.
 Scalar inputs sweep all upper halfwords of a float crossed with eight low-word boundaries,
