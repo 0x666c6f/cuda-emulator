@@ -5673,6 +5673,7 @@ CUresult CUDAAPI cuStreamCopyAttributes(CUstream dst, CUstream src) {
   StreamRecord* d = stream_record_mut_locked(s, dst);
   StreamRecord* sr = stream_record_mut_locked(s, src);
   if (!d || !sr) return CUDA_ERROR_INVALID_HANDLE;
+  d->priority = sr->priority;
   d->sync_policy = sr->sync_policy;
   d->access_policy_window = sr->access_policy_window;
   d->mem_sync_domain_map = sr->mem_sync_domain_map;
