@@ -2796,6 +2796,11 @@ if(BUILD_TESTING)
     add_test(NAME rhypot_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/rhypot_edges/check.py")
     set_tests_properties(rhypot_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME pow_tail COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_tail/check.py")
+    add_test(NAME pow_tail_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_tail/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(pow_tail pow_tail_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_executable(cluster_dsmem_range tests/cluster_dsmem_range/check.cpp)
     target_link_libraries(cluster_dsmem_range PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_range COMMAND cluster_dsmem_range)
