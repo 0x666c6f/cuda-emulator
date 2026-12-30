@@ -2965,6 +2965,11 @@ if(BUILD_TESTING)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME ldexp_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ldexp_edges/check.py")
+    add_test(NAME driver_stream_attribute_copy_isolation_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_stream_attribute_copy_isolation_installed/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_INSTALL_INCLUDEDIR}" "${CMAKE_INSTALL_LIBDIR}")
+    set_tests_properties(driver_stream_attribute_copy_isolation_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_test(NAME ldexp_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/ldexp_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(ldexp_edges ldexp_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
