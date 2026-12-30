@@ -2715,6 +2715,12 @@ if(BUILD_TESTING)
     add_test(NAME rnorm3d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/rnorm3d_edges/check.py")
     set_tests_properties(rnorm3d_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
+    # The installed consumer requires scratch space outside the source tree.
+    add_test(NAME installed_runtime_copy_boundaries COMMAND bash -c
+      "work=$(mktemp -d) && trap 'rm -rf \"$work\"' EXIT && python3 -IB \"$0\" \"$work/run\" && cat \"$work/run/logs/nominal-run.log\" \"$work/run/logs/one-byte-overcopy-run.log\""
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_runtime_copy_boundaries/check.py")
+    set_tests_properties(installed_runtime_copy_boundaries PROPERTIES LABELS standalone_fixture TIMEOUT 300 PROCESSORS 2)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME sincosf_quadrants COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/sincosf_quadrants/check.py")
     add_test(NAME sincosf_quadrants_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sincosf_quadrants/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
