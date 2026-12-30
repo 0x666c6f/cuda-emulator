@@ -5,8 +5,8 @@
 Installs cuda_emulator into a staging prefix, relocates the package, validates it
 with tools/check_core.py --package, builds check.cpp from an isolated downstream
 CMake consumer with no source-tree links, relocates the built binary, removes
-consumer source and build trees, runs 2 noncubic unequal-Y/Z refusals (1x2x4 and
-1x4x2) + 2 valid noncubic neighbors, and confirms --wrong-noncubic-yz-control is
+consumer source and build trees, runs 4 noncubic unequal-Y/Z refusals (1x2x4 and
+1x4x2) + 4 valid noncubic neighbors, and confirms --wrong-noncubic-yz-control is
 rejected."""
 
 from pathlib import Path
@@ -98,8 +98,8 @@ def main() -> None:
 
         done = subprocess.run([str(relocated_bin)], capture_output=True, text=True, timeout=90)
         expected = (
-            "PASS: 2 noncubic unequal-Y/Z refusals (untouched dispatch marker & guards), "
-            "2 valid noncubic neighbors"
+            "PASS: 4 noncubic unequal-Y/Z refusals (untouched dispatch marker & guards), "
+            "4 valid noncubic neighbors"
         )
         if done.returncode != 0 or expected not in done.stdout or done.stderr:
             sys.exit(

@@ -266,10 +266,18 @@ int main(int argc, char** argv) {
   run_noncubic_refusal("yz_noncubic_2x3x5_by_1x2x4", dim3(2, 3, 5), dim3(1, 2, 4), true);
   run_noncubic_refusal("yz_noncubic_2x5x3_by_1x4x2", dim3(2, 5, 3), dim3(1, 4, 2), true);
 
+  // One axis fails, and each pair of sizes would do if Y and Z were taken for each other.
+  run_noncubic_refusal("z_only_2x4x2_by_1x2x4", dim3(2, 4, 2), dim3(1, 2, 4), true);
+  run_noncubic_refusal("y_only_2x2x4_by_1x4x2", dim3(2, 2, 4), dim3(1, 4, 2), true);
+
   // Valid noncubic neighbors for both unequal-Y/Z shapes.
   run_valid_noncubic("valid_noncubic_2x4x4_by_1x2x4", dim3(2, 4, 4), dim3(1, 2, 4), 0x33445566u);
   run_valid_noncubic("valid_noncubic_2x4x4_by_1x4x2", dim3(2, 4, 4), dim3(1, 4, 2), 0x66554433u);
 
-  std::printf("PASS: 2 noncubic unequal-Y/Z refusals (untouched dispatch marker & guards), 2 valid noncubic neighbors\n");
+  // Valid as they are, refused if Y and Z were taken for each other.
+  run_valid_noncubic("valid_noncubic_2x2x4_by_1x2x4", dim3(2, 2, 4), dim3(1, 2, 4), 0x778899AAu);
+  run_valid_noncubic("valid_noncubic_2x4x2_by_1x4x2", dim3(2, 4, 2), dim3(1, 4, 2), 0xAA998877u);
+
+  std::printf("PASS: 4 noncubic unequal-Y/Z refusals (untouched dispatch marker & guards), 4 valid noncubic neighbors\n");
   return 0;
 }
