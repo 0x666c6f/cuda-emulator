@@ -182,6 +182,11 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(small_float_scalar_abi_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_test(NAME e3m2x2_cross_tu_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/e3m2x2_cross_tu_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(e3m2x2_cross_tu_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_executable(fp4x4_packed tests/fp4x4_packed/packed.cpp)
   target_link_libraries(fp4x4_packed PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME fp4x4_packed COMMAND python3 -IB
