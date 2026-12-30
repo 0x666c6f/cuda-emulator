@@ -1993,6 +1993,13 @@ if(BUILD_TESTING)
   set_tests_properties(texture_limit_filter PROPERTIES TIMEOUT 60)
   add_test(NAME texture_limit_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_limit_installed/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_limit_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+  # The border on smaller mipmap levels, without a filter, also from an installed emulator that was moved.
+  add_executable(texture_mip_border_replay tests/texture_mip_border/replay.cpp)
+  target_link_libraries(texture_mip_border_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_border COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_border/check.py" "$<TARGET_FILE:texture_mip_border_replay>")
+  add_test(NAME texture_mip_border_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_border/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_border PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_border_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   # Offsets and whole coordinates, which only PTX has: every digest of a GB10, also from an installed emulator that was moved.
   add_executable(texture_modes_replay tests/texture_modes/replay.cpp)
   target_link_libraries(texture_modes_replay PRIVATE cuda_emulator::cuda_emulator)
