@@ -14,6 +14,7 @@
 #include "ptx_cvt_int.h"
 #include "ptx_mov.h"
 #include "ptx_shared_ldst.h"
+#include "ptx_gb10_smem.h"
 #include "ptx_carry.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"

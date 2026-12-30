@@ -366,6 +366,13 @@ for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
                       if source == 'f32' else '::emu::' + opcode.replace('.', '_'))
             SCALAR[opcode] = (signature, helper)
 
+# These quantities describe the GB10 device model and the running launch.
+GB10_SMEM_SPECIAL = {
+    '%%nsmid': '48u',
+    '%%total_smem_size': '::emu::ptx::gb10_total_shared_bytes()',
+    '%%aggr_smem_size': '::emu::ptx::gb10_aggregate_shared_bytes()',
+}
+
 PREFETCH = {'prefetch.global.' + x for x in ('L1', 'L2', 'L1::32B.valid_addr', 'L2::evict_last', 'L2::evict_normal')}
 # The fields of a tensor map: a dimension first where there are several (n), and the new value as a register of 32 or 64 bits or as an immediate
 MAP_FIELDS = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr',
@@ -1977,6 +1984,9 @@ class Program:
                 if dst in self.shared_inputs:
                     dst = f'::emu::ptx::SharedInput{{{dst}, {dst}_full}}'
                 self.code.append(f'::emu::ptx::copy<{args[2]}>({dst}, {src}{count});')
+        elif op in ('mov.u32', 'mov.b32') and len(args) == 2 and args[1] in GB10_SMEM_SPECIAL:
+            self.code.append('::emu::running_lane();')
+            self.write(args[0], 'r', GB10_SMEM_SPECIAL[args[1]])
         elif op in WARP:
             self.warp(args)
         elif op in BARRIER:
