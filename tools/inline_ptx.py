@@ -377,6 +377,11 @@ def floating_forms():
                                 yield op + space + scope + tail, (mode, level, n, field, kind, False)
 
 
+for mod, relu in (('', 'false'), ('.relu', 'true')):
+    for sat in ('', '.satfinite'):
+        # Every S2F6 value is finite and exactly representable in BF16.
+        SCALAR[f'cvt.rn{mod}{sat}.bf16x2.s2f6x2'] = ('rh', f'::emu::ptx::s2f6_decode<{relu}>')
+
 FLOAT_ADDS = dict(floating_forms())
 
 
@@ -634,6 +639,7 @@ def shared_ldst_forms():
 
 
 SHARED_LDST = shared_ldst_forms()
+
 
 
 def carry_operations():

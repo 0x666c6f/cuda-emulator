@@ -1285,6 +1285,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_mbarrier COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_mbarrier PROPERTIES TIMEOUT 420)
+  add_test(NAME inline_ptx_s2f6_decode COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_s2f6_decode/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_s2f6_decode PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_int_carry COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_int_carry/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_int_carry PROPERTIES TIMEOUT 240)
