@@ -17,7 +17,9 @@
 alignas(64) static unsigned char tiles[1 << 14];
 #define TILES
 #ifdef FAULTS  // check.py puts this many faults into the statements below, each as `if (fault(i))` beside the right one
+#include <array>
 #include <string>
+#include <vector>
 static int wrong = -1;
 static bool reached[FAULTS];
 static bool fault(int i) { return __atomic_store_n(&reached[i], true, __ATOMIC_RELAXED), wrong == i; }
@@ -174,31 +176,64 @@ static void fill(unsigned char* in, size_t bytes) {
   }
 }
 
+#ifndef __CUDACC__
+template <int COPY, int AHEAD, int PRODUCT, int EARLY>
+static void launch(const unsigned char* in, Out* out) {
+  emu::run_grid({kBlocks, 1, 1}, {kThreads, 1, 1}, (kStages + 1) * kStage, [&] { pipeline<COPY, AHEAD, PRODUCT, EARLY>(in, out); });
+}
+#endif
 #ifdef FAULTS
-static FILE* faulty[FAULTS];
+static std::vector<void (*)(const unsigned char*, Out*)> kernels;
+
+// All kernels in their order without a fault, then with each. One gives again what it gave without the fault if it does not come to the statement,
+// finds the memory as it was then, and does not follow a launch that came to it. Only such a one is not run again.
+static int with_faults(const unsigned char* in, Out* out, FILE* file, const char* name) {
+  struct Memory {
+    Out out[kBlocks];
+    unsigned char tiles[sizeof ::tiles];
+    void take(const Out* o) { std::memcpy(out, o, sizeof out), std::memcpy(tiles, ::tiles, sizeof tiles); }
+    void give(Out* o) const { std::memcpy(o, out, sizeof out), std::memcpy(::tiles, tiles, sizeof tiles); }
+    bool is(const Out* o) const { return !std::memcmp(out, o, sizeof out) && !std::memcmp(tiles, ::tiles, sizeof tiles); }
+  };
+  std::vector<Memory> right(kernels.size() + 1);  // before each kernel, and after the last
+  std::vector<std::array<bool, FAULTS>> comes(kernels.size());
+  right[0].take(out);
+  for (size_t k = 0; k < kernels.size(); k++) {
+    std::memset(reached, 0, sizeof reached);
+    kernels[k](in, out);
+    std::memcpy(comes[k].data(), reached, sizeof reached);
+    right[k + 1].take(out);
+    std::fwrite(out, sizeof *out, kBlocks, file);
+  }
+  size_t launches = 0;
+  for (wrong = 0; wrong < FAULTS; wrong++) {
+    FILE* faulty = std::fopen((std::string(name) + "." + std::to_string(wrong)).c_str(), "wb");
+    if (!faulty) return 2;
+    right[0].give(out);
+    for (size_t k = 0; k < kernels.size(); k++) {
+      if (comes[k][wrong] || (k && comes[k - 1][wrong]) || !right[k].is(out)) kernels[k](in, out), launches++;
+      else right[k + 1].give(out);
+      std::fwrite(out, sizeof *out, kBlocks, faulty);
+    }
+    if (std::fclose(faulty)) return 6;
+  }
+  std::fprintf(stderr, "%zu launches with a fault\n", launches);
+  return 0;
+}
 #endif
 
 template <int COPY, int AHEAD, int PRODUCT, int EARLY>
 static void one(const unsigned char* in, Out* out, FILE* file) {
+#ifdef FAULTS
+  (void)in, (void)out, (void)file, kernels.push_back(launch<COPY, AHEAD, PRODUCT, EARLY>);
+#else
 #ifdef __CUDACC__
   pipeline<COPY, AHEAD, PRODUCT, 0><<<kBlocks, kThreads>>>(in, out);
   if (cudaGetLastError() || cudaDeviceSynchronize()) std::fprintf(stderr, "launch failed\n"), std::exit(3);
 #else
-  const auto launch = [&](Out* to) { emu::run_grid({kBlocks, 1, 1}, {kThreads, 1, 1}, (kStages + 1) * kStage, [&] { pipeline<COPY, AHEAD, PRODUCT, EARLY>(in, to); }); };
-#ifdef FAULTS
-  std::memset(reached, 0, sizeof reached);
-#endif
-  launch(out);
+  launch<COPY, AHEAD, PRODUCT, EARLY>(in, out);
 #endif
   std::fwrite(out, sizeof *out, kBlocks, file);
-#ifdef FAULTS
-  // Where no thread came to the statement with the fault, the kernel with it is the one that just ran.
-  static Out other[kBlocks];
-  for (int i = 0; i < FAULTS; i++) {
-    const bool again = reached[i];
-    if (again) wrong = i, std::memset(other, 0, sizeof other), launch(other), wrong = -1;
-    std::fwrite(again ? other : out, sizeof *out, kBlocks, faulty[i]);
-  }
 #endif
 }
 template <int COPY, int AHEAD, int PRODUCT>
@@ -224,10 +259,6 @@ int main(int argc, char** argv) {
 #endif
   FILE* file = argc > 1 ? std::fopen(argv[1], "wb") : nullptr;
   if (!file) return 2;
-#ifdef FAULTS
-  for (int i = 0; i < FAULTS; i++)
-    if (!(faulty[i] = std::fopen((argv[1] + ("." + std::to_string(i))).c_str(), "wb"))) return 2;
-#endif
   fill(in, bytes);
 #ifndef __CUDACC__
   if (argc > 2) one<3, 1, 0, 1>(in, out, file);
@@ -235,8 +266,7 @@ int main(int argc, char** argv) {
 #endif
     all<0, 0, 0>(in, out, file);
 #ifdef FAULTS
-  for (FILE* f : faulty)
-    if (std::fclose(f)) return 6;
+  if (const int status = with_faults(in, out, file, argv[1])) return status;
 #endif
   return std::fclose(file) ? 6 : 0;
 }

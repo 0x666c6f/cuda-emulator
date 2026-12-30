@@ -37,11 +37,16 @@ def need(cond, message):
         raise SystemExit(str(message))
 
 
-# The one thing that the spelling of a barrier instruction leaves in a translation: its name in the message
-NAME = re.compile(r'"(?:cp\.async\.)?mbarrier\.[\w.:]+: invalid shared object, count or phase"')
+# The one thing that the spelling of a barrier instruction leaves in a translation: its name in the message, the last argument of these calls
+NAME = re.compile(r'(::emu::ptx::mbar_(?:word|arrive|check|parity)\((?:::emu::ptx::mbar_word\([^;"()]*, ""\), )?[^;"()]*, )'
+                  r'"(?:cp\.async\.)?mbarrier\.[\w.:]+: invalid shared object, count or phase"(?=\))')
 
 
-def build(cu, work, known=()):
+def nameless(code):
+    return NAME.sub(r'\1""', NAME.sub(r'\1""', code))  # first of mbar_word, then of the calls around it
+
+
+def build(cu, work):
     raw = work / 'raw.ii'
     out = work / 'lowered.ii'
     exe = work / 'kernel'
@@ -50,15 +55,12 @@ def build(cu, work, known=()):
                    check=True, cwd=work, timeout=180)
     code, report = ptx.translate(raw.read_text(), strict=True)
     need(not report['refused'], report)
-    program = NAME.sub('""', code)
-    if program in known:
-        return None, report['lowered'], program
     out.write_text(code)
     # -P strips system-header markers. glibc's inlined wctob compares
     # unsigned wint_t against zero on some architectures.
     subprocess.run([*FLAGS, '-Wno-type-limits', out, LIB, '-latomic', '-o', exe],
                    cwd=work, check=True, timeout=180)
-    return exe, report['lowered'], program
+    return exe, report['lowered'], nameless(code)
 
 
 def dispatch():
@@ -191,10 +193,10 @@ def positive(work):
         path = work / (mode + '.cu')
         variants.make(mode, path)
         need(digest(path) == GOLD['modes'][mode], mode)
-        exe, operations, program = build(path, work, ran)
+        exe, operations, program = build(path, work)
         reached.update(operations)
         ran.setdefault(program, []).append(mode)
-        if not exe:
+        if len(ran[program]) > 1:
             continue
         for tag in ('first', 'second'):
             target = work / (mode + '-' + tag)
