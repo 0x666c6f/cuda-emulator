@@ -2983,6 +2983,15 @@ if(BUILD_TESTING)
       cluster_launch_grid_attribute_three_axis_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_executable(cluster_launch_duplicate_policy tests/cluster_launch_duplicate_policy/check.cpp)
+    target_link_libraries(cluster_launch_duplicate_policy PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_launch_duplicate_policy COMMAND cluster_launch_duplicate_policy)
+    add_test(NAME cluster_launch_duplicate_policy_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_launch_duplicate_policy/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_launch_duplicate_policy cluster_launch_duplicate_policy_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME logb_double COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/logb_double/check.py")
     add_test(NAME logb_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/logb_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
