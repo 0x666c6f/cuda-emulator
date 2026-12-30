@@ -33,7 +33,9 @@ class Core(unittest.TestCase):
         include = prefix / 'include/cuda-emulator'
         licenses = prefix / 'share/licenses/cuda-emulator'
         licenses.mkdir(parents=True)
-        for header in (self.root / 'emu').rglob('*.h'):
+        for header in (self.root / 'emu').rglob('*'):
+            if not (header.is_file() and (header.suffix == '.h' or header.name in ('target', 'ptx'))):
+                continue
             dest = include / header.relative_to(self.root / 'emu')
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(header, dest)
@@ -56,7 +58,7 @@ class Core(unittest.TestCase):
         self.assertIn('emu/tensor_sum.h is missing', result.stdout)
 
     def test_includes_of_a_consumer(self):
-        for line in ('#include "common.cuh"', '#include "../adapters/consumer/cuda_emu.h"', '#include <cuda.h>', '#  include <consumer_cuda.h> // x'):
+        for line in ('#include "common.cuh"', '#include "../adapters/consumer/cuda_emu.h"', '#include <cublas_v2.h>', '#  include <consumer_cuda.h> // x'):
             with self.subTest(line):
                 before = (self.root / 'emu/cuda_emu.h').read_text()
                 (self.root / 'emu/cuda_emu.h').write_text(line + '\n' + before)

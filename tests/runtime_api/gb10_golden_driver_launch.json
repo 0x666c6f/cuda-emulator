@@ -1,0 +1,20 @@
+{
+  "r_init": 0, "r_dev": 0, "r_pctx": 0, "r_setctx": 0,
+  "r_mod": 0, "r_fn_noop": 0, "r_fn_param": 0, "r_stream": 0,
+  "lk_null": 400, "lk_grid0": 1, "lk_blk0": 1, "lk_blk1025": 1, "lk_blkprod": 1, "lk_blkz65": 1,
+  "lk_smem_49152": 0, "lk_smem_49153": 1, "r_optin": 0, "lk_smem_101376": 0, "lk_smem_101377": 1,
+  "lk_valid": 0, "lk_kparams": 0, "lk_extra": 0, "lk_both": 1,
+  "lex_null_cfg": 1, "lex_null_fn": 400, "lex_valid": 0, "lex_grid0": 1,
+  "lex_cl2": 0, "lex_cl9_no_optin": 912, "r_cl_optin": 0, "lex_cl9_optin": 0, "lex_cl13": 912,
+  "lex_coop_ok": 0, "lex_coop_big": 720,
+  "lcoop_null": 400, "lcoop_grid0": 1, "lcoop_blk1025": 1, "lcoop_ok": 0, "lcoop_big": 720,
+  "lmd_null": 1, "lmd_num0": 1, "lmd_badflags": 1, "lmd_ok": 0, "lmd_num2": 1,
+  "ps_null": 400, "pi_null": 400, "pf_null": 400, "pv_null": 400, "pv_null_ptr": 1,
+  "ptr_null": 400, "ptr_bad_unit": 400,
+  "r_bshape": 0, "ps_noop": 0, "leg_launch_null": 400, "leg_launch_ok": 0,
+  "leg_grid_null": 400, "leg_grid_0": 1, "leg_grid_neg": 1, "leg_grid_ok": 0,
+  "leg_grida_null": 400, "leg_grida_0": 1, "leg_grida_ok": 0,
+  "r_bshape_p": 0, "ps_param": 0, "pv_param": 0, "pi_param": 0, "pf_param": 0, "leg_param_launch": 0,
+  "r_cb": 0, "r_sync": 0, "cb_lk": 800, "cb_lex": 800, "cb_lcoop": 800,
+  "proc_found_12": 12
+}

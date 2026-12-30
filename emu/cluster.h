@@ -14,9 +14,24 @@ namespace emu {
 
 /* What a device takes: 8 blocks in a portable cluster. A GB10 runs up to 12 when the launch allows a size that is not portable. */
 constexpr uint32_t kPortableCluster = 8, kLargestCluster = 12;
+/* Up to this size a GB10 takes a preferred cluster dimension, and has regular clusters if it is more than kLargestCluster. */
+constexpr uint32_t kPreferredCluster = 32;
 
-/* A grid of clusters. {0, 0, 0} is a launch without a cluster dimension, as for a device. */
-void run_grid(dim3 grid, dim3 dims, dim3 cluster, size_t smem, std::function<void()> body, bool non_portable = false);
+/* A grid of clusters. {0, 0, 0} is a launch without a cluster dimension, as for a device, or without a preferred one. */
+void run_grid(dim3 grid, dim3 dims, dim3 cluster, size_t smem, std::function<void()> body, bool non_portable = false, dim3 preferred = dim3(0, 0, 0));
+/* For the later launches of this host thread with a preferred cluster dimension: a device may give each part of the grid that a preferred cluster covers to regular clusters
+ * in its place. `preferred` says which, by the index of the preferred cluster. Without a function every part has the preferred one. */
+void choose_clusters(std::function<bool(uint3)> preferred);
+
+/* Whether later launches of this kernel by cudaLaunchKernelEx may have more than kPortableCluster blocks in a cluster: what cudaFuncSetAttribute sets with
+ * cudaFuncAttributeNonPortableClusterSizeAllowed. For all host threads, as a kernel has one such attribute. */
+void non_portable_clusters(const void* kernel, bool allowed);
+bool non_portable_clusters(const void* kernel);
+template <class... P>
+void non_portable_clusters(void (*kernel)(P...), bool allowed) { non_portable_clusters(reinterpret_cast<const void*>(kernel), allowed); }
+
+/* True if `kernel` was declared with `__cluster_dims__(x[, y[, z]])`, writing its dimensions to `dims`. */
+bool declared_cluster_dims(const void* kernel, dim3& dims);
 
 /* Where the running block is. Without a cluster dimension each block is a cluster of its own. */
 struct ClusterPlace {

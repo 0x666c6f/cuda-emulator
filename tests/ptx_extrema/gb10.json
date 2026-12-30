@@ -1,0 +1,15 @@
+{
+  "device": "NVIDIA GB10, sm_121a, CUDA 13.5",
+  "source": {
+    "extrema.cu": "26b9a15c1ee8dc6dddc59ff8649e6bc8136b311fea4d631b496d10ddcc80d1dc",
+    "holdout.cu": "e6c78dd5bff62bb589b5fd3c4eee0083cba387a3773014e8198b04646f984360"
+  },
+  "sha256": {
+    "extrema.in": "d05808ada068e65727f46923c495dfbcc4d909b3a9937151583331fd93bf413a",
+    "extrema.out": "148c9b3bf8317d83e8dc96067b573451b69be2824cf418081af01d2bfd58f79e",
+    "collision.in": "0eea1fef7f8b4fa8ebe69bb231d1455036637c9ae7f525c5b70673f6d53e8a60",
+    "collision.out": "021e51e5644b226b7c9025637b692e82910dfd720368ba77082db957e20039da",
+    "holdout.in": "1cab95ee63ab6b8f3a29905a28e48d81da833a9bf8d50b102209895c912b88f3",
+    "holdout.out": "29f8dd617a9354aedab5b2be33aee184fe39fdcb6519bfab79377346ae105f7c"
+  }
+}

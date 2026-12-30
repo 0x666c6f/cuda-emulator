@@ -144,18 +144,16 @@ int main() {
         stops(std::string("one lane at ") + kNames[one] + (library ? " of the library, the others at " : " of the program, the others at ") + kNames[others],
               [] { emu::run_grid(1, 64, kShared128, two_operations); }, "the lanes of a warp are at different instructions" + lane);
       }
-  const char* const part[kOps] = {"__any_sync over part of a warp", "__all_sync over part of a warp", "a shuffle over part of a warp", "a shuffle over part of a warp",
-                                  "a shuffle over part of a warp", "a down shuffle over part of a warp", "a ballot over part of a warp"};
+  const char *const other = "the lanes in the mask of a vote, shuffle, reduction or match are at different instructions";
   for (int op = 0; op < kOps; ++op) {
     op_now = Op(op);
-    stops(std::string(kNames[op]) + " of the library, part of the mask", [] { emu::run_grid(1, 64, kShared128, part_of_the_mask); }, part[op] + lane);
+    stops(std::string(kNames[op]) + " of the library, part of the mask", [] { emu::run_grid(1, 64, kShared128, part_of_the_mask); }, other + lane);
     stops(std::string(kNames[op]) + " of the library on the host", [] { (void)operation(true, op_now, kInt, kFull, 1, 1); },
           std::string(op == kAny ? "__any_sync" : op == kAll ? "__all_sync" : "a warp instruction") + " outside a running lane (block 0.0.0, thread 0, warp 0, lane 0)\n");
   }
   for (const Op op : {kXor, kUp, kDown}) {
     op_now = op;
-    stops(std::string(kNames[op]) + " of both sides, two offsets", [] { emu::run_grid(1, 32, kShared128, two_offsets); },
-          std::string(op == kDown ? "a down shuffle's" : "a shuffle's") + " lanes disagree on the offset (block 0.0.0, thread 31, warp 0, lane 31)\n");
+    expect(std::string(kNames[op]) + " of both sides, two offsets", "ascending", [] { emu::run_grid(1, 32, kShared128, two_offsets); }, "", 0);
   }
   for (int op = 0; op < kShared; ++op)
     for (const bool fenced : {false, true}) {

@@ -11,21 +11,26 @@
  *     The programmatic serialization and priority attributes permit a device to overlap or reorder; here they are
  *     accepted and change nothing. A missing wait or stream dependency is therefore not found.
  *   - Clusters: the cluster dimension groups the blocks (cluster.h). The scheduling policy says where a device places them and
- *     changes nothing here. More than 8 blocks need the mode that allows a size that is not portable.
+ *     changes nothing here. A preferred dimension is what the clusters have, unless `emu::choose_clusters` says otherwise. More than 8 blocks need `emu::non_portable_clusters` for the kernel. The portable cluster size mode
+ *     is refused for every value, as driver 580 of a GB10 does, though CUDA 13.5 declares it.
  *   - Refusals: a launch that cannot run stops the process. It does not return an error, because launchers may
  *     discard the result. The call returns 0 (`cudaSuccess`) or not at all. */
 #ifndef CUDA_EMU_LAUNCH_EX_H
 #define CUDA_EMU_LAUNCH_EX_H
 
 #include <type_traits>
+#include <utility>
 
+#include "cuda_runtime.h"
 #include "cuda_emu.h"
 
 namespace emu {
 
-void run_grid(dim3 grid, dim3 dims, dim3 cluster, size_t smem, std::function<void()> body, bool non_portable); /* of cluster.h, without its device names */
+void run_grid(dim3 grid, dim3 dims, dim3 cluster, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred); /* of cluster.h, without its device names */
+bool non_portable_clusters(const void* kernel);
+bool declared_cluster_dims(const void* kernel, dim3& dims);
 
-inline void launch_config(const cudaLaunchConfig_t* config, bool kernel, std::function<void()> body) {
+inline void launch_config(const cudaLaunchConfig_t* config, const void* kernel, std::function<void()> body) {
   if (B.cur || launching()) stop("a launch from inside a kernel");
   B.idx = {0, 0, 0}; /* a refusal names no block of the launch before */
   if (!config) stop("a launch without a configuration");
@@ -34,38 +39,98 @@ inline void launch_config(const cudaLaunchConfig_t* config, bool kernel, std::fu
   const auto& [grid, block, smem, stream, attrs, count] = *config;
   (void)stream;
   if (count && !attrs) stop("launch attributes are counted and not given");
-  dim3 cluster(0, 0, 0);
-  bool non_portable = false;
+  dim3 cluster(0, 0, 0), preferred(0, 0, 0);
+  bool has_cluster_attr = false;
   for (unsigned i = 0; i < count; i++) {
     const auto& val = attrs[i].val;
     switch (attrs[i].id) {
       case cudaLaunchAttributeProgrammaticStreamSerialization:
       case cudaLaunchAttributePriority: break;
-      case cudaLaunchAttributeClusterDimension: cluster = dim3(val.clusterDim.x, val.clusterDim.y, val.clusterDim.z); break;
+      case cudaLaunchAttributeClusterDimension:
+        cluster = dim3(val.clusterDim.x, val.clusterDim.y, val.clusterDim.z);
+        has_cluster_attr = true;
+        break;
+      case cudaLaunchAttributePreferredClusterDimension: preferred = dim3(val.preferredClusterDim.x, val.preferredClusterDim.y, val.preferredClusterDim.z); break;
       case cudaLaunchAttributeClusterSchedulingPolicyPreference:
         if (unsigned(val.clusterSchedulingPolicyPreference) > cudaClusterSchedulingPolicyLoadBalancing) stop("a cluster scheduling policy the emulator does not have");
         break;
       case cudaLaunchAttributePortableClusterSizeMode:
-        if (unsigned(val.portableClusterSizeMode) > cudaLaunchPortableClusterModeAllowNonPortable) stop("a portable cluster mode that CUDA does not have");
-        non_portable = val.portableClusterSizeMode == cudaLaunchPortableClusterModeAllowNonPortable;
-        break;
+        stop("cudaLaunchAttributePortableClusterSizeMode, which driver 580 of a GB10 refuses with cudaErrorInvalidValue: allow the size for the kernel");
       default: stop("a launch attribute the emulator does not have");
+    }
+  }
+  dim3 declared{};
+  if (declared_cluster_dims(kernel, declared)) {
+    if (has_cluster_attr) {
+      if (cluster.x != declared.x || cluster.y != declared.y || cluster.z != declared.z)
+        stop("cluster dimension does not match the kernel's __cluster_dims__");
+    } else {
+      cluster = declared;
     }
   }
   if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
   if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
   if (block.x > 1024u) stop("a larger block than a device takes");
-  run_grid(grid, block, cluster, smem, std::move(body), non_portable); /* checks the cluster, the rest of the block, and the shared memory */
+  run_grid(grid, block, cluster, smem, std::move(body), non_portable_clusters(kernel), preferred); /* checks the clusters, the rest of the block, and the shared memory */
+}
+
+// Host code compiled as C++ can supply the types discarded by the C launch ABI.
+class BasicLaunchBinding {
+ public:
+  using Invoke = cudaError_t (*)(const void*, dim3, dim3, size_t, void**);
+  BasicLaunchBinding(const void* kernel, Invoke invoke);
+  ~BasicLaunchBinding();
+  BasicLaunchBinding(const BasicLaunchBinding&) = delete;
+  BasicLaunchBinding& operator=(const BasicLaunchBinding&) = delete;
+  static Invoke find(const void* kernel);
+
+ private:
+  const void* kernel_;
+  Invoke invoke_;
+  BasicLaunchBinding* previous_;
+  static thread_local BasicLaunchBinding* current_;
+};
+
+template <class... K, size_t... I>
+cudaError_t invoke_basic(const void* address, dim3 grid, dim3 block, size_t shared,
+                         void** args, std::index_sequence<I...>) {
+  if constexpr (sizeof...(K) != 0) {
+    if (!args || ((args[I] == nullptr) || ...)) return cudaErrorInvalidValue;
+  }
+  auto kernel = reinterpret_cast<void (*)(K...)>(const_cast<void*>(address));
+  dim3 declared{};
+  if (declared_cluster_dims(address, declared)) return cudaErrorNotSupported;
+  [&](K... values) {
+    run_grid(grid, block, shared, [=] { kernel(values...); });
+  }(*static_cast<const K*>(args[I])...);
+  return cudaSuccess;
+}
+
+template <class... K>
+BasicLaunchBinding bind_basic_launch(void (*kernel)(K...)) {
+  static_assert((std::is_trivially_copyable_v<K> && ...), "kernel parameters must be plain values");
+  return {reinterpret_cast<const void*>(kernel),
+          [](const void* address, dim3 grid, dim3 block, size_t shared, void** args) {
+            return invoke_basic<K...>(address, grid, block, shared, args,
+                                      std::index_sequence_for<K...>{});
+          }};
 }
 
 }  // namespace emu
+
+template <class... K>
+inline cudaError_t cudaLaunchKernel(void (*kernel)(K...), dim3 grid, dim3 block,
+                                   void** args, size_t shared = 0, cudaStream_t stream = nullptr) {
+  const auto binding = emu::bind_basic_launch(kernel);
+  return ::cudaLaunchKernel(reinterpret_cast<const void*>(kernel), grid, block, args, shared, stream);
+}
 
 template <class... K, class... A>
 inline int cudaLaunchKernelEx(const cudaLaunchConfig_t* config, void (*kernel)(K...), A&&... args) {
   static_assert(sizeof...(K) == sizeof...(A), "a launch passes one argument for each parameter");
   static_assert((std::is_trivially_copyable<K>::value && ...), "a kernel's parameters are plain values");
   [&](K... given) {
-    emu::launch_config(config, kernel != nullptr, [&] { kernel(given...); });
+    emu::launch_config(config, reinterpret_cast<const void*>(kernel), [&] { kernel(given...); });
   }(std::forward<A>(args)...);
   return 0;
 }

@@ -22,15 +22,14 @@ offset is the low five bits of the operand (`bval[4:0] = b[4:0]`): 32 and 64 act
 - **Running sum:** the loop over 1, 2, 4, 8, 16 that makes a running sum of a warp, modulo 2^32.
 - **Oracle:** `verify.py` works the words out with Python lists. The offsets 0 to 31 with the sum, and the high offsets,
   each have a frozen digest. It shares no code with the header.
-- **Scope:** `double`, `long long`, `short` and `uint2` do not compile. Seven calls outside the scope each stop with the
-  expected message, among them an xor shuffle by 32.
-- **Faults:** fourteen, each in a copy of `cuda_emu.h` or, for the exchange itself, of `cuda_emu.cpp`. Each must give its predicted first wrong word, lose exactly the
+- **Scope:** `short` and `uint2` do not compile. Three calls each stop with the expected message: a mask without the lane
+  that calls, a lane that is read and has ended, and lanes at two instructions.
+- **Faults:** twelve, each in a copy of `cuda_emu.h` or, for the exchange itself, of `cuda_emu.cpp`. Each must give its predicted first wrong word, lose exactly the
   predicted refusals and do what is predicted with 1, 33, 65 and so on. They are tried only when all else is right.
 
 ## Limits
 
-These calls work on a device and stop here: a part of a warp in the mask, also when only those lanes make the call, and
-an offset whose low five bits differ between the lanes of a warp. The xor, down and indexed shuffles still stop above 31.
+Parts of a warp, widths, 64 bits and offsets that differ between lanes are in [partial_shuffles](../partial_shuffles/README.md).
 The emulator does not notice lanes that meet at the same instruction from different iterations of a loop.
 
 This says nothing about a GPU or timing. The test is not in CMake or CTest.

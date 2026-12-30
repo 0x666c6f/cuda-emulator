@@ -8,6 +8,8 @@
 #include "launch_ex.h"
 
 #include <set>
+#include <string>
+#include <thread>
 #include <vector>
 
 #include "../atomics_fence/cases.h"
@@ -214,14 +216,86 @@ int main() {
   };
   const auto mode = [](int m) { return [m](cudaLaunchAttribute* a) { a[1].id = cudaLaunchAttributePortableClusterSizeMode, a[1].val.portableClusterSizeMode = cudaLaunchAttributePortableClusterMode(m); }; };
   const auto policy = [](int p) { return [p](cudaLaunchAttribute* a) { a[1].id = cudaLaunchAttributeClusterSchedulingPolicyPreference, a[1].val.clusterSchedulingPolicyPreference = cudaClusterSchedulingPolicy(p); }; };
-  attribute("the default mode, 8 blocks", nullptr, mode(0), 8);
-  attribute("the default mode, 9 blocks", "a larger cluster than the 8 blocks of a portable one", mode(0), 9);
-  attribute("the portable mode, 9 blocks", "a larger cluster than the 8 blocks of a portable one", mode(1), 9);
-  attribute("the other mode, 9 blocks", nullptr, mode(2), 9);
-  attribute("no such mode", "a portable cluster mode that CUDA does not have", mode(3), 2);
+  // Driver 580 of a GB10 refuses the mode for every value, also where the launch would run without it, and before it looks at the size. launches.py has more.
+  const char kMode[] = "cudaLaunchAttributePortableClusterSizeMode, which driver 580 of a GB10 refuses with cudaErrorInvalidValue";
+  for (int m = 0; m < 4; m++)
+    for (uint32_t blocks : {2u, 9u}) attribute(("mode " + std::to_string(m) + ", " + std::to_string(blocks) + " blocks").c_str(), kMode, mode(m), blocks);
+  // The size is allowed for one kernel, and until it is taken back.
+  static void (*const large)() = [] { if (SIZE != 9) emu::stop("another cluster"); META; };
+  static void (*const other)() = [] { META; };
+  const auto nine = [](void (*kernel)()) {
+    cudaLaunchAttribute at[1] = {};
+    at[0].id = cudaLaunchAttributeClusterDimension;
+    at[0].val.clusterDim.x = 9, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
+    emu::blocks_together(9, region);
+    const cudaLaunchConfig_t c = {9, 32, 0, nullptr, at, 1};
+    cudaLaunchKernelEx(&c, kernel);
+  };
+  const char kNever[] = "a cluster barrier that some threads of the cluster do not arrive at";
+  const char kPortable[] = "a larger cluster than the 8 blocks of a portable one";
+  one("nine blocks, allowed for the kernel", nullptr, [=] { emu::non_portable_clusters(large, true); nine(large); nine(large); });
+  one("nine blocks, allowed on another host thread", nullptr, [=] { std::thread([] { emu::non_portable_clusters(large, true); }).join(); nine(large); });
+  one("nine blocks, allowed for another kernel", kPortable, [=] { emu::non_portable_clusters(other, true); nine(large); });
+  one("nine blocks, no longer allowed", kPortable, [=] { emu::non_portable_clusters(large, true); emu::non_portable_clusters(large, false); nine(large); });
+  one("the size allowed for no kernel", "emu::non_portable_clusters without a kernel", [] { emu::non_portable_clusters(nullptr, true); });
+  one("the size allowed inside a kernel", "emu::non_portable_clusters inside a kernel", [] { pair([] { emu::non_portable_clusters(other, true); }); });
   for (int p = 0; p < 3; p++) attribute("a policy", nullptr, policy(p), 4);
   attribute("no such policy", "a cluster scheduling policy the emulator does not have", policy(3), 4);
-  attribute("a preferred cluster", "a launch attribute the emulator does not have", [](cudaLaunchAttribute* a) { a[1].id = 11; }, 4);
+  attribute("an attribute that is not there", "a launch attribute the emulator does not have", [](cudaLaunchAttribute* a) { a[1].id = cudaLaunchAttributeLaunchCompletionEvent; }, 4);
+
+  // ---- a preferred cluster dimension: preferred.py has the launches of a GB10 ----
+  const auto prefer = [](dim3 grid, dim3 cluster, dim3 preferred, const std::function<void()>& body, uint32_t blocks = 12, uint32_t threads = 32) {
+    emu::blocks_together(blocks, region);
+    emu::run_grid(grid, threads, cluster, 256, body, false, preferred);
+  };
+  const char kLost[] = "a preferred cluster of more than 32 blocks: with driver 580 a GB10 can lose the results of blocks or end the launch";
+  one("a preferred cluster of 34 blocks", kLost, [=] { prefer(68, 2, 34, [] {}); });
+  one("a preferred cluster of 64 blocks in two dimensions", kLost, [=] { prefer(dim3(16, 8, 1), dim3(2, 1, 1), dim3(8, 8, 1), [] {}); });
+  one("a preferred cluster whose size is no 32-bit number", kLost, [=] { prefer(dim3(1u << 20, 1u << 15, 1), 1, dim3(1u << 20, 1u << 15, 1), [] {}); });
+  one("no room for the preferred cluster", "a cluster needs emu::blocks_together with at least as many blocks as it has", [=] { prefer(8, 2, 4, [] {}, 3); });
+  one("no room for it, and it does not fit anyway", nullptr, [=] { prefer(32, 2, 16, [] { if (SIZE != 2) emu::stop("another cluster"); }, 2); });
+  one("the function is asked once for each part", nullptr, [=] {
+    std::vector<uint32_t> asked(4), runs(32);
+    emu::choose_clusters([&](uint3 at) { asked.at(at.x + 2 * at.y)++; return at.x != at.y; });
+    prefer(dim3(8, 4, 1), dim3(2, 1, 1), dim3(4, 2, 1), [&] {
+      const bool preferred = blockIdx.x / 4 != blockIdx.y / 2;
+      if (SIZE != (preferred ? 8u : 2u)) emu::stop("not what the function said");
+      for (int i = 0; i < 3; i++) META;
+      if (T == 0) runs[blockIdx.x + 8 * blockIdx.y]++;
+    }, 16);
+    expect(asked == std::vector<uint32_t>(4, 1) && runs == std::vector<uint32_t>(32, 1), "a part or a block that did not come once");
+  });
+  one("the function is not asked where the size does not fit", nullptr, [=] {
+    emu::choose_clusters([](uint3) -> bool { emu::stop("asked"); });
+    prefer(32, 2, 16, [] { META; });
+    prefer(8, 4, 4, [] { META; });
+    run(8, 2, [] { META; });
+  });
+  one("without a function again", nullptr, [=] {
+    emu::choose_clusters([](uint3) { return false; });
+    emu::choose_clusters({});
+    prefer(8, 2, 4, [] { if (SIZE != 4) emu::stop("another cluster"); });
+  });
+  one("regular clusters of one block", nullptr, [=] {
+    emu::choose_clusters([](uint3 at) { return at.x == 1; });
+    prefer(12, 1, 4, [] {
+      if (SIZE != (blockIdx.x / 4 == 1 ? 4u : 1u)) emu::stop("another cluster");
+      smem[T] = T;
+      META;
+      if (smem[31 - T] != 31 - T) emu::stop("the barrier did not hold");
+      __syncthreads();
+      META;
+    }, 8);
+  });
+  one("a regular cluster whose barrier never completes", kNever, [=] {
+    emu::choose_clusters([](uint3) { return false; });
+    prefer(4, 2, 4, [] { if (blockIdx.x == 2 && T < 32) __syncthreads(); META; if (blockIdx.x == 2 && T >= 32) __syncthreads(); }, 12, 64);
+  });
+  one("an address in the next regular cluster", "__cluster_map_shared_rank to a block that the cluster does not have", [=] {
+    emu::choose_clusters([](uint3) { return false; });
+    prefer(4, 2, 4, [] { __cluster_map_shared_rank(smem, 2); });
+  });
+  one("the function for clusters set inside a kernel", "emu::choose_clusters inside a kernel", [] { pair([] { emu::choose_clusters({}); }); });
 
   // ---- calls that must stop ----
   const auto stops = [](const char* name, const char* words, const std::function<void()>& body, uint32_t threads = 32) { one(name, words, [=] { pair(body, threads); }); };
@@ -234,7 +308,6 @@ int main() {
   stops("a wait alone", "__cluster_barrier_wait without __cluster_barrier_arrive before it", [] { __cluster_barrier_wait(); });
   stops("two waits", "__cluster_barrier_wait without __cluster_barrier_arrive before it", [] { META; __cluster_barrier_wait(); });
   stops("two arrivals", "__cluster_barrier_arrive again before __cluster_barrier_wait", [] { __cluster_barrier_arrive(); __cluster_barrier_arrive_relaxed(); });
-  const char kNever[] = "a cluster barrier that some threads of the cluster do not arrive at";
   stops("a warp that waits for the block instead", kNever, [] { if (RANK == 0 && T < 32) __syncthreads(); META; if (RANK == 0 && T >= 32) __syncthreads(); }, 64);
   stops("the same, and the other block has ended", kNever, [] { if (RANK) return; if (T < 32) __syncthreads(); META; if (T >= 32) __syncthreads(); }, 64);
   one("the same in a cluster of one", kNever, [] {

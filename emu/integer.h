@@ -5,7 +5,7 @@
 // Sums               __sad __usad __hadd __rhadd __uhadd __urhadd __dp4a __dp2a_lo __dp2a_hi __funnelshift_l/lc/r/rc
 // Two or four parts  __vadd2 to __vsubus4, and __vimax3_s32 to __vibmin_u16x2
 //
-// __popc and __byte_perm are in cuda_emu.h, __clz is a switch of cuda_builtins.h. The char4 and short2 forms of the dot products are not here.
+// __popc and __byte_perm are in cuda_emu.h, __clz is a switch of cuda_builtins.h. The vector dot products require the opt-in CUDA vector types.
 #ifndef CUDA_EMULATOR_INTEGER_H
 #define CUDA_EMULATOR_INTEGER_H
 
@@ -105,6 +105,39 @@ static inline int __dp2a_lo(int a, int b, int c) { return int(emu::integer::dot<
 static inline unsigned int __dp2a_lo(unsigned int a, unsigned int b, unsigned int c) { return emu::integer::dot<uint16_t, uint8_t>(a, b, c); }
 static inline int __dp2a_hi(int a, int b, int c) { return int(emu::integer::dot<int16_t, int8_t>(uint32_t(a), uint32_t(b) >> 16, uint32_t(c))); }
 static inline unsigned int __dp2a_hi(unsigned int a, unsigned int b, unsigned int c) { return emu::integer::dot<uint16_t, uint8_t>(a, b >> 16, c); }
+#ifdef CUDA_EMU_ENABLE_VECTORS
+namespace emu {
+namespace integer {
+template <class V> inline uint32_t dot_bytes(V v) {
+  return uint32_t(uint8_t(v.x)) | (uint32_t(uint8_t(v.y)) << 8) |
+         (uint32_t(uint8_t(v.z)) << 16) | (uint32_t(uint8_t(v.w)) << 24);
+}
+template <class V> inline uint32_t dot_shorts(V v) {
+  return uint32_t(uint16_t(v.x)) | (uint32_t(uint16_t(v.y)) << 16);
+}
+}  // namespace integer
+}  // namespace emu
+
+static inline int __dp4a(char4 a, char4 b, int c) {
+  return __dp4a(int(emu::integer::dot_bytes(a)), int(emu::integer::dot_bytes(b)), c);
+}
+static inline unsigned int __dp4a(uchar4 a, uchar4 b, unsigned int c) {
+  return __dp4a(emu::integer::dot_bytes(a), emu::integer::dot_bytes(b), c);
+}
+static inline int __dp2a_lo(short2 a, char4 b, int c) {
+  return __dp2a_lo(int(emu::integer::dot_shorts(a)), int(emu::integer::dot_bytes(b)), c);
+}
+static inline unsigned int __dp2a_lo(ushort2 a, uchar4 b, unsigned int c) {
+  return __dp2a_lo(emu::integer::dot_shorts(a), emu::integer::dot_bytes(b), c);
+}
+static inline int __dp2a_hi(short2 a, char4 b, int c) {
+  return __dp2a_hi(int(emu::integer::dot_shorts(a)), int(emu::integer::dot_bytes(b)), c);
+}
+static inline unsigned int __dp2a_hi(ushort2 a, uchar4 b, unsigned int c) {
+  return __dp2a_hi(emu::integer::dot_shorts(a), emu::integer::dot_bytes(b), c);
+}
+#endif
+
 
 // Without c the shift wraps at 32, with c it stops there.
 static inline unsigned int __funnelshift_l(unsigned int lo, unsigned int hi, unsigned int s) { return uint32_t(emu::integer::join(lo, hi) << (s & 31u) >> 32); }

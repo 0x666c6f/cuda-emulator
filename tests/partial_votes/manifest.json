@@ -1,0 +1,164 @@
+{
+ "what": "votes and matches over a part of a warp, on one GB10, 29 December 2026: three runs of two builds with equal bytes (golden.txt)",
+ "cases": 1152,
+ "blocks": 288,
+ "threads": 32,
+ "cases_sha256": "095d76061d3992594dfb18910c4e207916a69875a52a7e3dbca458786ad6693d",
+ "words_of_an_operation": 73728,
+ "kinds": {
+  "whole": {
+   "what": "one mask of all lanes",
+   "cases": [
+    0,
+    192
+   ]
+  },
+  "one group": {
+   "what": "one group calls, the other lanes do not",
+   "cases": [
+    192,
+    192
+   ]
+  },
+  "partition": {
+   "what": "every lane calls, in two to eight groups",
+   "cases": [
+    384,
+    192
+   ]
+  },
+  "alone": {
+   "what": "every lane for itself, or in pairs",
+   "cases": [
+    576,
+    192
+   ]
+  },
+  "ended": {
+   "what": "masks that name lanes that have ended",
+   "cases": [
+    768,
+    192
+   ]
+  },
+  "ended and idle": {
+   "what": "the same, and some lanes do not call",
+   "cases": [
+    960,
+    192
+   ]
+  }
+ },
+ "build": [
+  "nvcc -std=c++17 -O3 -arch=sm_121 device.cu -o device",
+  "nvcc -std=c++17 -O3 -arch=sm_121 -DWRONG_MASK device.cu -o wrong"
+ ],
+ "run": [
+  "python3 -IB check.py --cases cases.bin",
+  "for each op: ./device cases.bin OP > OP.bin, twice with equal bytes, then python3 -IB check.py --judge OP OP.bin",
+  "the control: ./wrong cases.bin OP must be judged wrong for every op"
+ ],
+ "operations": [
+  {
+   "op": 0,
+   "name": "__all_sync",
+   "expected_sha256": "ef99422b731c17384c252e4ed43cec436093b3ce07db3177012852366f1fea1d",
+   "gb10_sha256": "ef99422b731c17384c252e4ed43cec436093b3ce07db3177012852366f1fea1d"
+  },
+  {
+   "op": 1,
+   "name": "__any_sync",
+   "expected_sha256": "0f83d5d7e160b0d6d31209a9aa4b9507ac5ada82dd68f544b0f95235f3e1a902",
+   "gb10_sha256": "0f83d5d7e160b0d6d31209a9aa4b9507ac5ada82dd68f544b0f95235f3e1a902"
+  },
+  {
+   "op": 2,
+   "name": "__uni_sync",
+   "expected_sha256": "d36077e7db4c81439daa3faa531d3bb0d1c0abd6272c0661a292f076ec89caba",
+   "gb10_sha256": "d36077e7db4c81439daa3faa531d3bb0d1c0abd6272c0661a292f076ec89caba"
+  },
+  {
+   "op": 3,
+   "name": "__ballot_sync",
+   "expected_sha256": "8ac9313e1a7d95756275b214fbcc6ca99658f1d8940e66fbbede70bcd1b4d0df",
+   "gb10_sha256": "8ac9313e1a7d95756275b214fbcc6ca99658f1d8940e66fbbede70bcd1b4d0df"
+  },
+  {
+   "op": 4,
+   "name": "__match_any_sync:u32",
+   "expected_sha256": "40c250ea389c51414daba976d3ef3fd8f0397175cdd1dda10477c382adca8e09",
+   "gb10_sha256": "40c250ea389c51414daba976d3ef3fd8f0397175cdd1dda10477c382adca8e09"
+  },
+  {
+   "op": 5,
+   "name": "__match_any_sync:u64",
+   "expected_sha256": "af05f3edb31428ff5f0696b0d6ac3cbf3fdd7683f2e1bb225808025bbf12ad3d",
+   "gb10_sha256": "af05f3edb31428ff5f0696b0d6ac3cbf3fdd7683f2e1bb225808025bbf12ad3d"
+  },
+  {
+   "op": 6,
+   "name": "__match_any_sync:float",
+   "expected_sha256": "40c250ea389c51414daba976d3ef3fd8f0397175cdd1dda10477c382adca8e09",
+   "gb10_sha256": "40c250ea389c51414daba976d3ef3fd8f0397175cdd1dda10477c382adca8e09"
+  },
+  {
+   "op": 7,
+   "name": "__match_any_sync:double",
+   "expected_sha256": "af05f3edb31428ff5f0696b0d6ac3cbf3fdd7683f2e1bb225808025bbf12ad3d",
+   "gb10_sha256": "af05f3edb31428ff5f0696b0d6ac3cbf3fdd7683f2e1bb225808025bbf12ad3d"
+  },
+  {
+   "op": 8,
+   "name": "__match_all_sync:u32",
+   "expected_sha256": "44427f0cfd1d890003badf1402b458c136d5d762c4b9b580b4614472b16cc6ee",
+   "gb10_sha256": "44427f0cfd1d890003badf1402b458c136d5d762c4b9b580b4614472b16cc6ee"
+  },
+  {
+   "op": 9,
+   "name": "__match_all_sync:u64",
+   "expected_sha256": "fb2ab7edf9794e99c488a9a83032adc8a915e7006decb6be4af04e3d96dbd62a",
+   "gb10_sha256": "fb2ab7edf9794e99c488a9a83032adc8a915e7006decb6be4af04e3d96dbd62a"
+  },
+  {
+   "op": 10,
+   "name": "__match_all_sync:float",
+   "expected_sha256": "44427f0cfd1d890003badf1402b458c136d5d762c4b9b580b4614472b16cc6ee",
+   "gb10_sha256": "44427f0cfd1d890003badf1402b458c136d5d762c4b9b580b4614472b16cc6ee"
+  },
+  {
+   "op": 11,
+   "name": "__match_all_sync:double",
+   "expected_sha256": "fb2ab7edf9794e99c488a9a83032adc8a915e7006decb6be4af04e3d96dbd62a",
+   "gb10_sha256": "fb2ab7edf9794e99c488a9a83032adc8a915e7006decb6be4af04e3d96dbd62a"
+  }
+ ],
+ "never_capture": {
+  "undefined": {
+   "why": "PTX says so",
+   "calls": [
+    "the lane that calls is not in its mask",
+    "one lane of the group is not in its mask"
+   ]
+  },
+  "never ends": {
+   "why": "lanes wait for each other, and a GPU would hang",
+   "calls": [
+    "half of the lanes name all, the others all but lane 0",
+    "a ring: each lane names itself and the next one",
+    "two groups that each name a lane of the other"
+   ]
+  },
+  "open": {
+   "why": "the lanes that are waited for end later, and by the text of PTX the others then go on without them. The outcome hangs on when they end",
+   "calls": [
+    "one lane calls for itself, and the others name it too",
+    "a group names a lane of another group",
+    "the odd lanes name all, the even ones themselves",
+    "a lane of the mask does not call"
+   ]
+  }
+ },
+ "not_fixed_by_ptx": [
+  "the value of a true vote other than that it is not 0"
+ ]
+}

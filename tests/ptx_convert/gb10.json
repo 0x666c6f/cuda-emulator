@@ -1,0 +1,27 @@
+{
+  "device": "NVIDIA GB10",
+  "architecture": "sm_121a",
+  "runtime": 13050,
+  "compiler": "nvcc 13.5",
+  "source": {
+    "generate.py": "5fa93852f728b68fb837945b68cc2f581101c20536fdfd5b3ef7b89f6c11492a",
+    "convert.cu": "ea6c025496259b316f30ed19eef48d3f8bc6ca5900c5ab6c77d271c2525b80ed",
+    "edge.cu": "a13ddd3147ba7c3f9107ac923035a41d1a7bef8cd10ac5503288ad9928485227",
+    "sweep.cu": "1b30f51f76263ff1c27e9050fafd617048d2f7dedca35373bcddfeee86f4ec1c",
+    "convert.inc": "022e39b70a427da63d221bd0bf9213c587dcd92cb876e91bf5f2b004b9b8d9c1",
+    "native.inc": "257441b74b37e3b1f53d9ef81e1fdbbc355ac9d0adffec53ab501734b2c29061",
+    "counts.h": "65285ad01c3414f38b05802d8307153ca874d3895326b5d9006fa1caf01563fa"
+  },
+  "sha256": {
+    "convert.in": "79effb813abe6fb8dab2c200e6b9ca99ef8d2741fc22773d7542f36b5fb435df",
+    "convert.out": "e441eedf9d5c2e3dc2013bead7d31c2a4b953ce5d1039e8fde845081afb5af3d",
+    "native.in": "79effb813abe6fb8dab2c200e6b9ca99ef8d2741fc22773d7542f36b5fb435df",
+    "native.out": "6c911eedaaf9c812a70f03cf9e084f0d32f18b4a04a24ca49e418b215d0a7993",
+    "expand.in": "52637a24fabb857c16f882361af394c11209a2cc51f8ddd6b9246f1bee6c6fc2",
+    "expand.out": "1d6fad70b04ea33fbf932c89a0d4c2782b49063c72040fe31c9ed64cddb695ad",
+    "contract.in": "fed22c209c37c859756bc2b54cb181b4bcf67422dc6593e2ad125835b278a517",
+    "contract.out": "dc966005b5199403c18395b7e1a9f003d8ca59b8adf2372a7df744d8a49e780a",
+    "sweep.in": "fbf7aa179f34a3da52b2e7a087507a5b050e46a4d84fc6d552c3382cf867e7f6",
+    "sweep.out": "37b0ddc464b80d7bd0711966a8a5c3ad0b8ce166d592aa84a16e4706dab37e3f"
+  }
+}

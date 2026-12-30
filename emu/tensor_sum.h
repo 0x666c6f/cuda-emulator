@@ -11,9 +11,8 @@
  *   3. What is left is added exactly, all products of the instruction and C at once: no order, no rounding in between.
  *   4. The sum is cut off to the 24 bits of an FP32, toward zero.
  *
- * Not measured, and kept as this emulator had it: a NaN or an infinity among the operands goes the way of IEEE-754, a sum
- * past FP32 is an infinity, and one below 2^-126 is a subnormal. That an exact zero is always +0, that a zero has no part in
- * step 1, and that a subnormal factor has the exponent of the least normal one, are assumptions too. */
+ * For BF16 K=16 and scaled E4M3 K=32 the alignment unit in step 2 is at least 2^-158. If step 4 leaves
+ * zero magnitude the result is +0. A nonzero subnormal C contributes exponent -126 in step 1. */
 #ifndef CUDA_EMU_TENSOR_SUM_H
 #define CUDA_EMU_TENSOR_SUM_H
 
@@ -82,9 +81,14 @@ inline float add(float c, const Factor* a, const Factor* b, int32_t scale) {
   }
   if (from.mantissa && from.exponent > top) top = from.exponent;
   if (top == INT32_MIN) return 0.0f;
+  // Only these two shapes use this measured underflow rule. MXFP4 calls cut directly with its own grid.
+  constexpr bool measured = (M == 7 && N == 16) || (M == 3 && N == 32);
+  constexpr int min_top = -158 + kFraction;
+  if (measured && top < min_top) top = min_top;
   int64_t sum = from.mantissa ? aligned<23>(from.mantissa, from.exponent, top) : 0;
   for (int k = 0; k < N; k++) sum += product[k] ? aligned<2 * M>(product[k], exponent[k], top) : 0;
-  return cut(sum, top);
+  const float d = cut(sum, top);
+  return measured && bits<uint32_t>(d) == 0x80000000u ? 0.0f : d;
 }
 
 /* The same with any operands: IEEE-754's answer where one of them is no number. */

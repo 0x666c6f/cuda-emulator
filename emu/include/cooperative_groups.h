@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+#include "cuda_builtins.h"
+
+namespace cooperative_groups {
+namespace details {
+
+inline unsigned lane() {
+  emu::running_lane();
+  return threadIdx.x & 31;
+}
+inline unsigned member() { return 1u << lane(); }
+inline unsigned count(unsigned bits) { return __builtin_popcount(bits); }
+inline unsigned rank(unsigned mask) { return count(mask & (member() - 1)); }
+inline unsigned low_bits(unsigned n) { return ~0u >> (32 - n); }
+inline unsigned tile_mask(unsigned n) { return low_bits(n) << (lane() & ~(n - 1)); }
+inline unsigned first(unsigned mask) { return mask & -mask; }
+
+// Sparse groups number members in increasing lane order. Strip the first
+// n lanes to convert a rank to a physical lane, or select a subrange.
+inline unsigned skip(unsigned mask, unsigned n) {
+  while (n--) mask &= mask - 1;
+  return mask;
+}
+inline unsigned slice(unsigned mask, unsigned width) {
+  unsigned rest = skip(mask, rank(mask) / width * width);
+  return rest ^ skip(rest, width);
+}
+inline void check_width(unsigned n) {
+  if (!n || n > 32 || (n & (n - 1)))
+    emu::stop("tiled_partition requires a power of two from 1 through 32");
+}
+inline unsigned compact(unsigned mask, unsigned bits) {
+  unsigned result = 0;
+  for (unsigned bit = 1; mask; bit <<= 1, mask &= mask - 1)
+    if (bits & first(mask)) result |= bit;
+  return result;
+}
+
+// Use existing masked scheduler exchanges without introducing a memory
+// barrier or making unrelated lanes execute the same collective.
+inline unsigned combine(unsigned mask, unsigned value) {
+  const unsigned in[] = {mask, value};
+  return emu::warp_op(emu::reduce_warp<emu::Reduce::or_b32>, in, 2).out[0];
+}
+inline unsigned vote(unsigned mask, bool pred) {
+  return combine(mask, pred ? member() : 0u);
+}
+template <bool All, class T>
+unsigned match(unsigned mask, T value) {
+  static_assert(std::is_arithmetic_v<T> && (sizeof(T) == 4 || sizeof(T) == 8),
+                "group match requires 32 or 64 bit arithmetic values");
+  unsigned in[3] = {mask};
+  memcpy(in + 1, &value, sizeof value);
+  return emu::warp_op(emu::match_warp<All, sizeof(T) / 4>, in, 1 + sizeof(T) / 4).out[0];
+}
+
+// For a partial warp, broadcast one source at a time. Every caller executes
+// the same sequence even if every destination chooses a different source.
+template <class T>
+T exchange(unsigned mask, T value, unsigned src) {
+  static_assert(std::is_trivially_copyable_v<T> && sizeof(T) <= 32,
+                "group shuffle requires a trivially copyable value of at most 32 bytes");
+  if (src >= count(mask)) emu::stop("group shuffle source is outside the group");
+  unsigned words[(sizeof(T) + 3) / 4] = {};
+  memcpy(words, &value, sizeof value);
+  const unsigned source = first(skip(mask, src));
+  for (unsigned& word : words) {
+    if (mask == ~0u) {
+      word = emu::shuffle_index(mask, word, src);
+    } else {
+      const unsigned input = word;
+      for (unsigned rest = mask; rest; rest &= rest - 1) {
+        const unsigned bit = first(rest);
+        unsigned from = combine(mask, bit == member() ? input : 0u);
+        if (bit == source) word = from;
+      }
+    }
+  }
+  memcpy(&value, words, sizeof value);
+  return value;
+}
+
+template <class T>
+using plain = std::remove_cv_t<std::remove_reference_t<T>>;
+
+template <class Derived, unsigned Width = 0>
+class collectives {
+  unsigned group_mask() const { return static_cast<const Derived*>(this)->members(); }
+
+ public:
+  int any(int pred) const { return vote(group_mask(), pred) != 0; }
+  int all(int pred) const { return vote(group_mask(), pred) == group_mask(); }
+  unsigned ballot(int pred) const { return compact(group_mask(), vote(group_mask(), pred)); }
+
+  template <class T>
+  unsigned match_any(T value) const {
+    return compact(group_mask(), match<false>(group_mask(), value));
+  }
+  template <class T>
+  unsigned match_all(T value, int& pred) const {
+    unsigned result = match<true>(group_mask(), value);
+    pred = result != 0;
+    return compact(group_mask(), result);
+  }
+
+  template <class T, class R = plain<T>>
+  R shfl(T&& value, int src) const {
+    const unsigned mask = group_mask();
+    unsigned index = unsigned(src);
+    if (Width || mask == ~0u) index &= count(mask) - 1;
+    return exchange(mask, value, index);
+  }
+  template <class T, class R = plain<T>>
+  R shfl_down(T&& value, unsigned delta) const {
+    const unsigned mask = group_mask(), i = rank(mask);
+    if (Width || mask == ~0u) delta &= 31;
+    return exchange(mask, value, delta < count(mask) - i ? i + delta : i);
+  }
+  template <class T, class R = plain<T>>
+  R shfl_up(T&& value, int delta) const {
+    const unsigned mask = group_mask(), i = rank(mask);
+    if (Width || mask == ~0u) delta &= 31;
+    if (delta < 0) emu::stop("negative coalesced shuffle offset");
+    return exchange(mask, value, unsigned(delta) <= i ? i - delta : i);
+  }
+};
+}  // namespace details
+
+class thread_group {
+  // A zero mask denotes a block. Every warp group contains its caller.
+  unsigned mask_;
+  friend thread_group tiled_partition(const thread_group&, unsigned);
+
+ protected:
+  explicit thread_group(unsigned mask) : mask_(mask) {}
+  unsigned members() const { return mask_; }
+
+ public:
+  unsigned long long size() const { return mask_ ? details::count(mask_) : blockDim.x; }
+  unsigned long long num_threads() const { return size(); }
+  unsigned long long thread_rank() const { return mask_ ? details::rank(mask_) : threadIdx.x; }
+  unsigned get_type() const { return mask_ ? 1u : 4u; }
+  void sync() const {
+    if (mask_) __syncwarp(mask_);
+    else __syncthreads();
+  }
+};
+
+class thread_block : public thread_group {
+  thread_block() : thread_group(0) {}
+  friend thread_block this_thread_block();
+
+ public:
+  static unsigned size() { return blockDim.x; }
+  static unsigned num_threads() { return size(); }
+  static unsigned thread_rank() { return threadIdx.x; }
+  static dim3 group_index() { return {blockIdx.x, blockIdx.y, blockIdx.z}; }
+  static dim3 thread_index() { return {threadIdx.x, threadIdx.y, threadIdx.z}; }
+  static dim3 group_dim() { return blockDim; }
+  static dim3 dim_threads() { return blockDim; }
+  static void sync() { __syncthreads(); }
+
+  // On this CUDA target the block rendezvous takes place at wait.
+  struct arrival_token {};
+  arrival_token barrier_arrive() const { return {}; }
+  void barrier_wait(arrival_token&&) const { sync(); }
+};
+
+inline thread_block this_thread_block() {
+  emu::running_lane();
+  return thread_block();
+}
+
+inline thread_group tiled_partition(const thread_group& parent, unsigned n) {
+  details::check_width(n);
+  return thread_group(parent.mask_ ? details::slice(parent.mask_, n) : details::tile_mask(n));
+}
+inline thread_group tiled_partition(const thread_block& parent, unsigned n) {
+  return tiled_partition(static_cast<const thread_group&>(parent), n);
+}
+
+template <unsigned N, class Parent = void>
+class thread_block_tile;
+
+namespace details {
+template <unsigned N>
+class tile : public collectives<tile<N>, N> {
+  static_assert(N && N <= 32 && !(N & (N - 1)),
+                "single-warp tile width must be 1, 2, 4, 8, 16 or 32");
+  friend class collectives<tile<N>, N>;
+  static unsigned members() { return tile_mask(N); }
+
+ public:
+  static constexpr unsigned size() { return N; }
+  static constexpr unsigned num_threads() { return N; }
+  static unsigned thread_rank() { return lane() & (N - 1); }
+  static void sync() { __syncwarp(members()); }
+  template <class T, class R = plain<T>>
+  R shfl_xor(T&& value, unsigned bits) const {
+    return exchange(members(), value, thread_rank() ^ (bits & 31));
+  }
+};
+
+template <unsigned N>
+class multi_warp_tile {
+  static_assert(N == 64 || N == 128, "multi-warp tile metadata supports widths 64 and 128");
+
+ public:
+  static constexpr unsigned size() { return N; }
+  static constexpr unsigned num_threads() { return N; }
+  static unsigned thread_rank() { return thread_block::thread_rank() % N; }
+  static void sync() { emu::stop("multi-warp tile sync is not supported"); }
+  template <class T>
+  T shfl(T, unsigned) const { emu::stop("multi-warp tile shfl is not supported"); }
+  int any(int) const { emu::stop("multi-warp tile any is not supported"); }
+  int all(int) const { emu::stop("multi-warp tile all is not supported"); }
+};
+
+template <unsigned N>
+using static_tile = std::conditional_t<(N > 32), multi_warp_tile<N>, tile<N>>;
+
+template <unsigned N, bool MultiWarp = (N > 32)>
+class erased_tile : public tile<N>, public thread_group {
+ protected:
+  erased_tile() : thread_group(tile_mask(N)) {}
+};
+
+template <unsigned N>
+class erased_tile<N, true> : public multi_warp_tile<N> {};
+}  // namespace details
+
+template <unsigned N, class Parent>
+class thread_block_tile : public details::static_tile<N> {
+  template <unsigned M, class P>
+  friend thread_block_tile<M, P> tiled_partition(const P&);
+  thread_block_tile() = default;
+
+ public:
+  static unsigned meta_group_rank() { return Parent::thread_rank() / N; }
+  static unsigned meta_group_size() { return (Parent::size() + N - 1) / N; }
+};
+
+template <unsigned N>
+class thread_block_tile<N, void> : public details::erased_tile<N> {
+  unsigned rank_, size_;
+  friend thread_block_tile<1> this_thread();
+  thread_block_tile() : rank_(0), size_(1) {}
+
+ public:
+  using details::static_tile<N>::size;
+  using details::static_tile<N>::num_threads;
+  using details::static_tile<N>::thread_rank;
+  using details::static_tile<N>::sync;
+  template <class P>
+  thread_block_tile(const thread_block_tile<N, P>& g)
+      : rank_(g.meta_group_rank()), size_(g.meta_group_size()) {}
+  unsigned meta_group_rank() const { return rank_; }
+  unsigned meta_group_size() const { return size_; }
+};
+
+template <unsigned N, class Parent>
+thread_block_tile<N, Parent> tiled_partition(const Parent& parent) {
+  if constexpr (!std::is_same_v<Parent, thread_block>) {
+    static_assert(std::is_base_of_v<details::static_tile<Parent::size()>, Parent>, "expected a block or tile");
+    static_assert(N < Parent::size(), "nested tile must be smaller than its parent");
+    static_assert(Parent::size() <= 32 || (Parent::size() == 128 && N == 64),
+                  "multi-warp nested partition supports only 128-to-64 tiles");
+  }
+  if constexpr (N > 32) {
+    if (parent.size() <= N || parent.size() % N)
+      emu::stop("multi-warp tile requires a larger parent evenly divisible by tile width");
+  }
+  return thread_block_tile<N, Parent>();
+}
+inline thread_block_tile<1> this_thread() { return thread_block_tile<1>(); }
+
+namespace details { struct partition; }
+
+class coalesced_group : public thread_group, public details::collectives<coalesced_group> {
+  friend class details::collectives<coalesced_group>;
+  friend struct details::partition;
+  friend coalesced_group coalesced_threads();
+  friend coalesced_group tiled_partition(const coalesced_group&, unsigned);
+  unsigned rank_, size_;
+  coalesced_group(unsigned mask, unsigned rank = 0, unsigned size = 1)
+      : thread_group(mask), rank_(rank), size_(size) {}
+
+ public:
+  unsigned size() const { return details::count(members()); }
+  unsigned num_threads() const { return size(); }
+  unsigned thread_rank() const { return details::rank(members()); }
+  unsigned meta_group_rank() const { return rank_; }
+  unsigned meta_group_size() const { return size_; }
+  void sync() const { thread_group::sync(); }
+};
+
+// Distinguish active groups waiting at different call instructions. This
+// GNU/Linux emulator uses the return PC only as an opaque scheduler site.
+__attribute__((noinline)) inline coalesced_group coalesced_threads() {
+  return coalesced_group(emu::active_mask(__builtin_return_address(0)));
+}
+inline coalesced_group tiled_partition(const coalesced_group& parent, unsigned n) {
+  details::check_width(n);
+  if (parent.size() <= n) return parent;
+  return coalesced_group(details::slice(parent.members(), n), parent.thread_rank() / n,
+                         (parent.size() + n - 1) / n);
+}
+
+namespace details {
+struct partition {
+  static unsigned mask(const coalesced_group& g) { return g.members(); }
+  template <unsigned N, class P>
+  static unsigned mask(const thread_block_tile<N, P>&) {
+    static_assert(N <= 32, "binary and labeled partition require a single-warp tile");
+    return tile_mask(N);
+  }
+
+  // Binary partitions number false before true. Other labels are ranked
+  // by first appearance, irrespective of label value.
+  template <class G, class T>
+  static coalesced_group make(const G& g, T label) {
+    static_assert(std::is_integral_v<T> || std::is_pointer_v<T>, "expected an integer or pointer label");
+    const unsigned parent = mask(g);
+    if constexpr (std::is_same_v<T, bool>) {
+      const unsigned yes = vote(parent, label);
+      if (!yes || yes == parent) return coalesced_group(parent);
+      return coalesced_group(label ? yes : parent ^ yes, unsigned(label), 2);
+    } else {
+      using Bits = std::conditional_t<(sizeof(T) <= 4), unsigned, unsigned long long>;
+      const unsigned group = match<false>(parent, Bits(label));
+      const unsigned leader = first(group);
+      const unsigned leaders = vote(parent, member() == leader);
+      return coalesced_group(group, count(leaders & (leader - 1)), count(leaders));
+    }
+  }
+};
+}  // namespace details
+
+inline coalesced_group binary_partition(const coalesced_group& g, bool pred) {
+  return details::partition::make(g, pred);
+}
+template <unsigned N, class P>
+coalesced_group binary_partition(const thread_block_tile<N, P>& g, bool pred) {
+  return details::partition::make(g, pred);
+}
+template <class T>
+coalesced_group labeled_partition(const coalesced_group& g, T label) {
+  return details::partition::make(g, label);
+}
+template <class T, unsigned N, class P>
+coalesced_group labeled_partition(const thread_block_tile<N, P>& g, T label) {
+  return details::partition::make(g, label);
+}
+
+template <class G>
+void sync(const G& g) { g.sync(); }
+template <class G>
+auto group_size(const G& g) -> decltype(g.num_threads()) { return g.num_threads(); }
+template <class G>
+auto thread_rank(const G& g) -> decltype(g.thread_rank()) { return g.thread_rank(); }
+}  // namespace cooperative_groups
+
+#include <cooperative_groups/details/invoke.h>
