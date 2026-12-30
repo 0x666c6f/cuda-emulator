@@ -2010,6 +2010,13 @@ if(BUILD_TESTING)
   add_test(NAME texture_corner_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_corner/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_corner PROPERTIES TIMEOUT 60)
   set_tests_properties(texture_corner_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
+  # Over the edges of seamless cubemaps on smaller mipmap levels, also from an installed emulator that was moved.
+  add_executable(texture_seamless_levels_replay tests/texture_seamless_levels/replay.cpp)
+  target_link_libraries(texture_seamless_levels_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_seamless_levels COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_seamless_levels/check.py" "$<TARGET_FILE:texture_seamless_levels_replay>")
+  add_test(NAME texture_seamless_levels_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_seamless_levels/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_seamless_levels PROPERTIES TIMEOUT 120)
+  set_tests_properties(texture_seamless_levels_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)
   # The border of texels with one and two channels, without a filter, also from an installed emulator that was moved.
   add_executable(texture_border_point_replay tests/texture_border_point/replay.cpp)
   target_link_libraries(texture_border_point_replay PRIVATE cuda_emulator::cuda_emulator)
