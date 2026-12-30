@@ -39,7 +39,7 @@ numbers depends on these answers, and all that were tried came out with the bits
 | `cub::DeviceMerge`, `DeviceTopK`, `DeviceFind`, `DeviceMemcpy` | `MergeKeys`, `MergePairs`, `MaxKeys`, `MinKeys`, `FindIf`, `LowerBound`, `Batched` |
 | `cub::DeviceHistogram`, `DeviceAdjacentDifference`, `DeviceTransform`, `DeviceFor` | `HistogramEven`, `HistogramRange`, `SubtractLeftCopy`, `Transform`, `Bulk` |
 | In your own kernels | `cub::BlockLoad`, `BlockRadixSort`, `BlockMergeSort`, `BlockScan`, `BlockReduce`, `BlockDiscontinuity`, `BlockAdjacentDifference`, `BlockShuffle`, `BlockExchange`, `BlockHistogram`; `WarpScan`, `WarpReduce`, `WarpExchange` and `WarpMergeSort` for warps of 32, 16, 8 and 4 |
-| libcu++ | `cuda::barrier` in a `__shared__` variable, `cuda::memcpy_async`, the functions of `<cuda/warp>`, sums and products of `complex<float>` |
+| libcu++ | `cuda::barrier` in a `__shared__` variable, `cuda::memcpy_async`, the functions of `<cuda/warp>`, sums and products of `complex<float>`, [`<cuda/std/cmath>` for `float` and the functions of `complex<float>`](../tests/libcudacxx_cmath/README.md) |
 | [CUDA's C++ runtime](../tests/cuda_cxx/README.md) | `cuda::devices` and their attributes, `cuda::stream`, events, `cuda::launch` of functors and `__global__` functions with hierarchies, clusters, shared memory, priorities and `cooperative_launch`, `cuda::device::for_each_canceled_block`, `cuda::make_buffer`, `copy_bytes`, `fill_bytes`, `host_launch`, memory pools of the device, `cuda::cuda_error` |
 | [Between threads](../tests/cuda_cxx/README.md) | `cuda::atomic` and `cuda::atomic_ref` of 1 to 16 bytes in every order and scope, `wait` and `notify_all`, `cuda::latch`, `cuda::counting_semaphore`, `cuda::pipeline` |
 | Thrust | `sort`, `stable_sort`, `sort_by_key`, `reduce`, `transform_reduce`, `count_if`, scans, `copy_if`, `stable_partition`, `unique`, `set_union`, `set_difference`, `lower_bound`, `gather`, `tabulate`, `minmax_element` |
@@ -53,7 +53,9 @@ Other algorithms may run. They have no evidence yet. All 373 public headers of C
 - **Scans of floating-point numbers** come out with other last bits from run to run on a GB10, from 100,000 elements on. Here they are always the same.
 - **A product and a sum in one expression** are rounded twice here, and once with nvcc's default. Write `fmaf` where it matters.
 - **Types:** CCCL is told that there are no `__half`, `__nv_bfloat16`, FP8, FP6, FP4 and `__float128`.
-- **Mathematical functions in your functors** have the host's bits, unless your source includes `device_math.h` [behind all headers of CCCL](../tests/cccl/algorithms.cu): then they have those of a GB10. CCCL refuses that header in front of its own.
+- **Mathematical functions of libcu++** in a kernel, such as `cuda::std::exp(float)` or `cuda::std::sqrt(complex<float>)`, have [the bits of a GB10](../tests/libcudacxx_cmath/README.md) with CUDA 13.5. On the host they have those of
+  its C library, as with nvcc. 28 functions of `double`, such as `cuda::std::exp(double)`, still have the host's bits in a kernel too.
+- **Mathematical functions with C's names in your functors**, such as `expf(x)`, have the host's bits, unless your source includes `device_math.h` [behind all headers of CCCL](../tests/cccl/algorithms.cu): then they have those of a GB10. CCCL refuses that header in front of its own.
 - **`lane_mask::all_active()`** has one `__activemask()` for all its callers, so lanes that call it on both sides of an `if` count as one group, where a GB10 has two. Write `lane_mask{__activemask()}` there.
 - **A cooperative launch** by `cuda::launch` has up to 256 blocks and no clusters. Others stop. 
 - **Memory pools of the host** (`cuda::pinned_default_memory_pool()`) throw `cuda::cuda_error`, as the emulator's driver has pools of the device only. `cuda::mr::legacy_pinned_memory_resource` works.

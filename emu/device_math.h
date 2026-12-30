@@ -1191,6 +1191,12 @@ static inline float yn(int n, float x) { return cuda_emu_ynf(n, x); }
 template <class T> float cyl_bessel_i0(T) = delete;  // CUDA has them for double, the C library does not
 template <class T> float cyl_bessel_i1(T) = delete;
 
+#endif
+
+// The names. cccl.h takes the functions alone, as libcu++ declares functions of these names; a file that includes this header behind those of CCCL then gets the names too.
+#if !defined(CUDA_EMU_DEVICE_MATH_WITHOUT_NAMES) && !defined(CUDA_EMULATOR_DEVICE_MATH_NAMES)
+#define CUDA_EMULATOR_DEVICE_MATH_NAMES
+
 #undef sin
 #define sin cuda_emu_sin
 #undef sinf
