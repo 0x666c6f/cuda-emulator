@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Negative and legal controls for the relaxed PTX fixture."""
+import signal
+import struct
+import subprocess
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def need(ok, what):
+    if not ok:
+        raise ValueError(what)
+
+
+def check_binary(folder, program, cases):
+    for n, note in cases.items():
+        child = subprocess.run([program, str(n)], text=True, cwd=folder, capture_output=True, timeout=20)
+        if note is None:
+            need(not child.returncode and child.stdout.strip() == 'ok', (n, child))
+        else:
+            need(child.returncode == -signal.SIGABRT and all(token in child.stderr for token in note), (n, note, child))
+
+
+def run(folder, build, unstable):
+    src = HERE / 'invalid.cu'
+    bad = 'atom.add.release.acquire.gpu.u32'
+    program = build(src, False)
+    check_binary(folder, program, {
+        0: ('atom.or.relaxed.gpu.b32', 'unaligned'), 1: ('atom.or.relaxed.gpu.b32', 'unaligned'),
+        2: ('atom.or.relaxed.gpu.b32', 'outside the launch shared region'), 3: None,
+        4: ('atom.or.relaxed.gpu.b32', 'local memory'),
+        5: ('st.relaxed.sys.b32', 'address binding'), 6: None,
+        7: ('st.relaxed.cluster.b128', 'address binding'), 8: None, 9: None, 10: (bad,),
+        11: ('red.and.relaxed.cta.b32', 'read-only weights'),
+        13: ('ld.relaxed.sys.b128', 'read-only weights'),
+        15: ('atom.cas.relaxed.cluster.b32', 'address binding'),
+        16: ('atom.or.relaxed.gpu.b32', 'outside a running lane'),
+    })
+    path = folder / 'shared.bin'
+    image = bytes([0x42]) * 16384
+    need(len(unstable) == 37, 'NaN rail')
+    for row, before in unstable:
+        for i, scope in enumerate(('cta', 'cluster', 'gpu', 'sys')):
+            path.write_bytes(image)
+            child = subprocess.run([program, str(i), str(row)], cwd=folder,
+                                   text=True, capture_output=True, timeout=20)
+            opcode = f'atom.add.relaxed.{scope}.f64: assembler-dependent shared FP64 NaN payload'
+            need(child.returncode == -signal.SIGABRT and opcode in child.stderr, (row, child))
+            data = path.read_bytes()
+            need(struct.unpack_from('<Q', data)[0] == before and data[:8192] == data[8192:], 'rejected write')
+    print('148 named two-NaN stops left the original shared operand intact')
+    for flag, msg in [('-DNO_ATOMICS', 'requires CUDA_EMU_ATOMICS'),
+                      ('-DCUDA_EMU_SHARED_RACES', 'unavailable with race instrumentation')]:
+        program = build(src, False, flag)
+        check_binary(folder, program, {
+            8: ('atom.add.relaxed.cta.s32', msg), 11: ('red.and.relaxed.cta.b32', msg),
+            12: ('atom.cas.relaxed.gpu.b128', msg), 13: ('ld.relaxed.sys.b128', msg),
+            14: ('st.relaxed.cta.b32', msg)})
+    print('11 invalid and 4 legal invocations, 10 instrumentation and opt-in stops')
+
+
+def refuses(ptx):
+    cases = []
+    for scope in ('cta', 'cluster', 'gpu', 'sys'):
+        for op, args in (
+            ('atom.add.relaxed.' + scope + '.u32', '%0,[%1+4],%2'),
+            ('atom.add.relaxed.' + scope + '.s32', '%0,[%1],%1'),
+            ('atom.add.relaxed.' + scope + '.f64', '%0,[%1],%2'),
+            ('atom.cas.relaxed.' + scope + '.b32', '%0,[%1],%2'),
+            ('atom.cas.relaxed.' + scope + '.b32', '%0,[%2],%2,%3'),
+            ('atom.exch.relaxed.' + scope + '.b32', '%0,%1,%2'),
+            ('atom.max.relaxed.' + scope + '.s32', '%0,[%1],%0'),
+            ('atom.min.relaxed.' + scope + '.u32', '%1,[%1],%2'),
+            ('ld.relaxed.' + scope + '.b32', '%0,[%1],%3'),
+            ('ld.relaxed.' + scope + '.b16', '%0,[%1]'),
+            ('ld.relaxed.' + scope + '.b32', '%0,[%2]'),
+            ('st.relaxed.' + scope + '.b32', '[%2],%0'),
+            ('st.relaxed.' + scope + '.b64', '[%1],%2'),
+            ('ld.mmio.relaxed.' + scope + '.b32', '%0,[%1]'),
+            ('atom.add.relaxed.' + scope + '.s16', '%0,[%1],%2'),
+            ('atom.add.relaxed.' + scope + '.b32', '%0,[%1],%2'),
+            ('atom.add.relaxed.' + scope + '.v2.f32', '%0,[%1],%2'),
+            ('atom.add.relaxed.' + scope + '.u32', '%0,[%1],%2,%3'),
+        ):
+            cases.append((op, args))
+    cases += [('red.and.relaxed.cta.b32', args) for args in ('[%1],%2,%3', '[%1],%1', '%1,%2', '[%2],%2')]
+    for opcode, args in cases:
+        statement = ('cuda_emu_ptx_translation_required cuda_emu_ptx_asm("' + opcode + ' ' + args +
+                     ';" : "=r"(out()) : "l"(where()),"r"(value()),"r"(change()) : "memory");')
+        text, report = ptx.translate(statement)
+        need(report['refused'] and opcode in text and 'unsupported PTX' in text and
+             not any(op + '()' in text for op in ('out', 'where', 'value', 'change')), (statement, text))
+        try:
+            ptx.translate(statement, strict=True)
+        except ptx.Refuse as exc:
+            need(opcode in str(exc), (exc, opcode))
+        else:
+            raise ValueError('accepted ' + statement)
+    print(len(cases), 'named translation errors checked twice')

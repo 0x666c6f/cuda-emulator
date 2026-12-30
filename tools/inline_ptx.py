@@ -612,6 +612,27 @@ def carry_operations():
 CARRY_OPS = carry_operations()
 
 
+# Keep the operation-first spellings distinct from the existing space-first
+# forms, including the latter's hard checks for explicit address spaces.
+def relaxed_words():
+    registers = {16: 'h', 32: 'r', 64: 'l', 128: 'q'}
+    for scope in ('cta', 'cluster', 'gpu', 'sys'):
+        for family, mode, fields in (
+            ('ld', 'load', 'b16 u16 s16 b32 f32 u32 s32 b64 f64 u64 s64 b128'),
+            ('st', 'store', 'b16 b32 b64 b128'), ('atom.cas', 'compare', 'b32 b64 b128'),
+            ('atom.exch', 'exchange', 'b32 b64 b128'), ('atom.add', 'add', 'f32 f64 u32 u64 s32'),
+            ('atom.max', 'high', 'u32 u64 s32 s64'), ('atom.min', 'low', 'u32 u64 s32 s64'),
+            ('atom.and', 'band', 'b32 b64'), ('atom.or', 'bor', 'b32 b64'), ('atom.xor', 'bxor', 'b32 b64'),
+        ):
+            for field in fields.split():
+                kind = {'f32': 'f', 'f64': 'd'}.get(field, registers[int(field[1:])])
+                yield f'{family}.relaxed.{scope}.{field}', (mode, kind, field.startswith('s'))
+    yield 'red.and.relaxed.cta.b32', ('band', 'r', False)
+
+
+RELAXED_WORDS = dict(relaxed_words())
+
+
 class Program:
     def __init__(self, asm):
         self.asm = asm
@@ -908,6 +929,20 @@ class Program:
         else:
             values = ', '.join(self.read(x, kind) for x in items)
             self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::cache_store<{width}>({ptr}, v); }}')
+
+    def relaxed_word(self, args):
+        mode, kind, signed = RELAXED_WORDS[self.op]
+        output = not self.op.startswith(('st.', 'red.'))
+        nargs = 0 if mode == 'load' else 2 if mode == 'compare' else 1
+        require(len(args) == 1 + int(output) + nargs, 'wrong relaxed operand count')
+        ptr = self.address(args[int(output)], 'l')
+        inputs = ''.join(', ' + self.read(x, kind) for x in args[1 + int(output):])
+        invoke = (f'::emu::ptx::relaxed::access<::emu::ptx::relaxed::Op::{mode}, '
+                  f'{str(signed).lower()}, {TYPES[kind]}>("{self.op}", {ptr}{inputs})')
+        if output:
+            self.write(args[0], kind, invoke)
+        else:
+            self.code.append(invoke + ';')
 
     def atomic(self, args):
         space, level, compare = ATOM128[self.op]
@@ -1692,6 +1727,8 @@ class Program:
             pass
         elif op in MMA:
             self.mma(args)
+        elif op in RELAXED_WORDS:
+            self.relaxed_word(args)
         elif (op, len(args)) in EXTREMA:
             kind, frac, ftz, nan, magnitude = EXTREMA[op, len(args)]
             flags = ', '.join(str(v).lower() for v in (op.startswith('max.'), ftz, nan, magnitude))
