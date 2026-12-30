@@ -225,7 +225,9 @@ every line of both, and those of two more captures of the second (`-DLONG_SEED=7
 - The depth of a volume keeps 22 digits over 2,300 texels and 23 over 16,384, whatever the width and height. These two have no fewer digits than the depth.
 - Coordinates in texels, filters and address modes are as for short sides.
 
-Not compared: cubemaps with a side from 20,012 on, derivatives on a cubemap with a side over 16,384, which stop with their name, and volumes over 2.4 GB. There a
+Derivatives on cubemaps follow the same rule up to the largest side: [texture_cube_gradient](../texture_cube_gradient/README.md).
+
+Not compared: other reads of cubemaps with a side from 20,012 on, and volumes over 2.4 GB. There a
 GB10 gave zeros for all levels after the first, and other texels far down in the first one; the emulator reads them like smaller ones.
 
 ## Filtered reads at the longest sides
