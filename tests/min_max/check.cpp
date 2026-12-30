@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // min_max    the answers of the emulator to all pairs of each form of forms.h, 8 bytes each: see README.md
-#ifdef BEHIND
+#ifdef COMMON
+#include "device_common.h"
+#elif defined(BEHIND)
 #include "cuda_emu.h"
 #endif
 #include <cstdio>
