@@ -141,6 +141,16 @@ inline float measured(float x) {
 
 #pragma pop_macro("rsqrt")
 
+// PTX permits a narrow integer source to occupy a wider register.
+template <class Dest, class Source, bool Saturate>
+inline Dest narrow_int_to_float(uint16_t word) {
+  using Unsigned = std::make_unsigned_t<Source>;
+  const Source value = bits<Source>(Unsigned(word));
+  if constexpr (Saturate) return value <= 0 ? Dest(0) : Dest(1);
+  // All signed or unsigned 8- and 16-bit integers are exact in FP32 or FP64.
+  return Dest(value);
+}
+
 // Precision conversions use the integer rounding primitives. Only the FP32
 // end of a conversion may flush subnormals. A flushed value keeps its sign.
 inline float flush_float(float x) {
