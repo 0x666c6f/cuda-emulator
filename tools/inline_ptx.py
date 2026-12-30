@@ -585,6 +585,12 @@ MB_WAIT = {f'mbarrier.{name}{parity}{order}{space}.b64': (name == 'try_wait', bo
 MB_OPS = set(MB_ARRIVE) | set(MB_WAIT) | MB_INIT | MB_INVAL | MB_COPY | {'mbarrier.pending_count.b64'}
 
 
+# S2F6 pairs decode with separate UE8M0 multiplication in each lane.
+for _policy in ('', '.relu', '.satfinite', '.satfinite.relu'):
+    _name = f'cvt.rn{_policy}.scaled::n2::ue8m0.bf16x2.s2f6x2'
+    _flags = ', '.join(str(mod in _policy).lower() for mod in ('.relu', '.satfinite'))
+    SCALAR[_name] = ('rhh', f'::emu::ptx::expand_scaled_s2f6<{_flags}>')
+
 def bit_operations():
     """Exact operand widths. No implicit promotions across a PTX register."""
     table = {}
