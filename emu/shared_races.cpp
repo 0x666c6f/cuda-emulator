@@ -19,6 +19,8 @@
  * function of the compiler's own runtime. */
 extern "C" __attribute__((weak, visibility("hidden"))) const char __start_emu_unchecked[], __stop_emu_unchecked[];
 extern "C" __attribute__((weak, visibility("hidden"))) const volatile char __start_emu_checked[], __stop_emu_checked[];
+extern "C" __attribute__((weak, visibility("hidden"))) const char __start_emu_own[], __stop_emu_own[];  // the image of what CUDA_EMU_OWN marks
+extern "C" __attribute__((weak, visibility("hidden"))) void (*const __start_emu_names[])(), (*const __stop_emu_names[])();
 extern "C" __attribute__((weak)) void __tsan_acquire(void*);
 
 namespace emu {
@@ -171,16 +173,22 @@ struct State {
     Fences fences;
   };
   std::map<uintptr_t, std::array<Known, 2>> meetings;
+  // The `__shared__` variables with a size of their own: the thread-local memory of the program, on this host thread. What the emulator keeps there has CUDA_EMU_OWN, or is used only by functions with CUDA_EMU_UNSEEN.
+  uintptr_t variables = 0;
+  size_t variable_bytes = 0;
+  // The emulator's own part of that. A template of the standard library is once in a program, so the library may run the checked copy of a kernel's file on it.
+  size_t skipped = 0, skipped_bytes = 0;
+  std::unordered_map<size_t, std::unique_ptr<std::array<Byte, kPageBytes>>> variable_pages;
   std::vector<uint64_t> ties; // by thread: how often it has tied copies to an mbarrier
   uint64_t tied = 0;          // the next access is of such a copy: its `turn`
 };
 /* That of this host thread. A thread_local State out here has a constructor, so each use would call the function that asks whether it has run: a third of the time
  * of a program under the check. A plain pointer needs no such call. Where a function uses S often, it reads it once. */
 State& start();
-thread_local State* started = nullptr;
+CUDA_EMU_OWN thread_local State* started = nullptr;
 inline State& state_here() { return __builtin_expect(started != nullptr, 1) ? *started : start(); }
 State& start() {
-  thread_local State made;
+  CUDA_EMU_OWN thread_local State made;
   return *(started = &made);
 }
 #define S (state_here())
@@ -343,7 +351,7 @@ void name(char (&text)[48], Kind kind, const Access& a) {
   char mine[48], other[48], text[384];
   name(mine, now.kind, now);
   name(other, a.kind, a);
-  snprintf(text, sizeof text, "a data race in %s memory at byte %llu: no barrier %sorders this %s and the %s by thread %u (block %u.%u.%u)",
+  snprintf(text, sizeof text, "a data race in %s at byte %llu: no barrier %sorders this %s and the %s by thread %u (block %u.%u.%u)",
            space, (unsigned long long)at, S.all->fences ? "or fence " : "", mine, other, a.thread, a.idx.x, a.idx.y, a.idx.z);
   if (region != SIZE_MAX) {
     const size_t used = strlen(text);
@@ -529,10 +537,10 @@ void check_issued(uint32_t begin, uint32_t end, uint32_t mask) {
           const Access *write = nullptr, *first = nullptr;
           for (; i < end; ++i) {
             const Byte& b = page.bytes[i % kPageBytes];
-            if (b.write.get() != write) conflict("global", i, n, b.write, region), write = b.write.get();
-            if (b.first.get() != first) conflict("global", i, n, b.first, region), first = b.first.get();
+            if (b.write.get() != write) conflict("global memory", i, n, b.write, region), write = b.write.get();
+            if (b.first.get() != first) conflict("global memory", i, n, b.first, region), first = b.first.get();
             if (b.updated)
-              for (const Record& a : b.more) conflict("global", i, n, a, region);
+              for (const Record& a : b.more) conflict("global memory", i, n, a, region);
           }
         }
       }
@@ -613,7 +621,16 @@ bool check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
       if (other != &here && intersects(other->shared_base, other->bytes.size(), from, n)) owner = other;
     }
   const bool remote = owner != &here;
-  if (!shared && !global && !remote) return false;
+  State* holder = nullptr;  // of the variables
+  if (!shared && !global && !remote) {
+    if (from - here.variables < here.variable_bytes && from - sm >= B.sm_cap) holder = &here;
+    else if (here.peers)
+      for (void* const p : *here.peers) {
+        State* const other = static_cast<State*>(p);
+        if (other != &here && from - other->variables < other->variable_bytes) holder = other;
+      }
+    if (!holder || from - holder->variables - holder->skipped < holder->skipped_bytes) return false;
+  }
   if (n > UINTPTR_MAX - from) stop("race check address overflow");
   if (atomic(kind) && ((n & (n - 1)) || from % n)) stop("race check requires a naturally aligned atomic object");
   if (thread >= here.threads || !here.block) stop("race check access outside a block");
@@ -623,7 +640,7 @@ bool check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
     explicit Guard(State& s) : s(s) { s.in_check = true; }
     ~Guard() { s.in_check = false; }
   } guard(here);
-  if (instrumented && ((shared && from - sm < B.sm_size) || remote)) ++here.all->checked; // preserve the original metric
+  if (instrumented && ((shared && from - sm < B.sm_size) || remote || holder)) ++here.all->checked; // preserve the original metric
   if (global) ++here.all->global_checked;
   uint64_t& event = here.local[thread];
   if (event == UINT64_MAX) stop("race check logical clock overflow");
@@ -640,19 +657,26 @@ bool check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
     const size_t first = from < sm ? 0 : from - sm;
     const size_t end = std::min<size_t>(from + n - sm, B.sm_size);
     const Early e = kind == WRITE ? read_in_flight(first, end) : Early{};
-    for (size_t i = first; i < end; i++) byte_access(here.bytes[i], "shared", i, now);
+    for (size_t i = first; i < end; i++) byte_access(here.bytes[i], "shared memory", i, now);
     if (e.copy) early(e); // a race of this store with any access goes first
   } else if (remote) {
     const size_t first = from < owner->shared_base ? 0 : from - owner->shared_base;
     const size_t end = std::min<size_t>(from + n - owner->shared_base, owner->bytes.size());
-    for (size_t i = first; i < end; i++) byte_access(owner->bytes[i], "shared", i, now);
+    for (size_t i = first; i < end; i++) byte_access(owner->bytes[i], "shared memory", i, now);
+  } else if (holder) {
+    const size_t first = from - holder->variables, end = std::min(first + n, holder->variable_bytes);
+    for (size_t i = first; i < end; ++i) {
+      auto& page = holder->variable_pages[i / kPageBytes];
+      if (!page) page = std::make_unique<std::array<Byte, kPageBytes>>();
+      byte_access((*page)[i % kPageBytes], "a __shared__ variable", i, now);
+    }
   } else {
     if (writes(kind)) check_sources(*now, *global);
     const size_t first = from - global->base;
     Page* page = nullptr;
     for (size_t i = first; i < first + n; ++i) {
       if (!page || i % kPageBytes == 0) page = &global_page(*global, i, writes(kind));
-      byte_access(page->bytes[i % kPageBytes], "global", i, now, size_t(global - here.all->regions.data()));
+      byte_access(page->bytes[i % kPageBytes], "global memory", i, now, size_t(global - here.all->regions.data()));
     }
   }
   if (here.all->words_used) pass_word(thread, from, n, kind, store);
@@ -792,6 +816,17 @@ void races_host(void* launch) {
   S.bytes.assign(B.sm_size, Byte{});
   S.peers = nullptr;
   S.shared_base = reinterpret_cast<uintptr_t>(B.sm);
+  S.variable_pages.clear();
+  for (auto name = __start_emu_names; name != __stop_emu_names; ++name) (*name)();
+  dl_iterate_phdr([](dl_phdr_info* program, size_t, void*) {  // the first one is the program itself
+    for (int i = 0; i < program->dlpi_phnum; ++i)
+      if (const auto& part = program->dlpi_phdr[i]; part.p_type == PT_TLS && program->dlpi_tls_data) {
+        S.variables = reinterpret_cast<uintptr_t>(program->dlpi_tls_data), S.variable_bytes = part.p_memsz;
+        const size_t own = reinterpret_cast<uintptr_t>(__start_emu_own) - program->dlpi_addr - part.p_vaddr, bytes = size_t(__stop_emu_own - __start_emu_own);
+        if (own < part.p_memsz && bytes <= part.p_memsz - own) S.skipped = own, S.skipped_bytes = bytes;  // else the emulator is in a shared library
+      }
+    return 1;
+  }, nullptr);
   for (const auto& r : S.all->regions)
     if (intersects(r.base, r.size, reinterpret_cast<uintptr_t>(B.sm), B.sm_cap))
       stop("global memory registration overlaps the shared memory region");
@@ -962,13 +997,14 @@ void races_block_start() {
   std::fill(S.block_clock.begin(), S.block_clock.end(), 0);
   std::fill(S.warp_clock.begin(), S.warp_clock.end(), 0);
   std::fill(S.bytes.begin(), S.bytes.end(), Byte{}); // shared memory belongs to only this CTA
+  S.variable_pages.clear();
   S.landing.reset();
   S.lanes.assign(S.threads, Fences{});
   S.meetings.clear();
   S.ties.assign(S.threads, 0);
   S.tied = 0;
   for (auto w = S.all->words.begin(); w != S.all->words.end();)
-    if (intersects(w->first, w->second.size, reinterpret_cast<uintptr_t>(B.sm), B.sm_size)) w = S.all->words.erase(w);
+    if (intersects(w->first, w->second.size, reinterpret_cast<uintptr_t>(B.sm), B.sm_size) || intersects(w->first, w->second.size, S.variables, S.variable_bytes)) w = S.all->words.erase(w);
     else ++w;
 }
 void races_block() {

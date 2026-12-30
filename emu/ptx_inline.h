@@ -562,7 +562,7 @@ class Region {
  public:
   // Lifetime must enclose the PTX access. Regions from other suspended lanes
   // are intentionally invisible, even when those lanes use the same address.
-  Region(Space s, const void* p, uint64_t n, uint64_t offset = 0)
+  CUDA_EMU_UNSEEN Region(Space s, const void* p, uint64_t n, uint64_t offset = 0)
       : next(list), space(s), start(uintptr_t(p)), size(n), base(s == Space::global ? start : offset) {
     if (!lane || lane->state != RUN || !p || !n || n - 1 > UINT64_MAX - start ||
         n - 1 > UINT64_MAX - base || (s == Space::global && offset) ||
@@ -580,7 +580,7 @@ class Region {
   }
   Region(const Region&) = delete;
   Region& operator=(const Region&) = delete;
-  ~Region() {
+  CUDA_EMU_UNSEEN ~Region() {
     Region** at = &list;
     while (*at && *at != this) at = &(*at)->next;
     if (!*at || lane != B.cur) stop("inline PTX: binding left its lane");
@@ -590,7 +590,7 @@ class Region {
   // Ordinary globals can still be passed without bindings. Once bound,
   // both space and extent are known. An entry parameter is readable as a
   // global but is never a writable allocation.
-  static bool can_access(uint64_t a, unsigned bytes, bool write) {
+  CUDA_EMU_UNSEEN static bool can_access(uint64_t a, unsigned bytes, bool write) {
     if (!bytes) return true;
     if (!a || bytes - 1 > UINT64_MAX - a) return false;
     for (auto* r = list; r; r = r->next) {
@@ -600,7 +600,7 @@ class Region {
     }
     return true;
   }
-  static const Region* find(uint64_t addr) {
+  CUDA_EMU_UNSEEN static const Region* find(uint64_t addr) {
     for (auto* r = list; r; r = r->next)
       if (r->lane == B.cur && addr - r->start < r->size) return r;
     return nullptr;
@@ -611,7 +611,7 @@ class Region {
     if (!has(s)) stop(invalid);
     return s == Space::global ? addr : base + (addr - start);
   }
-  static uint64_t generic(Space s, uint64_t addr, const char* invalid) {
+  CUDA_EMU_UNSEEN static uint64_t generic(Space s, uint64_t addr, const char* invalid) {
     for (auto* r = list; r; r = r->next) {
       if (r->lane != B.cur || !r->has(s)) continue;
       const uint64_t delta = addr - (s == Space::global ? r->start : r->base);
@@ -1104,7 +1104,7 @@ struct BlockReduction {
   uint32_t arrived, id, pending, result;
 };
 
-inline uint32_t rendezvous(BlockReduction& state, uint32_t id, uint32_t count,
+CUDA_EMU_UNSEEN inline uint32_t rendezvous(BlockReduction& state, uint32_t id, uint32_t count,
                            bool predicate, const char* error) {
   running_lane();
   if (id > 15 || count != B.dims.x || (state.arrived && state.id != id)) stop(error);

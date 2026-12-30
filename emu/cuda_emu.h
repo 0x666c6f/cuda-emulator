@@ -147,6 +147,10 @@ struct Copy {
   uint32_t bytes, group;
 };
 
+/* A function of these headers that uses a thread-local variable of its own. To the race check any other one is a `__shared__` variable of the kernel. */
+#define CUDA_EMU_UNSEEN __attribute__((no_sanitize("thread")))
+/* The same for a thread-local variable of the emulator: the race check leaves this section out. */
+#define CUDA_EMU_OWN __attribute__((section("emu_own")))
 enum State { RUN, WARP, BLOCK, DONE, LOOK }; /* LOOK: it saw that it has to wait, and looks again when others had a turn */
 
 struct Fiber {
