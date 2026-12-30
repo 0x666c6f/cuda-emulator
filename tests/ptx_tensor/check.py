@@ -2,7 +2,7 @@
 """The matrix products, row instructions and copies of PTX as nvcc's source has them, through tools/inline_ptx.py. check.py PART CXX OPT LIBRARY...
 
 products   the 424 asm statements that a GB10 ran for tests/mma_forms, against its digests there
-rows       the 91 of tests/mma_rows, the same way
+rows       the 91 of tests/mma_rows, the same way, and once more where the lanes that give no row have a place among the rows. Control: such lanes store there
 pipeline   tiles by cp.async, ldmatrix, products, movmatrix and stmatrix: 120 kernels against gb10.txt, and what must not match
 races      the pipeline under the race check: clean, and stopped where it waits too late
 operands   the kernel of operands.cu, with what few kernels have as operands
@@ -88,8 +88,14 @@ def products(work):
 
 
 def rows(work):
-    out = run(replay(work, 'mma_rows', '-DROWS'), stdout=subprocess.PIPE).stdout
-    same(lines(ROOT / 'tests/mma_rows/gb10.txt'), module('mma_rows', 'check').digests(out), len(out))
+    program, checks, want = replay(work, 'mma_rows', '-DROWS'), module('mma_rows', 'check'), lines(ROOT / 'tests/mma_rows/gb10.txt')
+    for more in [], ['near']:
+        out = run(program, *more, stdout=subprocess.PIPE).stdout
+        same(want, checks.digests(out), len(out))
+    control = checks.digests(run(program, 'store', stdout=subprocess.PIPE).stdout)
+    differ = {a.split()[1] for a, b in zip(control, want) if a != b}
+    assert differ == {name for name in checks.TAKEN if name.startswith('stmatrix') and '.x4' not in name}, sorted(differ)
+    print(f'a store by the lanes that give no row shows in the {len(differ)} instructions that have such lanes')
 
 
 def digests(words, names=KERNELS):

@@ -20,7 +20,7 @@ Each line was asked of `ptxas` 13.5 for all instructions concerned, 1,353 names 
 | Part of `check.py` | What it holds |
 |---|---|
 | `products` | The 432 statements that a GB10 ran for [mma_forms](../mma_forms/README.md), one for each instruction and sparsity selector: its 495 digests over 45,924,352 bytes |
-| `rows` | The 91 statements of [mma_rows](../mma_rows/README.md): its 91 digests over 14,909,440 bytes |
+| `rows` | The 91 statements of [mma_rows](../mma_rows/README.md): its 91 digests over 14,909,440 bytes. The same digests once more where each lane that gives no row has the address of a free place among the rows, which must stay as it is. As a control such lanes store there, which shows in just the 18 instructions that have them |
 | `pipeline` | [pipeline.cu](pipeline.cu), 120 kernels: tiles come by `cp.async` (`.ca` of 4, 8 and 16 bytes, `.cg` of 16, and `.cg` with 0 to 12 bytes of the source and zeros behind them) into a ring of three stages with 0, 1 or 2 groups in flight, then `ldmatrix`, two products of one kind a step, `movmatrix` and `stmatrix`. 120 digests over 31,457,280 bytes. A wait for one group too few shows, and so does each of 7 faults in the PTX, in just the kernels that have the instruction |
 | `races` | The same kernels under the race check. All are clean, and the one that waits for one group too few stops |
 | `operands` | [operands.cu](operands.cu): factors and rows in FP32 registers, constants for C, 64-bit addresses of shared memory with something in the upper half. 20,971,520 bytes |
