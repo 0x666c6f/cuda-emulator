@@ -2185,6 +2185,10 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(cluster_preferred_installed PROPERTIES LABELS standalone_fixture TIMEOUT 240 RUN_SERIAL TRUE)
 
+    # It builds its own programs with g++, as Debug and Release.
+    add_test(NAME norm4d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm4d_edges/check.py")
+    set_tests_properties(norm4d_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
     add_executable(vision_norms tests/vision_norms/launch.cpp)
     target_link_libraries(vision_norms PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME vision_norms COMMAND python3 -IB
