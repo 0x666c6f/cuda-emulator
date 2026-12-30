@@ -932,11 +932,42 @@ CUDA_EMU_MATH_TWO(atan2)
 CUDA_EMU_MATH_TWO(fmod)
 CUDA_EMU_MATH_TWO(remainder)
 CUDA_EMU_MATH_TWO(hypot)
-CUDA_EMU_MATH_TWO(fdim)
-CUDA_EMU_MATH_TWO(copysign)
-CUDA_EMU_MATH_TWO(nextafter)
-CUDA_EMU_MATH_TWO(fmax)
-CUDA_EMU_MATH_TWO(fmin)
+// fdim, copysign, nextafter, fmax and fmin of FP64 numbers, as in CUDA 13.0 and 13.5. -ftz=true has no part in them. For fmax and fmin a NaN of any kind gives the other number, and -0 lies below 0.
+// Else a NaN comes out quiet with its sign and payload, and of two NaNs the second. copysign changes the sign bit alone.
+namespace emu {
+namespace device_math {
+static inline double one_nan_fp64(double x, double y) { return bits<double>(bits<uint64_t>(y != y ? y : x) | 0x0008000000000000u); }
+static inline double fdim_fp64(double x, double y) { return x != x || y != y ? one_nan_fp64(x, y) : x <= y ? 0.0 : x - y; }
+static inline double copysign_fp64(double x, double y) {
+  return bits<double>((bits<uint64_t>(x) & 0x7FFFFFFFFFFFFFFFu) | (bits<uint64_t>(y) & 0x8000000000000000u));
+}
+static inline double nextafter_fp64(double x, double y) {
+  if (x != x || y != y) return one_nan_fp64(x, y);
+  if (x == y) return y;  // of two zeros the second
+  if (x == 0.0) return copysign_fp64(bits<double>(uint64_t(1)), y);
+  return bits<double>(bits<uint64_t>(x) + ((x < y) == (x > 0.0) ? uint64_t(1) : ~uint64_t(0)));
+}
+static inline double fmax_fp64(double x, double y) {
+  if (x != x) return y != y ? one_nan_fp64(x, y) : y;
+  return y != y || x > y || (x == y && !(bits<uint64_t>(x) >> 63)) ? x : y;
+}
+static inline double fmin_fp64(double x, double y) {
+  if (x != x) return y != y ? one_nan_fp64(x, y) : y;
+  return y != y || x < y || (x == y && bits<uint64_t>(x) >> 63) ? x : y;
+}
+}  // namespace device_math
+}  // namespace emu
+#define CUDA_EMU_MATH_TWO_FP64(name)                                                                         \
+  static inline float cuda_emu_##name##f(float x, float y) { return emu::device_math::Functions::name(x, y); } \
+  static inline float cuda_emu_##name(float x, float y) { return emu::device_math::Functions::name(x, y); }  \
+  template <class T, class U> static inline emu::device_math::Doubles<T, U> cuda_emu_##name(T x, U y) { return emu::device_math::name##_fp64(double(x), double(y)); } \
+  namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
+CUDA_EMU_MATH_TWO_FP64(fdim)
+CUDA_EMU_MATH_TWO_FP64(copysign)
+CUDA_EMU_MATH_TWO_FP64(nextafter)
+CUDA_EMU_MATH_TWO_FP64(fmax)
+CUDA_EMU_MATH_TWO_FP64(fmin)
+#undef CUDA_EMU_MATH_TWO_FP64
 #undef CUDA_EMU_MATH_TWO
 #undef CUDA_EMU_MATH_OWN
 #undef CUDA_EMU_MATH_ONE
