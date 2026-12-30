@@ -79,6 +79,14 @@ specific progress order is promised. No support here for explicit
 layouts, relaxed or cluster operations, transaction counting, `.noinc`,
 token passing across asm statements or arbitrary predication.
 
+### A thread that waits late
+
+[This fixture](../tests/ptx_mbarrier/late/late.cu) has a thread that asks by the state of its
+arrival only when the others have already arrived in the next phase. Its own phase has
+ended, and the next has not, for each of the 30 spellings of `test_wait` and `try_wait` with a
+state. All 46,080 words are those of a GB10. The control asks for the new phase with the old state
+and changes 5,760. A state from before the preceding phase is undefined and not asked for.
+
 ### Interaction with bulk transactions
 
 [Transaction barriers](PTX_BULK.md) have a separate path. A CUDA input
