@@ -225,7 +225,9 @@ every line of both, and those of two more captures of the second (`-DLONG_SEED=7
 - The depth of a volume keeps 22 digits over 2,300 texels and 23 over 16,384, whatever the width and height. These two have no fewer digits than the depth.
 - Coordinates in texels, filters and address modes are as for short sides.
 
-Not compared: cubemaps with a side from 20,012 on, derivatives on a cubemap with a side over 16,384, which stop with their name, and volumes over 2.4 GB. There a
+Derivatives on cubemaps follow the same rule up to the largest side: [texture_cube_gradient](../texture_cube_gradient/README.md).
+
+Not compared: other reads of cubemaps with a side from 20,012 on, and volumes over 2.4 GB. There a
 GB10 gave zeros for all levels after the first, and other texels far down in the first one; the emulator reads them like smaller ones.
 
 ## Filtered reads at the longest sides
@@ -278,6 +280,20 @@ taken off. It shows where a side is not halved exactly. The part `TEXTURE_VIEW_G
 volumes and cubemaps with odd sides, views from each of four levels, `maxAnisotropy` 0, 2 and 16. The digests of a GB10 are in `check.py`;
 two runs gave the same.
 
+`views_mixed.cu` reads through views what the parts above have without one: 300 textures with a side of 16,385 to 131,071 texels and 700 with
+derivatives, one or several samples, and with random formats, levels and layers (`views_mixed.txt`, 1,000 digests of 512 reads). Two runs gave the same.
+
+## Reads without a filter, and seamless textures
+
+`point_aniso.cu` has 956 lines (`point_aniso.txt`): eight kinds of resource, eleven formats and `maxAnisotropy` 0, 1, 2 and 16, for reads
+without a level, with a level, with derivatives, and `tex2Dgather`. Two runs gave the same.
+
+- With `maxAnisotropy` over 1 a texel goes through the arithmetic of a filter also where no filter is on, and whatever the read is: a subnormal is 0, a
+  NaN has the bits of a blend, and signed bytes are widened as in a blend. Not in a volume, and not for whole numbers.
+- `seamlessCubemap` is refused with `cudaErrorInvalidValue` for all but cubemaps, also for linear and pitched memory, with a view or without.
+
+[texture_filter_installed](../texture_filter_installed/check.py) compares both with an emulator that is installed and moved.
+
 ## Again
 
 ```sh
@@ -293,9 +309,9 @@ nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/copies.cu -o copies && ./copies 
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/aniso_mixed.cu -o aniso_mixed && ./aniso_mixed
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/long_sides.cu -o long_sides && ./long_sides                # and long_filter.cu and side_limits.cu
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/limit_filter.cu -o limit_filter && ./limit_filter
-nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/views.cu -o views && ./views         # the same
+nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/views.cu -o views && ./views         # the same, as with views_mixed.cu and point_aniso.cu
 nvcc -x cu -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off -DTEXTURE_VIEW_GRADIENTS tests/texture/emulator.cpp -o view_gradients
-python3 -B tests/texture/falsify.py                                                    # 115 faults in the rules, each must be noticed
+python3 -B tests/texture/falsify.py                                                    # 123 faults in the rules, each must be noticed
 ```
 
 `refuse.cpp` shows that what is missing stops with its name, and what the calls answer. See [the limits](../../docs/CUDA_SCOPE.md#opt-in-texture-objects).

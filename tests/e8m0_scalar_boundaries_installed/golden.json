@@ -1,0 +1,11 @@
+{
+  "reference": "CUDA 13.5.1 (13.5.79) cuda_fp8.h",
+  "line_count": 1344,
+  "output_sha256": "6c27d3c568e4ac4296f3e540f3fcfbf45183ad65715e92c50040e1d6d79e1610",
+  "functions": [
+    "__nv_cvt_float_to_e8m0",
+    "__nv_cvt_double_to_e8m0",
+    "__nv_cvt_bfloat16raw_to_e8m0",
+    "__nv_cvt_e8m0_to_bf16raw"
+  ]
+}

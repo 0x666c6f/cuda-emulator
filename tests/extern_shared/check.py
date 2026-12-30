@@ -32,7 +32,8 @@ def tool(*files):
 
 def main():
     cxx, library, races = sys.argv[1:]
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte and not 0: with 0 the kernel still starts the crash reporter at each expected abort
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     golden = (HERE / "golden.txt").read_text()
     with tempfile.TemporaryDirectory(prefix="extern-shared-") as tmp:
         tmp = Path(tmp)

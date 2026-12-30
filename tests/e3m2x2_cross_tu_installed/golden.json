@@ -1,0 +1,7 @@
+{
+  "reference": "CUDA 13.5.1 (13.5.79) host cuda_fp6.h",
+  "evidence_kind": "toolkit_host_reference",
+  "line_count": 96,
+  "output_sha256": "6d247ef4cd270a777f6ee21c6dca3a0b85dad0e478e7edca0c6f44f6fe3f59f8",
+  "storage_type": "__nv_fp6x2_storage_t"
+}

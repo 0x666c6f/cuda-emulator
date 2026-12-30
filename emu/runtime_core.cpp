@@ -6574,10 +6574,16 @@ static cudaError_t graph_exec_update_impl_locked(RuntimeState& s, GraphExecRecor
       return cudaErrorGraphExecUpdateFailure;
     }
   }
-  /* Topology and node types match: apply in-place parameter updates. */
+  /* Topology and node types match: apply in-place parameter updates (including child graphs). */
   for (size_t i = 0; i < old_nodes.size(); ++i) {
     GraphNodeRecord& o = s.graph_nodes.at(old_nodes[i]);
     const GraphNodeRecord& n = s.graph_nodes.at(new_nodes[i]);
+    if (o.type == CU_GRAPH_NODE_TYPE_GRAPH && o.child_graph && n.child_graph) {
+      GraphExecRecord child_ge;
+      child_ge.snapshot_graph = o.child_graph;
+      const cudaError_t cr = graph_exec_update_impl_locked(s, child_ge, n.child_graph, res_out, err_node_out, err_from_out);
+      if (cr != cudaSuccess) return cr;
+    }
     o.memcpy_is_rt = n.memcpy_is_rt;
     o.memcpy_is_1d = n.memcpy_is_1d;
     o.memcpy_dst1d = n.memcpy_dst1d;
@@ -8113,7 +8119,7 @@ cudaError_t CUDARTAPI cudaGraphNodeSetParams(cudaGraphNode_t node, struct cudaGr
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cudaGraphExternalSemaphoresWaitNodeSetParams(node, &wp);
     }
-    default: return rt_ret(cudaErrorNotSupported);
+    default: return rt_ret(cudaErrorInvalidValue);
   }
 }
 
@@ -8373,7 +8379,7 @@ cudaError_t CUDARTAPI cudaGraphExecNodeSetParams(cudaGraphExec_t graphExec, cuda
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cudaGraphExecExternalSemaphoresWaitNodeSetParams(graphExec, node, &wp);
     }
-    default: return rt_ret(cudaErrorNotSupported);
+    default: return rt_ret(cudaErrorInvalidValue);
   }
 }
 
@@ -8490,7 +8496,8 @@ cudaError_t CUDARTAPI cudaGraphDebugDotPrint(cudaGraph_t graph, const char* path
 cudaError_t CUDARTAPI cudaUserObjectCreate(cudaUserObject_t* object_out, void* ptr, cudaHostFn_t destroy,
                                            unsigned int initialRefcount, unsigned int flags) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!object_out || initialRefcount == 0 || (flags != 0 && flags != cudaUserObjectNoDestructorSync)) {
+  /* GB10 (sm_121a): flags must be cudaUserObjectNoDestructorSync (1); 0 returns cudaErrorInvalidValue. */
+  if (!object_out || initialRefcount == 0 || flags != cudaUserObjectNoDestructorSync) {
     return rt_ret(cudaErrorInvalidValue);
   }
   RuntimeState& s = state();
@@ -9503,7 +9510,7 @@ CUresult CUDAAPI cuGraphNodeSetParams(CUgraphNode hNode, CUgraphNodeParams* node
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cuGraphExternalSemaphoresWaitNodeSetParams(hNode, &wp);
     }
-    default: return CUDA_ERROR_NOT_SUPPORTED;
+    default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
 
@@ -9651,7 +9658,7 @@ CUresult CUDAAPI cuGraphExecNodeSetParams(CUgraphExec hGraphExec, CUgraphNode hN
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cuGraphExecExternalSemaphoresWaitNodeSetParams(hGraphExec, hNode, &wp);
     }
-    default: return CUDA_ERROR_NOT_SUPPORTED;
+    default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
 
