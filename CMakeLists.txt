@@ -1984,6 +1984,13 @@ if(BUILD_TESTING)
   add_test(NAME texture_side_limits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_side_limits>" side_limits)
   add_test(NAME texture_long_filter COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_long_filter>" long_filter)
   set_tests_properties(texture_long_reads texture_side_limits texture_long_filter PROPERTIES TIMEOUT 120)
+  # A few steps around the edges of smaller mipmap levels, also from an installed emulator that was moved.
+  add_executable(texture_mip_edges_replay tests/texture_mip_edges/replay.cpp)
+  target_link_libraries(texture_mip_edges_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_edges/check.py" "$<TARGET_FILE:texture_mip_edges_replay>")
+  add_test(NAME texture_mip_edges_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_edges/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_edges PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_edges_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   # Filtered reads at the longest sides of a GB10, and its refusals one texel over them: a reference without the emulator.
   add_executable(texture_limit_filter tests/texture/limit_filter.cpp)
   target_compile_options(texture_limit_filter PRIVATE -ffp-contract=off)
