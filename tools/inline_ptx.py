@@ -586,6 +586,34 @@ BIT_OPS = bit_operations()
 LOP3 = {'lop3.b32': None, 'lop3.or.b32': '||', 'lop3.and.b32': '&&'}
 
 
+def atom_scalar_forms():
+    """All 126 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.12 plain integer scalar atom/red forms."""
+    table = {}
+    op_types = [
+        ('add', 'Add', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False)]),
+        ('min', 'Min', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('max', 'Max', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('inc', 'Inc', [('u32', 'r', False)]),
+        ('dec', 'Dec', [('u32', 'r', False)]),
+        ('and', 'And', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('or',  'Or',  [('b32', 'r', False), ('b64', 'l', False)]),
+        ('xor', 'Xor', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('exch', 'Exch', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('cas',  'Cas',  [('b32', 'r', False), ('b64', 'l', False)]),
+    ]
+    for sp in ('global', 'shared', 'shared::cta'):
+        shared = sp != 'global'
+        for op_name, enum_name, tys in op_types:
+            for ty, vk, signed in tys:
+                table[f'atom.{sp}.{op_name}.{ty}'] = (False, enum_name, vk, signed, shared)
+                if op_name not in ('exch', 'cas'):
+                    table[f'red.{sp}.{op_name}.{ty}'] = (True, enum_name, vk, signed, shared)
+    return table
+
+
+ATOM_SCALAR = atom_scalar_forms()
+
+
 def carry_operations():
     """PTX ISA 9.5 Section 9.7.2 extended-precision carry-chain forms accepted by ptxas for sm_121a (56 forms)."""
     ns = '::emu::ptx::carry::'
@@ -916,6 +944,33 @@ class Program:
         values = ', '.join(self.read(x, 'q') for x in args[2:])
         fn = f'::emu::ptx::update128<::emu::ptx::AtomicSpace::{space}, {level}, {str(compare).lower()}>'
         self.write(args[0], 'q', f'{fn}("{self.op}", {ptr}, {values})')
+
+    def atom_scalar(self, args):
+        is_red, enum_name, vk, signed, shared = ATOM_SCALAR[self.op]
+        is_cas = enum_name == 'Cas'
+        expected = 2 if is_red else (4 if is_cas else 3)
+        require(len(args) == expected, f'expected {expected} operands for {self.op}')
+        addr_tok = args[0] if is_red else args[1]
+        require(addr_tok.startswith('[') and addr_tok.endswith(']'), 'expected [address]')
+        inner = addr_tok[1:-1].strip()
+        areg = self.regs.get(inner)
+        require(areg and areg.kind in (('r', 'l') if shared else ('l',)), f'invalid address register {inner}')
+        ptr = self.read(inner, areg.kind)
+        ty = TYPES[vk]
+        sh = 'true' if shared else 'false'
+        ns = '::emu::ptx::atom_scalar::'
+        if is_cas:
+            cmp_val = self.read(args[2], vk)
+            new_val = self.read(args[3], vk)
+            self.write(args[0], vk, f'{ns}cas<{ty}, {sh}>({ptr}, {cmp_val}, {new_val})')
+        else:
+            arg_val = self.read(args[1] if is_red else args[2], vk)
+            sgn = 'true' if signed else 'false'
+            call = f'{ns}rmw<{ty}, {ns}Op::{enum_name}, {sgn}, {sh}>({ptr}, {arg_val})'
+            if is_red:
+                self.code.append(f'(void){call};')
+            else:
+                self.write(args[0], vk, call)
 
     def add_components(self, args):
         space, level, n, field, kind, noftz = FLOAT_ADDS[self.op]
@@ -1662,6 +1717,8 @@ class Program:
             self.write(args[0], kinds[0], f'{fn}({src})')
         elif op in BIT_OPS:
             self.bit_operation(args)
+        elif op in ATOM_SCALAR:
+            self.atom_scalar(args)
         elif op in CARRY_OPS:
             kinds, fn, reads_cc, writes_cc = CARRY_OPS[op]
             require(len(args) == len(kinds), 'wrong carry-chain operand count')
