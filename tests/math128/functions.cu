@@ -60,7 +60,10 @@ static Words any(Random& r, const std::vector<Words>& sp) {  // one draw a state
   const int kind = r.below(8);
   const uint64_t low = r.next(), w = r.next();
   if (kind == 0) return {low, w};
-  if (kind == 6) return near(sp[r.below(unsigned(sp.size()))], int(r.below(65)) - 32);
+  if (kind == 6) {
+    const Words v = sp[r.below(unsigned(sp.size()))];
+    return near(v, int(r.below(65)) - 32);
+  }
   if (kind == 7) {  // near a whole number or a half
     const Words v = of((int(r.below(400)) - 200) * .5);
     const unsigned shift = r.below(64);
