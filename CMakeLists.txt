@@ -1272,6 +1272,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_direct_copy COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_units/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_direct_copy PROPERTIES TIMEOUT 180)
+  add_test(NAME inline_ptx_fp32_half_pair_rn COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp32_half_pair_rn/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_fp32_half_pair_rn PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_mbarrier COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_mbarrier PROPERTIES TIMEOUT 420)

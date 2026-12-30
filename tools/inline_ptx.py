@@ -337,6 +337,14 @@ OUTWARD = set(BULK_OPS) - {'add.s64', 'add.f16', 'add.bf16', 'min.f32', 'max.f32
 IN_CLUSTER = {f'{op}.{t}' for op in ('add', 'min', 'max') for t in ('u32', 's32')} | {'add.u64', 'inc.u32', 'dec.u32', 'and.b32', 'or.b32', 'xor.b32'}
 STORES = {vector + t: (n, 'r' if t[1:] == '32' else 'l') for vector, n in (('', 1), ('v2.', 2), ('v4.', 4))
           for t in ('b32', 'u32', 's32', 'f32', 'b64', 'u64', 's64', 'f64') if n < 4 or t[1:] == '32'}
+
+for dtype, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
+    for modifier, relu, sat in (('.relu', 'true', 'false'),
+                                ('.satfinite', 'false', 'true'),
+                                ('.relu.satfinite', 'true', 'true')):
+        SCALAR[f'cvt.rn{modifier}.{dtype}.f32'] = (
+            'rff', f'::emu::ptx::fp32_half_pair_rn<{bfloat}, {relu}, {sat}>')
+
 # Without operands
 PLAIN = {'trap': '::emu::stop("the kernel ran trap")', 'exit': '::emu::bulk::exit_lane()',
          **{'barrier.cluster.arrive' + x: f'::emu::bulk::cluster_arrive({str(x == ".relaxed").lower()})' for x in ('', '.release', '.relaxed')},

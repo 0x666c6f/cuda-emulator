@@ -8,6 +8,7 @@
 #include "e4m3x2.h"
 #include "approx_unit.h"
 #include "bulk.h"
+#include "ptx_fp32_half_pair_rn.h"
 #include "mma_gb10.h"
 #include "mma_s8.h"
 #include "ptx_bits.h"
