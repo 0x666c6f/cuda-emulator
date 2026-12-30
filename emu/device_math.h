@@ -929,8 +929,69 @@ CUDA_EMU_MATH_OWN(erfcinv)
 CUDA_EMU_MATH_OWN(normcdfinv)
 CUDA_EMU_MATH_TWO(pow)
 CUDA_EMU_MATH_TWO(atan2)
-CUDA_EMU_MATH_TWO(fmod)
-CUDA_EMU_MATH_TWO(remainder)
+// fmod, remainder and remquo of FP64 numbers, exact as in CUDA 13.0 and 13.5, by long division of their significands. -ftz=true has no part in them. Of the quotient a GB10 gives the last three bits
+// with its sign. One NaN comes out quiet with its sign and payload, of two the second, and x of infinity or y of 0 gives fff8000000000000, all with the quotient 0.
+namespace emu {
+namespace device_math {
+struct DivideFp64 {
+  static constexpr uint64_t kSign = 0x8000000000000000u, kInfinity = 0x7FF0000000000000u, kQuiet = 0x0008000000000000u;
+  double rest;             // of the magnitudes, below that of y
+  uint64_t quotient = 0u;  // rounded down, its last bits
+  bool special = true;     // rest is the result
+  DivideFp64(double x, double y) {
+    const uint64_t w = bits<uint64_t>(x), v = bits<uint64_t>(y), a = w & ~kSign, b = v & ~kSign;
+    if (a > kInfinity || b > kInfinity) { rest = bits<double>((b > kInfinity ? v : w) | kQuiet); return; }
+    if (a == kInfinity || b == 0u) { rest = bits<double>(kSign | kInfinity | kQuiet); return; }
+    if (b == kInfinity) { rest = x; return; }
+    special = false;
+    rest = bits<double>(a);
+    if (a < b) return;
+    int e, far;
+    const uint64_t by = significand(b, e);
+    uint64_t left = significand(a, far);
+    for (far -= e;; left <<= 1, --far) {
+      quotient = quotient << 1 | uint64_t(left >= by);
+      if (left >= by) left -= by;
+      if (far == 0) break;
+    }
+    if (left == 0u) { rest = 0.0; return; }
+    const int up = __builtin_clzll(left) - 11;
+    left <<= up, e -= up;
+    rest = bits<double>(e > 0 ? (uint64_t(e - 1) << 52) + left : left >> (1 - e));
+  }
+  // With its leading one in bit 52, for a subnormal number too, and its exponent, which is then below 1
+  static uint64_t significand(uint64_t a, int& e) {
+    const int up = a >> 52 ? 0 : __builtin_clzll(a) - 11;
+    e = up ? 1 - up : int(a >> 52);
+    return up ? a << up : (a & 0x000FFFFFFFFFFFFFu) | 0x0010000000000000u;
+  }
+};
+static inline double fmod_fp64(double x, double y) {
+  const DivideFp64 d(x, y);
+  return d.special ? d.rest : bits<double>(bits<uint64_t>(d.rest) | (bits<uint64_t>(x) & DivideFp64::kSign));
+}
+static inline double remquo_fp64(double x, double y, int* quo) {
+  const DivideFp64 d(x, y);
+  *quo = 0;
+  if (d.special) return d.rest;
+  const uint64_t sign = bits<uint64_t>(x) & DivideFp64::kSign;
+  const double by = bits<double>(bits<uint64_t>(y) & ~DivideFp64::kSign), twice = d.rest + d.rest;
+  const bool up = twice > by || (twice == by && (d.quotient & 1u));  // to the nearest quotient, a half to the even one
+  const int last = int((d.quotient + uint64_t(up)) & 7u);
+  *quo = sign != (bits<uint64_t>(y) & DivideFp64::kSign) ? -last : last;
+  return bits<double>(bits<uint64_t>(up ? d.rest - by : d.rest) ^ sign);
+}
+static inline double remainder_fp64(double x, double y) { int quo; return remquo_fp64(x, y, &quo); }
+}  // namespace device_math
+}  // namespace emu
+#define CUDA_EMU_MATH_TWO_OWN(name)                                                                          \
+  static inline float cuda_emu_##name##f(float x, float y) { return emu::device_math::Functions::name(x, y); } \
+  static inline float cuda_emu_##name(float x, float y) { return emu::device_math::Functions::name(x, y); }  \
+  template <class T, class U> static inline emu::device_math::Doubles<T, U> cuda_emu_##name(T x, U y) { return emu::device_math::name##_fp64(double(x), double(y)); } \
+  namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
+CUDA_EMU_MATH_TWO_OWN(fmod)
+CUDA_EMU_MATH_TWO_OWN(remainder)
+#undef CUDA_EMU_MATH_TWO_OWN
 CUDA_EMU_MATH_TWO(hypot)
 CUDA_EMU_MATH_TWO(fdim)
 CUDA_EMU_MATH_TWO(copysign)
@@ -963,7 +1024,7 @@ static inline float cuda_emu_modf(float x, float* n) { return cuda_emu_modff(x, 
 static inline double cuda_emu_modf(double x, double* n) { return ::modf(x, n); }
 static inline float cuda_emu_remquof(float x, float y, int* n) { return emu::device_math::Functions::remquo(x, y, n); }
 static inline float cuda_emu_remquo(float x, float y, int* n) { return cuda_emu_remquof(x, y, n); }
-static inline double cuda_emu_remquo(double x, double y, int* n) { return ::remquo(x, y, n); }
+static inline double cuda_emu_remquo(double x, double y, int* n) { return emu::device_math::remquo_fp64(x, y, n); }
 namespace std {
 using ::cuda_emu_fma; using ::cuda_emu_fmaf; using ::cuda_emu_frexp; using ::cuda_emu_frexpf; using ::cuda_emu_modf; using ::cuda_emu_modff; using ::cuda_emu_remquo; using ::cuda_emu_remquof;
 }
