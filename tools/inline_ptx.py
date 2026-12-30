@@ -462,6 +462,13 @@ def conversions():
 
 
 SCALAR.update(conversions())
+
+# Scalar FP16 and BF16 use 16-bit registers in both directions.
+for _dest, _source, _fraction in (('f16', 'bf16', 10), ('bf16', 'f16', 7)):
+    for _suffix, _mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        _name = f'cvt.{_suffix}.{_dest}.{_source}'
+        SCALAR[_name] = ('hh', f'::emu::ptx::cross_short<{_fraction}, ::emu::rounding::{_mode}>')
+
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}
