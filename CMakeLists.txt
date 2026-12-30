@@ -2580,7 +2580,14 @@ if(BUILD_TESTING)
     add_test(NAME cluster_geometry_reject COMMAND cluster_geometry_reject
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/preferred.json"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt")
-    set_tests_properties(cluster_geometry_reject PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    add_test(NAME cluster_geometry_reject_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_geometry_reject/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/preferred.json"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt"
+      "$<CONFIG>")
+    set_tests_properties(cluster_geometry_reject cluster_geometry_reject_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME logb_double COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/logb_double/check.py")
