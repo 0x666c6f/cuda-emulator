@@ -366,6 +366,13 @@ FENCES = {'fence.proxy.' + x for x in (
 
 # Only ordinary implicit/explicit relaxed access. CUDA 13.5 emits the
 # space-first order for its block and system variants.
+# E2M1 widening with two independent UE8M0 scale bytes.
+for relu, r in (('', 'false'), ('.relu', 'true')):
+    for sat, s in (('', 'false'), ('.satfinite', 'true')):
+        op = f'cvt.rn{relu}{sat}.scaled::n2::ue8m0.bf16x2.e2m1x2'
+        SCALAR[op] = ('rbh', f'::emu::ptx::scale_fp4_to_bfloat_pair<{r}, {s}>')
+
+
 def floating_forms():
     for field in ('f16', 'bf16', 'f16x2', 'bf16x2', 'f32'):
         kind = 'h' if field in ('f16', 'bf16') else 'r'

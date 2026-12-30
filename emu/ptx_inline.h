@@ -220,6 +220,32 @@ inline Dest convert(Reg reg) {
   return result;
 }
 
+struct ScaledFp4Bfloat {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 7;
+  static constexpr int E = 8;
+};
+
+template <bool Relu, bool Satfinite>
+inline uint16_t scale_fp4_lane(unsigned code, unsigned scale) {
+  constexpr uint8_t twice_value[] = {0, 1, 2, 3, 4, 6, 8, 12};
+  if (scale == 255) return 0x7fff;
+  const bool negative = (code & 8u) != 0;
+  if (Relu && negative) return 0;
+  const uint16_t word = rounding::rounded<ScaledFp4Bfloat, rounding::rn>(
+      negative, twice_value[code & 7u], int(scale) - 128);
+  if (Satfinite && (word & 0x7fff) == 0x7f80) return (word & 0x8000) | 0x7f7f;
+  return word;
+}
+
+template <bool Relu, bool Satfinite>
+inline uint32_t scale_fp4_to_bfloat_pair(uint8_t packed, uint16_t scales) {
+  const uint32_t lo = scale_fp4_lane<Relu, Satfinite>(packed & 15u, scales & 255u);
+  const uint32_t hi = scale_fp4_lane<Relu, Satfinite>(packed >> 4, scales >> 8);
+  return lo | (hi << 16);
+}
+
 // GB10 approximate operations. The underlying integer unit consumes raw
 // register words. Keep public CUDA math macro names out of this scope.
 #pragma push_macro("tanh")
