@@ -462,6 +462,13 @@ def conversions():
 
 
 SCALAR.update(conversions())
+
+for dtype, exponent, fraction, target in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h')):
+    for source, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
+        for modifier, relu in (('', 'false'), ('.relu', 'true')):
+            SCALAR[f'cvt.rn.satfinite{modifier}.{dtype}.{source}'] = (
+                target + 'r', f'::emu::ptx::pack_half_fp46<{exponent}, {fraction}, {bfloat}, {relu}>')
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}
