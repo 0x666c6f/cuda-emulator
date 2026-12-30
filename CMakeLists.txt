@@ -543,6 +543,8 @@ if(BUILD_TESTING)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
 
+  include(tests/cooperative_groups/tile_unsigned_wide_exclusive_max_signed_order/replay.cmake)
+
   add_test(NAME surface_2d_layered_zero_y_low_read_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_2d_layered_zero_y_low_read/check.py"
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
