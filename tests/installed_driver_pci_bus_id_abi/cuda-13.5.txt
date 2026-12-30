@@ -1,0 +1,12 @@
+c11: cuDeviceGetByPCIBusId type enum cudaError_enum (*)(int *, const char *)
+c11: cuDeviceGetPCIBusId type enum cudaError_enum (*)(char *, int, int)
+c11: cuDeviceGetByPCIBusId links to cuDeviceGetByPCIBusId
+c11: cuDeviceGetPCIBusId links to cuDeviceGetPCIBusId
+c11: CUresult has 4 bytes
+c11: CUdevice has 4 bytes
+c++17: cuDeviceGetByPCIBusId type cudaError_enum (*)(int*, const char*)
+c++17: cuDeviceGetPCIBusId type cudaError_enum (*)(char*, int, int)
+c++17: cuDeviceGetByPCIBusId links to cuDeviceGetByPCIBusId
+c++17: cuDeviceGetPCIBusId links to cuDeviceGetPCIBusId
+c++17: CUresult has 4 bytes
+c++17: CUdevice has 4 bytes
