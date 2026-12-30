@@ -40,6 +40,19 @@ python3 tools/ptx_module.py module.ptx --strict -o module.cpp   # --strict: ever
 | `assert` in a kernel | stops with the file, the line and the text. On a device the program goes on with error 710 |
 | two modules of the same text, made ahead, with variables | stops: they would share them. Made at run time, each has its own |
 
+### a * b + c
+
+`ptxas` makes one `fma` of a `mul` and an `add` or `sub` that have no rounding mode, so the bits of a result depend on it. The module gets the same operations. `ptxas` 13.5 was asked with some 150 short kernels, and its rule is:
+
+- Neither has a rounding mode (`mul.rn` and `add.rn` stay), both have the same type and `.ftz`, and the `mul` has no `.sat`. FP16, BF16, FP32 and FP64 follow the rule.
+- All uses of the product are such adds in its block, also through `mov` and `neg`. One other use, and it stays a `mul`. An add of the product to itself is another use.
+- If both operands are products: first the products that have a single use are taken, then the others in the order of the adds. A product that is the addend of an `fma` stays a `mul` for the adds after it. The first operand goes first.
+- A block ends at a branch, at a guarded load, store or barrier, at `call`, `membar` and `fence`, and at a division, `rcp` or `sqrt` with a rounding mode or a 64-bit integer division, as these become several blocks. A guard at an `add` does not end it.
+
+The tests have 139 such kernels, 60 of them random. 140 more random ones ran beside them. All gave the bytes of a GB10.
+
+**What differs:** `ptxas` unrolls loops, and how often is its choice. A product that goes around a loop to an `add` at its beginning is then fused in some rounds and not in others. Here it stays a `mul`. `--report FILE` has their number as `carried`.
+
 `%globaltimer` is the host's clock with the time that lanes slept in `nanosleep`. `malloc` is the host's, so it does not end at the 8 MB of a device.
 
-[tests/ptx_modules](../tests/ptx_modules/README.md): 340 kernels that cover the instructions one by one, and a module of 13 kernels from nvcc, with the bytes of a GB10.
+[tests/ptx_modules](../tests/ptx_modules/README.md): 483 kernels that cover the instructions one by one and the rule for `a * b + c`, and a module of 13 kernels from nvcc, with the bytes of a GB10.

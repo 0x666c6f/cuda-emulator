@@ -4,7 +4,7 @@
 
 | Part | Holds |
 |---|---|
-| `forms` | 340 kernels of one instruction or a few (`forms.py` writes them): arithmetic, comparisons, conversions, carries, 128 bits, memory in every space and width, loops, tables of branches, predicates, functions and their addresses. Each runs on 4,864 triples of 64 bits: all pairs of 58 numbers with zeros, NaNs, infinities, subnormal numbers and the limits of integers, and random ones. `forms.gb10.txt` has a digest of each result |
+| `forms` | 483 kernels of one instruction or a few (`forms.py` writes them): arithmetic, comparisons, conversions, carries, 128 bits, memory in every space and width, loops, tables of branches, predicates, functions and their addresses, and 79 sequences and 60 random ones where a `mul` and an `add` may become one operation. Each runs on 4,864 triples of 64 bits: all pairs of 58 numbers with zeros, NaNs, infinities, subnormal numbers and the limits of integers, and random ones. `forms.gb10.txt` has a digest of each result |
 | `launch` | the module of `module.cu` as nvcc 13.5 makes it with no option but the architecture (`module.ptx`), run by `launch.cpp`: functions of `<math.h>`, sums of products that nvcc makes one rounding of, structures by value, virtual methods, recursion, `printf` and `malloc` in a kernel, variables of the module, one of them managed, WMMA, lanes that have ended, barriers of half a block, a texture, cooperative launches with `cooperative_groups.h`, clusters, and launches that are refused. `launch.gb10.txt` has the 51 lines, for both orders of the blocks here |
 | `ahead` | the same, with the C++ made before the program and linked with it |
 | `faults` | five wrong changes of the translator and of its helpers each show in the instructions that they touch, and in no other |
@@ -20,6 +20,7 @@ The files of the GB10, each twice with the same bytes. Its driver of 580 does no
 
 What the GB10 showed:
 
+- `mul` and `add` without a rounding mode are one operation where [`ptxas` makes one of them](../../docs/PTX_MODULES.md#a--b--c).
 - A division by zero gives all ones, and so does its rest, in every width and also with a sign.
 - `neg.f32` and `abs.f32` of a NaN give 7FFFFFFF. Those of `f64` keep its sign and its bits and make it quiet.
 - `cvt.rzi.s16.f64` and `u16` of a NaN give 0x8000, and of an `f32` NaN 0.

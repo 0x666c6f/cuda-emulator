@@ -315,6 +315,198 @@ def split(words):
     return out if out != [[]] else []
 
 
+# -- a * b + c as ptxas makes it ----------------------------------------------------------------------------------------------------------------------
+PURE = {'mov', 'add', 'sub', 'mul', 'mad', 'fma', 'neg', 'abs', 'min', 'max', 'cvt', 'cvta', 'setp', 'set', 'selp', 'slct', 'and', 'or', 'xor', 'not', 'cnot', 'shl', 'shr', 'shf', 'ld', 'bfe', 'bfi', 'div', 'rem', 'rcp',
+        'sqrt', 'rsqrt', 'ex2', 'lg2', 'sin', 'cos', 'tanh', 'copysign', 'clz', 'popc', 'brev', 'bfind', 'lea', 'prmt', 'testp', 'isspacep', 'addc', 'subc', 'madc', 'sad', 'fns', 'szext', 'bmsk'}
+SIGN = {'f32': ('b32', '0x80000000'), 'f64': ('b64', '0x8000000000000000'), 'f16': ('b16', '0x8000'), 'bf16': ('b16', '0x8000'), 'f16x2': ('b32', '0x80008000'), 'bf16x2': ('b32', '0x80008000')}
+
+
+def leaves_block(op):
+    """ptxas makes several blocks of these: with a rounding mode they have a slow path, and the others a loop or a wait"""
+    p = op.split('.')
+    if p[0] in ('div', 'rcp', 'sqrt', 'rsqrt', 'rem'):
+        return p[-1] in ('u64', 's64') or p[-1] in ('f32', 'f64') and bool({'rn', 'rz', 'rm', 'rp'} & set(p)) or op == 'rsqrt.approx.f64'
+    return p[0] in ('call', 'pmevent') or p[0] in ('membar', 'fence') and 'warp' not in p
+
+
+def fuse(f):
+    """A mul and an add or sub of its product become one fma, as in ptxas. All of this was asked of ptxas 13.5 with small kernels (docs/PTX_MODULES.md): neither has a rounding mode, all uses of the product are such adds
+    in its block. Returns how many adds, and the products that go around a loop to an add: there it depends on how often ptxas unrolls the loop."""
+    body = f.body
+    def plain(op, heads):
+        p = op.split('.')
+        return p[0] in heads and p[-1] in SIGN and set(p[1:-1]) <= ({'ftz', 'sat'} if p[-1] == 'f32' and 'mul' not in heads else {'ftz'} if p[-1] == 'f32' else set())
+    if not any(x[0] == 'do' and plain(x[2], ('mul',)) for x in body):
+        return 0, 0
+    # Where blocks begin
+    branches = collections.defaultdict(list)
+    for i, x in enumerate(body):
+        if x[0] == 'targets':
+            for t in x[2]:
+                branches[t] += [-1, -1]
+        elif x[0] == 'do' and x[2].split('.')[0] == 'bra':
+            branches[x[3][0]].append(i if not x[1] else -1)
+    start, blocks, place = 0, [], {}
+    ends = lambda x: x[0] == 'do' and (x[2].split('.')[0] in ('bra', 'brx', 'ret', 'exit', 'trap') or leaves_block(x[2]) or bool(x[1]) and (x[2].split('.')[0] not in PURE or x[2].split('.')[0] == 'ld'))
+    for i, x in enumerate(body):
+        merged = x[0] == 'label' and (not branches[x[1]] or branches[x[1]] == [i - 1])
+        if i > start and (x[0] == 'label' and not merged or ends(body[i - 1]) and not merged):
+            blocks.append((start, i))
+            start = i
+        if x[0] == 'label':
+            place[x[1]] = len(blocks)
+    blocks.append((start, len(body)))
+    # What each statement reads and writes, as sets of bits
+    number = {r: 1 << i for i, r in enumerate(f.registers)}
+    reads, writes, dead_if = [0] * len(body), [0] * len(body), [False] * len(body)
+    for i, x in enumerate(body):
+        if x[0] != 'do':
+            continue
+        _, guard, op, words = x
+        head = op.split('.')[0]
+        args = split(words)
+        got = 0
+        if head in PURE and args:
+            for w in args[0]:
+                got |= number.get(w, 0)
+            rest = args[1:]
+        elif head == 'call' and args and args[0][0] == '(':
+            rest = args
+        elif head in ('st', 'red', 'bra', 'ret', 'call', 'sust') or not args:
+            rest = args
+        else:  # its result may be the first operand
+            rest = args
+        for a in rest:
+            for w in a:
+                reads[i] |= number.get(w, 0)
+        if guard:
+            reads[i] |= number.get(guard.lstrip('!'), 0) | got  # what was there may stay
+        writes[i], dead_if[i] = got, head in PURE and got != 0
+    after = []
+    for b, (s, e) in enumerate(blocks):
+        last = body[e - 1]
+        to = set()
+        if last[0] == 'do' and last[2].split('.')[0] == 'bra':
+            to.add(place.get(last[3][0], b))
+        elif last[0] == 'do' and last[2].split('.')[0] == 'brx':
+            to |= {place[t] for x in body if x[0] == 'targets' for t in x[2] if t in place}
+        if not (last[0] == 'do' and not last[1] and last[2].split('.')[0] in ('bra', 'brx', 'ret', 'exit', 'trap')) and b + 1 < len(blocks):
+            to.add(b + 1)
+        after.append(to)
+    live_in, live_out, dead = [0] * len(blocks), [0] * len(blocks), [False] * len(body)
+    changed = True
+    while changed:
+        changed = False
+        for b in range(len(blocks) - 1, -1, -1):
+            live = 0
+            for t in after[b]:
+                live |= live_in[t]
+            live_out[b] = live
+            for i in range(blocks[b][1] - 1, blocks[b][0] - 1, -1):
+                if dead_if[i] and not writes[i] & live:
+                    dead[i] = True
+                    continue
+                dead[i] = False
+                live = (live if body[i][0] == 'do' and body[i][1] else live & ~writes[i]) | reads[i]
+            if live != live_in[b]:
+                live_in[b], changed = live, True
+    # The products and their uses
+    uses, wrong, order, carried = collections.defaultdict(list), set(), [], 0
+    at_end = []
+    for b, (s, e) in enumerate(blocks):
+        value = {}  # register: (the statement of its mul, negated)
+        for i in range(s, e):
+            if body[i][0] != 'do' or dead[i]:
+                continue
+            _, guard, op, words = body[i]
+            p, args = op.split('.'), split(words)
+            has = lambda a: value.get(a[0]) if len(a) == 1 else None
+            if guard and p[0] == 'mov' and len(args) == 2 and has(args[0]) and has(args[0]) == has(args[1]):
+                continue
+            if guard and args and has(args[0]):  # what was there may stay
+                wrong.add(has(args[0])[0])
+            result = None
+            if plain(op, ('add', 'sub')) and len(args) == 3 and (has(args[1]) or has(args[2])):
+                pair = [has(args[1]), has(args[2])]
+                if pair[0] and pair[1] and pair[0][0] == pair[1][0]:
+                    wrong.add(pair[0][0])
+                    pair = [None, None]
+                for k, product in enumerate(pair):
+                    if product and body[product[0]][2].split('.')[1:] == [w for w in p[1:] if w != 'sat']:
+                        uses[product[0]].append((i, k))
+                    elif product:
+                        wrong.add(product[0])
+                order.append((i, pair))
+            else:
+                alias = has(args[1]) if len(args) in (2, 3) else None
+                if alias and not guard:
+                    of = body[alias[0]][2].split('.')
+                    if len(args) == 2 and p[0] == 'mov' and WIDTH.get(p[-1]) == WIDTH[SIGN[of[-1]][0]]:
+                        result = alias
+                    elif len(args) == 2 and p[0] == 'neg' and p[-1] == of[-1] and set(p[1:-1]) <= set(of[1:-1]):
+                        result = (alias[0], not alias[1])
+                    elif len(args) == 3 and op == f'xor.{SIGN[of[-1]][0]}' and args[2] in (['0x' + SIGN[of[-1]][1][2:]], ['-', '2147483648'], ['-2147483648']):
+                        result = (alias[0], not alias[1])
+                if not result:
+                    for r, product in value.items():
+                        if number[r] & reads[i]:
+                            wrong.add(product[0])
+            for r in [r for r in value if number[r] & writes[i]]:
+                del value[r]
+            if not dead_if[i]:  # it may write what it names
+                for w in words:
+                    value.pop(w, None)
+            if plain(op, ('mul',)) and not guard and len(args) == 3 and args[0][0] in number:
+                value[args[0][0]] = (i, False)
+            elif result and args[0][0] in number:
+                value[args[0][0]] = result
+        for r, product in value.items():
+            if number[r] & live_out[b]:
+                wrong.add(product[0])
+        at_end.append({r for r in value if number[r] & live_out[b]})
+    for b, to in enumerate(after):
+        for t in (t for t in to if t <= b):
+            left = set(at_end[b])
+            for i in range(*blocks[t]):
+                if body[i][0] == 'do' and plain(body[i][2], ('add', 'sub')):
+                    carried += bool(left & {a[0] for a in split(body[i][3])[1:] if len(a) == 1})
+                left -= {r for r in left if number[r] & writes[i]}
+    # First the products that one add uses, and then the others in the order of the adds: a product with an add that has become an fma of another product stays for the adds that are left. The first operand goes first
+    taken, addend = {}, set(wrong)
+    for alone in (True, False):
+        for i, pair in order:
+            for k, product in enumerate(pair):
+                if product and i not in taken and product[0] not in addend and (not alone or len(uses[product[0]]) == 1):
+                    taken[i] = (k, *product)
+                    addend |= {other[0] for other in pair if other and other is not product}
+                    break
+    fresh = lambda name, ty: f.registers.setdefault(name, WIDTH[SIGN[ty][0]]) and name
+    out = []
+    kept = {m for _, m, _ in taken.values()}
+    for i, x in enumerate(body):
+        if i in kept:
+            ty = x[2].split('.')[-1]
+            for k, a in enumerate(split(x[3])[1:]):
+                out.append(('do', None, f'mov.{SIGN[ty][0]}', [fresh(f'%fused{i}_{k}', ty), ',', *a]))
+        if i not in taken:
+            out.append(x)
+            continue
+        k, m, negated = taken[i]
+        _, guard, op, words = x
+        p, args = op.split('.'), split(words)
+        ty, (word, sign) = p[-1], SIGN[p[-1]]
+        minus = [negated != (p[0] == 'sub' and k == 1), p[0] == 'sub' and k == 0]
+        terms = [[f'%fused{m}_0'], args[2 - k]]
+        for n, flip in enumerate(minus):
+            if flip:
+                name = fresh(f'%minus{i}_{n}', ty)
+                out += [('do', None, f'mov.{word}', [name, ',', *terms[n]]), ('do', None, f'xor.{word}', [name, ',', name, ',', sign])]
+                terms[n] = [name]
+        out.append(('do', guard, '.'.join(['fma', 'rn', *p[1:]]), [*args[0], ',', *terms[0], ',', f'%fused{m}_1', ',', *terms[1]]))
+    f.body = out
+    return len(taken), carried
+
+
 TIMES = {'clock64': '::uint64_t(::emu::clock_cycles())', 'globaltimer': '::emu::ptx_module::global_time()', 'globaltimer_lo': '::uint32_t(::emu::ptx_module::global_time())',
          'globaltimer_hi': '::uint32_t(::emu::ptx_module::global_time() >> 32)', 'envreg1': '::uint32_t(::uint64_t(::uintptr_t(::emu::ptx_module::workspace)) >> 32)',
          'envreg2': '::uint32_t(::uint64_t(::uintptr_t(::emu::ptx_module::workspace)))'}
@@ -544,6 +736,8 @@ class Writer:
             return out(0, f'::emu::ptx_module::rounded<::emu::ptx::Arithmetic::{head}, {str("ftz" in p).lower()}>({", ".join(self.number_in(x, ty) for x in args[1:])})')
         if head in ('neg', 'abs') and ty in ('f32', 'f64') and len(p) == 2:
             return out(0, f'::emu::ptx_module::sign({self.bits(args[1], W)}, {str(head == "neg").lower()})')
+        if op in ('neg.f16', 'abs.f16', 'neg.bf16', 'abs.bf16'):
+            return out(0, f'::emu::ptx_module::sign_of_half<{"0x7C00" if ty == "f16" else "0x7F80"}>({self.bits(args[1], 2)}, {str(head == "neg").lower()})')
         if head == 'copysign' and ty in ('f32', 'f64') and len(p) == 2:
             sign = '0x80000000u' if W == 4 else '0x8000000000000000ull'
             return out(0, f'({self.bits(args[1], W)} & {sign}) | ({self.bits(args[2], W)} & ~{sign})')
@@ -826,10 +1020,12 @@ def translate(text, strict=False):
 
     def offsets(symbol):
         return f'offset_{name_of(symbol)}'
-    code, report, refused, reasons = [], collections.Counter(), collections.Counter(), {}
+    code, report, refused, reasons, fused, carried = [], collections.Counter(), collections.Counter(), {}, 0, 0
     for f in module.functions.values():
         if not f.defined:
             continue
+        n, m = fuse(f)
+        fused, carried = fused + n, carried + m
         w = Writer(module, f, offsets)
         code += w.write() + ['']
         report += w.report
@@ -914,7 +1110,7 @@ def translate(text, strict=False):
         for i, name, more in names_in(v):
             tail.append(f'  ::emu::ptx_module::initial({name_of(v.name)} + {8 * i}, ::uint64_t(::uintptr_t({"&" if name in module.functions else ""}{name_of(name)})) + {more});')
     tail += ['}', f'const ::emu::ptx_module::Image image_{{{seed}ull, kernels_, globals_, names_}};', 'const ::emu::ptx_module::Added added_(&image_);', '}  // namespace', '']
-    return lowered + '\n' + '\n'.join(tail), {'lowered': dict(report), 'refused': dict(refused), 'reasons': reasons}
+    return lowered + '\n' + '\n'.join(tail), {'lowered': dict(report), 'refused': dict(refused), 'reasons': reasons, 'fused': fused, 'carried': carried}
 
 
 FLAGS = ['-std=c++17', '-O1', '-w', '-pthread', '-fPIC', '-shared', '-U_FORTIFY_SOURCE', '-fno-strict-aliasing', '-fno-extern-tls-init', '-ffp-contract=off', '-DCUDA_EMU_ENABLE_TEXTURES',

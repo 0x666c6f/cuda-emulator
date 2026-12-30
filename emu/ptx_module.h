@@ -104,6 +104,8 @@ To whole(F v) {
   if (v >= F(std::numeric_limits<To>::max())) return std::numeric_limits<To>::max();
   return v <= F(std::numeric_limits<To>::min()) ? std::numeric_limits<To>::min() : To(v);
 }
+template <uint16_t Infinity>
+uint16_t sign_of_half(uint16_t v, bool turn) { return (v & 0x7FFF) > Infinity ? 0x7FFF : turn ? v ^ 0x8000 : v & 0x7FFF; }
 /* Two halves of 16 bits at a time, or one */
 template <class H, class... W>
 uint16_t half_of(H (*op)(decltype(W(), H())...), W... w) { return bits<uint16_t>(op(of_word<H>(w)...)); }

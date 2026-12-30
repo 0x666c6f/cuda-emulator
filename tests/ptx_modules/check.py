@@ -78,6 +78,8 @@ FAULTS = [  # what is wrong, the file, the change, and results that must not be 
     ('a NaN keeps its bits in neg', 'emu/ptx_module.h', '> 0x7F800000u ? 0x7FFFFFFFu : turn', '> 0x7F800000u ? v : turn', {'neg.f32', 'abs.f32'}, 2),
     ('ltu is false for a NaN', 'tools/ptx_module.py', "'ltu': '!(a >= b)'", "'ltu': 'a < b'", {'setp.ltu.f32', 'setp.ltu.ftz.f32', 'setp.ltu.f64'}, 3),
     ('no sign from a short load', 'tools/ptx_module.py', 'load<{SIGNED[width] if ty[0] == "s" else', 'load<{SIGNED[width] if ty[0] == "x" else', {'memory.global', 'memory.shared', 'memory.local'}, 3),
+    ('a mul and an add stay two operations', 'tools/ptx_module.py', 'n, m = fuse(f)', 'n, m = 0, 0', {'fused.add.f32', 'fused.add.f64', 'fused.add.f16', 'fused.subtract.f32', 'fused.guarded.f32'}, 90),
+    ('a product with another use is fused', 'tools/ptx_module.py', 'taken, addend = {}, set(wrong)', 'taken, addend = {}, set()', {'fused.kept.f32', 'fused.kept.f64', 'fused.kept.f16', 'fused.ftz.f32'}, 60),
 ]
 
 

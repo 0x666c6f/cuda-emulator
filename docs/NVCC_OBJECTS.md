@@ -12,7 +12,7 @@ make NVCC="python3 $EMULATOR/tools/emu_nvcc.py"
 | Needs a CUDA toolkit | — | ✓ |
 | Needs a GPU | — | — |
 | Kernels are | the C++ of the source | [the PTX of nvcc](PTX_MODULES.md) |
-| `a * b + c` is one rounding, as nvcc decides | — | ✓ |
+| `a * b + c` has [one rounding or two as `nvcc` and `ptxas` decide](PTX_MODULES.md#a--b--c) | — | ✓ |
 | `-use_fast_math`, `-ftz=true` and their like | — | ✓ |
 | Headers | those of the emulator | those of the toolkit |
 | A name of a line in a message | ✓ | — |

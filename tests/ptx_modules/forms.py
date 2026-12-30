@@ -103,6 +103,9 @@ def forms():
     for op in ('add', 'sub', 'mul'):
         yield f'{op}.f16x2', typed(f'{op}.f16x2', ['b32', 'b32'], 'b32')
     yield 'fma.rn.f16x2', typed('fma.rn.f16x2', ['b32'] * 3, 'b32')
+    for t in ('f16', 'bf16'):
+        for op in ('neg', 'abs'):
+            yield f'{op}.{t}', typed(f'{op}.{t}', ['b16'], 'b16')
     # 128 bits with the carry from one instruction to the next
     yield 'add.cc', '  add.cc.u64 %d6, %d1, %d2; addc.u64 %d7, %d2, %d3; mul.lo.u64 %d7, %d7, 3; add.s64 %d4, %d6, %d7;'
     yield 'sub.cc', '  sub.cc.u32 %r3, %r0, 7; cvt.u32.u64 %r4, %d1; cvt.u32.u64 %r5, %d2; sub.cc.u32 %r6, %r4, %r5; subc.cc.s32 %r7, %r5, %r4; subc.u32 %r8, 0, 0;\n  mad.wide.u32 %d4, %r6, %r7, 0; cvt.u64.u32 %d5, %r8; xor.b64 %d4, %d4, %d5;'
@@ -142,6 +145,68 @@ DONE:"""
     yield 'pointer', '  and.b32 %r3, %r0, 1; setp.eq.b32 %p1, %r3, 0; mov.b64 %d6, mixed; mov.b64 %d7, summed; selp.b64 %d6, %d6, %d7, %p1;\n  { .param .b64 x0; .param .b64 x1; .param .b64 y; st.param.b64 [x0], %d1; st.param.b64 [x1], %d3; PROTO: .callprototype (.param .b64 _) _ (.param .b64 _, .param .b64 _); call (y), %d6, (x0, x1), PROTO; ld.param.b64 %d4, [y]; }'
 
 
+FUSED = {  # a product (%f4, and %f5) and what becomes of it: %f10 and %f11 are the results. ptxas makes one operation of a mul and an add only in some of these
+    'add': 'mul.T %f4, %f0, %f1; add.T %f10, %f2, %f4;',
+    'subtract': 'mul.T %f4, %f0, %f1; sub.T %f10, %f4, %f2; sub.T %f11, %f3, %f4;',
+    'mul.rn': 'mul.rn.T %f4, %f0, %f1; add.T %f10, %f4, %f2;',
+    'add.rn': 'mul.T %f4, %f0, %f1; add.rn.T %f10, %f4, %f2;',
+    'kept': 'mul.T %f4, %f0, %f1; add.T %f10, %f4, %f2; max.T %f11, %f4, %f3;',
+    'two': 'mul.T %f4, %f0, %f1; mul.T %f5, %f2, %f3; add.T %f10, %f4, %f5; sub.T %f11, %f5, %f4;',
+    'two.kept': 'mul.T %f4, %f0, %f1; mul.T %f5, %f2, %f3; add.T %f10, %f4, %f5; max.T %f11, %f4, %f3;',
+    'chain': 'mul.T %f4, %f0, %f1; mul.T %f5, %f2, %f3; mul.T %f6, %f1, %f2; add.T %f7, %f4, %f5; add.T %f10, %f5, %f6; add.T %f11, %f6, %f7;',
+    'itself': 'mul.T %f4, %f0, %f1; add.T %f10, %f4, %f4;',
+    'negated': 'mul.T %f4, %f0, %f1; neg.T %f5, %f4; add.T %f10, %f5, %f2; add.T %f11, %f3, %f4;',
+    'absolute': 'mul.T %f4, %f0, %f1; abs.T %f5, %f4; add.T %f10, %f5, %f2;',
+    'changed': 'mul.T %f4, %f0, %f1; mov.BITS %f0, %f3; add.T %f10, %f4, %f0; mov.BITS %f4, %f2; mov.BITS %f11, %f4;',
+    'branch': 'mul.T %f4, %f0, %f1; mov.BITS %f10, %f0; @%p1 bra OVER; add.T %f10, %f4, %f2;\nOVER:',
+    'guarded': 'mul.T %f4, %f0, %f1; mov.BITS %f10, %f0; @%p1 add.T %f10, %f4, %f2;',
+    'guarded.mul': 'mov.BITS %f4, %f3; @%p1 mul.T %f4, %f0, %f1; add.T %f10, %f4, %f2;',
+    'division': 'mul.T %f4, %f0, %f1; div.rn.f32 %r9, %r7, %r8; setp.gt.f32 %p2, %r9, %r8; selp.BITS %f5, %f2, %f3, %p2; add.T %f10, %f4, %f5;',
+    'store': 'mul.T %f4, %f0, %f1; ld.param.u64 %d5, [out]; add.s64 %d5, %d5, %d0; @%p1 st.global.b64 [%d5], %d4; add.T %f10, %f4, %f2;',
+    'ftz': 'mul.ftz.f32 %f4, %f0, %f1; add.ftz.f32 %f10, %f4, %f2; mul.f32 %f5, %f1, %f2; add.ftz.f32 %f11, %f5, %f0;',
+    'sat': 'mul.f32 %f4, %f0, %f1; add.sat.f32 %f10, %f4, %f2; mul.sat.f32 %f5, %f1, %f2; add.f32 %f11, %f5, %f0;',
+}
+
+
+def fused():
+    kinds = {'f32': ('b32', 0x83FFFFFF, 0x3C000000), 'f64': ('b64', 0x803FFFFFFFFFFFFF, 0x3FC0000000000000), 'f16': ('b16', 0x8FFF, 0x3000), 'bf16': ('b16', 0x83FF, 0x3C00), 'f16x2': ('b32', 0x8FFF8FFF, 0x30003000)}
+
+    def numbers(t, body):
+        """Four numbers near 1, as only then the two roundings show. Each eighth thread takes the word as it is"""
+        bits, keep, there = kinds[t]
+        w = bits[1:]
+        text = f'  .reg .{bits} %f<40>; and.b32 %r7, %r0, 7; setp.eq.s32 %p7, %r7, 0; setp.gt.s64 %p1, %d1, %d2; cvt.u32.u64 %r7, %d1; cvt.u32.u64 %r8, %d2;\n  '
+        text += 'shr.u64 %d8, %d1, 13; xor.b64 %d8, %d8, %d3;\n'
+        for i, d in enumerate(('%d1', '%d2', '%d3', '%d8')):
+            text += f'  and.b64 %d9, {d}, {keep}; or.b64 %d9, %d9, {there};' + (f' selp.b64 %d9, {d}, %d9, %p7;' if t != 'f64' else '') + (f' mov.b64 %f{i}, %d9;' if w == '64' else f' cvt.u{w}.u64 %f{i}, %d9;') + '\n'
+        for i in (10, 11):
+            text += f'  mov.{bits} %f{i}, 0;'
+        text += '\n  ' + body.replace('.T ', f'.{t} ').replace('BITS', bits) + '\n'
+        for i in (10, 11):
+            text += f'  mov.b64 %d9, %f{i};' if w == '64' else f'  cvt.u64.u{w} %d9, %f{i};'
+            text += ' mad.lo.s64 %d4, %d4, 1000003, %d9;\n'
+        return text
+    for name, body in FUSED.items():
+        for t in ('f32',) if name in ('ftz', 'sat') else ('f32', 'f64') if name == 'absolute' else kinds:
+            if t == 'f16x2' and ('sub.' in body or 'max.' in body or 'neg.' in body):
+                continue
+            yield f'fused.{name}.{t}', numbers(t, body)
+    # And some that nobody chose
+    import random
+    dice = random.Random(13)
+    for n in range(60):
+        t, lines, there = dice.choice(('f32', 'f32', 'f64', 'f16')), [], [0, 1, 2, 3]
+        for i in range(12, 26):
+            op, a, b = dice.choice(('mul', 'mul', 'mul', 'add', 'add', 'add', 'sub', 'sub', 'neg', 'mov', 'mul.rn', 'add.rn')), dice.choice(there[-5:]), dice.choice(there[-7:])
+            guard = '@%p1 ' if op in ('add', 'mov') and dice.random() < .15 else ''
+            if guard:
+                lines.append(f'mov.BITS %f{i}, %f{b};')
+            lines.append(f'{guard}{op}.{"BITS" if op == "mov" else "T"} %f{i}, %f{a}' + ('' if op in ('neg', 'mov') else f', %f{b}') + ';')
+            there.append(i)
+        lines.append('mov.BITS %f10, %f25; mov.BITS %f11, %f24;')
+        yield f'fused.{n}.{t}', numbers(t, ' '.join(lines))
+
+
 def names(t):
     w = max(W[t], 16)
     kind = {16: '%h', 32: '%r', 64: '%d'}[w]
@@ -168,7 +233,7 @@ SMALL: xor.b64 %d3, %d3, 0x5555; st.param.b64 [y], %d3; ret;
 
 
 def listing():
-    return [(f'k{i}', name, body, *extra) for i, (name, body, *extra) in enumerate(forms())]
+    return [(f'k{i}', name, body, *extra) for i, (name, body, *extra) in enumerate([*forms(), *fused()])]
 
 
 def module():
