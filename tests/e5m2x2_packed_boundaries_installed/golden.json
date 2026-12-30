@@ -1,8 +1,8 @@
 {
   "reference": "CUDA 13.5.1 (13.5.79) host cuda_fp8.h",
   "evidence_kind": "toolkit_host_reference",
-  "line_count": 384,
-  "output_sha256": "331665334ad0c139dcb3a43933b0648e334437855735e7a13afc07658b0eff70",
+  "line_count": 400,
+  "output_sha256": "a789206ef3428d3c107d2921d4eb70fd92a9a27afe5650c935b77d3b69b30140",
   "functions": [
     "__nv_cvt_float2_to_fp8x2",
     "__nv_cvt_double2_to_fp8x2",
