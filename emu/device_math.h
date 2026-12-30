@@ -955,12 +955,34 @@ template <class T, class U, class V> static inline emu::device_math::Doubles<T, 
 CUDA_EMU_MATH_PARTS(CUDA_EMU_MATH_PART)
 #undef CUDA_EMU_MATH_PART
 #undef CUDA_EMU_MATH_PARTS
+// frexp and modf of an FP64 number, as in CUDA 13.0 and 13.5. -ftz=true has no part in them. A NaN keeps its sign and payload and gets quiet, in both results of modf. frexp gives infinity and NaN the
+// exponent 0.
+namespace emu {
+namespace device_math {
+static inline double frexp_fp64(double x, int* exponent) {
+  const uint64_t w = bits<uint64_t>(x), a = w & 0x7FFFFFFFFFFFFFFFu;
+  *exponent = 0;
+  if (a > 0x7FF0000000000000u) return bits<double>(w | 0x0008000000000000u);
+  if (a == 0u || a == 0x7FF0000000000000u) return x;
+  const bool low = a < 0x0010000000000000u;
+  const uint64_t v = low ? bits<uint64_t>(x * 0x1p54) : w;
+  *exponent = int(v >> 52 & 2047u) - (low ? 1076 : 1022);
+  return bits<double>((v & 0x800FFFFFFFFFFFFFu) | 0x3FE0000000000000u);
+}
+static inline double modf_fp64(double x, double* whole) {
+  const uint64_t w = bits<uint64_t>(x), a = w & 0x7FFFFFFFFFFFFFFFu, sign = w ^ a, e = a >> 52;
+  if (a > 0x7FF0000000000000u) return *whole = bits<double>(w | 0x0008000000000000u);
+  *whole = bits<double>(e < 1023u ? sign : e < 1075u ? w & ~(0x000FFFFFFFFFFFFFu >> (e - 1023u)) : w);
+  return x == *whole ? bits<double>(sign) : x - *whole;
+}
+}  // namespace device_math
+}  // namespace emu
 static inline float cuda_emu_frexpf(float x, int* n) { return emu::device_math::Functions::frexp(x, n); }
 static inline float cuda_emu_frexp(float x, int* n) { return cuda_emu_frexpf(x, n); }
-static inline double cuda_emu_frexp(double x, int* n) { return ::frexp(x, n); }
+static inline double cuda_emu_frexp(double x, int* n) { return emu::device_math::frexp_fp64(x, n); }
 static inline float cuda_emu_modff(float x, float* n) { return emu::device_math::Functions::modf(x, n); }
 static inline float cuda_emu_modf(float x, float* n) { return cuda_emu_modff(x, n); }
-static inline double cuda_emu_modf(double x, double* n) { return ::modf(x, n); }
+static inline double cuda_emu_modf(double x, double* n) { return emu::device_math::modf_fp64(x, n); }
 static inline float cuda_emu_remquof(float x, float y, int* n) { return emu::device_math::Functions::remquo(x, y, n); }
 static inline float cuda_emu_remquo(float x, float y, int* n) { return cuda_emu_remquof(x, y, n); }
 static inline double cuda_emu_remquo(double x, double y, int* n) { return ::remquo(x, y, n); }
