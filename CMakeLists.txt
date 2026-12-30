@@ -427,6 +427,11 @@ if(BUILD_TESTING)
   add_test(NAME e2m1x2_mxf4 COMMAND e2m1x2_mxf4)
   set_tests_properties(e2m1x2_mxf4 PROPERTIES TIMEOUT 20)
 
+  add_test(NAME e2m1x2_positive_zero_negative_midpoint_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2m1x2_positive_zero_negative_midpoint_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(e2m1x2_positive_zero_negative_midpoint_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_executable(add_bf16x2 tests/add_bf16x2/check.cpp)
   target_link_libraries(add_bf16x2 PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME add_bf16x2_values COMMAND add_bf16x2)
