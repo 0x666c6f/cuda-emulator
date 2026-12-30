@@ -2532,6 +2532,11 @@ if(BUILD_TESTING)
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME norm_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm_edges/check.py")
     set_tests_properties(norm_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME fmod_multiples COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fmod_multiples/check.py")
+    add_test(NAME fmod_multiples_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fmod_multiples/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fmod_multiples fmod_multiples_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
     add_test(NAME nextafter_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/nextafter_edges/check.py")
     add_test(NAME nextafter_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/nextafter_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(nextafter_edges nextafter_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180)
