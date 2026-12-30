@@ -17,6 +17,8 @@
 | 80000000, FF800000, C498E000 | 7FFFFFFF | 7FFFFFFF | 0 times infinity |
 | 76FC9A14, 76FC9A12, 7FD4594A | 7FFFFFFF | 7FFFFFFF | a NaN: the GPU's one NaN |
 
+There are 23 or 24 sets of most kinds, 27 of `rounded-twice` and 16 of `z-below-half`. For 74 of the 329 the two modes give different answers.
+
 The sets are out of the 2^32 for which `tests/fast_math/golden.txt` has the digests of a GB10's `fmaf`, in both modes. The emulator gives both digests for all of them, so each word here is the GB10's answer. The
 regular test takes 2^20 of these sets and compares one digest. These are kept by name, and need no build of the emulator. All words also follow from the definition above, which `check.py` works out in whole
 fractions, but for the bits of a NaN.
