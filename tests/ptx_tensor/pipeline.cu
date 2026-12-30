@@ -3,7 +3,7 @@
 // GB10 with nvcc (README.md) and through tools/inline_ptx.py. Two warps fill the tiles of both. Writes the registers and, by stmatrix, the shared memory of each block.
 //   pipeline OUT          every kernel: how the bytes come (COPY), how many groups stay in flight (AHEAD), what uses them (PRODUCT)
 //   pipeline OUT early    the emulator alone: waits for one group too few, which must show
-// With FAULTS, for the emulator alone, also OUT.0, OUT.1 and so on: every kernel with that fault.
+//   pipeline OUT I        with FAULTS, the emulator alone: every kernel with fault I of check.py
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -16,13 +16,9 @@
 #include "ptx_traps.h"
 alignas(64) static unsigned char tiles[1 << 14];
 #define TILES
-#ifdef FAULTS  // check.py puts this many faults into the statements below, each as `if (fault(i))` beside the right one
-#include <array>
-#include <string>
-#include <vector>
+#ifdef FAULTS  // check.py has put each fault below as `if (fault(i))` beside the right statement
 static int wrong = -1;
-static bool reached[FAULTS];
-static bool fault(int i) { return __atomic_store_n(&reached[i], true, __ATOMIC_RELAXED), wrong == i; }
+static bool fault(int i) { return wrong == i; }
 #endif
 #endif
 
@@ -176,65 +172,15 @@ static void fill(unsigned char* in, size_t bytes) {
   }
 }
 
-#ifndef __CUDACC__
-template <int COPY, int AHEAD, int PRODUCT, int EARLY>
-static void launch(const unsigned char* in, Out* out) {
-  emu::run_grid({kBlocks, 1, 1}, {kThreads, 1, 1}, (kStages + 1) * kStage, [&] { pipeline<COPY, AHEAD, PRODUCT, EARLY>(in, out); });
-}
-#endif
-#ifdef FAULTS
-static std::vector<void (*)(const unsigned char*, Out*)> kernels;
-
-// All kernels in their order without a fault, then with each. One gives again what it gave without the fault if it does not come to the statement,
-// finds the memory as it was then, and does not follow a launch that came to it. Only such a one is not run again.
-static int with_faults(const unsigned char* in, Out* out, FILE* file, const char* name) {
-  struct Memory {
-    Out out[kBlocks];
-    unsigned char tiles[sizeof ::tiles];
-    void take(const Out* o) { std::memcpy(out, o, sizeof out), std::memcpy(tiles, ::tiles, sizeof tiles); }
-    void give(Out* o) const { std::memcpy(o, out, sizeof out), std::memcpy(::tiles, tiles, sizeof tiles); }
-    bool is(const Out* o) const { return !std::memcmp(out, o, sizeof out) && !std::memcmp(tiles, ::tiles, sizeof tiles); }
-  };
-  std::vector<Memory> right(kernels.size() + 1);  // before each kernel, and after the last
-  std::vector<std::array<bool, FAULTS>> comes(kernels.size());
-  right[0].take(out);
-  for (size_t k = 0; k < kernels.size(); k++) {
-    std::memset(reached, 0, sizeof reached);
-    kernels[k](in, out);
-    std::memcpy(comes[k].data(), reached, sizeof reached);
-    right[k + 1].take(out);
-    std::fwrite(out, sizeof *out, kBlocks, file);
-  }
-  size_t launches = 0;
-  for (wrong = 0; wrong < FAULTS; wrong++) {
-    FILE* faulty = std::fopen((std::string(name) + "." + std::to_string(wrong)).c_str(), "wb");
-    if (!faulty) return 2;
-    right[0].give(out);
-    for (size_t k = 0; k < kernels.size(); k++) {
-      if (comes[k][wrong] || (k && comes[k - 1][wrong]) || !right[k].is(out)) kernels[k](in, out), launches++;
-      else right[k + 1].give(out);
-      std::fwrite(out, sizeof *out, kBlocks, faulty);
-    }
-    if (std::fclose(faulty)) return 6;
-  }
-  std::fprintf(stderr, "%zu launches with a fault\n", launches);
-  return 0;
-}
-#endif
-
 template <int COPY, int AHEAD, int PRODUCT, int EARLY>
 static void one(const unsigned char* in, Out* out, FILE* file) {
-#ifdef FAULTS
-  (void)in, (void)out, (void)file, kernels.push_back(launch<COPY, AHEAD, PRODUCT, EARLY>);
-#else
 #ifdef __CUDACC__
   pipeline<COPY, AHEAD, PRODUCT, 0><<<kBlocks, kThreads>>>(in, out);
   if (cudaGetLastError() || cudaDeviceSynchronize()) std::fprintf(stderr, "launch failed\n"), std::exit(3);
 #else
-  launch<COPY, AHEAD, PRODUCT, EARLY>(in, out);
+  emu::run_grid({kBlocks, 1, 1}, {kThreads, 1, 1}, (kStages + 1) * kStage, [&] { pipeline<COPY, AHEAD, PRODUCT, EARLY>(in, out); });
 #endif
   std::fwrite(out, sizeof *out, kBlocks, file);
-#endif
 }
 template <int COPY, int AHEAD, int PRODUCT>
 static void all(const unsigned char* in, Out* out, FILE* file) {
@@ -260,13 +206,13 @@ int main(int argc, char** argv) {
   FILE* file = argc > 1 ? std::fopen(argv[1], "wb") : nullptr;
   if (!file) return 2;
   fill(in, bytes);
-#ifndef __CUDACC__
+#ifdef FAULTS
+  if (argc != 3) return 2;
+  wrong = std::atoi(argv[2]);
+#elif !defined(__CUDACC__)
   if (argc > 2) one<3, 1, 0, 1>(in, out, file);
   else
 #endif
     all<0, 0, 0>(in, out, file);
-#ifdef FAULTS
-  if (const int status = with_faults(in, out, file, argv[1])) return status;
-#endif
   return std::fclose(file) ? 6 : 0;
 }

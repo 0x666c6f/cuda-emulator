@@ -107,7 +107,7 @@ FAULTS = {'the bytes of B not turned': (('ldmatrix.sync.aligned.trans.m8n8.x4.sh
 
 
 def faulty(text):
-    """each statement of FAULTS with its fault and without it. The program decides which one runs, so one compile has them all."""
+    """each statement of FAULTS with its fault and without it. The program is told which one runs, so one compile has them all."""
     for i, (change, _) in enumerate(FAULTS.values()):
         assert text.count(change[0]) == 1, f'{change[0]}: {text.count(change[0])} times'
         at = text.index(change[0])
@@ -121,21 +121,21 @@ def pipeline(work):
     from concurrent.futures import ThreadPoolExecutor
     want = lines(HERE / 'gb10.txt')
 
-    def words(name, *flags, change=None):
-        run(build(work, name, HERE / 'pipeline.cu', *flags, change=change), work / f'{name}.bin')
+    def words(program, name, *more):
+        run(program, work / f'{name}.bin', *more)
         return (work / f'{name}.bin').read_bytes()
 
-    with ThreadPoolExecutor(2) as pool:
-        others = pool.submit(words, 'faulty', f'-DFAULTS={len(FAULTS)}', change=faulty)
-        right = words('right')
+    right = words(build(work, 'right', HERE / 'pipeline.cu'), 'right')
     same(want, digests(right), len(right))
-    assert others.result() == right, 'the program with the faults is not right without them'
     run(work / 'right', work / 'early.bin', 'early')
     early, place = (work / 'early.bin').read_bytes(), KERNELS.index('cg 16, 1 ahead, f16')
     assert digests(early, KERNELS[place:place + 1])[0] != want[place]
     print('a wait for one group too few shows')
-    for i, (what, (_, noticed)) in enumerate(FAULTS.items()):
-        differ = {a.split(' ', 1)[1] for a, b in zip(want, digests((work / f'faulty.bin.{i}').read_bytes())) if a != b}
+    program = build(work, 'faulty', HERE / 'pipeline.cu', '-DFAULTS', change=faulty)
+    with ThreadPoolExecutor(3) as pool:  # every kernel in a process of its own for each fault, as one launch may leave something for a later one
+        jobs = {what: pool.submit(words, program, f'fault{i}', i) for i, what in enumerate(FAULTS)}
+    for what, (_, noticed) in FAULTS.items():
+        differ = {a.split(' ', 1)[1] for a, b in zip(want, digests(jobs[what].result())) if a != b}
         expected = {k for k in KERNELS if (k.startswith('cg partial') if noticed is None else k.split(', ')[2] in noticed)}
         assert differ == expected, (what, sorted(differ ^ expected)[:5])
         print(f'{what}: {len(differ)} of {len(KERNELS)} kernels differ')
