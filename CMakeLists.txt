@@ -2156,6 +2156,11 @@ if(BUILD_TESTING)
   add_test(NAME runtime_api_ext_check_races COMMAND runtime_api_ext_check_races)
   set_tests_properties(runtime_api_ext_check_races PROPERTIES TIMEOUT 60)
 
+  add_test(NAME driver_vmm_mapping_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_vmm_mapping/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_vmm_mapping_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
   add_executable(driver_api_ext_check tests/runtime_api/check_driver_ext.cpp)
   target_link_libraries(driver_api_ext_check PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME driver_api_ext_check COMMAND driver_api_ext_check)

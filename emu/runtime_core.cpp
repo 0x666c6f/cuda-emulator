@@ -715,6 +715,7 @@ struct VmmHandleRecord {
   size_t size = 0;
   CUmemAllocationProp prop = {};
   uint64_t refcount = 1;
+  size_t mapping_count = 0;
 };
 
 struct VmmReservationRecord {
@@ -5201,17 +5202,12 @@ CUresult CUDAAPI cuMemCreate(CUmemGenericAllocationHandle* handle, size_t size, 
   return CUDA_SUCCESS;
 }
 
-CUresult CUDAAPI cuMemRelease(CUmemGenericAllocationHandle handle) {
-  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
-  RuntimeState& s = state();
-  std::lock_guard<std::mutex> lock(s.mu);
-  if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
-  auto it = s.vmm_handles.find(handle);
-  if (it == s.vmm_handles.end()) return CUDA_ERROR_INVALID_VALUE;
-  if (it->second.refcount > 1) {
-    it->second.refcount--;
-    return CUDA_SUCCESS;
-  }
+// A mapping can retain its allocation even after the last explicit handle
+// reference is released. Retaining through that mapping revives the handle.
+static void erase_unused_vmm_handle(RuntimeState& s,
+                                    std::map<CUmemGenericAllocationHandle, VmmHandleRecord>::iterator it) {
+  if (it->second.refcount != 0 || it->second.mapping_count != 0) return;
+  const auto handle = it->first;
   if (it->second.fd >= 0) {
     std::pair<uint64_t, uint64_t> ikey;
     if (fd_inode_key(it->second.fd, &ikey)) {
@@ -5221,6 +5217,17 @@ CUresult CUDAAPI cuMemRelease(CUmemGenericAllocationHandle handle) {
     close(it->second.fd);
   }
   s.vmm_handles.erase(it);
+}
+
+CUresult CUDAAPI cuMemRelease(CUmemGenericAllocationHandle handle) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
+  auto it = s.vmm_handles.find(handle);
+  if (it == s.vmm_handles.end() || it->second.refcount == 0) return CUDA_ERROR_INVALID_VALUE;
+  --it->second.refcount;
+  erase_unused_vmm_handle(s, it);
   return CUDA_SUCCESS;
 }
 
@@ -5236,7 +5243,7 @@ CUresult CUDAAPI cuMemMap(CUdeviceptr ptr, size_t size, size_t offset, CUmemGene
     return CUDA_ERROR_INVALID_VALUE;
   }
   auto hit = s.vmm_handles.find(handle);
-  if (hit == s.vmm_handles.end()) return CUDA_ERROR_INVALID_VALUE;
+  if (hit == s.vmm_handles.end() || hit->second.refcount == 0) return CUDA_ERROR_INVALID_VALUE;
   if (offset > hit->second.size || size > hit->second.size - offset) return CUDA_ERROR_INVALID_VALUE;
   if (!s.find_vmm_reservation_locked(base, size)) return CUDA_ERROR_INVALID_VALUE;
   if (s.vmm_mapping_overlaps_locked(base, size)) return CUDA_ERROR_INVALID_VALUE;
@@ -5245,6 +5252,7 @@ CUresult CUDAAPI cuMemMap(CUdeviceptr ptr, size_t size, size_t offset, CUmemGene
                       static_cast<off_t>(offset));
   if (mapped == MAP_FAILED) return CUDA_ERROR_OPERATING_SYSTEM;
   s.vmm_mappings.emplace(base, VmmMappingRecord{base, size, handle, offset, CU_MEM_ACCESS_FLAGS_PROT_NONE});
+  ++hit->second.mapping_count;
   return CUDA_SUCCESS;
 }
 
@@ -5259,7 +5267,10 @@ CUresult CUDAAPI cuMemUnmap(CUdeviceptr ptr, size_t size) {
   /* Restore PROT_NONE reservation backing so VA reservation remains intact. */
   void* res = mmap(reinterpret_cast<void*>(base), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
   if (res == MAP_FAILED) return CUDA_ERROR_OPERATING_SYSTEM;
+  const auto handle = s.vmm_handles.find(it->second.handle);
   s.vmm_mappings.erase(it);
+  --handle->second.mapping_count;
+  erase_unused_vmm_handle(s, handle);
   return CUDA_SUCCESS;
 }
 
@@ -5319,7 +5330,7 @@ CUresult CUDAAPI cuMemGetAllocationPropertiesFromHandle(CUmemAllocationProp* pro
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!prop) return CUDA_ERROR_INVALID_VALUE;
   auto it = s.vmm_handles.find(handle);
-  if (it == s.vmm_handles.end()) return CUDA_ERROR_INVALID_VALUE;
+  if (it == s.vmm_handles.end() || it->second.refcount == 0) return CUDA_ERROR_INVALID_VALUE;
   *prop = it->second.prop;
   return CUDA_SUCCESS;
 }
@@ -11126,7 +11137,7 @@ CUresult CUDAAPI cuMemExportToShareableHandle(void* shareableHandle, CUmemGeneri
     return CUDA_ERROR_INVALID_VALUE;
   }
   auto it = s.vmm_handles.find(handle);
-  if (it == s.vmm_handles.end() || it->second.fd < 0 ||
+  if (it == s.vmm_handles.end() || it->second.refcount == 0 || it->second.fd < 0 ||
       (it->second.prop.requestedHandleTypes & CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR) == 0u) {
     return CUDA_ERROR_INVALID_VALUE;
   }
@@ -12531,7 +12542,7 @@ CUresult CUDAAPI cuLogicalEndpointBindMem(CUlogicalEndpointId leId, CUdevice dev
   if (le_binding_overlaps(ep.bindings, offset, size)) return CUDA_ERROR_INVALID_VALUE;
 
   auto hit = s.vmm_handles.find(memHandle);
-  if (hit == s.vmm_handles.end()) return CUDA_ERROR_INVALID_VALUE;
+  if (hit == s.vmm_handles.end() || hit->second.refcount == 0) return CUDA_ERROR_INVALID_VALUE;
   if (memOffset > hit->second.size || size > hit->second.size - memOffset) return CUDA_ERROR_INVALID_VALUE;
 
   LogicalEndpointBinding b;
