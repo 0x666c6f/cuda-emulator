@@ -485,6 +485,7 @@ struct AllocRecord {
   bool is_imported_pool_alias = false;
   bool is_ext_mem_view = false;
   bool is_library_managed = false;
+  bool is_graph_memory = false;  // the storage is in graph_memory
 };
 
 struct HostRegRecord {
@@ -590,7 +591,6 @@ struct GraphNodeRecord {
   CUgraph child_graph = nullptr;
   CUevent event = nullptr;
   CUDA_MEM_ALLOC_NODE_PARAMS alloc_params = {};
-  bool alloc_live = false;
   CUdeviceptr free_dptr = 0;
   CUcontext memop_ctx = nullptr;
   unsigned int memop_flags = 0;
@@ -623,7 +623,7 @@ struct GraphExecRecord {
   CUgraph snapshot_graph = nullptr;
   std::map<CUgraphNode, CUgraphNode> orig_to_exec;
   std::vector<CUgraphNode> topo_order;
-  std::vector<CUdeviceptr> live_graph_allocs;
+  CUgraph source_graph = nullptr;  // not dereferenced: the graph can go first
 };
 
 struct MemPoolRecord {
@@ -898,6 +898,9 @@ struct RuntimeState {
   uint64_t next_node_tools_id = 1u;
   uint64_t next_capture_id = 1u;
   size_t allocated_bytes = 0;
+  // The storage of allocation nodes, by address. It stays as long as a node of a graph or of an executable graph has the address. It is an
+  // allocation (an entry of allocs) only from the launch that makes it to the call or node that frees it.
+  std::map<uintptr_t, size_t> graph_memory;
   uint64_t graph_mem_used_cur = 0;
   uint64_t graph_mem_used_high = 0;
   uint64_t graph_mem_reserved_cur = 0;
@@ -1102,7 +1105,9 @@ struct RuntimeState {
   }
 
   void release_alloc_storage(AllocRecord& rec) {
-    if (rec.is_mmap) {
+    if (rec.is_graph_memory) {
+      // see graph_memory
+    } else if (rec.is_mmap) {
       if (rec.mmap_base && rec.mmap_len) munmap(rec.mmap_base, rec.mmap_len);
       if (rec.owns_fd && rec.mmap_fd >= 0) close(rec.mmap_fd);
       rec.mmap_base = nullptr;
@@ -1177,6 +1182,8 @@ struct RuntimeState {
   void reset_everything_locked() {
     for (auto& kv : allocs) release_alloc_storage(kv.second);
     allocs.clear();
+    for (const auto& kv : graph_memory) free(reinterpret_cast<void*>(kv.first));
+    graph_memory.clear();
     host_regs.clear();
     streams.clear();
     events.clear();
@@ -1434,6 +1441,50 @@ static cudaError_t do_alloc_locked(RuntimeState& s, void** out, size_t size, All
   return cudaSuccess;
 }
 
+static void graph_mem_account_alloc_locked(RuntimeState& s, size_t bytes);
+static void graph_mem_account_free_locked(RuntimeState& s, size_t bytes);
+
+static cudaError_t graph_memory_reserve_locked(RuntimeState& s, size_t size, void** out) {
+  if (size > kDeviceTotalMem) return cudaErrorMemoryAllocation;
+  *out = alloc_aligned(kDeviceAllocAlignment, size);
+  if (!*out) return cudaErrorMemoryAllocation;
+  s.graph_memory.emplace(reinterpret_cast<uintptr_t>(*out), size);
+  return cudaSuccess;
+}
+
+static bool graph_memory_live_locked(const RuntimeState& s, CUdeviceptr ptr) { return s.allocs.count(static_cast<uintptr_t>(ptr)) != 0; }
+
+static void graph_memory_begin_locked(RuntimeState& s, CUdeviceptr ptr) {
+  const uintptr_t addr = static_cast<uintptr_t>(ptr);
+  AllocRecord rec;
+  rec.ptr = reinterpret_cast<void*>(addr);
+  rec.size = s.graph_memory.at(addr);
+  rec.device = g_tls.current_device;
+  rec.buffer_id = s.next_buffer_id++;
+  rec.ctx = g_tls.ctx_stack.empty() ? s.primary_ctx_handle() : g_tls.ctx_stack.back();
+  rec.is_graph_memory = true;
+  s.allocated_bytes += rec.size;
+  graph_mem_account_alloc_locked(s, rec.size);
+  s.allocs.emplace(addr, rec);
+}
+
+// Give back storage that is no allocation now and that no node can make one again.
+static void graph_memory_collect_locked(RuntimeState& s) {
+  if (s.graph_memory.empty()) return;
+  std::map<uintptr_t, bool> named;
+  for (const auto& kv : s.graph_nodes) {
+    if (kv.second.type == CU_GRAPH_NODE_TYPE_MEM_ALLOC) named[static_cast<uintptr_t>(kv.second.alloc_params.dptr)] = true;
+  }
+  for (auto it = s.graph_memory.begin(); it != s.graph_memory.end();) {
+    if (named.count(it->first) || s.allocs.count(it->first)) {
+      ++it;
+    } else {
+      free(reinterpret_cast<void*>(it->first));
+      it = s.graph_memory.erase(it);
+    }
+  }
+}
+
 static cudaError_t do_free_locked(RuntimeState& s, void* ptr, bool host_only) {
   if (!ptr) return cudaSuccess;
   const uintptr_t addr = reinterpret_cast<uintptr_t>(ptr);
@@ -1451,8 +1502,11 @@ static cudaError_t do_free_locked(RuntimeState& s, void* ptr, bool host_only) {
     }
     if (s.allocated_bytes >= it->second.size) s.allocated_bytes -= it->second.size;
   }
+  const bool of_graph = it->second.is_graph_memory;
+  if (of_graph) graph_mem_account_free_locked(s, it->second.size);
   s.release_alloc_storage(it->second);
   s.allocs.erase(it);
+  if (of_graph) graph_memory_collect_locked(s);
   return cudaSuccess;
 }
 
@@ -5947,6 +6001,7 @@ static void graph_destroy_locked(RuntimeState& s, CUgraph g, std::vector<std::pa
       if (cg) graph_destroy_locked(s, cg, pending_destroy);
     }
   }
+  graph_memory_collect_locked(s);
   for (const auto& kv : uos) {
     uo_collect_release_locked(s, kv.first, kv.second, pending_destroy);
   }
@@ -6075,7 +6130,6 @@ static cudaError_t graph_clone_locked(RuntimeState& s, CUgraph orig, CUgraph* ou
     dst->host_sync_mode = src.host_sync_mode;
     dst->event = src.event;
     dst->alloc_params = src.alloc_params;
-    dst->alloc_live = src.alloc_live;
     dst->free_dptr = src.free_dptr;
     dst->memop_ctx = src.memop_ctx;
     dst->memop_flags = src.memop_flags;
@@ -6332,33 +6386,69 @@ static void graph_mem_account_free_locked(RuntimeState& s, size_t bytes) {
   else s.graph_mem_used_cur = 0;
 }
 
+// A graph can free the memory of an allocation node, of its own or of another graph, once.
+static bool graph_can_free_locked(const RuntimeState& s, CUgraph g, const void* ptr) {
+  const auto graph = s.graphs.find(g);
+  if (graph == s.graphs.end() || !s.graph_memory.count(reinterpret_cast<uintptr_t>(ptr))) return false;
+  for (const CUgraphNode n : graph->second.nodes) {
+    const GraphNodeRecord& nr = s.graph_nodes.at(n);
+    if (nr.type == CU_GRAPH_NODE_TYPE_MEM_FREE && nr.free_dptr == static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(ptr))) return false;
+  }
+  return true;
+}
+
+// Before anything of a launch runs. Memory that the last launch made has to be free again, by the program or by the flag, and memory of
+// another graph that this one frees has to be there.
+static cudaError_t graph_prepare_memory_locked(RuntimeState& s, const GraphExecRecord& exec) {
+  std::vector<CUdeviceptr> made, freed;
+  for (const CUgraphNode n : s.graphs.at(exec.snapshot_graph).nodes) {
+    const GraphNodeRecord& nr = s.graph_nodes.at(n);
+    if (nr.type == CU_GRAPH_NODE_TYPE_MEM_ALLOC) made.push_back(nr.alloc_params.dptr);
+    if (nr.type == CU_GRAPH_NODE_TYPE_MEM_FREE) freed.push_back(nr.free_dptr);
+  }
+  const bool auto_free = (exec.flags & cudaGraphInstantiateFlagAutoFreeOnLaunch) != 0;
+  for (const CUdeviceptr p : freed) {
+    if (std::find(made.begin(), made.end(), p) == made.end() && !graph_memory_live_locked(s, p)) return cudaErrorInvalidValue;
+  }
+  for (const CUdeviceptr p : made) {
+    if (graph_memory_live_locked(s, p) && !auto_free) return cudaErrorInvalidValue;
+  }
+  for (const CUdeviceptr p : made) {
+    if (graph_memory_live_locked(s, p)) (void)do_free_locked(s, reinterpret_cast<void*>(static_cast<uintptr_t>(p)), false);
+  }
+  return cudaSuccess;
+}
+
 static cudaError_t capture_record_mem_alloc_locked(RuntimeState& s, StreamRecord& sr, void** out, size_t size,
                                                    CUmemoryPool pool) {
   (void)pool;
   if (!out) return cudaErrorInvalidValue;
   void* p = nullptr;
-  const cudaError_t ar = do_alloc_locked(s, &p, size, AllocKind::Device, 0u, g_tls.ctx_stack.back(), nullptr);
+  if (size == 0) return cudaErrorInvalidValue;
+  const cudaError_t ar = graph_memory_reserve_locked(s, size, &p);
   if (ar != cudaSuccess) return ar;
-  graph_mem_account_alloc_locked(s, size);
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(
       s, sr.capture_graph, sr.capture_deps.empty() ? nullptr : sr.capture_deps.data(),
       sr.capture_edge_data.empty() ? nullptr : sr.capture_edge_data.data(), sr.capture_deps.size(),
       CU_GRAPH_NODE_TYPE_MEM_ALLOC, &nr);
-  if (r != cudaSuccess) return r;
+  if (r != cudaSuccess) {
+    graph_memory_collect_locked(s);
+    return r;
+  }
   memset(&nr->alloc_params, 0, sizeof(nr->alloc_params));
   nr->alloc_params.poolProps.allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
   nr->alloc_params.poolProps.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
   nr->alloc_params.poolProps.location.id = 0;
   nr->alloc_params.bytesize = size;
   nr->alloc_params.dptr = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(p));
-  nr->alloc_live = true;
   *out = p;
   capture_attach_node_locked(sr, nr->handle);
   return cudaSuccess;
 }
 
 static cudaError_t capture_record_mem_free_locked(RuntimeState& s, StreamRecord& sr, void* dptr) {
+  if (!graph_can_free_locked(s, sr.capture_graph, dptr)) return cudaErrorInvalidValue;
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(
       s, sr.capture_graph, sr.capture_deps.empty() ? nullptr : sr.capture_deps.data(),
@@ -6448,19 +6538,12 @@ static cudaError_t graph_execute_graph_locked(RuntimeState& s, std::unique_lock<
         if (!nr.event || s.events.find(nr.event) == s.events.end()) return cudaErrorInvalidResourceHandle;
         break;
       }
-      case CU_GRAPH_NODE_TYPE_MEM_ALLOC: {
-        if (!nr.alloc_live && nr.alloc_params.bytesize > 0) {
-          graph_mem_account_alloc_locked(s, nr.alloc_params.bytesize);
-          nr.alloc_live = true;
-        }
+      case CU_GRAPH_NODE_TYPE_MEM_ALLOC:
+        graph_memory_begin_locked(s, nr.alloc_params.dptr);
         break;
-      }
       case CU_GRAPH_NODE_TYPE_MEM_FREE: {
-        if (nr.free_dptr != 0) {
-          if (const AllocRecord* rec = s.find_alloc_locked(static_cast<uintptr_t>(nr.free_dptr))) {
-            graph_mem_account_free_locked(s, rec->size);
-          }
-        }
+        const cudaError_t r = do_free_locked(s, reinterpret_cast<void*>(static_cast<uintptr_t>(nr.free_dptr)), false);
+        if (r != cudaSuccess) return r;
         break;
       }
       case CU_GRAPH_NODE_TYPE_BATCH_MEM_OP: {
@@ -7473,6 +7556,8 @@ cudaError_t CUDARTAPI cudaGraphRemoveDependencies(cudaGraph_t graph, const cudaG
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (s.graphs.find(graph) == s.graphs.end()) return rt_ret(cudaErrorInvalidValue);
+  // A graph with memory nodes does not lose nodes or dependencies.
+  if (graph_contains_mem_node_locked(s, graph)) return rt_ret(cudaErrorNotSupported);
   for (size_t i = 0; i < numDependencies; ++i) {
     const cudaError_t r = graph_remove_edge_locked(s, graph, from[i], to[i]);
     if (r != cudaSuccess) return rt_ret(r);
@@ -7491,6 +7576,8 @@ cudaError_t CUDARTAPI cudaGraphDestroyNode(cudaGraphNode_t node) {
     auto nit = s.graph_nodes.find(node);
     if (nit == s.graph_nodes.end()) return rt_ret(cudaErrorInvalidValue);
     const CUgraph g = nit->second.graph;
+    // A graph with memory nodes does not lose nodes or dependencies.
+    if (graph_contains_mem_node_locked(s, g)) return rt_ret(cudaErrorNotSupported);
     const std::vector<CUgraphNode> deps = nit->second.deps;
     const std::vector<CUgraphNode> dependents = nit->second.dependents;
     for (CUgraphNode d : deps) (void)graph_remove_edge_locked(s, g, d, node);
@@ -7904,15 +7991,13 @@ cudaError_t CUDARTAPI cudaGraphAddMemAllocNode(cudaGraphNode_t* pGraphNode, cuda
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   void* p = nullptr;
-  const cudaError_t ar = do_alloc_locked(s, &p, nodeParams->bytesize, AllocKind::Device, 0u, g_tls.ctx_stack.back(), nullptr);
+  const cudaError_t ar = graph_memory_reserve_locked(s, nodeParams->bytesize, &p);
   if (ar != cudaSuccess) return rt_ret(ar);
-  graph_mem_account_alloc_locked(s, nodeParams->bytesize);
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(s, graph, pDependencies, nullptr, numDependencies,
                                                  CU_GRAPH_NODE_TYPE_MEM_ALLOC, &nr);
   if (r != cudaSuccess) {
-    (void)do_free_locked(s, p, false);
-    graph_mem_account_free_locked(s, nodeParams->bytesize);
+    graph_memory_collect_locked(s);
     return rt_ret(r);
   }
   memset(&nr->alloc_params, 0, sizeof(nr->alloc_params));
@@ -7921,7 +8006,6 @@ cudaError_t CUDARTAPI cudaGraphAddMemAllocNode(cudaGraphNode_t* pGraphNode, cuda
   nr->alloc_params.poolProps.location.id = 0;
   nr->alloc_params.bytesize = nodeParams->bytesize;
   nr->alloc_params.dptr = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(p));
-  nr->alloc_live = true;
   nodeParams->dptr = p;
   *pGraphNode = nr->handle;
   return cudaSuccess;
@@ -7951,6 +8035,7 @@ cudaError_t CUDARTAPI cudaGraphAddMemFreeNode(cudaGraphNode_t* pGraphNode, cudaG
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
+  if (!graph_can_free_locked(s, graph, dptr)) return rt_ret(cudaErrorInvalidValue);
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(s, graph, pDependencies, nullptr, numDependencies,
                                                  CU_GRAPH_NODE_TYPE_MEM_FREE, &nr);
@@ -8150,6 +8235,15 @@ cudaError_t CUDARTAPI cudaGraphInstantiateWithParams(cudaGraphExec_t* pGraphExec
     instantiateParams->result_out = cudaGraphInstantiateError;
     return rt_ret(cudaErrorInvalidResourceHandle);
   }
+  if (graph_contains_mem_node_locked(s, graph)) {
+    // Two executable graphs would make the same memory.
+    for (const auto& kv : s.graph_execs) {
+      if (kv.second.source_graph == graph) {
+        instantiateParams->result_out = cudaGraphInstantiateError;
+        return rt_ret(cudaErrorNotSupported);
+      }
+    }
+  }
   std::vector<CUgraphNode> check_topo;
   if (!graph_topo_sort_locked(s, graph, check_topo)) {
     instantiateParams->result_out = cudaGraphInstantiateInvalidStructure;
@@ -8171,6 +8265,7 @@ cudaError_t CUDARTAPI cudaGraphInstantiateWithParams(cudaGraphExec_t* pGraphExec
   rec.exec_id = s.next_exec_id++;
   rec.flags = instantiateParams->flags;
   rec.snapshot_graph = snap;
+  rec.source_graph = graph;
   rec.orig_to_exec = orig_map;
   rec.topo_order = snap_topo;
   s.graph_execs.emplace(h, rec);
@@ -8467,6 +8562,8 @@ cudaError_t CUDARTAPI cudaGraphLaunch(cudaGraphExec_t graphExec, cudaStream_t st
   auto it = s.graph_execs.find(graphExec);
   if (it == s.graph_execs.end()) return rt_ret(cudaErrorInvalidValue);
   const CUgraph snap = it->second.snapshot_graph;
+  const cudaError_t memory = graph_prepare_memory_locked(s, it->second);
+  if (memory != cudaSuccess) return rt_ret(memory);
   return rt_ret(graph_execute_graph_locked(s, lk, snap));
 }
 
