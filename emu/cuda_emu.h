@@ -115,6 +115,7 @@ static inline uint32_t __byte_perm(uint32_t x, uint32_t y, uint32_t s) {
   for (int i = 0; i < 4; i++) r |= (uint32_t)((v >> (8u * ((s >> (4 * i)) & 7u))) & 255u) << (8 * i);
   return r;
 }
+#ifndef CUDA_EMU_NVCC  // device_common.h then has CUDA's own
 template <class T>
 static inline T min(T a, T b) {
   return b < a ? b : a;
@@ -124,6 +125,7 @@ static inline T max(T a, T b) {
   return a < b ? b : a;
 }
 static inline uint32_t min(uint32_t a, uint64_t b) { return b < a ? (uint32_t)b : a; }
+#endif
 static inline int __popc(uint32_t v) { return __builtin_popcount(v); }
 
 namespace emu {

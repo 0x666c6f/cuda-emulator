@@ -17,7 +17,16 @@
 #define CUDA_EMU_CDIM_3(x, y, z, ...) ".cuda_emu_cdim." CUDA_EMU_CDIM_STR(x) "." CUDA_EMU_CDIM_STR(y) "." CUDA_EMU_CDIM_STR(z)
 #define __cluster_dims__(...) __attribute__((section(CUDA_EMU_CDIM_3(__VA_ARGS__, 1, 1))))
 #define __align__(n) __attribute__((aligned(n)))
+#ifdef CUDA_EMU_NVCC /* as CUDA: a kernel may be static or extern "C", and another file may launch it */
+#define __global__ __attribute__((__unused__))
+#define __managed__
+#define __maxnreg__(n)
+#define __no_return__ __attribute__((__noreturn__))
+#define __inline_hint__
+#define __nv_pure__ __attribute__((__pure__))
+#else
 #define __global__ static
+#endif
 #define __grid_constant__ /* a parameter that each lane only reads */
 #define __shared__ thread_local /* one block at a time per host thread, all its fibers on that thread */
 #ifndef __constant__
