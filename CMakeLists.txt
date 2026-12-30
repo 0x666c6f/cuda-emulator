@@ -924,6 +924,11 @@ if(BUILD_TESTING)
   add_test(NAME shuffle_widths_scattered COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shuffle_widths/scattered/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(shuffle_widths_installed shuffle_widths_scattered PROPERTIES TIMEOUT 300 PROCESSORS 4)
 
+  # Votes, matches, shuffles and reductions over masks that name lanes which have ended, from an installed package.
+  add_test(NAME ended_lanes_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ended_lanes/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  add_test(NAME ended_lanes_faults COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ended_lanes/check.py" --faults "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+  set_tests_properties(ended_lanes_installed ended_lanes_faults PROPERTIES TIMEOUT 300 PROCESSORS 3)
+
   # __activemask, the histogram that a kernel makes with it and a match, and ldmatrix with two matrices.
   foreach(library cuda_emulator races)
     add_executable(partial_warp_${library} tests/partial_warp/check.cpp)
