@@ -199,6 +199,11 @@ if(BUILD_TESTING)
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
   set_tests_properties(fp4x4_packed PROPERTIES TIMEOUT 90)
 
+  add_test(NAME fp4x2_packed_specials_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4x2_packed_specials_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(fp4x2_packed_specials_installed PROPERTIES TIMEOUT 180)
+
   add_test(NAME fp4x4_packed_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4x4_packed_installed/check.py" "${CMAKE_CXX_COMPILER}"
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
@@ -1581,6 +1586,20 @@ if(BUILD_TESTING)
   add_test(NAME cluster_races COMMAND cluster_races)
   add_test(NAME cluster_launches COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/launches.py" "$<TARGET_FILE:cluster_launches>")
   add_test(NAME cluster_preferred COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/preferred.py" "$<TARGET_FILE:cluster_preferred>")
+  # Standalone GB10 model, deliberately independent of the runtime.
+  add_executable(cluster_occupancy_probe tests/cluster_occupancy/probe.cpp)
+  target_compile_features(cluster_occupancy_probe PRIVATE cxx_std_17)
+  add_test(NAME cluster_occupancy_replay COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/check.py" "$<TARGET_FILE:cluster_occupancy_probe>")
+  set_tests_properties(cluster_occupancy_replay PROPERTIES TIMEOUT 30)
+
+  add_executable(thread_last_error_probe tests/thread_last_error/probe.cpp)
+  target_compile_features(thread_last_error_probe PRIVATE cxx_std_17)
+  target_link_libraries(thread_last_error_probe PRIVATE -pthread)
+  add_test(NAME thread_last_error COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/thread_last_error/check.py" "$<TARGET_FILE:thread_last_error_probe>")
+  set_tests_properties(thread_last_error PROPERTIES TIMEOUT 30)
+
   add_executable(cluster_dims tests/cluster_dims/check.cpp tests/cluster_dims/tu_a.cpp tests/cluster_dims/tu_b.cpp tests/cluster_dims/tu_c.cpp tests/cluster_dims/tu_control.cpp)
   target_link_libraries(cluster_dims PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME cluster_dims COMMAND cluster_dims "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt")
