@@ -185,6 +185,16 @@ SCALAR = {
     'cvt.u32.u16': ('rh', '::uint32_t'),
     'cvt.u32.u8': ('rb', '::uint32_t'),
 }
+# TF32 operands hold binary32-layout bits. The assembler permits ReLU for
+# nearest-even and toward-zero, and finite saturation for all three modes.
+for rnd, mode in (('rn', 'even'), ('rna', 'away'), ('rz', 'zero')):
+    for sat in ('', '.satfinite'):
+        for relu in (('',) if rnd == 'rna' else ('', '.relu')):
+            flags = f'{str(bool(sat)).lower()}, {str(bool(relu)).lower()}'
+            SCALAR[f'cvt.{rnd}{sat}{relu}.tf32.f32'] = (
+                'rf', f'::emu::ptx::tf32_narrow<::emu::ptx::Tf32Round::{mode}, {flags}>')
+
+
 # Two- and three-source FP32 forms share a mnemonic. Keep arity in
 # the key so the absolute and XOR-sign modifiers cannot be interchanged.
 EXTREMA = {}
@@ -487,16 +497,6 @@ for head in ('ld.global', 'ld.global.nc', 'st.global'):
                     name = f'{head}{keep}{hint}{more}{".v4" if size == 4 else ""}.{field}'
                     if name not in LOADS:
                         CACHE.setdefault(name, (size, field))
-
-
-# TF32 operands hold binary32-layout bits. The assembler permits ReLU for
-# nearest-even and toward-zero, and finite saturation for all three modes.
-for rnd, mode in (('rn', 'even'), ('rna', 'away'), ('rz', 'zero')):
-    for sat in ('', '.satfinite'):
-        for relu in (('',) if rnd == 'rna' else ('', '.relu')):
-            flags = f'{str(bool(sat)).lower()}, {str(bool(relu)).lower()}'
-            SCALAR[f'cvt.{rnd}{sat}{relu}.tf32.f32'] = (
-                'rf', f'::emu::ptx::tf32_narrow<::emu::ptx::Tf32Round::{mode}, {flags}>')
 
 
 # Explicit modes prevent contraction across instructions. The default-mode
