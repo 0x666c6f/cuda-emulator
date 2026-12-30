@@ -8,7 +8,7 @@
 // before the include for `nvcc -ftz=true`. -use_fast_math makes other sequences of sinf and its like: see fast_math.h for those.
 //
 // The names become macros, since the library declares functions of the same names and the host compiler knows their values. An overload for double goes to
-// the C library as before; where it has none, as for sinpi(double), the call does not compile. abs(float) alone is no macro.
+// the C library as before, but for logb and ilogb; where it has none, as for sinpi(double), the call does not compile. abs(float) alone is no macro.
 #ifndef CUDA_EMULATOR_DEVICE_MATH_H
 #define CUDA_EMULATOR_DEVICE_MATH_H
 
@@ -867,6 +867,19 @@ template <bool FTZ> struct Device : Operations<FTZ> {
 };
 
 typedef Device<fast_math::kFtz> Functions;
+// logb and ilogb of an FP64 number, as in CUDA 13.0 and 13.5. -ftz=true has no part in them. A NaN keeps its sign and payload and gets quiet; ilogb gives the least int for it, and for 0.
+struct Fp64 {
+  static int exponent(uint64_t a) { return a < 0x0010000000000000u ? -1011 - __builtin_clzll(a) : int(a >> 52) - 1023; }  // of a word a that is not 0
+  static double logb(double x) {
+    const uint64_t w = bits<uint64_t>(x), a = w & 0x7FFFFFFFFFFFFFFFu;
+    if (a >= 0x7FF0000000000000u) return bits<double>(a == 0x7FF0000000000000u ? a : w | 0x0008000000000000u);
+    return a ? double(exponent(a)) : -__builtin_inf();
+  }
+  static int ilogb(double x) {
+    const uint64_t a = bits<uint64_t>(x) & 0x7FFFFFFFFFFFFFFFu;
+    return a == 0u || a > 0x7FF0000000000000u ? -2147483647 - 1 : a == 0x7FF0000000000000u ? 2147483647 : exponent(a);
+  }
+};
 template <class... T> using Doubles = typename std::enable_if<!(std::is_same<T, float>::value && ...), double>::type;  // as in C++: a float among others
 
 }  // namespace device_math
@@ -898,7 +911,9 @@ CUDA_EMU_MATH_ONE(log)
 CUDA_EMU_MATH_ONE(log10)
 CUDA_EMU_MATH_ONE(log2)
 CUDA_EMU_MATH_ONE(log1p)
-CUDA_EMU_MATH_ONE(logb)
+CUDA_EMU_MATH_FLOAT(logb)
+template <class T> static inline emu::device_math::Doubles<T> cuda_emu_logb(T x) { return emu::device_math::Fp64::logb(double(x)); }
+namespace std { using ::cuda_emu_logb; using ::cuda_emu_logbf; }
 CUDA_EMU_MATH_ONE(asinh)
 CUDA_EMU_MATH_ONE(acosh)
 CUDA_EMU_MATH_ONE(atanh)
@@ -1029,7 +1044,10 @@ static_assert(sizeof(long) == 8, "long has 64 bits, as for CUDA on Linux");
   static inline T cuda_emu_##name(float x) { return cuda_emu_##name##f(x); }                                 \
   template <class U, class = emu::device_math::Doubles<U>> static inline T cuda_emu_##name(U x) { return ::name(double(x)); } \
   namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
-CUDA_EMU_MATH_WHOLE(ilogb, int, ilogb)
+static inline int cuda_emu_ilogbf(float x) { return emu::device_math::Functions::ilogb(x); }
+static inline int cuda_emu_ilogb(float x) { return cuda_emu_ilogbf(x); }
+template <class T, class = emu::device_math::Doubles<T>> static inline int cuda_emu_ilogb(T x) { return emu::device_math::Fp64::ilogb(double(x)); }
+namespace std { using ::cuda_emu_ilogb; using ::cuda_emu_ilogbf; }
 CUDA_EMU_MATH_WHOLE(lround, long, template to_int64<false>)
 CUDA_EMU_MATH_WHOLE(llround, long long, template to_int64<false>)
 CUDA_EMU_MATH_WHOLE(lrint, long, template to_int64<true>)
