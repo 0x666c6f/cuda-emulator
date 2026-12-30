@@ -918,7 +918,16 @@ class Program:
 
     def address(self, token, kind):
         require(token.startswith('[') and token.endswith(']'), 'expected [address]')
-        return self.read(token[1:-1].strip(), kind)
+        operand = token[1:-1].strip()
+        if '+' in operand and self.op.startswith(('ld.global.L1::no_allocate.', 'st.global.L1::no_allocate.')):
+            literal = r'-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9})'
+            match = re.fullmatch(r'(%?\w+)\s*\+\s*(' + literal + ')', operand)
+            require(match, 'expected a 64-bit global address register plus a signed byte literal')
+            base, offset = match.groups()
+            delta = int(offset, 0)
+            require(-(1 << 31) <= delta < (1 << 31), 'global byte displacement past signed 32 bits')
+            return f'({self.read(base, "l")} + static_cast<::uint64_t>({delta}))'
+        return self.read(operand, kind)
 
     @staticmethod
     def vector(token, size):
