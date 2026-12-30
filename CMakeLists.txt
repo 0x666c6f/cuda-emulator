@@ -241,6 +241,11 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(fp8x2_e4m3_packed_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_test(NAME e4m3x2_overflow_mixed_lanes_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3x2_overflow_mixed_lanes_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(e4m3x2_overflow_mixed_lanes_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_test(NAME e4m3x2_packed_boundaries_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3x2_packed_boundaries_installed/check.py" "${CMAKE_CXX_COMPILER}"
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
