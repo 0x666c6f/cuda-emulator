@@ -343,6 +343,16 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(e5m2_scalar_boundaries_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_executable(fp6_e2m3_scalar tests/fp6_e2m3_scalar/scalar.cpp)
+  target_link_libraries(fp6_e2m3_scalar PRIVATE cuda_emulator::cuda_emulator)
+  add_executable(fp6_e2m3_scalar_specials tests/fp6_e2m3_scalar/specials.cpp)
+  target_link_libraries(fp6_e2m3_scalar_specials PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(fp6_e2m3_scalar_specials PRIVATE $<$<CONFIG:Debug>:-O2>)
+  add_test(NAME fp6_e2m3_scalar COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp6_e2m3_scalar/check.py" "$<TARGET_FILE:fp6_e2m3_scalar>" "$<TARGET_FILE:fp6_e2m3_scalar_specials>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp6_e2m3_scalar PROPERTIES TIMEOUT 90)
+
   add_executable(fp6_e3m2_scalar tests/fp6_e3m2_scalar/scalar.cpp)
   target_link_libraries(fp6_e3m2_scalar PRIVATE cuda_emulator::cuda_emulator)
   add_executable(fp6_e3m2_scalar_specials tests/fp6_e3m2_scalar/specials.cpp)
