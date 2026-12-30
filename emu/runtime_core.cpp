@@ -10806,6 +10806,13 @@ cudaError_t CUDARTAPI cudaImportExternalSemaphore(cudaExternalSemaphore_t* extSe
   if (semHandleDesc->flags != 0u || !reserved_is_zero(semHandleDesc->reserved, 16u)) {
     return rt_ret(cudaErrorInvalidValue);
   }
+  const int type = static_cast<int>(semHandleDesc->type);
+  if (type < cudaExternalSemaphoreHandleTypeOpaqueFd || type > cudaExternalSemaphoreHandleTypeTimelineSemaphoreWin32) {
+    return rt_ret(cudaErrorInvalidValue);
+  }
+  if (type == cudaExternalSemaphoreHandleTypeTimelineSemaphoreFd && semHandleDesc->handle.fd == -1) {
+    return rt_ret(cudaErrorInvalidValue);
+  }
   if (semHandleDesc->type != cudaExternalSemaphoreHandleTypeOpaqueFd &&
       semHandleDesc->type != cudaExternalSemaphoreHandleTypeTimelineSemaphoreFd) {
     return rt_ret(cudaErrorNotSupported);
@@ -10843,19 +10850,35 @@ cudaError_t CUDARTAPI cudaDestroyExternalSemaphore(cudaExternalSemaphore_t extSe
   return cudaSuccess;
 }
 
+// The default stream waits for the streams that are not CU_STREAM_NON_BLOCKING. While one of them records, a call on it
+// ends that recording. It stays an error until cuStreamEndCapture.
+static cudaError_t check_capture_implicit_locked(RuntimeState& s, CUstream stream) {
+  if (stream != nullptr && stream != CU_STREAM_LEGACY) return cudaSuccess;
+  cudaError_t r = cudaSuccess;
+  for (auto& kv : s.streams) {
+    if (kv.second.capture_status == cudaStreamCaptureStatusNone || (kv.second.flags & CU_STREAM_NON_BLOCKING) != 0) continue;
+    if (kv.second.capture_status == cudaStreamCaptureStatusActive) invalidate_capture_id_locked(s, kv.second.capture_id);
+    r = cudaErrorStreamCaptureImplicit;
+  }
+  return r;
+}
+
 cudaError_t CUDARTAPI cudaSignalExternalSemaphoresAsync(const cudaExternalSemaphore_t* extSemArray,
                                                         const struct cudaExternalSemaphoreSignalParams* paramsArray,
                                                         unsigned int numExtSems, cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (numExtSems == 0u || !extSemArray) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   const auto* cu_sems = reinterpret_cast<const CUexternalSemaphore*>(extSemArray);
   const auto* cu_params = reinterpret_cast<const CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS*>(paramsArray);
-  cudaError_t cerr = cudaSuccess;
-  if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) {
+  cudaError_t cerr = check_capture_implicit_locked(s, stream);
+  if (cerr != cudaSuccess) return rt_ret(cerr);
+  StreamRecord* const cap = active_capture_stream_locked(s, stream, &cerr);
+  if (cerr != cudaSuccess) return rt_ret(cerr);
+  if (numExtSems == 0u || !extSemArray) return rt_ret(cudaErrorInvalidValue);
+  if (cap) {
     GraphNodeRecord* nr = nullptr;
     const cudaError_t r = graph_create_node_locked(
         s, cap->capture_graph, cap->capture_deps.empty() ? nullptr : cap->capture_deps.data(),
@@ -10868,7 +10891,6 @@ cudaError_t CUDARTAPI cudaSignalExternalSemaphoresAsync(const cudaExternalSemaph
     capture_attach_node_locked(*cap, nr->handle);
     return cudaSuccess;
   }
-  if (cerr != cudaSuccess) return rt_ret(cerr);
   return rt_ret(exec_ext_sem_signal_locked(s, cu_sems, cu_params, numExtSems));
 }
 
@@ -10876,15 +10898,18 @@ cudaError_t CUDARTAPI cudaWaitExternalSemaphoresAsync(const cudaExternalSemaphor
                                                       const struct cudaExternalSemaphoreWaitParams* paramsArray,
                                                       unsigned int numExtSems, cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (numExtSems == 0u || !extSemArray) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   const auto* cu_sems = reinterpret_cast<const CUexternalSemaphore*>(extSemArray);
   const auto* cu_params = reinterpret_cast<const CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS*>(paramsArray);
-  cudaError_t cerr = cudaSuccess;
-  if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) {
+  cudaError_t cerr = check_capture_implicit_locked(s, stream);
+  if (cerr != cudaSuccess) return rt_ret(cerr);
+  StreamRecord* const cap = active_capture_stream_locked(s, stream, &cerr);
+  if (cerr != cudaSuccess) return rt_ret(cerr);
+  if (numExtSems == 0u || !extSemArray) return rt_ret(cudaErrorInvalidValue);
+  if (cap) {
     GraphNodeRecord* nr = nullptr;
     const cudaError_t r = graph_create_node_locked(
         s, cap->capture_graph, cap->capture_deps.empty() ? nullptr : cap->capture_deps.data(),
@@ -10897,7 +10922,6 @@ cudaError_t CUDARTAPI cudaWaitExternalSemaphoresAsync(const cudaExternalSemaphor
     capture_attach_node_locked(*cap, nr->handle);
     return cudaSuccess;
   }
-  if (cerr != cudaSuccess) return rt_ret(cerr);
   return rt_ret(exec_ext_sem_wait_locked(s, cu_sems, cu_params, numExtSems));
 }
 
@@ -10905,7 +10929,7 @@ cudaError_t CUDARTAPI cudaGraphAddExternalSemaphoresSignalNode(
     cudaGraphNode_t* pGraphNode, cudaGraph_t graph, const cudaGraphNode_t* pDependencies, size_t numDependencies,
     const struct cudaExternalSemaphoreSignalNodeParams* nodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!pGraphNode || !nodeParams || nodeParams->numExtSems == 0u || !nodeParams->extSemArray) {
+  if (!pGraphNode || !nodeParams || (nodeParams->numExtSems != 0u && !nodeParams->extSemArray)) {
     return rt_ret(cudaErrorInvalidValue);
   }
   RuntimeState& s = state();
@@ -10941,12 +10965,11 @@ cudaError_t CUDARTAPI cudaGraphExternalSemaphoresSignalNodeGetParams(
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_EXT_SEMAS_SIGNAL) {
     return rt_ret(cudaErrorInvalidValue);
   }
-  params_out->extSemArray =
-      nit->second.ext_sems.empty() ? nullptr : reinterpret_cast<cudaExternalSemaphore_t*>(nit->second.ext_sems.data());
-  params_out->paramsArray = nit->second.ext_sem_signal_params.empty()
-                                ? nullptr
-                                : reinterpret_cast<const struct cudaExternalSemaphoreSignalParams*>(
-                                      nit->second.ext_sem_signal_params.data());
+  nit->second.ext_sems.reserve(1);  // the arrays are not null, also without semaphores
+  nit->second.ext_sem_signal_params.reserve(1);
+  params_out->extSemArray = reinterpret_cast<cudaExternalSemaphore_t*>(nit->second.ext_sems.data());
+  params_out->paramsArray =
+      reinterpret_cast<const struct cudaExternalSemaphoreSignalParams*>(nit->second.ext_sem_signal_params.data());
   params_out->numExtSems = static_cast<unsigned int>(nit->second.ext_sems.size());
   return cudaSuccess;
 }
@@ -10954,7 +10977,7 @@ cudaError_t CUDARTAPI cudaGraphExternalSemaphoresSignalNodeGetParams(
 cudaError_t CUDARTAPI cudaGraphExternalSemaphoresSignalNodeSetParams(
     cudaGraphNode_t hNode, const struct cudaExternalSemaphoreSignalNodeParams* nodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!hNode || !nodeParams || nodeParams->numExtSems == 0u || !nodeParams->extSemArray) {
+  if (!hNode || !nodeParams || (nodeParams->numExtSems != 0u && !nodeParams->extSemArray)) {
     return rt_ret(cudaErrorInvalidValue);
   }
   RuntimeState& s = state();
@@ -10982,7 +11005,7 @@ cudaError_t CUDARTAPI cudaGraphExecExternalSemaphoresSignalNodeSetParams(
     cudaGraphExec_t hGraphExec, cudaGraphNode_t hNode,
     const struct cudaExternalSemaphoreSignalNodeParams* nodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!hGraphExec || !hNode || !nodeParams || nodeParams->numExtSems == 0u || !nodeParams->extSemArray) {
+  if (!hGraphExec || !hNode || !nodeParams || (nodeParams->numExtSems != 0u && !nodeParams->extSemArray)) {
     return rt_ret(cudaErrorInvalidValue);
   }
   RuntimeState& s = state();
@@ -11014,7 +11037,7 @@ cudaError_t CUDARTAPI cudaGraphAddExternalSemaphoresWaitNode(
     cudaGraphNode_t* pGraphNode, cudaGraph_t graph, const cudaGraphNode_t* pDependencies, size_t numDependencies,
     const struct cudaExternalSemaphoreWaitNodeParams* nodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!pGraphNode || !nodeParams || nodeParams->numExtSems == 0u || !nodeParams->extSemArray) {
+  if (!pGraphNode || !nodeParams || (nodeParams->numExtSems != 0u && !nodeParams->extSemArray)) {
     return rt_ret(cudaErrorInvalidValue);
   }
   RuntimeState& s = state();
@@ -11050,12 +11073,11 @@ cudaError_t CUDARTAPI cudaGraphExternalSemaphoresWaitNodeGetParams(
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_EXT_SEMAS_WAIT) {
     return rt_ret(cudaErrorInvalidValue);
   }
-  params_out->extSemArray =
-      nit->second.ext_sems.empty() ? nullptr : reinterpret_cast<cudaExternalSemaphore_t*>(nit->second.ext_sems.data());
-  params_out->paramsArray = nit->second.ext_sem_wait_params.empty()
-                                ? nullptr
-                                : reinterpret_cast<const struct cudaExternalSemaphoreWaitParams*>(
-                                      nit->second.ext_sem_wait_params.data());
+  nit->second.ext_sems.reserve(1);  // the arrays are not null, also without semaphores
+  nit->second.ext_sem_wait_params.reserve(1);
+  params_out->extSemArray = reinterpret_cast<cudaExternalSemaphore_t*>(nit->second.ext_sems.data());
+  params_out->paramsArray =
+      reinterpret_cast<const struct cudaExternalSemaphoreWaitParams*>(nit->second.ext_sem_wait_params.data());
   params_out->numExtSems = static_cast<unsigned int>(nit->second.ext_sems.size());
   return cudaSuccess;
 }
@@ -11063,7 +11085,7 @@ cudaError_t CUDARTAPI cudaGraphExternalSemaphoresWaitNodeGetParams(
 cudaError_t CUDARTAPI cudaGraphExternalSemaphoresWaitNodeSetParams(
     cudaGraphNode_t hNode, const struct cudaExternalSemaphoreWaitNodeParams* nodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!hNode || !nodeParams || nodeParams->numExtSems == 0u || !nodeParams->extSemArray) {
+  if (!hNode || !nodeParams || (nodeParams->numExtSems != 0u && !nodeParams->extSemArray)) {
     return rt_ret(cudaErrorInvalidValue);
   }
   RuntimeState& s = state();
@@ -11091,7 +11113,7 @@ cudaError_t CUDARTAPI cudaGraphExecExternalSemaphoresWaitNodeSetParams(
     cudaGraphExec_t hGraphExec, cudaGraphNode_t hNode,
     const struct cudaExternalSemaphoreWaitNodeParams* nodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!hGraphExec || !hNode || !nodeParams || nodeParams->numExtSems == 0u || !nodeParams->extSemArray) {
+  if (!hGraphExec || !hNode || !nodeParams || (nodeParams->numExtSems != 0u && !nodeParams->extSemArray)) {
     return rt_ret(cudaErrorInvalidValue);
   }
   RuntimeState& s = state();
