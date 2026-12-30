@@ -609,6 +609,14 @@ def integer_conversions():
 SCALAR.update(integer_conversions())
 
 
+# Register widths explicitly verified for a byte or halfword conversion
+# from a word-sized source. Other scalar instructions still match exactly.
+WIDE_INT_DESTS = {
+    f'cvt{sat}.{dest}.{source}': dest.startswith('s')
+    for sat in ('', '.sat') for dest in ('s8', 'u8', 's16', 'u16') for source in ('s32', 'u32')
+}
+
+
 
 def shared_conversion(expr):
     """Recognize only a cast of a complete call, not arithmetic on its low word."""
@@ -1874,7 +1882,14 @@ class Program:
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
             if op in ARITHMETIC:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
-            self.write(args[0], kinds[0], f'{fn}({src})')
+            value = f'{fn}({src})'
+            kind = kinds[0]
+            dest = self.regs.get(args[0])
+            if op in WIDE_INT_DESTS and dest and dest.kind in ('r', 'l'):
+                kind = dest.kind
+                signed = str(WIDE_INT_DESTS[op]).lower()
+                value = f'::emu::ptx::cvtint::extend<{TYPES[kind]}, {signed}>({value})'
+            self.write(args[0], kind, value)
         elif op in BIT_OPS:
             self.bit_operation(args)
         elif op in SHARED_LDST:
