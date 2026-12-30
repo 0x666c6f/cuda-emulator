@@ -587,6 +587,11 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/half_classes/check.py" --switches "${CMAKE_CXX_COMPILER}")
   set_tests_properties(half_classes_switches PROPERTIES TIMEOUT 150)
 
+  add_test(NAME half_member_name_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/half_member_name/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(half_member_name_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   # The FP32 functions as nvcc compiles them by default, and as with -ftz=true: the fast ones, and those of <math.h>
   # with one operand and with several. The Bessel functions are there for two CUDA toolkits,
   # and accurate-13.5 has the functions that CUDA 13.5 computes in another way.
