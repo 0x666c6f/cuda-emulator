@@ -2755,6 +2755,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(installed_device_runtime_version PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_test(NAME installed_runtime_copy_kind_enum COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_copy_kind_enum_hosted/replay.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(installed_runtime_copy_kind_enum PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME whole_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_edges/check.py")
     add_test(NAME whole_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
