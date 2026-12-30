@@ -3008,6 +3008,9 @@ if(BUILD_TESTING)
       PROPERTIES LABELS standalone_fixture TIMEOUT 150 RUN_SERIAL TRUE)
   endif()
 
+  # The folders that register their own tests. New ones do it there, not here.
+  include("${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures.cmake")
+
   # No program has a part of the race check unless it links it. launch_limits has a function of its own in the place of one, to count the calls.
   get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
   list(REMOVE_ITEM targets launch_limits)
