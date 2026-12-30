@@ -12,4 +12,5 @@ for `cuMemcpyBatchAsync` and `cuMemcpy3DBatchAsync`. Each row has the return cod
 The base accepted batches with wrong arguments, wrote to read-only pages (a crash), and crashed when a later row began in a hole. Models that check all memory first, or
 the arguments of each entry when it is due, do not match the capture.
 
-A batch recorded into a graph, and one that starts at a reserved address without a mapping, are not part of the capture.
+Batches on a stream that records are in `tests/driver_batch_recording`. One that starts at a reserved address without a mapping is not part
+of the capture.

@@ -595,11 +595,6 @@ struct GraphNodeRecord {
   CUcontext memop_ctx = nullptr;
   unsigned int memop_flags = 0;
   std::vector<CUstreamBatchMemOpParams> memops;
-  std::vector<void*> batch_dsts;
-  std::vector<const void*> batch_srcs;
-  std::vector<size_t> batch_sizes;
-  std::vector<struct cudaMemcpyAttributes> batch_attrs;
-  std::vector<size_t> batch_attrs_idxs;
   std::vector<CUexternalSemaphore> ext_sems;
   std::vector<CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS> ext_sem_signal_params;
   std::vector<CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS> ext_sem_wait_params;
@@ -6099,11 +6094,6 @@ static cudaError_t graph_clone_locked(RuntimeState& s, CUgraph orig, CUgraph* ou
     dst->memop_ctx = src.memop_ctx;
     dst->memop_flags = src.memop_flags;
     dst->memops = src.memops;
-    dst->batch_dsts = src.batch_dsts;
-    dst->batch_srcs = src.batch_srcs;
-    dst->batch_sizes = src.batch_sizes;
-    dst->batch_attrs = src.batch_attrs;
-    dst->batch_attrs_idxs = src.batch_attrs_idxs;
     dst->ext_sems = src.ext_sems;
     dst->ext_sem_signal_params = src.ext_sem_signal_params;
     dst->ext_sem_wait_params = src.ext_sem_wait_params;
@@ -6488,13 +6478,6 @@ static cudaError_t graph_execute_graph_locked(RuntimeState& s, std::unique_lock<
         if (cr != CUDA_SUCCESS) return static_cast<cudaError_t>(static_cast<int>(cr));
         break;
       }
-      case CU_GRAPH_NODE_TYPE_MEMCPY_BATCH: {
-        for (size_t i = 0; i < nr.batch_sizes.size(); ++i) {
-          const cudaError_t r = do_memcpy_1d_locked(s, nr.batch_dsts[i], nr.batch_srcs[i], nr.batch_sizes[i]);
-          if (r != cudaSuccess) return r;
-        }
-        break;
-      }
       case CU_GRAPH_NODE_TYPE_EXT_SEMAS_SIGNAL: {
         const cudaError_t r = exec_ext_sem_signal_locked(
             s, nr.ext_sems.empty() ? nullptr : nr.ext_sems.data(),
@@ -6622,11 +6605,6 @@ static cudaError_t graph_exec_update_impl_locked(RuntimeState& s, GraphExecRecor
     o.memop_ctx = n.memop_ctx;
     o.memop_flags = n.memop_flags;
     o.memops = n.memops;
-    o.batch_dsts = n.batch_dsts;
-    o.batch_srcs = n.batch_srcs;
-    o.batch_sizes = n.batch_sizes;
-    o.batch_attrs = n.batch_attrs;
-    o.batch_attrs_idxs = n.batch_attrs_idxs;
     ge.orig_to_exec[new_nodes[i]] = old_nodes[i];
   }
   set_res(CU_GRAPH_EXEC_UPDATE_SUCCESS, nullptr, nullptr);
@@ -6684,7 +6662,7 @@ struct BatchCopyLayout {
 
 // Op is cudaMemcpy3DBatchOp or CUDA_MEMCPY3D_BATCH_OP. The operand types have the same values in both.
 template <class Op>
-static cudaError_t batch_copy_3d_locked(const RuntimeState& s, const Op* ops, size_t count) {
+static cudaError_t batch_copy_3d_locked(RuntimeState& s, CUstream stream, const Op* ops, size_t count) {
   static_assert(static_cast<int>(cudaMemcpyOperandTypePointer) == CU_MEMCPY_OPERAND_TYPE_POINTER &&
                 static_cast<int>(cudaMemcpyOperandTypeArray) == CU_MEMCPY_OPERAND_TYPE_ARRAY, "operand types");
   if (count == 0) return cudaErrorInvalidValue;
@@ -6700,6 +6678,9 @@ static cudaError_t batch_copy_3d_locked(const RuntimeState& s, const Op* ops, si
       return cudaErrorInvalidValue;
     }
   }
+  cudaError_t cerr = cudaSuccess;
+  if (active_capture_stream_locked(s, stream, &cerr)) return cudaErrorStreamCaptureUnsupported;  // the capture goes on
+  if (cerr != cudaSuccess) return cerr;
   for (size_t i = 0; i < count; ++i) {
     const Op& op = ops[i];
     const BatchCopyLayout src(op.src, op.extent), dst(op.dst, op.extent);
@@ -6872,23 +6853,7 @@ cudaError_t CUDARTAPI cudaMemcpyBatchAsync(void* const* dsts, const void* const*
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   cudaError_t cerr = cudaSuccess;
-  if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) {
-    GraphNodeRecord* nr = nullptr;
-    const cudaError_t r = graph_create_node_locked(
-        s, cap->capture_graph, cap->capture_deps.empty() ? nullptr : cap->capture_deps.data(),
-        cap->capture_edge_data.empty() ? nullptr : cap->capture_edge_data.data(), cap->capture_deps.size(),
-        CU_GRAPH_NODE_TYPE_MEMCPY_BATCH, &nr);
-    if (r != cudaSuccess) return rt_ret(r);
-    nr->batch_dsts.assign(dsts, dsts + count);
-    nr->batch_srcs.assign(srcs, srcs + count);
-    nr->batch_sizes.assign(sizes, sizes + count);
-    if (numAttrs > 0) {
-      nr->batch_attrs.assign(attrs, attrs + numAttrs);
-      nr->batch_attrs_idxs.assign(attrsIdxs, attrsIdxs + numAttrs);
-    }
-    capture_attach_node_locked(*cap, nr->handle);
-    return cudaSuccess;
-  }
+  if (active_capture_stream_locked(s, stream, &cerr)) return rt_ret(cudaErrorStreamCaptureUnsupported);  // the capture goes on
   if (cerr != cudaSuccess) return rt_ret(cerr);
   for (size_t i = 0; i < count; ++i) {
     if (sizes[i] == 0) return rt_ret(cudaErrorInvalidValue);
@@ -6915,7 +6880,7 @@ cudaError_t CUDARTAPI cudaMemcpy3DBatchAsync(size_t numOps, struct cudaMemcpy3DB
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
-  return rt_ret(batch_copy_3d_locked(s, opList, numOps));
+  return rt_ret(batch_copy_3d_locked(s, stream, opList, numOps));
 }
 
 cudaError_t CUDARTAPI cudaMemcpy3DWithAttributesAsync(struct cudaMemcpy3DBatchOp* op, unsigned long long flags,
@@ -8754,6 +8719,9 @@ CUresult CUDAAPI cuMemcpyBatchAsync_v2(CUdeviceptr* dsts, CUdeviceptr* srcs, siz
   if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (!dsts || !srcs || !sizes || !batch_copy_attributes_ok(attrs, attrsIdxs, numAttrs, count)) return CUDA_ERROR_INVALID_VALUE;
+  cudaError_t cerr = cudaSuccess;
+  if (active_capture_stream_locked(s, hStream, &cerr)) return CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED;  // the capture goes on
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   for (size_t i = 0; i < count; ++i) {
     if (sizes[i] == 0) return CUDA_ERROR_INVALID_VALUE;
     const cudaError_t r = do_memcpy_1d_locked(
@@ -8781,7 +8749,7 @@ CUresult CUDAAPI cuMemcpy3DBatchAsync_v2(size_t numOps, CUDA_MEMCPY3D_BATCH_OP* 
   if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (flags != 0 || (numOps > 0 && !opList)) return CUDA_ERROR_INVALID_VALUE;
-  return rt_to_cu(batch_copy_3d_locked(s, opList, numOps));
+  return rt_to_cu(batch_copy_3d_locked(s, hStream, opList, numOps));
 }
 
 CUresult CUDAAPI cuMemcpy3DWithAttributesAsync(CUDA_MEMCPY3D_BATCH_OP* op, unsigned long long flags, CUstream hStream) {
