@@ -2455,6 +2455,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(int2double_job972_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME pow_parity COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_parity/check.py")
+    add_test(NAME pow_parity_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_parity/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(pow_parity pow_parity_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME double2int_job946_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/double2int_job946_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
