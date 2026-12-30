@@ -1372,6 +1372,81 @@ static cudaError_t exec_ext_sem_wait_locked(RuntimeState& s, const CUexternalSem
                                             const CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS* params,
                                             unsigned int count);
 
+/* Whether the rows of a box lie in memory that is known. Its whole extent has to end in the allocation where it starts. Memory of others is
+   not looked at. Offsets count modulo 2^64, as on GB10. If they pass it, each row has to be in an allocation, where GB10 would fault. */
+static bool rows_in_memory_locked(const RuntimeState& s, uintptr_t base, size_t x, size_t width, size_t pitch, size_t y, size_t rows, size_t height,
+                                  size_t z, size_t layers) {
+  size_t before = 0, end = 0;  // rows before the last one, and the end of that one
+  const bool passes = __builtin_add_overflow(z, layers - 1u, &before) || __builtin_mul_overflow(before, height, &before) ||
+                      __builtin_add_overflow(before, y, &before) || __builtin_add_overflow(before, rows - 1u, &before) ||
+                      __builtin_mul_overflow(before, pitch, &end) || __builtin_add_overflow(end, x, &end) || __builtin_add_overflow(end, width, &end);
+  if (!passes) {
+    const AllocRecord* rec = s.find_alloc_locked(base);
+    return !rec || end <= rec->size - (base - reinterpret_cast<uintptr_t>(rec->ptr));
+  }
+  constexpr size_t kMostRows = size_t(1) << 20;
+  if (rows > kMostRows || layers > kMostRows / rows) return false;
+  for (size_t k = 0; k < layers; ++k) {
+    for (size_t j = 0; j < rows; ++j) {
+      const uintptr_t row = base + ((z + k) * height + y + j) * pitch + x;
+      const AllocRecord* rec = s.find_alloc_locked(row);
+      if (!rec || width > rec->size - (row - reinterpret_cast<uintptr_t>(rec->ptr))) return false;
+    }
+  }
+  return true;
+}
+
+/* One side of a copy of the Runtime with something to copy. A single row can have pitch 0. A short pitch of more rows has an error of
+   its own, and a row or layer that ends past its pitch or height does not. */
+static cudaError_t copy_side_check(const void* ptr, const struct cudaPos& pos, size_t pitch, size_t height, const struct cudaExtent& e) {
+  if (!ptr) return cudaErrorInvalidValue;
+  if ((e.height > 1u || e.depth > 1u) && pitch < e.width) return cudaErrorInvalidPitchValue;
+  if (e.depth > 1u && height < e.height) return cudaErrorInvalidPitchValue;
+  if (pitch != 0 && (e.width > pitch || pos.x > pitch - e.width)) return cudaErrorInvalidValue;
+  if (height != 0 && (e.height > height || pos.y > height - e.height)) return cudaErrorInvalidValue;
+  return cudaSuccess;
+}
+
+static bool copy_side_in_memory_locked(const RuntimeState& s, const struct cudaPitchedPtr& m, const struct cudaPos& pos, const struct cudaExtent& e) {
+  return rows_in_memory_locked(s, reinterpret_cast<uintptr_t>(m.ptr), pos.x, e.width, m.pitch ? m.pitch : pos.x + e.width, pos.y, e.height, m.ysize, pos.z,
+                               e.depth);
+}
+
+/* cudaMemcpy2D looks at the pitches of more than one row before the kind and the pointers. */
+static cudaError_t copy_2d_check(const void* dst, size_t dpitch, const void* src, size_t spitch, size_t width, size_t height,
+                                 enum cudaMemcpyKind kind) {
+  if (width == 0 || height == 0) return cudaSuccess;
+  if (height > 1u && (width > dpitch || width > spitch)) return cudaErrorInvalidPitchValue;
+  if (!valid_memcpy_kind(kind)) return cudaErrorInvalidMemcpyDirection;
+  const struct cudaPos start = {0, 0, 0};
+  const struct cudaExtent e = {width, height, 1u};
+  const cudaError_t from = copy_side_check(src, start, spitch, 0, e);
+  return from != cudaSuccess ? from : copy_side_check(dst, start, dpitch, 0, e);
+}
+
+/* One side of a copy of the Driver with something to copy */
+static bool cu_side_valid_locked(const RuntimeState& s, CUmemorytype type, CUarray array, const void* host, CUdeviceptr device, size_t x, size_t width,
+                                 size_t pitch, size_t y, size_t rows, size_t height, size_t z, size_t layers) {
+  if (type == CU_MEMORYTYPE_ARRAY) return array != nullptr;
+  if (type != CU_MEMORYTYPE_HOST && type != CU_MEMORYTYPE_DEVICE && type != CU_MEMORYTYPE_UNIFIED) return false;
+  const uintptr_t base = type == CU_MEMORYTYPE_HOST ? reinterpret_cast<uintptr_t>(host) : static_cast<uintptr_t>(device);
+  size_t least_pitch = 0, least_height = 0;
+  if (base == 0 || __builtin_add_overflow(x, width, &least_pitch) || __builtin_add_overflow(y, rows, &least_height)) return false;
+  return rows_in_memory_locked(s, base, x, width, pitch ? pitch : least_pitch, y, rows, height ? height : least_height, z, layers);
+}
+
+static bool cu_copy_valid_locked(const RuntimeState& s, const CUDA_MEMCPY2D& p) {
+  return cu_side_valid_locked(s, p.srcMemoryType, p.srcArray, p.srcHost, p.srcDevice, p.srcXInBytes, p.WidthInBytes, p.srcPitch, p.srcY, p.Height, 0, 0, 1u) &&
+         cu_side_valid_locked(s, p.dstMemoryType, p.dstArray, p.dstHost, p.dstDevice, p.dstXInBytes, p.WidthInBytes, p.dstPitch, p.dstY, p.Height, 0, 0, 1u);
+}
+
+static bool cu_copy_valid_locked(const RuntimeState& s, const CUDA_MEMCPY3D& p) {
+  return cu_side_valid_locked(s, p.srcMemoryType, p.srcArray, p.srcHost, p.srcDevice, p.srcXInBytes, p.WidthInBytes, p.srcPitch, p.srcY, p.Height, p.srcHeight,
+                              p.srcZ, p.Depth) &&
+         cu_side_valid_locked(s, p.dstMemoryType, p.dstArray, p.dstHost, p.dstDevice, p.dstXInBytes, p.WidthInBytes, p.dstPitch, p.dstY, p.Height, p.dstHeight,
+                              p.dstZ, p.Depth);
+}
+
 static bool fd_inode_key(int fd, std::pair<uint64_t, uint64_t>* key_out) {
   if (fd < 0 || !key_out) return false;
   struct stat st;
@@ -1482,9 +1557,12 @@ static cudaError_t do_memcpy_1d_locked(const RuntimeState& s, void* dst, const v
 
 static cudaError_t do_memcpy_2d_locked(const RuntimeState& s, void* dst, size_t dpitch, const void* src, size_t spitch,
                                        size_t width, size_t height, bool pitch_err_code) {
-  if (width > dpitch || width > spitch) return pitch_err_code ? cudaErrorInvalidPitchValue : cudaErrorInvalidValue;
   if (width == 0 || height == 0) return cudaSuccess;
-  if (!dst || !src) return cudaErrorInvalidValue;
+  if (height > 1u && (width > dpitch || width > spitch)) return pitch_err_code ? cudaErrorInvalidPitchValue : cudaErrorInvalidValue;
+  if (!dst || !src || !rows_in_memory_locked(s, reinterpret_cast<uintptr_t>(dst), 0, width, dpitch, 0, height, 0, 0, 1u) ||
+      !rows_in_memory_locked(s, reinterpret_cast<uintptr_t>(src), 0, width, spitch, 0, height, 0, 0, 1u)) {
+    return cudaErrorInvalidValue;
+  }
   const size_t dspan = (height - 1u) * dpitch + width;
   const size_t sspan = (height - 1u) * spitch + width;
   if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), dspan) ||
@@ -1500,9 +1578,9 @@ static cudaError_t do_memcpy_2d_locked(const RuntimeState& s, void* dst, size_t 
 }
 
 static cudaError_t do_memset_2d_locked(const RuntimeState& s, void* dst, size_t pitch, int value, size_t width, size_t height) {
-  if (width > pitch) return cudaErrorInvalidValue;
   if (width == 0 || height == 0) return cudaSuccess;
-  if (!dst) return cudaErrorInvalidValue;
+  if (height > 1u && width > pitch) return cudaErrorInvalidValue;  // a single row has no pitch
+  if (!dst || !rows_in_memory_locked(s, reinterpret_cast<uintptr_t>(dst), 0, width, pitch, 0, height, 0, 0, 1u)) return cudaErrorInvalidValue;
   const size_t span = (height - 1u) * pitch + width;
   if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), span)) return cudaErrorInvalidValue;
   uint8_t* d = static_cast<uint8_t*>(dst);
@@ -2421,7 +2499,7 @@ cudaError_t CUDARTAPI cudaPointerGetAttributes(struct cudaPointerAttributes* att
 
 cudaError_t CUDARTAPI cudaMemcpy(void* dst, const void* src, size_t count, enum cudaMemcpyKind kind) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
+  if (count != 0 && !valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -2430,7 +2508,7 @@ cudaError_t CUDARTAPI cudaMemcpy(void* dst, const void* src, size_t count, enum 
 
 cudaError_t CUDARTAPI cudaMemcpyAsync(void* dst, const void* src, size_t count, enum cudaMemcpyKind kind, cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
+  if (count != 0 && !valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -2445,20 +2523,22 @@ cudaError_t CUDARTAPI cudaMemcpyAsync(void* dst, const void* src, size_t count, 
 
 cudaError_t CUDARTAPI cudaMemcpy2D(void* dst, size_t dpitch, const void* src, size_t spitch, size_t width, size_t height, enum cudaMemcpyKind kind) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
+  const cudaError_t bad = copy_2d_check(dst, dpitch, src, spitch, width, height, kind);
+  if (bad != cudaSuccess) return rt_ret(bad);
   return rt_ret(do_memcpy_2d_locked(s, dst, dpitch, src, spitch, width, height, true));
 }
 
 cudaError_t CUDARTAPI cudaMemcpy2DAsync(void* dst, size_t dpitch, const void* src, size_t spitch, size_t width, size_t height, enum cudaMemcpyKind kind, cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
+  const cudaError_t bad = copy_2d_check(dst, dpitch, src, spitch, width, height, kind);
+  if (bad != cudaSuccess) return rt_ret(bad);
   cudaError_t cerr = cudaSuccess;
   if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) {
     return rt_ret(capture_record_memcpy2d_locked(s, *cap, dst, dpitch, src, spitch, width, height, kind));
@@ -2478,6 +2558,8 @@ static bool is_device_mem_ptr_locked(const RuntimeState& s, const void* ptr) {
 
 static cudaError_t do_memcpy_3d_rt_locked(const RuntimeState& s, const struct cudaMemcpy3DParms* p) {
   if (!p) return cudaErrorInvalidValue;
+  const bool empty = p->extent.width == 0 || p->extent.height == 0 || p->extent.depth == 0;
+  if (empty && !p->srcArray && !p->dstArray) return cudaSuccess;
   if (!valid_memcpy_kind(p->kind)) return cudaErrorInvalidMemcpyDirection;
   if (p->srcArray != nullptr || p->dstArray != nullptr) {
     struct cudaMemcpy3DParms adj = *p;
@@ -2489,11 +2571,17 @@ static cudaError_t do_memcpy_3d_rt_locked(const RuntimeState& s, const struct cu
     }
     return emu::copy_with_arrays(&adj);
   }
-  if (p->extent.width == 0 || p->extent.height == 0 || p->extent.depth == 0) return cudaSuccess;
-  if (!p->srcPtr.ptr || !p->dstPtr.ptr) return cudaErrorInvalidValue;
-  if (p->srcPos.x + p->extent.width > p->srcPtr.pitch || p->dstPos.x + p->extent.width > p->dstPtr.pitch) {
-    return cudaErrorInvalidPitchValue;
+  const cudaError_t from = copy_side_check(p->srcPtr.ptr, p->srcPos, p->srcPtr.pitch, p->srcPtr.ysize, p->extent);
+  if (from != cudaSuccess) return from;
+  const cudaError_t to = copy_side_check(p->dstPtr.ptr, p->dstPos, p->dstPtr.pitch, p->dstPtr.ysize, p->extent);
+  if (to != cudaSuccess) return to;
+  if (!copy_side_in_memory_locked(s, p->srcPtr, p->srcPos, p->extent) || !copy_side_in_memory_locked(s, p->dstPtr, p->dstPos, p->extent)) {
+    return cudaErrorInvalidValue;
   }
+  struct cudaMemcpy3DParms with_pitch = *p;
+  if (with_pitch.srcPtr.pitch == 0) with_pitch.srcPtr.pitch = p->srcPos.x + p->extent.width;
+  if (with_pitch.dstPtr.pitch == 0) with_pitch.dstPtr.pitch = p->dstPos.x + p->extent.width;
+  p = &with_pitch;
   const size_t s_slice = p->srcPtr.pitch * p->srcPtr.ysize;
   const size_t d_slice = p->dstPtr.pitch * p->dstPtr.ysize;
   const uint8_t* src_base = static_cast<const uint8_t*>(p->srcPtr.ptr);
@@ -2587,9 +2675,11 @@ cudaError_t CUDARTAPI cudaMemset2DAsync(void* devPtr, size_t pitch, int value, s
 }
 
 static cudaError_t do_memset_3d_locked(const RuntimeState& s, struct cudaPitchedPtr pp, int value, struct cudaExtent ext) {
-  if (ext.width > pp.pitch) return cudaErrorInvalidValue;
   if (ext.width == 0 || ext.height == 0 || ext.depth == 0) return cudaSuccess;
-  if (!pp.ptr) return cudaErrorInvalidValue;
+  if (ext.height > pp.ysize || ((ext.height > 1u || ext.depth > 1u) && ext.width > pp.pitch)) return cudaErrorInvalidValue;
+  if (!pp.ptr || !rows_in_memory_locked(s, reinterpret_cast<uintptr_t>(pp.ptr), 0, ext.width, pp.pitch, 0, ext.height, pp.ysize, 0, ext.depth)) {
+    return cudaErrorInvalidValue;
+  }
   const size_t slice = pp.pitch * pp.ysize;
   uint8_t* base = static_cast<uint8_t*>(pp.ptr);
   for (size_t z = 0; z < ext.depth; ++z) {
@@ -3423,7 +3513,9 @@ CUresult CUDAAPI cuMemcpyDtoDAsync_v2(CUdeviceptr dstDevice, CUdeviceptr srcDevi
 
 static CUresult do_cu_memcpy_2d_locked(const RuntimeState& s, const CUDA_MEMCPY2D* p) {
   if (!p) return CUDA_ERROR_INVALID_VALUE;
-  if (p->srcMemoryType == CU_MEMORYTYPE_ARRAY || p->dstMemoryType == CU_MEMORYTYPE_ARRAY) {
+  const bool empty = p->WidthInBytes == 0 || p->Height == 0;
+  if (!empty && !cu_copy_valid_locked(s, *p)) return CUDA_ERROR_INVALID_VALUE;
+  if (!empty && (p->srcMemoryType == CU_MEMORYTYPE_ARRAY || p->dstMemoryType == CU_MEMORYTYPE_ARRAY)) {
     fprintf(stderr, "cuda_emu: cuMemcpy2D with CUarray is not supported (owned by Texture/Surface lanes)\n");
     return CUDA_ERROR_NOT_SUPPORTED;
   }
@@ -3464,7 +3556,9 @@ CUresult CUDAAPI cuMemcpy2DAsync_v2(const CUDA_MEMCPY2D* pCopy, CUstream hStream
 
 static CUresult do_cu_memcpy_3d_locked(const RuntimeState& s, const CUDA_MEMCPY3D* p) {
   if (!p) return CUDA_ERROR_INVALID_VALUE;
-  if (p->srcMemoryType == CU_MEMORYTYPE_ARRAY || p->dstMemoryType == CU_MEMORYTYPE_ARRAY) {
+  const bool empty = p->WidthInBytes == 0 || p->Height == 0 || p->Depth == 0;
+  if (!empty && !cu_copy_valid_locked(s, *p)) return CUDA_ERROR_INVALID_VALUE;
+  if (!empty && (p->srcMemoryType == CU_MEMORYTYPE_ARRAY || p->dstMemoryType == CU_MEMORYTYPE_ARRAY)) {
     fprintf(stderr, "cuda_emu: cuMemcpy3D with CUarray is not supported (owned by Texture/Surface lanes)\n");
     return CUDA_ERROR_NOT_SUPPORTED;
   }
@@ -3514,6 +3608,13 @@ static CUresult do_memset_elem_locked(const RuntimeState& s, CUdeviceptr dst, si
   if (width == 0 || height == 0) return CUDA_SUCCESS;
   if (dst == 0 || (dst & (elem_bytes - 1u)) != 0) return CUDA_ERROR_INVALID_VALUE;
   const size_t row_bytes = width * elem_bytes;
+  if (row_bytes / elem_bytes != width) {
+    /* GB10 counts the bytes of a single row modulo 2^64. */
+    if (height > 1u) return CUDA_ERROR_INVALID_VALUE;
+    if (row_bytes == 0) return CUDA_SUCCESS;
+    width = row_bytes / elem_bytes;
+  }
+  if (height > 1u && !rows_in_memory_locked(s, static_cast<uintptr_t>(dst), 0, row_bytes, pitch, 0, height, 0, 0, 1u)) return CUDA_ERROR_INVALID_VALUE;
   if (height > 1u && (pitch < row_bytes || (pitch & (elem_bytes - 1u)) != 0)) return CUDA_ERROR_INVALID_VALUE;
   const size_t eff_pitch = (height > 1u) ? pitch : row_bytes;
   const size_t span = (height - 1u) * eff_pitch + row_bytes;
@@ -3566,7 +3667,6 @@ CUresult CUDAAPI cuMemsetD2D8_v2(CUdeviceptr dstDevice, size_t dstPitch, unsigne
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  if (Width > dstPitch) return CUDA_ERROR_INVALID_VALUE;
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, uc, 1u);
 }
 
@@ -3576,7 +3676,6 @@ CUresult CUDAAPI cuMemsetD2D16_v2(CUdeviceptr dstDevice, size_t dstPitch, unsign
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  if (Width * 2u > dstPitch || (dstPitch & 1u) != 0) return CUDA_ERROR_INVALID_VALUE;
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, us, 2u);
 }
 
@@ -3586,7 +3685,6 @@ CUresult CUDAAPI cuMemsetD2D32_v2(CUdeviceptr dstDevice, size_t dstPitch, unsign
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  if (Width * 4u > dstPitch || (dstPitch & 3u) != 0) return CUDA_ERROR_INVALID_VALUE;
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, ui, 4u);
 }
 
@@ -3645,7 +3743,6 @@ CUresult CUDAAPI cuMemsetD2D8Async(CUdeviceptr dstDevice, size_t dstPitch, unsig
   cudaError_t cerr = cudaSuccess;
   if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) return rt_to_cu(capture_record_memset2d_cu_locked(s, *cap, dstDevice, dstPitch, Width, Height, uc, 1u));
   if (cerr != cudaSuccess) return rt_to_cu(cerr);
-  if (Width > dstPitch) return CUDA_ERROR_INVALID_VALUE;
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, uc, 1u);
 }
 
@@ -3659,7 +3756,6 @@ CUresult CUDAAPI cuMemsetD2D16Async(CUdeviceptr dstDevice, size_t dstPitch, unsi
   cudaError_t cerr = cudaSuccess;
   if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) return rt_to_cu(capture_record_memset2d_cu_locked(s, *cap, dstDevice, dstPitch, Width, Height, us, 2u));
   if (cerr != cudaSuccess) return rt_to_cu(cerr);
-  if (Width * 2u > dstPitch || (dstPitch & 1u) != 0) return CUDA_ERROR_INVALID_VALUE;
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, us, 2u);
 }
 
@@ -3673,7 +3769,6 @@ CUresult CUDAAPI cuMemsetD2D32Async(CUdeviceptr dstDevice, size_t dstPitch, unsi
   cudaError_t cerr = cudaSuccess;
   if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) return rt_to_cu(capture_record_memset2d_cu_locked(s, *cap, dstDevice, dstPitch, Width, Height, ui, 4u));
   if (cerr != cudaSuccess) return rt_to_cu(cerr);
-  if (Width * 4u > dstPitch || (dstPitch & 3u) != 0) return CUDA_ERROR_INVALID_VALUE;
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, ui, 4u);
 }
 
@@ -6195,6 +6290,20 @@ static cudaError_t graph_clone_locked(RuntimeState& s, CUgraph orig, CUgraph* ou
   return cudaSuccess;
 }
 
+/* A stream records a set without a look at its memory. GB10 refuses a null address or an end past the allocation when the graph is instantiated. */
+static bool graph_sets_have_memory_locked(const RuntimeState& s, CUgraph g) {
+  for (CUgraphNode n : s.graphs.at(g).nodes) {
+    const GraphNodeRecord& nr = s.graph_nodes.at(n);
+    if (nr.child_graph && !graph_sets_have_memory_locked(s, nr.child_graph)) return false;
+    if (nr.type != CU_GRAPH_NODE_TYPE_MEMSET) continue;
+    const CUDA_MEMSET_NODE_PARAMS& m = nr.memset_params;
+    const size_t row = m.width * m.elementSize;
+    if (m.width == 0 || m.height == 0) continue;
+    if (m.dst == 0 || !rows_in_memory_locked(s, static_cast<uintptr_t>(m.dst), 0, row, m.pitch, 0, m.height, 0, 0, 1u)) return false;
+  }
+  return true;
+}
+
 static bool graph_topo_sort_locked(const RuntimeState& s, CUgraph g, std::vector<CUgraphNode>& topo) {
   topo.clear();
   auto git = s.graphs.find(g);
@@ -6228,6 +6337,11 @@ static void capture_attach_node_locked(StreamRecord& sr, CUgraphNode n) {
 
 static cudaError_t capture_record_memcpy1d_locked(RuntimeState& s, StreamRecord& sr, void* dst, const void* src,
                                                   size_t count, enum cudaMemcpyKind kind) {
+  if (count == 0) return cudaSuccess;
+  if (!dst || !src || !rows_in_memory_locked(s, reinterpret_cast<uintptr_t>(dst), 0, count, 0, 0, 1u, 0, 0, 1u) ||
+      !rows_in_memory_locked(s, reinterpret_cast<uintptr_t>(src), 0, count, 0, 0, 1u, 0, 0, 1u)) {
+    return cudaErrorInvalidValue;
+  }
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(
       s, sr.capture_graph, sr.capture_deps.empty() ? nullptr : sr.capture_deps.data(),
@@ -6264,6 +6378,15 @@ static cudaError_t capture_record_memcpy2d_locked(RuntimeState& s, StreamRecord&
 static cudaError_t capture_record_memcpy3d_rt_locked(RuntimeState& s, StreamRecord& sr, const struct cudaMemcpy3DParms* p) {
   if (!p) return cudaErrorInvalidValue;
   if (p->srcArray || p->dstArray) return cudaErrorNotSupported;
+  if (p->extent.width == 0 || p->extent.height == 0 || p->extent.depth == 0) return cudaSuccess;
+  if (!valid_memcpy_kind(p->kind)) return cudaErrorInvalidMemcpyDirection;
+  const cudaError_t from = copy_side_check(p->srcPtr.ptr, p->srcPos, p->srcPtr.pitch, p->srcPtr.ysize, p->extent);
+  if (from != cudaSuccess) return from;
+  const cudaError_t to = copy_side_check(p->dstPtr.ptr, p->dstPos, p->dstPtr.pitch, p->dstPtr.ysize, p->extent);
+  if (to != cudaSuccess) return to;
+  if (!copy_side_in_memory_locked(s, p->srcPtr, p->srcPos, p->extent) || !copy_side_in_memory_locked(s, p->dstPtr, p->dstPos, p->extent)) {
+    return cudaErrorInvalidValue;
+  }
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(
       s, sr.capture_graph, sr.capture_deps.empty() ? nullptr : sr.capture_deps.data(),
@@ -6273,12 +6396,16 @@ static cudaError_t capture_record_memcpy3d_rt_locked(RuntimeState& s, StreamReco
   nr->memcpy_is_rt = true;
   nr->memcpy_is_1d = false;
   nr->memcpy_rt = *p;
+  if (p->srcPtr.pitch == 0) nr->memcpy_rt.srcPtr.pitch = p->srcPos.x + p->extent.width;
+  if (p->dstPtr.pitch == 0) nr->memcpy_rt.dstPtr.pitch = p->dstPos.x + p->extent.width;
   capture_attach_node_locked(sr, nr->handle);
   return cudaSuccess;
 }
 
 static cudaError_t capture_record_memcpy3d_cu_locked(RuntimeState& s, StreamRecord& sr, const CUDA_MEMCPY3D* p) {
   if (!p) return cudaErrorInvalidValue;
+  if (p->WidthInBytes == 0 || p->Height == 0 || p->Depth == 0) return cudaSuccess;
+  if (!cu_copy_valid_locked(s, *p)) return cudaErrorInvalidValue;
   if (p->srcMemoryType == CU_MEMORYTYPE_ARRAY || p->dstMemoryType == CU_MEMORYTYPE_ARRAY) return cudaErrorNotSupported;
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(
@@ -6295,6 +6422,8 @@ static cudaError_t capture_record_memcpy3d_cu_locked(RuntimeState& s, StreamReco
 
 static cudaError_t capture_record_memset_locked(RuntimeState& s, StreamRecord& sr, CUdeviceptr dst, size_t pitch,
                                                 size_t width, size_t height, uint32_t value, unsigned int elem_bytes) {
+  if (width == 0 || height == 0) return cudaSuccess;
+  if (dst % elem_bytes != 0 || (height > 1u && (pitch / elem_bytes < width || pitch % elem_bytes != 0))) return cudaErrorInvalidValue;
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(
       s, sr.capture_graph, sr.capture_deps.empty() ? nullptr : sr.capture_deps.data(),
@@ -6314,9 +6443,8 @@ static cudaError_t capture_record_memset_locked(RuntimeState& s, StreamRecord& s
 // Layers that follow each other without a gap are one node on GB10, others are one node each.
 static cudaError_t capture_record_memset3d_locked(RuntimeState& s, StreamRecord& sr, const struct cudaPitchedPtr& to, int value,
                                                   const struct cudaExtent& e) {
-  if (e.width > to.pitch) return cudaErrorInvalidValue;
   if (e.width == 0 || e.height == 0 || e.depth == 0) return cudaSuccess;
-  if (!to.ptr) return cudaErrorInvalidValue;
+  if (e.height > to.ysize || ((e.height > 1u || e.depth > 1u) && e.width > to.pitch)) return cudaErrorInvalidValue;
   const size_t nodes = e.height == to.ysize ? 1u : e.depth;
   for (size_t i = 0; i < nodes; ++i) {
     const cudaError_t r = capture_record_memset_locked(
@@ -6337,6 +6465,8 @@ static cudaError_t capture_record_memset2d_cu_locked(RuntimeState& s, StreamReco
 
 static cudaError_t capture_record_memcpy2d_cu_locked(RuntimeState& s, StreamRecord& sr, const CUDA_MEMCPY2D* p) {
   if (!p) return cudaErrorInvalidValue;
+  const bool empty = p->WidthInBytes == 0 || p->Height == 0;
+  if (empty || !cu_copy_valid_locked(s, *p)) return empty ? cudaSuccess : cudaErrorInvalidValue;
   if (p->srcMemoryType == CU_MEMORYTYPE_ARRAY || p->dstMemoryType == CU_MEMORYTYPE_ARRAY) return cudaErrorNotSupported;
   if (p->WidthInBytes == 0 || p->Height == 0) return cudaSuccess;
   if ((p->srcPitch && p->WidthInBytes > p->srcPitch) || (p->dstPitch && p->WidthInBytes > p->dstPitch)) return cudaErrorInvalidValue;
@@ -8296,6 +8426,10 @@ cudaError_t CUDARTAPI cudaGraphInstantiateWithParams(cudaGraphExec_t* pGraphExec
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (s.graphs.find(graph) == s.graphs.end()) {
+    instantiateParams->result_out = cudaGraphInstantiateError;
+    return rt_ret(cudaErrorInvalidValue);
+  }
+  if (!graph_sets_have_memory_locked(s, graph)) {
     instantiateParams->result_out = cudaGraphInstantiateError;
     return rt_ret(cudaErrorInvalidValue);
   }
