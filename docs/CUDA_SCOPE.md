@@ -493,12 +493,13 @@ header these names are the host's C library, which gives other last bits than a 
 | Whole numbers | `floorf`, `ceilf`, `truncf`, `rintf`, `nearbyintf`, `roundf`; to `long` and `long long`: `lroundf`, `llroundf`, `lrintf`, `llrintf` |
 | Bessel | `j0f`, `j1f`, `jnf`, `y0f`, `y1f`, `ynf`, `cyl_bessel_i0f`, `cyl_bessel_i1f` |
 | Two or more operands | `powf`, `powif`, `normf`, `rnormf`, `atan2f`, `fmodf`, `remainderf`, `remquof`, `hypotf`, `rhypotf`, `norm3df`, `rnorm3df`, `norm4df`, `rnorm4df`, `fmaf`, `fdimf`, `fmaxf`, `fminf` |
+| Least and greatest | `min` and `max` for CUDA's 16 pairs of types each, `umin`, `umax`, `llmin`, `llmax`, `ullmin`, `ullmax`: [tests](../tests/min_max/README.md) |
 | Two results | `sincosf`, `sincospif`, `frexpf`, `modff` |
 | Parts of a number | `fabsf`, `abs(float)`, `ilogbf`, `ldexpf`, `scalbnf`, `scalblnf`, `copysignf`, `nextafterf` |
 
 `sin(float)`, `std::sin(float)` and the other overloads are the same functions. For a `double` or a whole number they go to the C library as before, but for `logb(double)`
 and `ilogb(double)`, which give a GB10's answers for 0, infinities and NaNs too: [tests](../tests/logb_double/README.md). Where the C library has
-none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on, but for `normf`, `rnormf`, `j0`, `j1`, `jn`, `y0`, `y1`, `yn`,
+none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on, but for `min`, `max` and the six beside them, `normf`, `rnormf`, `j0`, `j1`, `jn`, `y0`, `y1`, `yn`,
 `cyl_bessel_i0` and `cyl_bessel_i1`, which are functions and overloads for `float`. The last two do not compile for a `double`.
 
 A function of one operand has a GB10's bits for all 2^32 inputs. The others have them for 2^32 sets of operands, chosen near each other, near 1, at the edges of the
