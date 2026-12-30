@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -98,11 +99,14 @@ if __name__ == "__main__":
     os.environ.pop("CUDA_EMU_BLOCK_ORDER", None)
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "write_count"
-        cmd = ["g++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-strict-aliasing",
-               "-U_FORTIFY_SOURCE", "-fno-extern-tls-init", "-ffp-contract=off", f"-I{CORE}",
-               f"-I{CORE / 'include'}", HERE / "check.cpp", CORE / "cuda_emu.cpp", CORE / "api.cpp",
-               "-o", binary]
-        print(*cmd, flush=True)
-        subprocess.run(cmd, check=True, timeout=60)
+        if sys.argv[1:]:  # already built, by CMake
+            binary = Path(sys.argv[1]).resolve(strict=True)
+        else:
+            cmd = ["g++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-strict-aliasing",
+                   "-U_FORTIFY_SOURCE", "-fno-extern-tls-init", "-ffp-contract=off", f"-I{CORE}",
+                   f"-I{CORE / 'include'}", HERE / "check.cpp", CORE / "cuda_emu.cpp", CORE / "api.cpp",
+                   "-o", binary]
+            print(*cmd, flush=True)
+            subprocess.run(cmd, check=True, timeout=60)
         print("binary", sha(binary.read_bytes()))
         verify(binary)

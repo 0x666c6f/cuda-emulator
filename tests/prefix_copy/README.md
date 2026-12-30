@@ -15,7 +15,7 @@ nice -n 15 g++ -std=c++17 -O2 -ffp-contract=off -fno-strict-aliasing \
 nice -n 15 python3 -B tests/prefix_copy/check.py "$out/prefix_copy"
 ```
 
-It is a manual check. CMake and CTest do not know it.
+CTest runs it too.
 
 ## What is compared
 

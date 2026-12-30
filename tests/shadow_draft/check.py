@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,15 +58,18 @@ def check(data):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / "producer"
-        subprocess.run(
-            [
-                "g++", "-std=c++17", "-O1", "-fno-strict-aliasing", "-U_FORTIFY_SOURCE",
-                "-fno-extern-tls-init", "-ffp-contract=off", "-Iemu", "-Iemu/include",
-                "emu/api.cpp", "emu/cuda_emu.cpp", "tests/shadow_draft/producer.cpp",
-                "-o", exe,
-            ],
-            cwd=ROOT, check=True, timeout=30,
-        )
+        if sys.argv[1:]:  # already built, by CMake
+            exe = Path(sys.argv[1]).resolve(strict=True)
+        else:
+            subprocess.run(
+                [
+                    "g++", "-std=c++17", "-O1", "-fno-strict-aliasing", "-U_FORTIFY_SOURCE",
+                    "-fno-extern-tls-init", "-ffp-contract=off", "-Iemu", "-Iemu/include",
+                    "emu/api.cpp", "emu/cuda_emu.cpp", "tests/shadow_draft/producer.cpp",
+                    "-o", exe,
+                ],
+                cwd=ROOT, check=True, timeout=30,
+            )
         check(subprocess.check_output([exe], timeout=5))
 
 

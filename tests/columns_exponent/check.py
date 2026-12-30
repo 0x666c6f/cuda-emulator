@@ -163,27 +163,30 @@ def main():
         raise SystemExit("requires a little-endian host")
     with tempfile.TemporaryDirectory(prefix="columns-exponent-") as directory:
         binary = Path(directory) / "count"
-        subprocess.run(
-            [
-                "g++",
-                "-std=c++17",
-                "-O2",
-                "-fno-strict-aliasing",
-                "-U_FORTIFY_SOURCE",
-                "-fno-extern-tls-init",
-                "-ffp-contract=off",
-                "-Iemu",
-                "-Iemu/include",
-                "emu/api.cpp",
-                "emu/cuda_emu.cpp",
-                "tests/columns_exponent/count.cpp",
-                "-o",
-                binary,
-            ],
-            cwd=ROOT,
-            check=True,
-            timeout=120,
-        )
+        if sys.argv[1:]:  # already built, by CMake
+            binary = Path(sys.argv[1]).resolve(strict=True)
+        else:
+            subprocess.run(
+                [
+                    "g++",
+                    "-std=c++17",
+                    "-O2",
+                    "-fno-strict-aliasing",
+                    "-U_FORTIFY_SOURCE",
+                    "-fno-extern-tls-init",
+                    "-ffp-contract=off",
+                    "-Iemu",
+                    "-Iemu/include",
+                    "emu/api.cpp",
+                    "emu/cuda_emu.cpp",
+                    "tests/columns_exponent/count.cpp",
+                    "-o",
+                    binary,
+                ],
+                cwd=ROOT,
+                check=True,
+                timeout=120,
+            )
         data, rows = fixture()
         for exponent in (0, 255):
             data[-1] = exponent
