@@ -21,6 +21,7 @@ static void ok(cudaError_t e) {
 }
 struct Case {
   int width = 64, height = 32, depth = 0, levels = 4, channels = 4, bits = 32;
+  bool view = false;
   unsigned flags = 0;
   cudaChannelFormatKind kind = cudaChannelFormatKindFloat;
   cudaTextureDesc t = {};
@@ -38,7 +39,9 @@ static void read(const Case& c) {
   r.resType = cudaResourceTypeMipmappedArray;
   ok(cudaMallocMipmappedArray(&r.res.mipmap.mipmap, &f, make_cudaExtent(c.width, c.height, c.depth), c.levels, c.flags));
   cudaTextureObject_t o = 0;
-  ok(cudaCreateTextureObject(&o, &r, &c.t, nullptr));
+  cudaResourceViewDesc v = {}; // of all levels but the first
+  v.format = cudaResViewFormatFloat4, v.width = c.width, v.height = c.height, v.depth = c.depth, v.firstMipmapLevel = 1, v.lastMipmapLevel = c.levels - 1;
+  ok(cudaCreateTextureObject(&o, &r, &c.t, c.view ? &v : nullptr));
   const float2 dx = {c.dx[0], c.dx[1]}, dy = {c.dy[0], c.dy[1]};
   const float4 wide = {c.dx[0], c.dx[1], c.dz, 0}, high = {c.dy[0], c.dy[1], 0, 0};
   const bool number = c.t.readMode == cudaReadModeElementType && c.kind != cudaChannelFormatKindFloat;
@@ -96,7 +99,9 @@ int main() {
       {"layers of cubes", 0, [&](Case& c) { cube(c), c.depth = 12, c.flags |= cudaArrayLayered, c.call = Case::CUBES; }},
       {"a cube with a derivative in z", 0, [&](Case& c) { cube(c), c.dz = 0.1f; }},
       {"one channel, one sample", 0, [](Case& c) { c.channels = 1, c.t.maxAnisotropy = 1; }},
+      {"a view of the second level", 0, [](Case& c) { c.width = 8192, c.height = 1, c.levels = 2, c.view = true; }},
 
+      {"a view of the second level of a side over 8,192", 1, [](Case& c) { c.width = 8194, c.height = 1, c.levels = 2, c.view = true; }},
       {"a line", 1, [](Case& c) { c.height = 0, c.call = Case::LINE; }},
       {"a line read as a plane", 1, [](Case& c) { c.height = 0; }},
       {"a cube that wraps in x", 1, [&](Case& c) { cube(c), c.t.addressMode[0] = cudaAddressModeWrap; }},

@@ -1,0 +1,14 @@
+{
+  "reference": "CUDA 13.5.1 (13.5.79) host cuda_fp6.h",
+  "evidence_kind": "toolkit_host_reference",
+  "line_count": 1024,
+  "output_sha256": "3becddf42fc85bedd77c60dcfbb402d747996e9a34a58d13f8608ceea8f8565c",
+  "functions": [
+    "__nv_cvt_float_to_fp6",
+    "__nv_cvt_double_to_fp6",
+    "__nv_cvt_halfraw_to_fp6",
+    "__nv_cvt_bfloat16raw_to_fp6",
+    "__nv_cvt_fp6_to_halfraw",
+    "__nv_cvt_fp6_to_bf16raw"
+  ]
+}
