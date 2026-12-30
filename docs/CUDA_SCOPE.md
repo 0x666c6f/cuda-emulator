@@ -132,7 +132,7 @@ Outside API 1.
 | Reads | `tex1Dfetch`; `tex1D`, `tex2D`, `tex3D`, `texCubemap`, `tex1DLayered`, `tex2DLayered`, `texCubemapLayered`, each also with `Lod` and `Grad`; `tex2Dgather`. Also the forms that return through a pointer, and those with `isResident`, which is always true. |
 | Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32. |
 | Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the three calls that give the descriptions back; [resource views](../tests/texture/README.md#resource-views) with the 24 uncompressed formats |
-| Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; seamless cubemaps |
+| Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; `seamlessCubemap`, for cubemaps only |
 
 In a `cudaMemcpy3D` with an array on one side, `srcPos.x` or `dstPos.x` of the memory counts texels, as on a GB10. The comment in
 `cuda_runtime_api.h` says bytes. Layers of a 1D array in device memory need `cudaMemcpyDeviceToDevice` as `kind` to lie one pitch apart, as a
@@ -161,10 +161,11 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
 - **`maxAnisotropy`** may have any value, and is cut to 16. From 2 on it makes the step between two mipmap levels steeper, unless
   `disableTrilinearOptimization` is set. `tex2DGrad`, `tex2DLayeredGrad` and the derivatives of cubemaps then take up to 16 samples in each
   level, along the longer side of the footprint, and add them all before they round. They need normalized coordinates and texels of four channels that are floating point, normalized
-  or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. See [what was measured](../tests/texture/README.md#maxanisotropy).
+  or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. From 2 on, a read without a filter also
+  has the arithmetic of one, except of a volume or of whole numbers. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
 Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
-except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, derivatives on a cubemap with a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
@@ -375,6 +376,7 @@ See the [tests](../tests/atomics/README.md) [those of the wider and narrower typ
 
 Define `CUDA_EMU_ENABLE_CACHE_HINTS` before `cuda_builtins.h` for `__ldca`, `__ldcg`, `__ldcs`, `__ldcv`, `__ldlu`, `__stcg`, `__stcs`, `__stwb` and `__stwt`, outside API 1. They take CUDA's integers, `float`, `double`, FP16, BF16, and vectors of two or four of them up to
 16 bytes. For all of the vectors define `CUDA_EMU_ENABLE_VECTORS` too. There is no cache here, so a hint changes nothing. An address outside global memory or not aligned to the size stops, and so does a store to the registered weights. In the race check they are plain accesses.
+As in CUDA, a pointer to `volatile` memory is refused, by a store also one to `const`, and a template that asks (`decltype`, `std::void_t`) gets that answer. `__ldg` refuses `volatile` memory in the same way.
 On a GB10 all nine and `__ldg` gave the bytes of a plain copy for each of CUDA's 34 types, also of NaNs ([test](../tests/cache_hints/kernel.h)). `__ldg` takes the same types.
 
 ## From an address back to a pointer
@@ -1105,6 +1107,10 @@ A row outside the launch's shared memory or not aligned stops, and so do lanes a
 
 `cp.async.bulk.tensor`, `cp.reduce.async.bulk.tensor` and `tensormap` work from inline PTX, [as a GB10 runs them](PTX_BULK.md#tiles-of-tensors). What `<cuda/ptx>` of CUDA 13.5 names and an `sm_121a` does not have, as `ptxas` 13.5 says for it: `im2col`,
 `tile::scatter4`, `tile::gather4` with a multicast, `cta_group`, `override::global_address` and its like, `multicast::cluster::32b`, and `L2::evict_last` for a prefetch. The translator refuses these. Maps of the packed types `16U4` and `16U6` are open.
+
+## Kernels of whole tiles
+
+CUDA Tile C++: `<cuda_tile.h>` with C++20, [what of it is there and what a GB10 does](TILE_CXX.md). Outside API 1.
 
 ## Warp matrix functions
 

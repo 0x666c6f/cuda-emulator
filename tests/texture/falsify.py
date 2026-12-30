@@ -83,6 +83,18 @@ VIEW_GRADIENT_FAULTS = [
     ('the level of one sample is that of the array', 'at -= t.skipped;', '{}'),
     ('the level of several samples is that of the array', 'biased(t.desc, f.level) - t.skipped', 'biased(t.desc, f.level)'),
 ]
+POINT_FAULTS = [
+    ('a texel without a filter is as it is, whatever maxAnisotropy says', ' || (t.desc.maxAnisotropy > 1 && r.shape != Shape::D3 && !whole_number(t))', ''),
+    ('a texel of a volume is blended too', 't.desc.maxAnisotropy > 1 && r.shape != Shape::D3 && !whole', 't.desc.maxAnisotropy > 1 && !whole'),
+    ('a value of 1 blends too', '(t.desc.maxAnisotropy > 1 && r.shape != Shape::D3 && !whole', '(t.desc.maxAnisotropy && r.shape != Shape::D3 && !whole'),
+    ('any texture may be seamless', 'if (d->seamlessCubemap && ', 'if (false && '),
+    ('pitched memory may be seamless', 'if (d->seamlessCubemap && ', 'if (d->seamlessCubemap && resource->resType != cudaResourceTypePitch2D && '),
+]
+MIXED_VIEW_FAULTS = [
+    ('a long line without a filter is not blended', 'r.shape != Shape::D3 && !whole_number(t))', 'r.shape != Shape::D3 && !whole_number(t) && t.levels[0].width <= 16384)'),
+    ('a texture with a view may be seamless', 'if (d->seamlessCubemap && ', 'if (d->seamlessCubemap && !view && '),
+    ('derivatives count in texels of the view', '&whole = t.whole;', '&whole = t.levels[0];'),
+]
 COPY_FAULTS = [
     ('x of the memory counts bytes', 'o.y * s->pitch + o.x * unit;\n    // CUDA', 'o.y * s->pitch + o.x;\n    // CUDA'),
     ('a short pitch is taken', 'm.pitch < o.x * unit + row', 'm.pitch < row'),
@@ -153,14 +165,15 @@ def build(out, texture, objects):
 
 
 def main():
-    names = ('golden', 'aniso', 'copies', 'aniso_mixed', 'aniso_mixed_cube', 'zero_weight', 'side_limits', 'long_filter', 'views')
-    golden = [[line.split(' ')[-1] for line in (Path(__file__).parent / f'{name}.txt').read_text().splitlines()] for name in names] + [VIEW_GRADIENTS]
+    names = ('golden', 'aniso', 'copies', 'aniso_mixed', 'aniso_mixed_cube', 'zero_weight', 'side_limits', 'long_filter', 'views', 'point_aniso', 'views_mixed')
+    golden = [[line.split(' ')[-1] for line in (Path(__file__).parent / f'{name}.txt').read_text().splitlines()] for name in names]
+    golden.insert(9, VIEW_GRADIENTS)
     source = (ROOT / 'emu/texture.cpp').read_text()
-    sets = (FAULTS, ANISO_FAULTS, COPY_FAULTS, MIXED_FAULTS, CUBE_FAULTS, ZERO_FAULTS, LIMIT_FAULTS, LONG_FAULTS, VIEW_FAULTS, VIEW_GRADIENT_FAULTS)
+    sets = (FAULTS, ANISO_FAULTS, COPY_FAULTS, MIXED_FAULTS, CUBE_FAULTS, ZERO_FAULTS, LIMIT_FAULTS, LONG_FAULTS, VIEW_FAULTS, VIEW_GRADIENT_FAULTS, POINT_FAULTS, MIXED_VIEW_FAULTS)
     all_faults = [(which, *fault) for which, faults in enumerate(sets) for fault in faults]
-    programs = ('reads', 'aniso', 'copies', 'mixed', 'mixed_cube', 'zero', 'limits', 'long', 'views', 'view_gradients')
+    programs = ('reads', 'aniso', 'copies', 'mixed', 'mixed_cube', 'zero', 'limits', 'long', 'views', 'view_gradients', 'point', 'views_mixed')
     defines = {'aniso': ['-DTEXTURE_ANISO'], 'copies': ['-DTEXTURE_COPIES'], 'mixed': ['-DTEXTURE_MIXED'], 'mixed_cube': ['-DTEXTURE_MIXED_CUBE'], 'zero': ['-DTEXTURE_ZERO'],
-               'limits': ['-DTEXTURE_LIMITS'], 'long': ['-DTEXTURE_LONG_FILTER'], 'views': ['-DTEXTURE_VIEWS'], 'view_gradients': ['-DTEXTURE_VIEW_GRADIENTS']}
+               'limits': ['-DTEXTURE_LIMITS'], 'long': ['-DTEXTURE_LONG_FILTER'], 'views': ['-DTEXTURE_VIEWS'], 'view_gradients': ['-DTEXTURE_VIEW_GRADIENTS'], 'point': ['-DTEXTURE_POINT_ANISO'], 'views_mixed': ['-DTEXTURE_VIEWS_MIXED']}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         parts = [(name, 'tests/texture/emulator.cpp') for name in programs] + [('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp'), ('runtime', 'emu/runtime_core.cpp')]

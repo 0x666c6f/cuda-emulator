@@ -1,0 +1,13 @@
+{
+  "reference": "CUDA 13.5.1 (13.5.79) cuda_fp4.h",
+  "line_count": 976,
+  "output_sha256": "1b02942cd77da9c6d30f6cd9bad6ec9fbc5e33dcbe7c65a1581f2e641659042f",
+  "functions": [
+    "__nv_cvt_float_to_fp4",
+    "__nv_cvt_double_to_fp4",
+    "__nv_cvt_halfraw_to_fp4",
+    "__nv_cvt_bfloat16raw_to_fp4",
+    "__nv_cvt_fp4_to_halfraw",
+    "__nv_cvt_fp4_to_bf16raw"
+  ]
+}

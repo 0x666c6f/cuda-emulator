@@ -151,6 +151,10 @@ int main() {
   ok(cudaFree(out), "cudaFree");
   return 0;
 }
+#elif defined(TEXTURE_VIEWS_MIXED)
+#include "views_mixed.cu"
+#elif defined(TEXTURE_POINT_ANISO)
+#include "point_aniso.cu"
 #elif defined(TEXTURE_BLEND)
 #include "aniso_blend.cu"
 #elif defined(TEXTURE_CUBE)

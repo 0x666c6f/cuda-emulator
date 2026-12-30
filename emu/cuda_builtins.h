@@ -207,6 +207,9 @@ static inline void* __nv_associate_access_property(const void* ptr, unsigned lon
 #endif
 #ifdef CUDA_EMU_ENABLE_CACHE_HINTS
 namespace emu {
+/* CUDA's functions take pointers to T or const T, so in a template too no pointer to volatile memory, and a store none to const. */
+template <class T>
+inline constexpr bool hinted = loadable<T>::value && !std::is_const_v<T> && !std::is_volatile_v<T>;
 /* A device has these in global memory alone, at a multiple of the size. There is no cache here, so the hint changes nothing. */
 template <class T>
 __forceinline__ void hinted_access(const T* p, const char* wrong, const char* memory, const char* weight) {
@@ -217,13 +220,13 @@ __forceinline__ void hinted_access(const T* p, const char* wrong, const char* me
 }  // namespace emu
 #define CUDA_EMU_LOAD(name)                                                                                                                     \
   template <class T>                                                                                                                            \
-  static inline std::enable_if_t<emu::loadable<T>::value, T> name(const T* ptr) {                                                                 \
+  static inline std::enable_if_t<emu::hinted<T>, T> name(const T* ptr) {                                                                          \
     emu::hinted_access(ptr, #name " needs a running lane and an aligned address", #name " of an address that is not in global memory", nullptr); \
     return *ptr;                                                                                                                                \
   }
 #define CUDA_EMU_STORE(name)                                                                                                                    \
   template <class T>                                                                                                                            \
-  static inline std::enable_if_t<emu::loadable<T>::value> name(T* ptr, std::common_type_t<T> value) {                                             \
+  static inline std::enable_if_t<emu::hinted<T>> name(T* ptr, std::common_type_t<T> value) {                                                      \
     emu::hinted_access(ptr, #name " needs a running lane and an aligned address", #name " to an address that is not in global memory",          \
                        #name " to read-only weights");                                                                                          \
     *ptr = value;                                                                                                                               \

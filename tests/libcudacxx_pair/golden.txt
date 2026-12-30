@@ -1,0 +1,7 @@
+# Frozen independent reference digests for CUDA 13.5 cuda::std::pair (32 construction, access & cv/ref cases)
+construction 8 4149065137efc43788b32a77966354182ec43589ebebee9195c045afd15ca131
+element_access 8 2b537f4725e154e28ddc325f6a214d458db3ab7ae897c75628f7ac807281d428
+cv_and_refs 8 177f99755f6f99ead2247aee0267dc43f75016fdf6b1ff6ff6f8383441806724
+assign_swap_compare 8 1e2bf17b5aedef4cf1b4110612eb2f7cfa943e5698da8415f54f60ca5a0640ad
+TOTAL 32 9343a24b1901eacc296cbb69fe133f03ab27abb22b8683c1a9e3d66dcfd5c9a6
+SWAPPED_ELEMENT 32 cc9bac6f80bb01cd1e1aa77b1a58ea00128be68e7cdf3e98be179827cff0d125

@@ -1,0 +1,335 @@
+bool, bool: bool[] bool[] bool bool[] bool[] 1111
+bool, char: char[] - char char[] char[] 1111
+bool, signed char: signed char[] - signed char signed char[] signed char[] 1111
+bool, unsigned char: unsigned char[] - unsigned char unsigned char[] unsigned char[] 1111
+bool, short: short[] - short short[] short[] 1111
+bool, unsigned short: unsigned short[] - unsigned short unsigned short[] unsigned short[] 1111
+bool, int: int[] - int int[] int[] 1111
+bool, unsigned int: unsigned int[] - unsigned int unsigned int[] unsigned int[] 1111
+bool, long: long[] - long long[] long[] 1111
+bool, unsigned long: unsigned long[] - unsigned long unsigned long[] unsigned long[] 1111
+bool, long long: long long[] - long long long long[] long long[] 1111
+bool, unsigned long long: unsigned long long[] - unsigned long long unsigned long long[] unsigned long long[] 1111
+bool, __half: __half[] - __half __half[] __half[] 1000
+bool, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+bool, float: float[] - float float[] float[] 1000
+bool, double: double[] - double double[] double[] 1000
+char, bool: char[] char[] char char[] char[] 1000
+char, char: char[] char[] char char[] char[] 1111
+char, signed char: - - - - - 1000
+char, unsigned char: unsigned char[] char[] unsigned char unsigned char[] unsigned char[] 1111
+char, short: short[] - short short[] short[] 1111
+char, unsigned short: unsigned short[] - unsigned short unsigned short[] unsigned short[] 1111
+char, int: int[] - int int[] int[] 1111
+char, unsigned int: unsigned int[] - unsigned int unsigned int[] unsigned int[] 1111
+char, long: long[] - long long[] long[] 1111
+char, unsigned long: unsigned long[] - unsigned long unsigned long[] unsigned long[] 1111
+char, long long: long long[] - long long long long[] long long[] 1111
+char, unsigned long long: unsigned long long[] - unsigned long long unsigned long long[] unsigned long long[] 1111
+char, __half: __half[] - __half __half[] __half[] 1000
+char, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+char, float: float[] - float float[] float[] 1000
+char, double: double[] - double double[] double[] 1000
+signed char, bool: signed char[] signed char[] signed char signed char[] signed char[] 1000
+signed char, char: - - - - - 1000
+signed char, signed char: signed char[] signed char[] signed char signed char[] signed char[] 1111
+signed char, unsigned char: - - - - - 1000
+signed char, short: short[] - short short[] short[] 1111
+signed char, unsigned short: - - - - - 1000
+signed char, int: int[] - int int[] int[] 1111
+signed char, unsigned int: - - - - - 1000
+signed char, long: long[] - long long[] long[] 1111
+signed char, unsigned long: - - - - - 1000
+signed char, long long: long long[] - long long long long[] long long[] 1111
+signed char, unsigned long long: - - - - - 1000
+signed char, __half: __half[] - __half __half[] __half[] 1000
+signed char, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+signed char, float: float[] - float float[] float[] 1000
+signed char, double: double[] - double double[] double[] 1000
+unsigned char, bool: unsigned char[] unsigned char[] unsigned char unsigned char[] unsigned char[] 1000
+unsigned char, char: unsigned char[] unsigned char[] unsigned char unsigned char[] unsigned char[] 1111
+unsigned char, signed char: - - - - - 1000
+unsigned char, unsigned char: unsigned char[] unsigned char[] unsigned char unsigned char[] unsigned char[] 1111
+unsigned char, short: short[] - short short[] short[] 1111
+unsigned char, unsigned short: unsigned short[] - unsigned short unsigned short[] unsigned short[] 1111
+unsigned char, int: int[] - int int[] int[] 1111
+unsigned char, unsigned int: unsigned int[] - unsigned int unsigned int[] unsigned int[] 1111
+unsigned char, long: long[] - long long[] long[] 1111
+unsigned char, unsigned long: unsigned long[] - unsigned long unsigned long[] unsigned long[] 1111
+unsigned char, long long: long long[] - long long long long[] long long[] 1111
+unsigned char, unsigned long long: unsigned long long[] - unsigned long long unsigned long long[] unsigned long long[] 1111
+unsigned char, __half: __half[] - __half __half[] __half[] 1000
+unsigned char, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+unsigned char, float: float[] - float float[] float[] 1000
+unsigned char, double: double[] - double double[] double[] 1000
+short, bool: short[] short[] short short[] short[] 1000
+short, char: short[] short[] short short[] short[] 1000
+short, signed char: short[] short[] short short[] short[] 1000
+short, unsigned char: short[] short[] short short[] short[] 1000
+short, short: short[] short[] short short[] short[] 1111
+short, unsigned short: - - - - - 1000
+short, int: int[] - int int[] int[] 1111
+short, unsigned int: - - - - - 1000
+short, long: long[] - long long[] long[] 1111
+short, unsigned long: - - - - - 1000
+short, long long: long long[] - long long long long[] long long[] 1111
+short, unsigned long long: - - - - - 1000
+short, __half: __half[] - __half __half[] __half[] 1000
+short, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+short, float: float[] - float float[] float[] 1000
+short, double: double[] - double double[] double[] 1000
+unsigned short, bool: unsigned short[] unsigned short[] unsigned short unsigned short[] unsigned short[] 1000
+unsigned short, char: unsigned short[] unsigned short[] unsigned short unsigned short[] unsigned short[] 1000
+unsigned short, signed char: - - - - - 1000
+unsigned short, unsigned char: unsigned short[] unsigned short[] unsigned short unsigned short[] unsigned short[] 1000
+unsigned short, short: - - - - - 1000
+unsigned short, unsigned short: unsigned short[] unsigned short[] unsigned short unsigned short[] unsigned short[] 1111
+unsigned short, int: int[] - int int[] int[] 1111
+unsigned short, unsigned int: unsigned int[] - unsigned int unsigned int[] unsigned int[] 1111
+unsigned short, long: long[] - long long[] long[] 1111
+unsigned short, unsigned long: unsigned long[] - unsigned long unsigned long[] unsigned long[] 1111
+unsigned short, long long: long long[] - long long long long[] long long[] 1111
+unsigned short, unsigned long long: unsigned long long[] - unsigned long long unsigned long long[] unsigned long long[] 1111
+unsigned short, __half: __half[] - __half __half[] __half[] 1000
+unsigned short, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+unsigned short, float: float[] - float float[] float[] 1000
+unsigned short, double: double[] - double double[] double[] 1000
+int, bool: int[] int[] int int[] int[] 1000
+int, char: int[] int[] int int[] int[] 1000
+int, signed char: int[] int[] int int[] int[] 1000
+int, unsigned char: int[] int[] int int[] int[] 1000
+int, short: int[] int[] int int[] int[] 1000
+int, unsigned short: int[] int[] int int[] int[] 1000
+int, int: int[] int[] int int[] int[] 1111
+int, unsigned int: - - - - - 1000
+int, long: long[] - long long[] long[] 1111
+int, unsigned long: - - - - - 1000
+int, long long: long long[] - long long long long[] long long[] 1111
+int, unsigned long long: - - - - - 1000
+int, __half: __half[] - __half __half[] __half[] 1000
+int, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+int, float: float[] - float float[] float[] 1000
+int, double: double[] - double double[] double[] 1000
+unsigned int, bool: unsigned int[] unsigned int[] unsigned int unsigned int[] unsigned int[] 1000
+unsigned int, char: unsigned int[] unsigned int[] unsigned int unsigned int[] unsigned int[] 1000
+unsigned int, signed char: - - - - - 1000
+unsigned int, unsigned char: unsigned int[] unsigned int[] unsigned int unsigned int[] unsigned int[] 1000
+unsigned int, short: - - - - - 1000
+unsigned int, unsigned short: unsigned int[] unsigned int[] unsigned int unsigned int[] unsigned int[] 1000
+unsigned int, int: - - - - - 1000
+unsigned int, unsigned int: unsigned int[] unsigned int[] unsigned int unsigned int[] unsigned int[] 1111
+unsigned int, long: long[] - long long[] long[] 1111
+unsigned int, unsigned long: unsigned long[] - unsigned long unsigned long[] unsigned long[] 1111
+unsigned int, long long: long long[] - long long long long[] long long[] 1111
+unsigned int, unsigned long long: unsigned long long[] - unsigned long long unsigned long long[] unsigned long long[] 1111
+unsigned int, __half: __half[] - __half __half[] __half[] 1000
+unsigned int, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+unsigned int, float: float[] - float float[] float[] 1000
+unsigned int, double: double[] - double double[] double[] 1000
+long, bool: long[] long[] long long[] long[] 1000
+long, char: long[] long[] long long[] long[] 1000
+long, signed char: long[] long[] long long[] long[] 1000
+long, unsigned char: long[] long[] long long[] long[] 1000
+long, short: long[] long[] long long[] long[] 1000
+long, unsigned short: long[] long[] long long[] long[] 1000
+long, int: long[] long[] long long[] long[] 1000
+long, unsigned int: long[] long[] long long[] long[] 1000
+long, long: long[] long[] long long[] long[] 1111
+long, unsigned long: - - - - - 1000
+long, long long: long long[] long[] long long long long[] long long[] 1111
+long, unsigned long long: - - - - - 1000
+long, __half: __half[] - __half __half[] __half[] 1000
+long, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+long, float: float[] - float float[] float[] 1000
+long, double: double[] - double double[] double[] 1000
+unsigned long, bool: unsigned long[] unsigned long[] unsigned long unsigned long[] unsigned long[] 1000
+unsigned long, char: unsigned long[] unsigned long[] unsigned long unsigned long[] unsigned long[] 1000
+unsigned long, signed char: - - - - - 1000
+unsigned long, unsigned char: unsigned long[] unsigned long[] unsigned long unsigned long[] unsigned long[] 1000
+unsigned long, short: - - - - - 1000
+unsigned long, unsigned short: unsigned long[] unsigned long[] unsigned long unsigned long[] unsigned long[] 1000
+unsigned long, int: - - - - - 1000
+unsigned long, unsigned int: unsigned long[] unsigned long[] unsigned long unsigned long[] unsigned long[] 1000
+unsigned long, long: - - - - - 1000
+unsigned long, unsigned long: unsigned long[] unsigned long[] unsigned long unsigned long[] unsigned long[] 1111
+unsigned long, long long: - - - - - 1000
+unsigned long, unsigned long long: unsigned long long[] unsigned long[] unsigned long long unsigned long long[] unsigned long long[] 1111
+unsigned long, __half: __half[] - __half __half[] __half[] 1000
+unsigned long, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+unsigned long, float: float[] - float float[] float[] 1000
+unsigned long, double: double[] - double double[] double[] 1000
+long long, bool: long long[] long long[] long long long long[] long long[] 1000
+long long, char: long long[] long long[] long long long long[] long long[] 1000
+long long, signed char: long long[] long long[] long long long long[] long long[] 1000
+long long, unsigned char: long long[] long long[] long long long long[] long long[] 1000
+long long, short: long long[] long long[] long long long long[] long long[] 1000
+long long, unsigned short: long long[] long long[] long long long long[] long long[] 1000
+long long, int: long long[] long long[] long long long long[] long long[] 1000
+long long, unsigned int: long long[] long long[] long long long long[] long long[] 1000
+long long, long: long long[] long long[] long long long long[] long long[] 1111
+long long, unsigned long: - - - - - 1000
+long long, long long: long long[] long long[] long long long long[] long long[] 1111
+long long, unsigned long long: - - - - - 1000
+long long, __half: __half[] - __half __half[] __half[] 1000
+long long, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+long long, float: float[] - float float[] float[] 1000
+long long, double: double[] - double double[] double[] 1000
+unsigned long long, bool: unsigned long long[] unsigned long long[] unsigned long long unsigned long long[] unsigned long long[] 1000
+unsigned long long, char: unsigned long long[] unsigned long long[] unsigned long long unsigned long long[] unsigned long long[] 1000
+unsigned long long, signed char: - - - - - 1000
+unsigned long long, unsigned char: unsigned long long[] unsigned long long[] unsigned long long unsigned long long[] unsigned long long[] 1000
+unsigned long long, short: - - - - - 1000
+unsigned long long, unsigned short: unsigned long long[] unsigned long long[] unsigned long long unsigned long long[] unsigned long long[] 1000
+unsigned long long, int: - - - - - 1000
+unsigned long long, unsigned int: unsigned long long[] unsigned long long[] unsigned long long unsigned long long[] unsigned long long[] 1000
+unsigned long long, long: - - - - - 1000
+unsigned long long, unsigned long: unsigned long long[] unsigned long long[] unsigned long long unsigned long long[] unsigned long long[] 1111
+unsigned long long, long long: - - - - - 1000
+unsigned long long, unsigned long long: unsigned long long[] unsigned long long[] unsigned long long unsigned long long[] unsigned long long[] 1111
+unsigned long long, __half: __half[] - __half __half[] __half[] 1000
+unsigned long long, __nv_bfloat16: __nv_bfloat16[] - __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+unsigned long long, float: float[] - float float[] float[] 1000
+unsigned long long, double: double[] - double double[] double[] 1000
+__half, bool: __half[] __half[] __half __half[] __half[] 1000
+__half, char: __half[] __half[] __half __half[] __half[] 1000
+__half, signed char: __half[] __half[] __half __half[] __half[] 1000
+__half, unsigned char: __half[] __half[] __half __half[] __half[] 1000
+__half, short: __half[] __half[] __half __half[] __half[] 1000
+__half, unsigned short: __half[] __half[] __half __half[] __half[] 1000
+__half, int: __half[] __half[] __half __half[] __half[] 1000
+__half, unsigned int: __half[] __half[] __half __half[] __half[] 1000
+__half, long: __half[] __half[] __half __half[] __half[] 1000
+__half, unsigned long: __half[] __half[] __half __half[] __half[] 1000
+__half, long long: __half[] __half[] __half __half[] __half[] 1000
+__half, unsigned long long: __half[] __half[] __half __half[] __half[] 1000
+__half, __half: __half[] __half[] __half __half[] __half[] 1111
+__half, __nv_bfloat16: - - - - - 1000
+__half, float: float[] - float float[] float[] 1111
+__half, double: double[] - double double[] double[] 1111
+__nv_bfloat16, bool: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, char: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, signed char: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, unsigned char: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, short: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, unsigned short: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, int: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, unsigned int: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, long: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, unsigned long: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, long long: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, unsigned long long: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1000
+__nv_bfloat16, __half: - - - - - 1000
+__nv_bfloat16, __nv_bfloat16: __nv_bfloat16[] __nv_bfloat16[] __nv_bfloat16 __nv_bfloat16[] __nv_bfloat16[] 1111
+__nv_bfloat16, float: float[] - float float[] float[] 1111
+__nv_bfloat16, double: double[] - double double[] double[] 1111
+float, bool: float[] float[] float float[] float[] 1000
+float, char: float[] float[] float float[] float[] 1000
+float, signed char: float[] float[] float float[] float[] 1000
+float, unsigned char: float[] float[] float float[] float[] 1000
+float, short: float[] float[] float float[] float[] 1000
+float, unsigned short: float[] float[] float float[] float[] 1000
+float, int: float[] float[] float float[] float[] 1000
+float, unsigned int: float[] float[] float float[] float[] 1000
+float, long: float[] float[] float float[] float[] 1000
+float, unsigned long: float[] float[] float float[] float[] 1000
+float, long long: float[] float[] float float[] float[] 1000
+float, unsigned long long: float[] float[] float float[] float[] 1000
+float, __half: float[] float[] float float[] float[] 1000
+float, __nv_bfloat16: float[] float[] float float[] float[] 1000
+float, float: float[] float[] float float[] float[] 1111
+float, double: double[] - double double[] double[] 1111
+double, bool: double[] double[] double double[] double[] 1000
+double, char: double[] double[] double double[] double[] 1000
+double, signed char: double[] double[] double double[] double[] 1000
+double, unsigned char: double[] double[] double double[] double[] 1000
+double, short: double[] double[] double double[] double[] 1000
+double, unsigned short: double[] double[] double double[] double[] 1000
+double, int: double[] double[] double double[] double[] 1000
+double, unsigned int: double[] double[] double double[] double[] 1000
+double, long: double[] double[] double double[] double[] 1000
+double, unsigned long: double[] double[] double double[] double[] 1000
+double, long long: double[] double[] double double[] double[] 1000
+double, unsigned long long: double[] double[] double double[] double[] 1000
+double, __half: double[] double[] double double[] double[] 1000
+double, __nv_bfloat16: double[] double[] double double[] double[] 1000
+double, float: double[] double[] double double[] double[] 1000
+double, double: double[] double[] double double[] double[] 1111
+<><> 1 1 1 <>
+<><1> 1 1 0 <1>
+<><8> 1 1 0 <8>
+<><4,8> 1 1 0 <4,8>
+<><4,1> 1 1 0 <4,1>
+<><2,4,8> 1 1 0 <2,4,8>
+<><2,1,8> 1 1 0 <2,1,8>
+<><8,8,8,8> 1 1 0 <8,8,8,8>
+<1><> 1 0 0 <1>
+<1><1> 1 1 1 <1>
+<1><8> 1 1 1 <8>
+<1><4,8> 1 1 0 <4,8>
+<1><4,1> 1 1 0 <4,1>
+<1><2,4,8> 1 1 0 <2,4,8>
+<1><2,1,8> 1 1 0 <2,1,8>
+<1><8,8,8,8> 1 1 0 <8,8,8,8>
+<8><> 1 0 0 <8>
+<8><1> 1 0 0 <8>
+<8><8> 1 1 1 <8>
+<8><4,8> 1 1 0 <4,8>
+<8><4,1> 1 0 0 <4,8>
+<8><2,4,8> 1 1 0 <2,4,8>
+<8><2,1,8> 1 1 0 <2,1,8>
+<8><8,8,8,8> 1 1 0 <8,8,8,8>
+<4><> 1 0 0 <4>
+<4><1> 1 0 0 <4>
+<4><8> 0 0 1 
+<4><4,8> 0 0 0 
+<4><4,1> 1 0 0 <4,4>
+<4><2,4,8> 0 0 0 
+<4><2,1,8> 0 0 0 
+<4><8,8,8,8> 0 0 0 
+<4,8><> 1 0 0 <4,8>
+<4,8><1> 1 0 0 <4,8>
+<4,8><8> 1 0 0 <4,8>
+<4,8><4,8> 1 1 1 <4,8>
+<4,8><4,1> 1 0 0 <4,8>
+<4,8><2,4,8> 1 1 0 <2,4,8>
+<4,8><2,1,8> 1 0 0 <2,4,8>
+<4,8><8,8,8,8> 0 0 0 
+<4,1><> 1 0 0 <4,1>
+<4,1><1> 1 0 0 <4,1>
+<4,1><8> 1 0 0 <4,8>
+<4,1><4,8> 1 1 1 <4,8>
+<4,1><4,1> 1 1 1 <4,1>
+<4,1><2,4,8> 1 1 0 <2,4,8>
+<4,1><2,1,8> 1 0 0 <2,4,8>
+<4,1><8,8,8,8> 0 0 0 
+<1,8><> 1 0 0 <1,8>
+<1,8><1> 1 0 0 <1,8>
+<1,8><8> 1 0 0 <1,8>
+<1,8><4,8> 1 1 1 <4,8>
+<1,8><4,1> 1 0 0 <4,8>
+<1,8><2,4,8> 1 1 0 <2,4,8>
+<1,8><2,1,8> 1 1 0 <2,1,8>
+<1,8><8,8,8,8> 1 1 0 <8,8,8,8>
+<2,4,8><> 1 0 0 <2,4,8>
+<2,4,8><1> 1 0 0 <2,4,8>
+<2,4,8><8> 1 0 0 <2,4,8>
+<2,4,8><4,8> 1 0 0 <2,4,8>
+<2,4,8><4,1> 1 0 0 <2,4,8>
+<2,4,8><2,4,8> 1 1 1 <2,4,8>
+<2,4,8><2,1,8> 1 0 0 <2,4,8>
+<2,4,8><8,8,8,8> 0 0 0 
+<1,1,1,1><> 1 0 0 <1,1,1,1>
+<1,1,1,1><1> 1 0 0 <1,1,1,1>
+<1,1,1,1><8> 1 0 0 <1,1,1,8>
+<1,1,1,1><4,8> 1 0 0 <1,1,4,8>
+<1,1,1,1><4,1> 1 0 0 <1,1,4,1>
+<1,1,1,1><2,4,8> 1 0 0 <1,2,4,8>
+<1,1,1,1><2,1,8> 1 0 0 <1,2,1,8>
+<1,1,1,1><8,8,8,8> 1 1 1 <8,8,8,8>
+01001
+3 2 3 1 3 5 7
+1 35 1 -1
+3 7 3 -1
+15 1 -1 1
+2 28 -3 -4
+1 1

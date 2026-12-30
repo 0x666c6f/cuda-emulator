@@ -154,4 +154,5 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   `cudaLogsDumpToMemory`) bit-for-bit against GB10 `sm_121a` with five planted negative controls.
 - `gb10_parity_ptsz_jit.cpp` + `gb10_golden_ptsz_jit.txt` + `check_parity_ptsz_jit.py`: GB10 parity fixture for Driver `_ptsz` entry points and `cuModuleLoadDataEx` JIT options (`gpuq` gate 679).
 - `gb10_parity_jit_link.cu` + `gb10_golden_jit_link.txt` + `check_parity_jit_link.py`: GB10 parity fixture for JIT/linker, module/library/kernel/func/param, and graph node params APIs (`gpuq` gate 892).
+- `gb10_parity_graphs_update.cpp` + `gb10_golden_graphs_update.txt` + `check_parity_graphs_update.py`: GB10 parity fixture for CUDA Graph update/lifetime/child-graph/user-object/capture-dependencies APIs (46 graphs + 2 jit_modules_libs entries, `gpuq` gate 844).
 - `gb10_parity_ctx_lifetime.cpp` + `gb10_golden_ctx_lifetime.txt` + `check_parity_ctx_lifetime.py`: GB10 parity fixture for context lifetime, primary context flags/reset, and green-context creation (`gpuq` gates 687/690/694).
