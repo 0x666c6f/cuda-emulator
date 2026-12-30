@@ -7,6 +7,7 @@
 #include "e2m1x2.h"
 #include "e4m3x2.h"
 #include "approx_unit.h"
+#include "ptx_fp32_fp46.h"
 #include "bulk.h"
 #include "mma_gb10.h"
 #include "mma_s8.h"

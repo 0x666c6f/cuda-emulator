@@ -535,6 +535,12 @@ def integer_conversions():
 
 SCALAR.update(integer_conversions())
 
+for dtype, exponent, fraction, reg in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h')):
+    for modifier, relu in (('', 'false'), ('.relu', 'true')):
+        SCALAR[f'cvt.rn.satfinite{modifier}.{dtype}.f32'] = (
+            reg + 'ff', f'::emu::ptx::fp32_to_fp46_pair<{exponent}, {fraction}, {relu}>')
+
 
 def shared_conversion(expr):
     """Recognize only a cast of a complete call, not arithmetic on its low word."""
