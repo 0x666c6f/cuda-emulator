@@ -2958,6 +2958,16 @@ if(BUILD_TESTING)
     set_tests_properties(cluster_multicast_mask cluster_multicast_mask_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_executable(cluster_dsmem_rank_remap_chain_three tests/cluster_dsmem_rank_remap_chain_three/check.cpp)
+    target_link_libraries(cluster_dsmem_rank_remap_chain_three PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_rank_remap_chain_three COMMAND cluster_dsmem_rank_remap_chain_three)
+    add_test(NAME cluster_dsmem_rank_remap_chain_three_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_rank_remap_chain_three/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_rank_remap_chain_three cluster_dsmem_rank_remap_chain_three_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_rank_remap_chain_three_installed PROPERTIES RUN_SERIAL TRUE)
+
     add_executable(cluster_fence tests/cluster_fence/check.cpp)
     target_link_libraries(cluster_fence PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_fence COMMAND cluster_fence
