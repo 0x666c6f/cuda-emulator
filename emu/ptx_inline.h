@@ -593,6 +593,23 @@ class Region {
     }
     return true;
   }
+  // Generic/global atom and red may only target global memory (or CTA shared
+  // memory when allow_shared is true). Local, constant, parameter, shared-guard,
+  // and out-of-bounds Region accesses fail closed.
+  static bool can_atomic_access(uint64_t a, unsigned bytes, bool allow_shared) {
+    if (!bytes) return true;
+    if (!a || bytes - 1 > UINT64_MAX - a) return false;
+    for (auto* r = list; r; r = r->next) {
+      if (r->lane != B.cur || !overlap(r->start, r->size, a, bytes)) continue;
+      return r->space == Space::global && r->size >= bytes && a - r->start <= r->size - bytes;
+    }
+    if (B.sm && B.sm_cap && overlap(uintptr_t(B.sm), B.sm_cap, a, bytes)) {
+      if (!allow_shared) return false;
+      const uint64_t sm_start = uintptr_t(B.sm);
+      return B.sm_size >= bytes && a >= sm_start && a - sm_start <= B.sm_size - bytes;
+    }
+    return true;
+  }
   static const Region* find(uint64_t addr) {
     for (auto* r = list; r; r = r->next)
       if (r->lane == B.cur && addr - r->start < r->size) return r;
@@ -1127,4 +1144,6 @@ inline void wait() {
 }
 
 }  // namespace emu::ptx
+
+#include "ptx_atom_generic.h"
 #endif

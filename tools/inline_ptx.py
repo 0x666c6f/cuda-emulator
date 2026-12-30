@@ -393,6 +393,41 @@ def atomic_forms():
 
 
 ATOM128 = dict(atomic_forms())
+
+
+def atom_generic_forms():
+    """All 94 unowned ptxas sm_121a-accepted plain generic atom/red (44) and
+    16-bit cas.b16 (50: generic + global, plain + ordered/scoped in both modifier orders)."""
+    table = {}
+    op_types = [
+        ('add', 'Add', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('f64', 'd', False)]),
+        ('min', 'Min', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('max', 'Max', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('inc', 'Inc', [('u32', 'r', False)]),
+        ('dec', 'Dec', [('u32', 'r', False)]),
+        ('and', 'And', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('or',  'Or',  [('b32', 'r', False), ('b64', 'l', False)]),
+        ('xor', 'Xor', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('exch', 'Exch', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('cas',  'Cas',  [('b32', 'r', False), ('b64', 'l', False)]),
+    ]
+    for op_name, enum_name, tys in op_types:
+        for ty, kind, signed in tys:
+            table[f'atom.{op_name}.{ty}'] = (False, enum_name, kind, signed, True, 'Plain')
+            if op_name not in ('exch', 'cas'):
+                table[f'red.{op_name}.{ty}'] = (True, enum_name, kind, signed, True, 'Plain')
+    # 16-bit cas.b16: generic (25) + global (25); shared/shared::cta rejected by ptxas sm_121a
+    orders = [('relaxed', 'Relaxed'), ('acquire', 'Acquire'), ('release', 'Release'), ('acq_rel', 'AcqRel')]
+    for sp in ('', '.global'):
+        table[f'atom{sp}.cas.b16'] = (False, 'Cas', 'h', False, False, 'Plain')
+        for sem, ord_name in orders:
+            for sc in ('cta', 'gpu', 'sys'):
+                table[f'atom.{sem}.{sc}{sp}.cas.b16'] = (False, 'Cas', 'h', False, False, ord_name)
+                table[f'atom.cas.{sem}.{sc}{sp}.b16'] = (False, 'Cas', 'h', False, False, ord_name)
+    return table
+
+
+ATOM_GENERIC = atom_generic_forms()
 TYPES['q'] = '::emu::ptx::Register128'
 LOCAL['.b128'] = 'q'
 
@@ -941,6 +976,33 @@ class Program:
         values = ', '.join(self.read(x, 'q') for x in args[2:])
         fn = f'::emu::ptx::update128<::emu::ptx::AtomicSpace::{space}, {level}, {str(compare).lower()}>'
         self.write(args[0], 'q', f'{fn}("{self.op}", {ptr}, {values})')
+
+    def atom_generic(self, args):
+        is_red, enum_name, kind, signed, allow_shared, ord_name = ATOM_GENERIC[self.op]
+        is_cas = enum_name == 'Cas'
+        expected = 2 if is_red else (4 if is_cas else 3)
+        require(len(args) == expected, 'wrong generic atomic operand count')
+        ns = '::emu::ptx::atom_generic::'
+        sh = 'true' if allow_shared else 'false'
+        if is_red:
+            ptr = self.address(args[0], 'l')
+            val = self.read(args[1], kind)
+            if kind == 'd':
+                self.code.append(f'{ns}red_f64<{sh}>({ptr}, {val});')
+            else:
+                sgn = 'true' if signed else 'false'
+                self.code.append(f'{ns}red_int<{ns}Op::{enum_name}, {TYPES[kind]}, {sgn}, {sh}>({ptr}, {val});')
+        else:
+            ptr = self.address(args[1], 'l')
+            if kind == 'd':
+                val = self.read(args[2], 'd')
+                self.write(args[0], 'd', f'{ns}atom_f64<{sh}>({ptr}, {val})')
+            else:
+                sgn = 'true' if signed else 'false'
+                v1 = self.read(args[2], kind)
+                v2 = f', {self.read(args[3], kind)}' if is_cas else ''
+                fn = f'{ns}atom_int<{ns}Op::{enum_name}, {TYPES[kind]}, {sgn}, {sh}, {ns}Order::{ord_name}>'
+                self.write(args[0], kind, f'{fn}({ptr}, {v1}{v2})')
 
     def add_components(self, args):
         space, level, n, field, kind, noftz = FLOAT_ADDS[self.op]
@@ -1705,6 +1767,8 @@ class Program:
             self.add_components(args)
         elif op in ATOM128:
             self.atomic(args)
+        elif op in ATOM_GENERIC:
+            self.atom_generic(args)
         elif op == 'mov.b128':
             self.move128(args)
         elif op in CACHE:
