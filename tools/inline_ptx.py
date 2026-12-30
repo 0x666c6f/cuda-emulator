@@ -345,6 +345,15 @@ PLAIN = {'trap': '::emu::stop("the kernel ran trap")', 'exit': '::emu::bulk::exi
             for scope, call in (('cta', 'fence(false)'), ('cluster', 'bulk::cluster_fence()'), ('gpu', 'fence()'), ('sys', 'fence()'))},
          **dict.fromkeys(('fence.acquire.sync_restrict::shared::cluster.cluster', 'fence.release.sync_restrict::shared::cta.cluster'), '::emu::bulk::cluster_fence()'),
          'fence.alias.sync_restrict::read.release.sys': '::emu::fence()'}
+SCALAR['cvt.rn.bf16x2.ue8m0x2'] = ('rh', '::emu::cvt_rn_bf16x2_ue8m0x2')
+for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
+    for mode in ('rz', 'rp'):
+        for sat in ('', '.satfinite'):
+            opcode = f'cvt.{mode}{sat}.ue8m0x2.{source}'
+            helper = (f'::emu::ptx::ue8m0_scale<{str(mode == "rp").lower()}, {str(bool(sat)).lower()}>'
+                      if source == 'f32' else '::emu::' + opcode.replace('.', '_'))
+            SCALAR[opcode] = (signature, helper)
+
 PREFETCH = {'prefetch.global.' + x for x in ('L1', 'L2', 'L1::32B.valid_addr', 'L2::evict_last', 'L2::evict_normal')}
 # The fields of a tensor map: a dimension first where there are several (n), and the new value as a register of 32 or 64 bits or as an immediate
 MAP_FIELDS = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr',
@@ -489,6 +498,27 @@ for head in ('ld.global', 'ld.global.nc', 'st.global'):
                         CACHE.setdefault(name, (size, field))
 
 
+def const_ld_forms():
+    """All 39 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 ld.const scalar, .v2, .v4, and .b128 forms."""
+    table = {}
+    types = [
+        ('b8', 1, False), ('u8', 1, False), ('s8', 1, True),
+        ('b16', 2, False), ('u16', 2, False), ('s16', 2, True),
+        ('b32', 4, False), ('u32', 4, False), ('s32', 4, True), ('f32', 4, False),
+        ('b64', 8, False), ('u64', 8, False), ('s64', 8, True), ('f64', 8, False),
+        ('b128', 16, False),
+    ]
+    for vec, n in (('', 1), ('.v2', 2), ('.v4', 4)):
+        for t, width, signed in types:
+            if n * width > 16:
+                continue
+            table[f'ld.const{vec}.{t}'] = (n, t, width, signed)
+    return table
+
+
+CONST_LD = const_ld_forms()
+
+
 # Explicit modes prevent contraction across instructions. The default-mode
 # multiply and add are not in this allowlist.
 def arithmetic_forms():
@@ -509,6 +539,32 @@ def arithmetic_forms():
 
 ARITHMETIC = dict(arithmetic_forms())
 SCALAR.update(ARITHMETIC)
+
+
+def integer_conversions():
+    """All 102 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.9 integer-to-integer cvt[.sat] forms."""
+    types = [
+        ('u8', 'b', '::uint8_t', False, 0, (1 << 8) - 1),
+        ('s8', 'b', '::uint8_t', True, -(1 << 7), (1 << 7) - 1),
+        ('u16', 'h', '::uint16_t', False, 0, (1 << 16) - 1),
+        ('s16', 'h', '::uint16_t', True, -(1 << 15), (1 << 15) - 1),
+        ('u32', 'r', '::uint32_t', False, 0, (1 << 32) - 1),
+        ('s32', 'r', '::uint32_t', True, -(1 << 31), (1 << 31) - 1),
+        ('u64', 'l', '::uint64_t', False, 0, (1 << 64) - 1),
+        ('s64', 'l', '::uint64_t', True, -(1 << 63), (1 << 63) - 1),
+    ]
+    for sat in (False, True):
+        for dt, dk, dty, ds, dmin, dmax in types:
+            for st, sk, sty, ss, smin, smax in types:
+                if sat and dmin <= smin and dmax >= smax:
+                    continue  # 26 redundant .sat forms rejected by ptxas sm_121a
+                op = f'cvt{".sat" if sat else ""}.{dt}.{st}'
+                fn = f'::emu::ptx::cvtint::convert<{dty}, {str(ds).lower()}, {sty}, {str(ss).lower()}, {str(sat).lower()}>'
+                yield op, (dk + sk, fn)
+
+
+SCALAR.update(integer_conversions())
+
 
 
 def shared_conversion(expr):
@@ -584,6 +640,31 @@ def bit_operations():
 
 BIT_OPS = bit_operations()
 LOP3 = {'lop3.b32': None, 'lop3.or.b32': '||', 'lop3.and.b32': '&&'}
+
+
+def shared_ldst_forms():
+    """All 312 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 plain and .volatile shared ld/st forms."""
+    table = {}
+    types = [
+        ('b8', 1, False), ('u8', 1, False), ('s8', 1, True),
+        ('b16', 2, False), ('u16', 2, False), ('s16', 2, True),
+        ('b32', 4, False), ('u32', 4, False), ('s32', 4, True), ('f32', 4, False),
+        ('b64', 8, False), ('u64', 8, False), ('s64', 8, True), ('f64', 8, False),
+        ('b128', 16, False),
+    ]
+    for dirm in ('ld', 'st'):
+        for qual in ('', '.volatile'):
+            volatile = qual == '.volatile'
+            for sp in ('shared', 'shared::cta'):
+                for vec, n in (('', 1), ('.v2', 2), ('.v4', 4)):
+                    for t, width, signed in types:
+                        if width * n > 16:
+                            continue
+                        table[f'{dirm}{qual}.{sp}{vec}.{t}'] = (dirm == 'ld', n, t, width, signed, volatile)
+    return table
+
+
+SHARED_LDST = shared_ldst_forms()
 
 
 def carry_operations():
@@ -678,9 +759,13 @@ class Program:
     def warp(self, args):
         op = self.op
         if op == 'mov.u32':
-            require(len(args) == 2 and args[1] in SPECIAL, f'unsupported special register or operand {args[1:]}')
-            self.code.append('::emu::running_lane();')
-            self.write(args[0], 'r', SPECIAL[args[1]])
+            require(len(args) == 2, 'expected two operands for mov.u32')
+            if args[1] in SPECIAL:
+                self.code.append('::emu::running_lane();')
+                self.write(args[0], 'r', SPECIAL[args[1]])
+            else:
+                require(not args[1].startswith('%%'), f'unsupported special register or operand {args[1:]}')
+                self.write(args[0], 'r', self.read(args[1], 'r'))
             return
         if op == 'setp.ne.u32':
             require(len(args) == 3, 'expected predicate and two words')
@@ -864,7 +949,16 @@ class Program:
 
     def address(self, token, kind):
         require(token.startswith('[') and token.endswith(']'), 'expected [address]')
-        return self.read(token[1:-1].strip(), kind)
+        operand = token[1:-1].strip()
+        if '+' in operand and self.op.startswith(('ld.global.L1::no_allocate.', 'st.global.L1::no_allocate.')):
+            literal = r'-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9})'
+            match = re.fullmatch(r'(%?\w+)\s*\+\s*(' + literal + ')', operand)
+            require(match, 'expected a 64-bit global address register plus a signed byte literal')
+            base, offset = match.groups()
+            delta = int(offset, 0)
+            require(-(1 << 31) <= delta < (1 << 31), 'global byte displacement past signed 32 bits')
+            return f'({self.read(base, "l")} + static_cast<::uint64_t>({delta}))'
+        return self.read(operand, kind)
 
     @staticmethod
     def vector(token, size):
@@ -904,6 +998,55 @@ class Program:
         else:
             values = ', '.join(self.read(x, kind) for x in items)
             self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::cache_store<{width}>({ptr}, v); }}')
+
+    def const_ld(self, args):
+        require(len(args) == 2, 'expected destination and constant address')
+        n, field, width, signed = CONST_LD[self.op]
+        value, address = args
+        ptr = self.address(address, 'l')
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        sgn = 'true' if signed else 'false'
+        call = f'::emu::ptx::const_ld::load<{ty}, {width}, {n}, {sgn}>({ptr})'
+        self.result(value, kind, n, call)
+
+    def shared_ldst(self, args):
+        require(len(args) == 2, 'expected a register or vector and a shared address')
+        is_load, n, field, width, signed, volatile = SHARED_LDST[self.op]
+        value, address = args if is_load else args[::-1]
+        require(address.startswith('[') and address.endswith(']'), 'expected [address]')
+        m = re.fullmatch(r'\[\s*(%?\w+)\s*(?:\+\s*(-?(?:0[xX][0-9a-fA-F]+|0|[1-9][0-9]*))\s*)?\]', address)
+        require(m, 'expected a shared address register or register plus a signed byte literal')
+        base, offset = m.groups()
+        areg = self.regs.get(base)
+        require(areg and areg.kind in ('r', 'l'), f'expected shared address register, got {base}')
+        ptr = self.read(base, areg.kind)
+        checked = ''
+        if offset is not None:
+            magnitude = offset.lstrip('-')
+            require(len(magnitude.removeprefix('0x').removeprefix('0X')) <= 10,
+                    'shared address byte displacement past signed 32 bits')
+            delta = int(offset, 0)
+            require(-(1 << 31) <= delta < (1 << 31), 'shared address byte displacement past signed 32 bits')
+            ty = TYPES[areg.kind]
+            ptr = f'{ty}({ptr} + static_cast<{ty}>({delta}))'
+            checked = ', true'
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        vol = 'true' if volatile else 'false'
+        if is_load:
+            sgn = 'true' if signed else 'false'
+            call = f'::emu::ptx::shared_ldst::load<{ty}, {width}, {n}, {sgn}, {vol}>({ptr}{checked})'
+            self.result(value, kind, n, call)
+        else:
+            values = ', '.join(self.read(x, kind) for x in items)
+            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::shared_ldst::store<{width}, {vol}>({ptr}, v{checked}); }}')
 
     def atomic(self, args):
         space, level, compare = ATOM128[self.op]
@@ -985,6 +1128,91 @@ class Program:
         self.code.append('}')
         return True
 
+    def mov_pack(self, args):
+        """Scalar register mov and vector pack/unpack mov.b16/b32/b64 (PTX ISA 9.5 Section 9.7.8)."""
+        op = self.op
+        require(len(args) == 2, 'expected two operands for mov')
+        dst, src = args
+        if src.startswith('%%') or dst.startswith('%%'):
+            return False
+        ns = '::emu::ptx::movops::'
+        allowed = {
+            'mov.pred': ('p',), 'mov.u16': ('h',), 'mov.s16': ('h',), 'mov.b16': ('h',),
+            'mov.s32': ('r',), 'mov.f32': ('f',), 'mov.b32': ('r', 'f'),
+            'mov.u64': ('l',), 'mov.s64': ('l',), 'mov.f64': ('d',), 'mov.b64': ('l', 'd'),
+        }[op]
+        is_pack = src.startswith('{')
+        is_unpack = dst.startswith('{')
+        require(not (is_pack and is_unpack), 'mov cannot have vectors on both sides')
+        if not is_pack and not is_unpack:
+            dk = self.regs[dst].kind if dst in self.regs else ''
+            sk = self.regs[src].kind if src in self.regs else ''
+            require(dk in allowed and sk in allowed, f'invalid register kinds for {op}')
+            val = self.read(src, sk)
+            if dk != sk:
+                val = f'{ns}copy_bits<{TYPES[dk]}>({val})'
+            self.write(dst, dk, val)
+            return True
+        require(op in ('mov.b16', 'mov.b32', 'mov.b64'), f'vector pack/unpack requires mov.b16/b32/b64, not {op}')
+        if is_pack:
+            dk = self.regs[dst].kind if dst in self.regs else ''
+            require(dk in allowed, f'invalid pack destination for {op}')
+            items = [x.strip() for x in src[1:-1].split(',') if x.strip()]
+            if op == 'mov.b16':
+                require(len(items) == 2, 'mov.b16 pack expects 2 8-bit registers')
+                v = f'{ns}pack16_2x8({self.read(items[0], "b")}, {self.read(items[1], "b")})'
+                self.write(dst, 'h', v)
+            elif op == 'mov.b32':
+                require(len(items) == 2, 'mov.b32 pack expects 2 16-bit registers')
+                raw = f'{ns}pack32_2x16({self.read(items[0], "h")}, {self.read(items[1], "h")})'
+                self.write(dst, dk, raw if dk == 'r' else f'{ns}copy_bits<float>({raw})')
+            else:
+                if len(items) == 2:
+                    raws = []
+                    for it in items:
+                        ik = self.regs[it].kind if it in self.regs else ''
+                        require(ik in ('r', 'f'), 'mov.b64 2-way pack expects 32-bit registers')
+                        rval = self.read(it, ik)
+                        raws.append(rval if ik == 'r' else f'{ns}copy_bits<::uint32_t>({rval})')
+                    raw = f'{ns}pack64_2x32({raws[0]}, {raws[1]})'
+                elif len(items) == 4:
+                    raw = f'{ns}pack64_4x16(' + ', '.join(self.read(it, 'h') for it in items) + ')'
+                else:
+                    require(False, 'mov.b64 pack expects 2x32-bit or 4x16-bit registers')
+                self.write(dst, dk, raw if dk == 'l' else f'{ns}copy_bits<double>({raw})')
+            return True
+        # Unpack
+        sk = self.regs[src].kind if src in self.regs else ''
+        require(sk in allowed, f'invalid unpack source for {op}')
+        items = [x.strip() for x in dst[1:-1].split(',') if x.strip()]
+        require(len(set(items)) == len(items), 'duplicate unpack destination register')
+        tmp = self.prefix + 'unp' + str(len(self.code))
+        sval = self.read(src, sk)
+        if op == 'mov.b16':
+            require(len(items) == 2, 'mov.b16 unpack expects 2 8-bit registers')
+            self.code.append(f'const ::uint16_t {tmp} = {sval};')
+            self.write(items[0], 'b', f'{ns}unpack_lane<0u, ::uint8_t>({tmp})')
+            self.write(items[1], 'b', f'{ns}unpack_lane<8u, ::uint8_t>({tmp})')
+        elif op == 'mov.b32':
+            require(len(items) == 2, 'mov.b32 unpack expects 2 16-bit registers')
+            self.code.append(f'const ::uint32_t {tmp} = {sval if sk == "r" else ns + "copy_bits<::uint32_t>(" + sval + ")"};')
+            self.write(items[0], 'h', f'{ns}unpack_lane<0u, ::uint16_t>({tmp})')
+            self.write(items[1], 'h', f'{ns}unpack_lane<16u, ::uint16_t>({tmp})')
+        else:
+            self.code.append(f'const ::uint64_t {tmp} = {sval if sk == "l" else ns + "copy_bits<::uint64_t>(" + sval + ")"};')
+            if len(items) == 2:
+                for idx, it in enumerate(items):
+                    ik = self.regs[it].kind if it in self.regs else ''
+                    require(ik in ('r', 'f'), 'mov.b64 2-way unpack expects 32-bit registers')
+                    lane = f'{ns}unpack_lane<{idx * 32}u, ::uint32_t>({tmp})'
+                    self.write(it, ik, lane if ik == 'r' else f'{ns}copy_bits<float>({lane})')
+            elif len(items) == 4:
+                for idx, it in enumerate(items):
+                    self.write(it, 'h', f'{ns}unpack_lane<{idx * 16}u, ::uint16_t>({tmp})')
+            else:
+                require(False, 'mov.b64 unpack expects 2x32-bit or 4x16-bit registers')
+        return True
+
     def bulk(self, args):
         """Bulk copies and reductions, st.async and red.async, and the mbarriers with transactions. False for another instruction."""
         op, ns = self.op, '::emu::ptx::bulk::'
@@ -1019,6 +1247,8 @@ class Program:
         if op == 'mov.pred' and args[1:] == ['%%is_explicit_cluster']:
             self.write(args[0], 'p', '::emu::bulk::here().given')
             return True
+        if op in ('mov.pred', 'mov.b16', 'mov.b32', 'mov.b64', 'mov.u16', 'mov.s16', 'mov.s32', 'mov.u64', 'mov.s64', 'mov.f32', 'mov.f64'):
+            return self.mov_pack(args)
         if op == 'elect.sync':
             require(len(args) == 2 and args[0].startswith('_|'), 'expected _|predicate and a mask')
             site, mask = self.prefix + 'site' + str(len(self.opcodes)), self.word(args[1])
@@ -1256,6 +1486,7 @@ class Program:
             n = self.word(args[2]) if len(args) == 3 else '1u'
             call = f'::emu::ptx::bulk::arrive{which}({self.spot(args[1], space)}, {"1u, " + n if m["expect"] else n + ", 0u"}, {str(what == "arrive_drop").lower()})'
             if m['part']:
+                require(not re.search(r'\.relaxed\.|cluster', op), '.noComplete takes no .relaxed, .cluster or .shared::cluster')
                 call = f'::emu::ptx::bulk::arrive_part{which}({self.spot(args[1], space)}, {n}, {str(what == "arrive_drop").lower()})'
             if args[0] == '_':
                 self.code.append(call + ';')
@@ -1571,6 +1802,8 @@ class Program:
             self.write(args[0], kinds[0], f'{fn}({src})')
         elif op in BIT_OPS:
             self.bit_operation(args)
+        elif op in SHARED_LDST:
+            self.shared_ldst(args)
         elif op in CARRY_OPS:
             kinds, fn, reads_cc, writes_cc = CARRY_OPS[op]
             require(len(args) == len(kinds), 'wrong carry-chain operand count')
@@ -1593,6 +1826,8 @@ class Program:
             self.move128(args)
         elif op in CACHE:
             self.cache(args)
+        elif op in CONST_LD:
+            self.const_ld(args)
         elif op in MB_OPS and self.has_private_barrier(args):
             self.private_barrier(args)
         elif op in MB_ARRIVE and MB_ARRIVE[op][1]:

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+cmake_minimum_required(VERSION 3.16)
+project(vote_groups LANGUAGES CXX)
+find_package(cuda_emulator 0.2 REQUIRED)
+foreach(kind plain races wrong_mask)
+  add_executable(${kind} main.cpp)
+  target_compile_features(${kind} PRIVATE cxx_std_17)
+  target_compile_options(${kind} PRIVATE -include nvcc.h)
+  target_link_libraries(${kind} PRIVATE cuda_emulator::$<IF:$<STREQUAL:${kind},races>,races,cuda_emulator>)
+endforeach()
+target_compile_definitions(wrong_mask PRIVATE WRONG_MASK)
