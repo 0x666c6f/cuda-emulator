@@ -267,9 +267,10 @@ inline void check_shared(const void* p, size_t n, size_t align, const char* what
   } else if ((uintptr_t)(q - B.sm) & (align - 1)) stop(what);
 }
 
-/* In which memory an address is: that of the block, that of the running lane, whose variables are on its stack, or else global memory. */
+/* In which memory an address is: that of the block, that of a lane, whose variables are on its stack, or else global memory. */
 inline bool in_shared(const void* p) { return uintptr_t(p) - uintptr_t(B.sm) < B.sm_cap; }
-bool in_local(const void* p);
+bool in_local(const void* p);   // of any lane of this host thread, as a device answers: a pointer that another lane handed over is local too
+bool own_local(const void* p);  // of the running lane, the only one that can use it
 /* Also a `__shared__` variable with a size of its own, which is not in the region of the launch. */
 bool in_block(const void* p);
 /* The place in the `__shared__` variables of a block of the cluster with these low 32 bits, or with this number of a device. Null if there is none. Without a rank it is the lane's own block. */
@@ -281,6 +282,32 @@ void* from_local(uint64_t number);
 void* from_global(uint64_t number);
 uint64_t to_local(const void* p);
 uint64_t to_global(const void* p);  // with device_shared_addresses() an address in another memory stops here already
+/* Constant memory and `__grid_constant__` parameters: tools/constant_memory.py makes these objects, one behind each variable, and one at the start of each kernel for its parameters, in their order.
+ * What none of them named is neither. As on a GB10 the numbers count from the first variable of a file, and from the first parameter of the kernel. A second file comes behind the first one. Outside API 1. */
+struct ConstantVariable {
+  ConstantVariable(const void* variable, size_t bytes, size_t align, uint32_t place, uint32_t all);  // place: which one of `all` in its file it is in the memory
+};
+struct Parameter {
+  const void* place;
+  size_t bytes, align;
+  bool grid_constant;
+};
+class Parameters {
+ public:
+  Parameters(std::initializer_list<Parameter> all);
+  ~Parameters();
+  Parameters(const Parameters&) = delete;
+  struct Known;
+
+ private:
+  Known* known;
+};
+bool in_constant(const void* p);
+bool in_parameter(const void* p);  // also in the copy of another lane. It is on a stack, but in_local() stays as it is
+uint64_t to_constant(const void* p);
+void* from_constant(uint64_t number);
+uint64_t to_parameter(const void* p);
+void* from_parameter(uint64_t number);
 /* Opt-in, outside API 1, for the later launches of this host thread: the number of a place in shared memory is that of a GB10 and not the host's address. It is rank * 2^24 + 1024 + the
  * place, the same in every block, and only such a number leads back. The launch memory begins `variables` bytes behind the 1024: what the kernel's `__shared__` variables take, with
  * the padding, which only its compiler knows. A kernel without any needs nothing else. */

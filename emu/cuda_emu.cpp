@@ -82,6 +82,7 @@ void yield(State s) {
   if (_setjmp(f->at) == 0) _longjmp(B.scheduler, 1);
 }
 
+static thread_local std::vector<uintptr_t> stacks;  // where those of `fibers` begin, in order
 static void resume(Fiber* f) {
   B.cur = f;
   f->state = RUN;
@@ -89,6 +90,7 @@ static void resume(Fiber* f) {
     if (f->started) _longjmp(f->at, 1);
     f->started = true;
     f->stack.reset(new char[kStack]);
+    stacks.insert(std::upper_bound(stacks.begin(), stacks.end(), uintptr_t(f->stack.get())), uintptr_t(f->stack.get()));
     getcontext(&f->start);
     f->start.uc_stack.ss_sp = f->stack.get();
     f->start.uc_stack.ss_size = kStack;
@@ -99,9 +101,14 @@ static void resume(Fiber* f) {
   B.cur = nullptr;
 }
 
-bool in_local(const void* p) {
+bool own_local(const void* p) {
   if (!B.cur || B.cur->state != RUN) stop("a question about local memory outside a running lane");
   return uintptr_t(p) - uintptr_t(B.cur->stack.get()) < kStack;
+}
+bool in_local(const void* p) {
+  if (own_local(p)) return true;
+  const auto behind = std::upper_bound(stacks.begin(), stacks.end(), uintptr_t(p));
+  return behind != stacks.begin() && uintptr_t(p) - behind[-1] < kStack;
 }
 
 /* In shared_races.cpp, and null in a program that does not link cuda_emulator::races. */
@@ -1124,16 +1131,110 @@ uint8_t* variable_at(uint32_t number, size_t bytes, uint32_t rank) {
   return found;
 }
 uint64_t to_local(const void* p) {
-  if (!in_local(p) && !in_local(static_cast<const char*>(p) - 1)) stop("__cvta_generic_to_local of an address outside the local memory of this lane");
+  if (in_parameter(p)) stop("__cvta_generic_to_local of an address in a __grid_constant__ parameter");
+  if (!own_local(p) && !own_local(static_cast<const char*>(p) - 1)) stop("__cvta_generic_to_local of an address outside the local memory of this lane");
   return uintptr_t(p);
 }
+namespace {
+struct Named {
+  const uint8_t* place;
+  size_t bytes;
+  uint64_t number;
+};
+/* The number of a place in one of these. The place right behind one has a number too, if it is not in another one. */
+uint64_t number_of(const std::vector<Named>& all, const void* p, const char* none) {
+  for (const size_t behind : {0, 1})
+    for (const Named& n : all)
+      if (uintptr_t(p) - uintptr_t(n.place) < n.bytes + behind) return n.number + (uintptr_t(p) - uintptr_t(n.place));
+  stop(none);
+}
+void* place_of(const std::vector<Named>& all, uint64_t number, const char* none) {
+  for (const size_t behind : {0, 1})
+    for (const Named& n : all)
+      if (number - n.number < n.bytes + behind) return const_cast<uint8_t*>(n.place) + (number - n.number);
+  stop(none);
+}
+bool in_one(const std::vector<Named>& all, const void* p) {
+  for (const Named& n : all)
+    if (uintptr_t(p) - uintptr_t(n.place) < n.bytes) return true;
+  return false;
+}
+/* Of the program and not of a host thread. The objects behind the variables are made before main. */
+std::vector<Named>& constants() {
+  static std::vector<Named> all;
+  return all;
+}
+uint64_t rounded(uint64_t at, size_t align) { return (at + align - 1) / align * align; }
+}  // namespace
+ConstantVariable::ConstantVariable(const void* variable, size_t bytes, size_t align, uint32_t place, uint32_t of_file) {
+  static std::vector<std::pair<Named, size_t>> file;  // with the alignment. The variables of one file are made one after the other, before those of the next
+  static uint32_t made = 0;
+  if (!made) file.assign(of_file, {});
+  file[place] = {{static_cast<const uint8_t*>(variable), bytes, 0}, align};
+  if (++made < of_file) return;
+  made = 0;
+  auto& all = constants();
+  for (auto& [named, to] : file) {
+    named.number = rounded(all.empty() ? 0 : all.back().number + all.back().bytes, to);
+    all.push_back(named);
+  }
+}
+struct Parameters::Known {
+  const Fiber* lane;
+  std::vector<Named> grid;
+  Known* before;
+};
+namespace {
+thread_local Parameters::Known* parameters = nullptr;
+const Parameters::Known* parameters_here(const void* p = nullptr) {
+  if (!B.cur || B.cur->state != RUN) stop("a question about the parameters of a kernel outside a running lane");
+  const Parameters::Known* k = parameters;
+  while (k && k->lane != B.cur) k = k->before;
+  // Each lane has a copy of its own here. On a device all lanes have the same one, so an address that another lane handed over is in it too.
+  if (p && in_local(p) && !own_local(p))
+    for (k = parameters; k && !in_one(k->grid, p);) k = k->before;
+  return k;
+}
+}  // namespace
+Parameters::Parameters(std::initializer_list<Parameter> all) : known(new Known{B.cur, {}, parameters}) {
+  uint64_t at = 0;
+  for (const Parameter& p : all) {
+    at = rounded(at, p.align);
+    if (p.grid_constant) known->grid.push_back({static_cast<const uint8_t*>(p.place), p.bytes, at});
+    at += p.bytes;
+  }
+  parameters = known;
+}
+Parameters::~Parameters() {
+  Known** at = &parameters;
+  while (*at != known) at = &(*at)->before;
+  *at = known->before;
+  delete known;
+}
+bool in_constant(const void* p) { return in_one(constants(), p); }
+bool in_parameter(const void* p) {
+  const auto* k = parameters_here(p);
+  return k && in_one(k->grid, p);
+}
+uint64_t to_constant(const void* p) { return number_of(constants(), p, "__cvta_generic_to_constant of an address in no __constant__ variable that tools/constant_memory.py has marked"); }
+void* from_constant(uint64_t number) { return place_of(constants(), number, "__cvta_constant_to_generic of a number that is no place in constant memory"); }
+uint64_t to_parameter(const void* p) {
+  const auto* k = parameters_here(p);
+  return number_of(k ? k->grid : std::vector<Named>{}, p, "__cvta_generic_to_grid_constant of an address in no __grid_constant__ parameter that tools/constant_memory.py has marked");
+}
+void* from_parameter(uint64_t number) {
+  const auto* k = parameters_here();
+  return place_of(k ? k->grid : std::vector<Named>{}, number, "__cvta_grid_constant_to_generic of a number that is no place in a __grid_constant__ parameter");
+}
 uint64_t to_global(const void* p) {
+  if (in_constant(p)) stop("__cvta_generic_to_global of an address in constant memory");
+  if (B.cur && B.cur->state == RUN && in_parameter(p)) return uintptr_t(p);
   if (numbers.on && B.cur && (in_local(p) || spot(p).rank != kNobody || in_block(p))) stop("__cvta_generic_to_global of an address in shared or local memory");
   return uintptr_t(p);
 }
 void* from_local(uint64_t number) {
   void* const whole = reinterpret_cast<void*>(number);
-  if (in_local(whole)) return whole;
+  if (own_local(whole)) return whole;
   void* const p = completed(B.cur->stack.get(), kStack, uint32_t(number));
   if (!p || (number >> 32 && p != whole)) stop("__cvta_local_to_generic of a number that is no place in the local memory of this lane");
   return p;
@@ -1141,6 +1242,8 @@ void* from_local(uint64_t number) {
 void* from_global(uint64_t number) {
   void* const p = reinterpret_cast<void*>(number);
   if (numbers.on && number / kBlock < place.size) stop("__cvta_global_to_generic of a number of shared memory");
+  if (in_constant(p)) stop("__cvta_global_to_generic of an address in constant memory");
+  if (in_parameter(p)) return p;
   if (in_local(p) || spot(p).rank != kNobody || in_block(p)) stop("__cvta_global_to_generic of an address in shared or local memory");
   return p;
 }

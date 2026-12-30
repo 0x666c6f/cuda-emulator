@@ -1131,6 +1131,11 @@ if(BUILD_TESTING)
   target_link_libraries(async_pipeline_plain PRIVATE cuda_emulator::cuda_emulator)
   target_link_libraries(async_pipeline_checked PRIVATE cuda_emulator::races)
   # From an address in one memory back to a pointer, and syncthreads_count, _and and _or, against a GB10.
+  # Constant memory and __grid_constant__ parameters in unchanged kernels, with the marks of tools/constant_memory.py, against a GB10.
+  add_test(NAME constant_address COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/constant_address/check.py" "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(constant_address PROPERTIES TIMEOUT 420 PROCESSORS 3)
+  add_test(NAME address_lanes COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/address_lanes/check.py" "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(address_lanes PROPERTIES TIMEOUT 420 PROCESSORS 3)
   add_test(NAME address_back COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/address_back/check.py"
     "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim> $<TARGET_FILE:cuda_emulator_races>)
   set_tests_properties(address_back PROPERTIES TIMEOUT 240)

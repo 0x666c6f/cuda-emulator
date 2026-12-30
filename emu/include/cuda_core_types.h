@@ -18,7 +18,12 @@
 #define __cluster_dims__(...) __attribute__((section(CUDA_EMU_CDIM_3(__VA_ARGS__, 1, 1))))
 #define __align__(n) __attribute__((aligned(n)))
 #define __global__ static
+#ifdef CUDA_EMU_MARK_CONSTANTS /* for tools/constant_memory.py */
+#define __grid_constant__ __cuda_emu_grid_constant__
+#define __constant__ __cuda_emu_constant__
+#else
 #define __grid_constant__ /* a parameter that each lane only reads */
+#endif
 #define __shared__ thread_local /* one block at a time per host thread, all its fibers on that thread */
 #ifndef __constant__
 #define __constant__
