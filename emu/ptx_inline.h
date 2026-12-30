@@ -116,6 +116,27 @@ inline uint32_t half_pair(float hi, float lo) {
   return uint32_t(half_rn(hi)) << 16 | half_rn(lo);
 }
 
+template <int Fraction>
+struct ShortLimitFormat {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = Fraction, E = 15 - M;
+};
+
+template <int Fraction, rounding::Mode Round, bool Finite, bool Relu>
+inline uint16_t narrow_fp32_limits(float x) {
+  using Format = ShortLimitFormat<Fraction>;
+  constexpr uint16_t infinity = ((1u << Format::E) - 1) << Fraction;
+  const auto value = rounding::number<rounding::F32>(x);
+  if (value.kind == rounding::Number::nan) return 0x7fffu;
+  if (Relu && value.negative) return 0;
+  auto result = value.kind == rounding::Number::infinite
+      ? rounding::special<Format>(value.negative, true)
+      : rounding::rounded<Format, Round>(value.negative, value.m, value.e);
+  if (Finite && (result & 0x7fffu) == infinity) --result;
+  return result;
+}
+
 template <bool Up, bool Sat>
 inline uint16_t ue8m0_scale(float hi, float lo) {
   return ue8m0_detail::pack(bits<uint32_t>(hi), bits<uint32_t>(lo), Up, Sat);

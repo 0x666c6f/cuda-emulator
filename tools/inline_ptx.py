@@ -356,6 +356,16 @@ for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
                       if source == 'f32' else '::emu::' + opcode.replace('.', '_'))
             SCALAR[opcode] = (signature, helper)
 
+# Scalar FP32 narrowing with finite saturation and rectification.
+for _dest, _fraction in (('f16', 10), ('bf16', 7)):
+    for _round in ('rn', 'rz'):
+        for _policy in ('relu', 'satfinite', 'satfinite.relu'):
+            _finite = str('satfinite' in _policy).lower()
+            _relu = str(_policy.endswith('relu')).lower()
+            SCALAR[f'cvt.{_round}.{_policy}.{_dest}.f32'] = (
+                'hf', f'::emu::ptx::narrow_fp32_limits<{_fraction}, ::emu::rounding::{_round}, {_finite}, {_relu}>')
+
+
 PREFETCH = {'prefetch.global.' + x for x in ('L1', 'L2', 'L1::32B.valid_addr', 'L2::evict_last', 'L2::evict_normal')}
 # The fields of a tensor map: a dimension first where there are several (n), and the new value as a register of 32 or 64 bits or as an immediate
 MAP_FIELDS = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr',
