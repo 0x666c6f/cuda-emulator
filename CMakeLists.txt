@@ -2757,6 +2757,18 @@ if(BUILD_TESTING)
     set_tests_properties(cluster_multicast_2x2x1_probe cluster_multicast_2x2x1_probe_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_executable(cluster_multicast_mask tests/cluster_multicast_mask_installed/check.cpp)
+    target_link_libraries(cluster_multicast_mask PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_multicast_mask COMMAND cluster_multicast_mask
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/gb10.json")
+    add_test(NAME cluster_multicast_mask_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_multicast_mask_installed/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/gb10.json"
+      "$<CONFIG>")
+    set_tests_properties(cluster_multicast_mask cluster_multicast_mask_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_executable(cluster_fence tests/cluster_fence/check.cpp)
     target_link_libraries(cluster_fence PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_fence COMMAND cluster_fence
