@@ -539,6 +539,52 @@ MB_WAIT = {f'mbarrier.{name}{parity}{order}{space}.b64': (name == 'try_wait', bo
 MB_OPS = set(MB_ARRIVE) | set(MB_WAIT) | MB_INIT | MB_INVAL | MB_COPY | {'mbarrier.pending_count.b64'}
 
 
+# Moves, lane-wise integer arithmetic and comparisons. A bit type can
+# transport a float without any numeric conversion. Use unsigned storage
+# for signed lanes and compare after flipping their sign bit.
+BY_WIDTH = {8: 'b', 16: 'h', 32: 'r', 64: 'l', 128: 'q'}
+for sign in 'su':
+    for width in (16, 32, 64):
+        LOCAL[f'.{sign}{width}'] = BY_WIDTH[width]
+SELECT_TYPES = {f'{sign}{width}' for sign in 'bsu' for width in (16, 32, 64)} | {'f32', 'f64'}
+SELECT = {'selp.' + t: t for t in SELECT_TYPES}
+MOVES = {'mov.' + t: t for t in SELECT_TYPES | {'b128', 'pred'}}
+INTEGER_RELATIONS = {
+    'eq': '==', 'ne': '!=', 'lt': '<', 'le': '<=', 'gt': '>', 'ge': '>=',
+    'lo': '<', 'ls': '<=', 'hi': '>', 'hs': '>='}
+
+
+def integer_tests():
+    table = {}
+    for w in (16, 32, 64):
+        for sign, cmp in [('s', 'eq ne lt le gt ge'), ('b', 'eq ne'), ('u', 'eq ne lt le gt ge lo ls hi hs')]:
+            t = f'{sign}{w}'
+            for relation in cmp.split():
+                for op in ('', '.and', '.or', '.xor'):
+                    for dest in ('pred', 'u32', 's32', 'f32'):
+                        name = 'setp.' + relation + op if dest == 'pred' else 'set.' + relation + op + '.' + dest
+                        table[name + '.' + t] = t, relation, op, dest
+    return table
+
+
+def integer_lanes():
+    table = {}
+    for t, w, kind in [('16', 16, 'h'), ('32', 32, 'r'), ('64', 64, 'l'),
+                       ('16x2', 16, 'r'), ('8x4', 8, 'r')]:
+        for op in ('min', 'max', 'add'):
+            for sign in 'su':
+                table[op + '.' + sign + t] = kind, w, op, sign == 's', False
+            if op != 'add' and t in ('32', '16x2', '8x4'):
+                for spelling in (f'{op}.relu.s{t}', f'{op}.s{t}.relu'):
+                    table[spelling] = kind, w, op, True, True
+    return table
+
+
+INTEGER_TESTS = integer_tests()
+# Keep any scalar implementation already present on the main branch.
+INTEGER_LANES = {op: desc for op, desc in integer_lanes().items() if op not in SCALAR}
+
+
 def bit_operations():
     """Exact operand widths. No implicit promotions across a PTX register."""
     table = {}
@@ -685,14 +731,6 @@ class Program:
             else:
                 require(not args[1].startswith('%%'), f'unsupported special register or operand {args[1:]}')
                 self.write(args[0], 'r', self.read(args[1], 'r'))
-            return
-        if op == 'setp.ne.u32':
-            require(len(args) == 3, 'expected predicate and two words')
-            self.write(args[0], 'p', f'{self.word(args[1])} != {self.word(args[2])}')
-            return
-        if op in ('selp.u32', 'selp.b32'):
-            require(len(args) == 4, 'expected destination, two words and predicate')
-            self.write(args[0], 'r', f'{self.read(args[3], "p")} ? {self.word(args[1])} : {self.word(args[2])}')
             return
         site = self.prefix + 'site' + str(len(self.opcodes))
         self.code.append(f'static char {site};')
@@ -936,15 +974,171 @@ class Program:
         else:
             self.result(args[0], kind, n, call)
 
-    def move128(self, args):
-        require(len(args) == 2, 'expected a pair of operands')
+    def declare(self, text):
+        pair = text.split(None, 1)
+        require(len(pair) == 2 and pair[0] in LOCAL, 'expected a register type and names')
+        kind = LOCAL[pair[0]]
+        for part in pair[1].split(','):
+            m = re.fullmatch(r'((?:%%)?[a-zA-Z_$][a-zA-Z_0-9$]*)(?:<([1-9][0-9]?)>)?', part.strip())
+            require(m and m[1] != '_' and (not m[2] or int(m[2]) <= 64), 'invalid local register declaration')
+            for token in ([m[1] + str(i) for i in range(int(m[2]))] if m[2] else [m[1]]):
+                require(token not in self.regs and token not in SPECIAL,
+                        f'duplicate or reserved register {token}')
+                name = self.prefix + str(len(self.regs))
+                self.regs[token] = Register(kind, name, False, True)
+                # A register vector or list may define spare lanes.
+                attr = '[[maybe_unused]] ' if m[2] or ',' in pair[1] else ''
+                self.code.append(f'{attr}{TYPES[kind]} {name};')
+
+    def predicate(self, token):
+        if token.startswith('!'):
+            return '!' + self.read(token[1:], 'p')
+        return self.read(token, 'p')
+
+    @staticmethod
+    def allowed(t):
+        kind = BY_WIDTH[int(t[1:])]
+        if t[0] == 'f':
+            return LOCAL['.' + t]
+        return kind + ({'b32': 'f', 'b64': 'd'}.get(t, ''))
+
+    def bits_in(self, token, t):
+        width = int(t[1:])
+        ty = TYPES[BY_WIDTH[width]]
+        allowed = self.allowed(t)
+        if ('f' in allowed and re.fullmatch('0f[0-9a-fA-F]{8}', token) or
+                'd' in allowed and re.fullmatch('0d[0-9a-fA-F]{16}', token)):
+            return f'{ty}(0x{token[2:]}ull)'
+        if t[0] != 'f' and width <= 64 and re.fullmatch(r'-?(0|[1-9][0-9]{0,19}|0[xX][0-9a-fA-F]{1,16})', token):
+            value = int(token, 0)
+            require(-(1 << (width - 1)) <= value < (1 << width), f'immediate outside {width} bits')
+            return f'{ty}({value % (1 << width)}ull)'
+        reg = self.regs.get(token)
+        if reg and reg.kind == 'n' and t[0] != 'f' and width == 32:
+            return self.word(token)
+        require(reg and reg.kind in allowed, f'expected {t} operand, got {token}')
+        value = self.read(token, reg.kind)
+        return f'::emu::bits<{ty}>({value})' if reg.kind in 'fd' else value
+
+    def bits_out(self, dest, t, value):
+        reg = self.regs.get(dest)
+        require(reg and reg.kind in self.allowed(t), f'expected {t} destination, got {dest}')
+        ty = TYPES[BY_WIDTH[int(t[1:])]]
+        value = f'{ty}({value})'
+        if reg.kind in 'fd':
+            value = f'::emu::bits<{TYPES[reg.kind]}>({value})'
+        self.write(dest, reg.kind, value)
+
+    def move(self, args):
+        require(len(args) == 2, 'expected two move operands')
         dst, src = args
-        if dst.startswith('{'):
-            value = self.read(src, 'q')
-            self.result(dst, 'l', 2, f'::emu::ptx::split128({value})')
+        t = MOVES[self.op]
+        if self.op == 'mov.u32' and src in SPECIAL:
+            self.warp(args)
+        elif src.startswith('%%') and src not in self.regs:
+            # Delegate special registers to their current handlers. A closed
+            # list of supported names here could shadow a newer handler.
+            require(self.bulk(args), 'unavailable special register')
+        elif self.basic_move(dst, src):
+            self.mov_pack(args)
+        elif t == 'pred':
+            value = {'0': 'false', '1': 'true'}.get(src)
+            self.write(dst, 'p', value or self.predicate(src))
+        elif src.startswith('{') or dst.startswith('{'):
+            require(t[0] == 'b' and (src.startswith('{') != dst.startswith('{')),
+                    'a bit move can have one operand in braces')
+            pack = src.startswith('{')
+            group = self.group(src if pack else dst)
+            width = int(t[1:])
+            require(len(group) in (2, 4) and width // len(group) >= 8, 'invalid register group size')
+            step = width // len(group)
+            part = f'b{step}'
+            if pack:
+                ty = TYPES[BY_WIDTH[width]]
+                terms = [f'({ty}({self.bits_in(r, part)}) << {i * step})' for i, r in enumerate(group)]
+                self.bits_out(dst, t, ' | '.join(terms))
+            else:
+                outputs = [r for r in group if r != '_']
+                require(outputs and len(set(outputs)) == len(outputs), 'empty or duplicate move destination')
+                value = self.bits_in(src, t)
+                for i, r in enumerate(group):
+                    if r != '_':
+                        self.bits_out(r, part, f'({value} >> {i * step})')
         else:
-            lo, hi = (self.read(x, 'l') for x in self.vector(src, 2))
-            self.write(dst, 'q', f'::emu::ptx::pack128({lo}, {hi})')
+            self.bits_out(dst, t, self.bits_in(src, t))
+
+    def basic_move(self, dst, src):
+        # Keep the existing register-only paths. The extended forms below
+        # include immediates, sink operands, escaped locals and wider groups.
+        if self.op in ('mov.u32', 'mov.b128') or any(r.startswith('%%') for r in (src, dst)):
+            return False
+        if dst in self.regs and src in self.regs and self.regs[src].kind != 'n':
+            return True
+        if self.op not in ('mov.b16', 'mov.b32', 'mov.b64'):
+            return False
+        group, scalar = (src, dst) if src.startswith('{') else (dst, src)
+        if scalar not in self.regs or self.regs[scalar].kind == 'n' or not group.startswith('{'):
+            return False
+        lanes = self.group(group)
+        return (len(lanes) == 2 or self.op == 'mov.b64' and len(lanes) == 4) and all(
+            r in self.regs and self.regs[r].kind != 'n' for r in lanes)
+
+    def select(self, args):
+        require(len(args) == 4, 'expected destination, two sources and predicate')
+        dst, a, b, control = args
+        t = SELECT[self.op]
+        v = f'{self.predicate(control)} ? {self.bits_in(a, t)} : {self.bits_in(b, t)}'
+        self.bits_out(dst, t, v)
+
+    def emit_test(self, dst, dest_type, result, combine, extra):
+        # setp gives BoolOp(condition, c) and BoolOp(!condition, c).
+        # Neither the condition nor c may change between target writes.
+        name = self.prefix + 'cond' + str(len(self.opcodes))
+        self.code.append(f'const bool {name} = {result};')
+        if combine:
+            gate = name + '_input'
+            self.code.append(f'const bool {gate} = {self.predicate(extra[0])};')
+            op = {'.or': '||', '.and': '&&', '.xor': '!='}[combine]
+
+        def joined(expr):
+            return f'(({expr}) {op} {gate})' if combine else expr
+
+        if dest_type == 'pred':
+            parts = dst.split('|')
+            require(len(parts) <= 2 and len(set(parts)) == len(parts) and parts != ['_'],
+                    'expected one or two distinct predicate outputs')
+            for r, expr in zip(parts, [name, '!' + name]):
+                if r != '_':
+                    self.write(r, 'p', joined(expr))
+        elif dest_type == 'f32':
+            self.write(dst, 'f', joined(name) + ' ? 1.0f : 0.0f')
+        else:
+            self.write(dst, 'r', joined(name) + ' ? 0xffffffffu : 0u')
+
+    def integer_test(self, args):
+        t, relation, combine, dest_type = INTEGER_TESTS[self.op]
+        require(len(args) == 3 + bool(combine), 'wrong comparison operand count')
+        a, b = [self.bits_in(x, t) for x in args[1:3]]
+        if t[0] == 's' and relation not in ('eq', 'ne'):
+            sign = str(1 << (int(t[1:]) - 1)) + 'ull'
+            a, b = f'({a} ^ {sign})', f'({b} ^ {sign})'
+        # Self-comparison is legal in PTX, including the case where
+        # both operands alias one output. Snapshot before emitting C++.
+        if a == b:
+            saved = self.prefix + 'rhs' + str(len(self.opcodes))
+            self.code.append(f'const auto {saved} = {b};')
+            b = saved
+        result = f'{a} {INTEGER_RELATIONS[relation]} {b}'
+        self.emit_test(args[0], dest_type, result, combine, args[3:])
+
+    def integer_lane(self, args):
+        require(len(args) == 3, 'expected one destination and two integer sources')
+        k, width, operation, signed, clamp = INTEGER_LANES[self.op]
+        t = 'b' + {'h': '16', 'r': '32', 'l': '64'}[k]
+        src = ', '.join(self.bits_in(x, 'u' + t[1:]) for x in args[1:])
+        ns = '::emu::ptx::'
+        flags = f'{str(signed).lower()}, {str(clamp).lower()}'
+        self.write(args[0], k, f'{ns}integer_lanes<{width}, {ns}LaneOp::{operation}, {flags}>({src})')
 
     def mma(self, args):
         kind, fn = MMA[self.op]
@@ -1108,8 +1302,6 @@ class Program:
         if op == 'mov.pred' and args[1:] == ['%%is_explicit_cluster']:
             self.write(args[0], 'p', '::emu::bulk::here().given')
             return True
-        if op in ('mov.pred', 'mov.b16', 'mov.b32', 'mov.b64', 'mov.u16', 'mov.s16', 'mov.s32', 'mov.u64', 'mov.s64', 'mov.f32', 'mov.f64'):
-            return self.mov_pack(args)
         if op == 'elect.sync':
             require(len(args) == 2 and args[0].startswith('_|'), 'expected _|predicate and a mask')
             site, mask = self.prefix + 'site' + str(len(self.opcodes)), self.word(args[1])
@@ -1680,8 +1872,14 @@ class Program:
             self.add_components(args)
         elif op in ATOM128:
             self.atomic(args)
-        elif op == 'mov.b128':
-            self.move128(args)
+        elif op in MOVES:
+            self.move(args)
+        elif op in SELECT:
+            self.select(args)
+        elif op in INTEGER_TESTS:
+            self.integer_test(args)
+        elif op in INTEGER_LANES:
+            self.integer_lane(args)
         elif op in CACHE:
             self.cache(args)
         elif op in MB_OPS and self.has_private_barrier(args):
@@ -1769,19 +1967,18 @@ class Program:
                 self.op = line.strip()
                 raise Refuse('predicates and labels are not supported')
             if self.op == '.reg':
-                pair = args.split()
-                require(scoped and not self.opcodes and len(pair) == 2 and pair[0] in LOCAL and
-                        (re.fullmatch(r'[a-zA-Z_]\w*', pair[1]) or
-                         (pair[0] == '.pred' and re.fullmatch(r'%%[a-zA-Z_]\w*', pair[1]))) and
-                        pair[1] not in self.regs and pair[1] not in SPECIAL,
-                        'invalid or duplicate local register')
-                name, kind = self.prefix + str(len(self.regs)), LOCAL[pair[0]]
-                self.regs[pair[1]] = Register(kind, name, False, True)
-                self.code.append(f'{TYPES[kind]} {name};')
+                require(scoped and not self.opcodes, 'expected local register declarations at block start')
+                self.declare(args)
             else:
                 self.opcodes.append(self.op)
                 self.instruction(operands(args))
         require(self.opcodes, 'asm without instructions')
+        # An escaped name may mask a special register. Only an initialized
+        # local may do so, even in a template that also writes other outputs.
+        for name, reg in self.regs.items():
+            if name.startswith('%%') and not reg.written:
+                self.op = '.reg'
+                raise Refuse(f'uninitialized escaped register {name}')
         for i, name in enumerate(self.outputs):
             require(self.regs['%' + str(i)].written, f'output %{i} never written')
             if self.asm.volatile:

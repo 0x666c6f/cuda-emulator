@@ -7,6 +7,7 @@ the production census, which groups several cache modifiers together and stops a
 letters. No CUDA intrinsic name, API number or launch ABI changes.
 
 See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and ternary forms.
+[Register groups and selection](PTX_PICK.md) covers integer comparisons, packed choices, register moves and shuffle assembly.
 [Integer bit operations](PTX_BITS.md) covers field limits, offsets, shifts, permutations, truth tables and packed dot products.
 [CTA barrier states](PTX_MBARRIER.md) lists the supported private arrival tokens, waits and copy completion forms.
 
@@ -81,7 +82,7 @@ adjacent strings, braced `.reg` locals, numbered `%0` operands, `h/r/l/f/d/q` re
 `=` and `+` outputs, and `"n"` immediate waits. Addresses use 64-bit generic pointers and
 32-bit shared addresses from `__cvta_generic_to_shared`. No C++ expression is evaluated by Python.
 
-Unknown instructions, unimplemented modifiers, invalid register flow, predicates, labels and
+Unknown instructions, unimplemented modifiers, invalid register flow, unsupported predication, labels and
 unsupported operand shapes stop the **entire statement** before any operand is evaluated.
 `--strict` rejects such a unit at translation, including unreachable code. A malformed C++
 interface, unsupported constraint or missing marker is a translation error. The compiler checks

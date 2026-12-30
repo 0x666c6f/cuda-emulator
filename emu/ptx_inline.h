@@ -773,10 +773,31 @@ static inline uint8_t* shared(uint32_t addr, uint32_t size,
   return B.sm + offset;
 }
 
-inline Register128 pack128(uint64_t lo, uint64_t hi) { return (Register128(hi) << 64) | lo; }
+// Add, min and max on a single integer or on independent packed lanes.
+// Compare signed words in unsigned order after reversing the sign bit.
+// All additions wrap at the width of one lane, including 64-bit inputs.
+enum class LaneOp { add, min, max };
 
-inline Vector<uint64_t, 2> split128(Register128 v) {
-  return {{uint64_t(v), uint64_t(v >> 64)}};
+template <int Width, LaneOp Op, bool Signed, bool Relu, class T>
+inline T integer_lanes(T a, T b) {
+  static_assert(std::is_unsigned_v<T> && sizeof(T) <= sizeof(uint64_t));
+  static_assert(Width >= 8 && Width <= 64 && sizeof(T) * 8 % Width == 0);
+  constexpr uint64_t mask = UINT64_MAX >> (64 - Width);
+  constexpr uint64_t flip = Signed ? uint64_t(1) << (Width - 1) : 0;
+  uint64_t result = 0;
+  for (unsigned i = 0; i < sizeof(T) * 8; i += Width) {
+    const uint64_t x = (uint64_t(a) >> i) & mask, y = (uint64_t(b) >> i) & mask;
+    uint64_t z;
+    if constexpr (Op == LaneOp::add)
+      z = (x + y) & mask;
+    else if constexpr (Op == LaneOp::max)
+      z = (x ^ flip) < (y ^ flip) ? y : x;
+    else
+      z = (x ^ flip) < (y ^ flip) ? x : y;
+    if (Relu && (z & flip)) z = 0;
+    result |= z << i;
+  }
+  return T(result);
 }
 
 enum class AtomicSpace { generic, global, shared };
