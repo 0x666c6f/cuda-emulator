@@ -1897,7 +1897,10 @@ class Program:
             if not self.cc_declared:
                 self.code.append(f'::uint32_t {cc} = 0u;')
                 self.cc_declared = True
-            src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            # CCCL materializes carry and borrow with two literal zero words.
+            allow_zero = op in ('addc.u32', 'subc.u32')
+            src = ', '.join('::uint32_t(0)' if allow_zero and x == '0' else self.read(x, k)
+                            for x, k in zip(args[1:], kinds[1:]))
             self.write(args[0], kinds[0], f'{fn}({src}, {cc})')
             if writes_cc:
                 self.has_cc = True
