@@ -395,6 +395,7 @@ static inline unsigned long long atomicAdd(unsigned long long* word, unsigned lo
 // All atomic functions of CUDA's headers on integers, float and double, with the conversions of their arguments. The switches above then add nothing.
 #ifdef CUDA_EMU_ATOMICS
 #include "atomics.h"
+#include "nv_atomics.h"
 #endif
 
 #ifdef CUDA_EMU_THREADFENCE

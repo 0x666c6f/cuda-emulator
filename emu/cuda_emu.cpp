@@ -110,7 +110,9 @@ __attribute__((weak)) void* races_shared();
 __attribute__((weak)) void races_host(void* launch);
 __attribute__((weak)) void races_block();
 __attribute__((weak)) void races_block_atomic();
+__attribute__((weak)) void races_cluster_atomic();
 __attribute__((weak)) void races_fence(uint32_t scope);
+__attribute__((weak)) void races_fence_of(uint32_t scope, bool acquire, bool release);
 __attribute__((weak)) void races_cluster(const std::vector<void*>* blocks, uint64_t instance);
 __attribute__((weak)) void* races_state();
 __attribute__((weak)) void races_cluster_arrive(uint32_t warp, uint32_t lanes, uint32_t relaxed, uint64_t generation);
@@ -118,6 +120,7 @@ __attribute__((weak)) void races_cluster_wait(uint32_t warp, uint32_t lanes, uin
 __attribute__((weak)) void races_grid_arrive(uint64_t generation);
 __attribute__((weak)) void races_grid_wait(uint64_t generation);
 __attribute__((weak)) void races_atomic(const void* word, size_t n, bool writes, const void* code);
+__attribute__((weak)) void races_atomic_of(const void* word, size_t n, bool writes, int order, bool store, const void* code);
 __attribute__((weak)) void races_block_start();
 __attribute__((weak)) void races_warp(uint32_t warp);
 __attribute__((weak)) void races_warp_mask(uint32_t warp, uint32_t mask);
@@ -2020,6 +2023,15 @@ void fence_cluster() { fence_of(1u); }
 void block_atomic() {
   if (races_block_atomic) races_block_atomic();
 }
+void ordered_fence(uint32_t scope, bool acquire, bool release) {
+  if (!B.cur || B.cur->state != RUN) stop("a fence outside a running fiber");
+  if (races_fence_of) races_fence_of(scope, acquire, release);
+  may_pass();
+}
+void atomic_scope(uint32_t scope) {
+  if (scope == 0u) block_atomic();
+  if (scope == 1u && races_cluster_atomic) races_cluster_atomic();
+}
 void atomic_old(const void* word, void* old, size_t bytes) {
   const Unseen now;
   memcpy(old, word, bytes);
@@ -2031,6 +2043,12 @@ void atomic_new(void* word, const void* value, size_t element, size_t n, bool in
   }
   const Unseen now;
   if (value) memcpy(word, value, element * n);
+}
+void atomic_put(void* word, const void* value, size_t bytes, uint32_t scope, int order, bool store) {
+  atomic_scope(scope);
+  if (races_atomic_of) races_atomic_of(word, bytes, value != nullptr, order, store, __builtin_return_address(0));
+  const Unseen now;
+  if (value) memcpy(word, value, bytes);
 }
 
 namespace {

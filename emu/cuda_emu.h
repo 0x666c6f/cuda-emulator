@@ -218,6 +218,11 @@ bool cluster_shared(const void* p, bool own_block_only);
  * object of its own, and writes the new bytes, or none for null. Outside API 1. */
 void atomic_old(const void* word, void* old, size_t bytes);
 void atomic_new(void* word, const void* value, size_t element, size_t n, bool in_block);
+/* The same for nv_atomics.h, whose functions have an order and a scope: 0 the block, 1 the cluster, 2 all. atomic_scope is for the next atomic of the compiler's. A `store` has not read the word.
+ * The fence can be an acquire or a release alone. Outside API 1. */
+void ordered_fence(uint32_t scope, bool acquire, bool release);
+void atomic_scope(uint32_t scope);
+void atomic_put(void* word, const void* value, size_t bytes, uint32_t scope, int order, bool store);
 /* The scheduler owns generation/participant state outside the public ABI layout. */
 void block_sync(const void* barrier);    // of a block vote: every thread at the same place in the source
 void block_barrier(const void* barrier); // of __syncthreads(): the same, but for one_block_barrier()

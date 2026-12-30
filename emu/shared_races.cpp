@@ -41,6 +41,8 @@ struct Access {
   uint64_t turn = 0; // of an ATOMIC_WRITE: how many atomics the word has had, with this one
   uintptr_t tied = 0; // of a cp.async that an mbarrier tracks: the name of its lane, and `turn` is how often that lane has tied copies to one
   bool store = false; // an ATOMIC_WRITE that does not read the word
+  bool own_cluster = false; // an atomic that holds between the blocks of a cluster alone
+  uint64_t cluster = 0;     // of its block
 };
 using Record = std::shared_ptr<const Access>;
 
@@ -161,6 +163,7 @@ struct State {
   uint64_t phase = 0; // goes up at each block barrier
   bool in_check = false;
   bool own_block = false;  // the next atomic is one of a block
+  bool own_cluster = false;  // or of a cluster
   std::vector<Fences> lanes;
   uint64_t cluster = 0;       // which one, and no other of the launch has this number
   const std::vector<void*>* peers = nullptr;  // the State of each block of the cluster, by rank, if it has more than one
@@ -270,7 +273,7 @@ bool same_atomic_object(const Access& a, const Access& b) {
 }
 
 bool equivalent(const Access& a, const Access& b) {
-  return a.kind == b.kind && a.own_block == b.own_block && a.store == b.store && (!strong(a.kind) || same_atomic_object(a, b));
+  return a.kind == b.kind && a.own_block == b.own_block && a.own_cluster == b.own_cluster && (!a.own_cluster || a.cluster == b.cluster) && a.store == b.store && (!strong(a.kind) || same_atomic_object(a, b));
 }
 
 // Within one kind/object, a later causally ordered record dominates its predecessors: every future lane that
@@ -281,7 +284,7 @@ bool equivalent(const Access& a, const Access& b) {
 // it has doubled, or each of many lanes that read a byte would look at all those before it.
 void keep(Byte& b, const Record& n) {
   b.updated |= writes(n->kind);
-  b.mixed |= !strong(n->kind) || n->own_block || (b.first && !same_atomic_object(*n, *b.first));
+  b.mixed |= !strong(n->kind) || n->own_block || n->own_cluster || (b.first && !same_atomic_object(*n, *b.first));
   const auto foreign = [&](const Record& r) {
     return r && r->block != S.block && !S.all->running.count(r->block) && !S.all->fenced.count(r->block) && equivalent(*r, *n);
   };
@@ -356,7 +359,9 @@ void conflict(const char* space, size_t at, const Access& n, const Record& r, si
   if (!r || (!writes(n.kind) && !writes(r->kind))) return;
   // CUDA's supported relaxed atomic accesses to the same aligned object do not race with one another. Overlapping
   // differently-sized objects are not covered by that guarantee. An atomic operation is not a barrier for plain memory.
-  if (strong(n.kind) && strong(r->kind) && same_atomic_object(n, *r) && (n.block == r->block || !(n.own_block || r->own_block))) return;
+  if (strong(n.kind) && strong(r->kind) && same_atomic_object(n, *r) && (n.block == r->block || !(n.own_block || r->own_block)) &&
+      (n.cluster == r->cluster || !(n.own_cluster || r->own_cluster)))
+    return;
   if (!ordered(*r, n.thread)) race(space, at, n, *r, region);
 }
 
@@ -364,7 +369,7 @@ void byte_access(Byte& b, const char* space, size_t at, const Record& n, size_t 
   State& here = S;
   if (region != SIZE_MAX || here.peers || b.phase == uint32_t(here.phase)) {  // a barrier of this block says nothing of another one's access
     conflict(space, at, *n, b.write, region);
-    const bool strong_all = strong(n->kind) && !n->own_block && !b.mixed && b.first && same_atomic_object(*n, *b.first);
+    const bool strong_all = strong(n->kind) && !n->own_block && !b.mixed && !n->own_cluster && b.first && same_atomic_object(*n, *b.first);
     if (!strong_all && (b.updated || writes(n->kind))) {
       conflict(space, at, *n, b.first, region);
       for (const Record& r : b.more) conflict(space, at, *n, r, region);
@@ -596,7 +601,9 @@ bool check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
   State& here = S;
   const bool own_block = here.own_block && atomic(kind);
   if (here.in_check || !n) return false;
+  const bool own_cluster = here.own_cluster && atomic(kind);
   if (atomic(kind)) here.own_block = false;
+  if (atomic(kind)) here.own_cluster = false;
   const uintptr_t sm = (uintptr_t)B.sm, from = (uintptr_t)p;
   const bool shared = intersects(sm, B.sm_size, from, n);
   GlobalRegion* global = nullptr;
@@ -635,7 +642,7 @@ bool check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
     const auto w = here.all->words.find(from);
     turn = 1 + (w == here.all->words.end() ? 0 : w->second.turns);
   }
-  const Record now = std::make_shared<Access>(Access{event, here.block, thread, B.idx, kind, row, code, from, n, own_block, here.tied ? here.tied : turn, here.tied ? tied_lane(thread) : 0, store});
+  const Record now = std::make_shared<Access>(Access{event, here.block, thread, B.idx, kind, row, code, from, n, own_block, here.tied ? here.tied : turn, here.tied ? tied_lane(thread) : 0, store, own_cluster, here.cluster});
   if (shared) {
     const size_t first = from < sm ? 0 : from - sm;
     const size_t end = std::min<size_t>(from + n - sm, B.sm_size);
@@ -897,6 +904,8 @@ void fence(uint32_t scope, bool acquire, bool release) {
 /* What the lane has seen by reads is before it from here on, and what is before it now goes with the writes behind the fence. A fence takes part only in what the blocks
  * of its scope do: 0 the block, 1 the cluster, 2 all. */
 void races_fence(uint32_t scope) { fence(scope, true, true); }
+/* A fence of the __nv_atomic functions, which can be an acquire or a release alone. */
+void races_fence_of(uint32_t scope, bool acquire, bool release) { fence(scope, acquire, release); }
 /* The same for a fence of C++, whose scope libcu++ does not say on the host. */
 static void compiled_fence(int order) {
   if (B.cur && B.cur->state == RUN && order != __ATOMIC_RELAXED) fence(2, acquires(order), releases(order));
@@ -945,6 +954,11 @@ void races_grid_wait(uint64_t generation) {
   races_cluster_wait(B.cur->tid.x / 32u, 1u << (B.cur->tid.x % 32u), generation);
 }
 void races_block_atomic() { S.own_block = true; }
+void races_cluster_atomic() { S.own_cluster = true; }
+/* One that has an order, or that stores without a read. */
+void races_atomic_of(const void* word, size_t n, bool writes, int order, bool store, const void* code) {
+  access(word, n, writes ? ATOMIC_WRITE : ATOMIC_READ, code, false, order, store);
+}
 void races_atomic(const void* word, size_t n, bool writes, const void* code) { access(word, n, writes ? ATOMIC_WRITE : ATOMIC_READ, code); }
 void races_block_start() {
   if (S.all->blocks + 1u == kSeveral) stop("race check block counter overflow");
