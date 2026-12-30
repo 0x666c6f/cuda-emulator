@@ -2662,6 +2662,14 @@ if(BUILD_TESTING)
   # A program that does not include cuda_runtime.h itself does not read the host's runtime API, so that a new function there does not compile
   # it again. tests/api.cpp takes the API from the emulator's own headers, as a user can.
   add_test(NAME core_types COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_types/check.py" "${CMAKE_CXX_COMPILER}")
+
+  # The layout of the Driver's launch types against numbers recorded with CUDA 13.5, which is not needed here
+  foreach(part package faults)
+    add_test(NAME driver_launch_abi_${part} COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_launch_abi_hosted/check.py" ${part} gcc "${CMAKE_CXX_COMPILER}")
+  endforeach()
+  set_tests_properties(driver_launch_abi_package PROPERTIES TIMEOUT 300)
+  set_tests_properties(driver_launch_abi_faults PROPERTIES TIMEOUT 120)
   get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
   list(REMOVE_ITEM targets api other_layout other_abi_number fused_sums)
   foreach(target IN LISTS targets)
