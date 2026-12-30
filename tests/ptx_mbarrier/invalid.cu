@@ -14,6 +14,35 @@ void bad(int n) {
   U addr = uint32_t(__cvta_generic_to_shared(p));
   U parity = 2;
   U out = 0;
+  if (n >= 22 && n <= 29) {
+    // At most one arrival is still owed when the marked instruction
+    // executes, except for the two maximum-count probes.
+    const U count = n <= 24 ? 1u : 0xfffffu;
+    asm volatile("mbarrier.init.shared::cta.b64 [%0], %1;" :: "r"(addr), "r"(count) : "memory");
+    if (n >= 28) asm volatile("mbarrier.expect_tx.shared::cta.b64 [%0], 16;" :: "r"(addr) : "memory");
+    if (n >= 27) asm volatile("mbarrier.arrive.shared::cta.b64 _, [%0], %1;" :: "r"(addr), "r"(count - 1) : "memory");
+    if (n == 22 || n == 29) {
+      asm volatile("mbarrier.arrive.shared::cta.b64 _, [%0], 1;" :: "r"(addr) : "memory");
+    } else if (n == 23 || n == 27 || n == 28) {
+      asm volatile("mbarrier.arrive.shared::cta.b64 _, [%0], 2;" :: "r"(addr) : "memory");
+    } else if (n == 24) {
+      asm volatile("mbarrier.arrive.shared::cta.b64 _, [%0], 3;" :: "r"(addr) : "memory");
+    } else {
+      const U take = n == 25 ? count : count + 1;
+      asm volatile("mbarrier.arrive.shared::cta.b64 _, [%0], %1;" :: "r"(addr), "r"(take) : "memory");
+    }
+    if (n == 29) {
+      asm volatile("{ .reg .pred p; mbarrier.test_wait.parity.shared::cta.b64 p, [%1], 0;"
+                   "selp.b32 %0, 1, 0, p; }" : "=r"(out) : "r"(addr) : "memory");
+      if (out) std::exit(13);
+      asm volatile("mbarrier.complete_tx.shared::cta.b64 [%0], 16;" :: "r"(addr) : "memory");
+    }
+    asm volatile("{ .reg .pred p; mbarrier.test_wait.parity.shared::cta.b64 p, [%1], 0;"
+                 "selp.b32 %0, 1, 0, p; }" : "=r"(out) : "r"(addr) : "memory");
+    if (out != 1) std::exit(14);
+    asm volatile("mbarrier.inval.shared::cta.b64 [%0];" :: "r"(addr) : "memory");
+    return;
+  }
   if (n == 0) {
     asm volatile("mbarrier.init.shared.b64 [%0], 0;" :: "r"(addr) : "memory");
   } else if (n == 1) {

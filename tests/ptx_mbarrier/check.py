@@ -163,6 +163,16 @@ def runtime(work):
                            cwd=work, timeout=15)
         need(p.returncode == -signal.SIGABRT and reason.encode() in p.stderr, (n, p.returncode, p.stderr))
     print(len(why), 'invalid operations rejected at execution')
+    # Require the spelling of the operation, not just a generic scheduler
+    # error. Counts 1 and 2 at a fresh one-arrival object differ by one.
+    message = b'mbarrier.arrive.shared::cta.b64: invalid shared object, count or phase'
+    for n in range(22, 30):
+        result = subprocess.run([exe, str(n)], capture_output=True, timeout=15, cwd=work)
+        if n in (22, 25, 29):
+            need(result.returncode == 0 and not result.stderr, (n, result))
+        else:
+            need(result.returncode == -signal.SIGABRT and message in result.stderr, (n, result))
+    print('5 excess counts stopped at the named arrival and 3 adjacent legal counts advanced the phase')
 
 
 def positive(work):
@@ -256,6 +266,22 @@ def external(work):
     print('counted CUDA state with bytes outstanding matched the GB10')
 
 
+def boundary(work):
+    # Every positive count and positive number of transaction bytes.
+    source = HERE / 'boundary.cu'
+    need(digest(source) == '539cc75ed44b6ea88a418b886948d527cbf2a6a172d183344defcd4bdb2a0b4d', source)
+    program, ops = build(source, work)
+    need(ops['mbarrier.arrive.shared::cta.b64'] == 2, ops)
+    subprocess.run([program], cwd=work, timeout=180, check=True)
+    for name, length, sha in (
+        ('boundary.in', 8388608, '92a08704831fe055f2a6d2faf077fdc482133c53406af35910748c3a0b5bd6f8'),
+        ('boundary.out', 16777216, '32bc41234dc4da0ee7e176e3aabb5135a2c8141e67bf708c2d1f4164e4b91a11'),
+    ):
+        f = work / name
+        need(f.stat().st_size == length and digest(f) == sha, name)
+    print('all 1048575 legal arrival counts matched GB10 with and without bytes outstanding')
+
+
 def mutations(work):
     # Both mutations stay well-defined. One reverses the observation,
     # one takes the transferred data from a different completed lane.
@@ -283,4 +309,5 @@ if __name__ == '__main__':
         interleaved(Path(d))
         transfers(Path(d))
         external(Path(d))
+        boundary(Path(d))
         mutations(Path(d))

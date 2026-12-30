@@ -196,3 +196,9 @@ mkdir "$d/before" "$d/change" "$d/repeat"
 (cd "$d/repeat" && ../uncertainty --permute)
 python3 -IB "$t/diagnose.py" "$d/before" "$d/change" "$d/repeat"
 ```
+
+### When the return state is discarded
+
+[The boundary probe](../tests/ptx_mbarrier/boundary.cu) visits all 1,048,575 positive counts. With a fresh barrier and no transfers, a discarded-token `mbarrier.arrive.shared::cta.b64` of the exact count closes the phase. In the next phase the same count is legal but does not close it until the expected bytes arrive. An odd multiplier permutes all 20-bit words for the transaction count. Zero is replaced by one. The harness tests the parity before and after the first arrival and on both sides of the byte completion. It checks every answer and both file digests.
+
+On GB10, CUDA 13.5.79 with `-std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a` and either `-Xptxas=-O0` or `-Xptxas=-O3` produced the same 8,388,608 input and 16,777,216 output bytes. The two immediate excess counts for a barrier initialized to one are tested only on the emulator, alongside a count of one that must succeed. Separate controls exercise the maximum count, one more, a nearly drained counter and the same counter with bytes outstanding. All five excess cases must stop with the original operation name and diagnostic.
