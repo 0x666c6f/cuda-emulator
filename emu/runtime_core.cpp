@@ -1050,6 +1050,44 @@ struct RuntimeState {
     return false;
   }
 
+  // Memory of CUDA is not host memory that a program can register, whatever its kind.
+  bool overlaps_cuda_memory_locked(uintptr_t start, size_t size) const {
+    if (find_alloc_locked(start) || find_vmm_reservation_locked(start, 1u)) return true;
+    const auto alloc = allocs.lower_bound(start);
+    const auto range = vmm_reservations.lower_bound(start);
+    return (alloc != allocs.end() && alloc->first - start < size) || (range != vmm_reservations.end() && range->first - start < size);
+  }
+
+  // INVALID_VALUE for memory CUDA knows that is not the start of a registration, HOST_MEMORY_NOT_REGISTERED for all other memory.
+  cudaError_t unregister_error_locked(uintptr_t addr) const {
+    return find_alloc_locked(addr) || find_host_reg_locked(addr) || find_vmm_mapping_locked(addr) ? cudaErrorInvalidValue
+                                                                                                  : cudaErrorHostMemoryNotRegistered;
+  }
+
+  // GB10 can use all memory of the host, so each address is its own device pointer. Managed memory is refused, with a null output.
+  cudaError_t host_device_pointer_locked(const void* p, uintptr_t* out) const {
+    const AllocRecord* rec = find_alloc_locked(reinterpret_cast<uintptr_t>(p));
+    const bool managed = rec && rec->kind == AllocKind::Managed;
+    *out = managed ? 0u : reinterpret_cast<uintptr_t>(p);
+    return managed ? cudaErrorInvalidValue : cudaSuccess;
+  }
+
+  // Host memory is always mapped for the device, and PORTABLE is reported for registered memory only.
+  bool host_flags_locked(uintptr_t addr, unsigned int* out) const {
+    const AllocRecord* rec = find_alloc_locked(addr);
+    const HostRegRecord* reg = rec ? nullptr : find_host_reg_locked(addr);
+    if (rec && rec->kind == AllocKind::Device) return false;
+    if (!rec && !reg) {
+      if (!find_vmm_mapping_locked(addr)) return false;
+      *out = CU_MEMHOSTALLOC_PORTABLE | CU_MEMHOSTALLOC_DEVICEMAP;
+      return true;
+    }
+    unsigned int flags = reg ? reg->flags : (rec->kind == AllocKind::Managed ? 0u : rec->flags);
+    if (rec) flags &= ~static_cast<unsigned int>(CU_MEMHOSTALLOC_PORTABLE);
+    *out = flags | static_cast<unsigned int>(CU_MEMHOSTALLOC_DEVICEMAP);
+    return true;
+  }
+
   const VmmMappingRecord* find_vmm_mapping_locked(uintptr_t addr) const {
     if (addr == 0 || vmm_mappings.empty()) return nullptr;
     auto it = vmm_mappings.upper_bound(addr);
@@ -2284,6 +2322,7 @@ cudaError_t CUDARTAPI cudaHostRegister(void* ptr, size_t size, unsigned int flag
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   const uintptr_t addr = reinterpret_cast<uintptr_t>(ptr);
+  if (s.overlaps_cuda_memory_locked(addr, size)) return rt_ret(cudaErrorInvalidValue);
   if (s.host_reg_overlaps_locked(addr, size)) return rt_ret(cudaErrorHostMemoryAlreadyRegistered);
   s.host_regs.emplace(addr, HostRegRecord{ptr, size, flags});
   return cudaSuccess;
@@ -2296,7 +2335,7 @@ cudaError_t CUDARTAPI cudaHostUnregister(void* ptr) {
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   auto it = s.host_regs.find(reinterpret_cast<uintptr_t>(ptr));
-  if (it == s.host_regs.end()) return rt_ret(cudaErrorHostMemoryNotRegistered);
+  if (it == s.host_regs.end()) return rt_ret(s.unregister_error_locked(reinterpret_cast<uintptr_t>(ptr)));
   s.host_regs.erase(it);
   return cudaSuccess;
 }
@@ -2307,18 +2346,10 @@ cudaError_t CUDARTAPI cudaHostGetDevicePointer(void** pDevice, void* pHost, unsi
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  const uintptr_t addr = reinterpret_cast<uintptr_t>(pHost);
-  if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
-    if (rec->kind == AllocKind::HostPinned) {
-      *pDevice = pHost;
-      return cudaSuccess;
-    }
-  }
-  if (s.find_host_reg_locked(addr) != nullptr) {
-    *pDevice = pHost;
-    return cudaSuccess;
-  }
-  return rt_ret(cudaErrorInvalidValue);
+  uintptr_t q = 0;
+  const cudaError_t r = s.host_device_pointer_locked(pHost, &q);
+  *pDevice = reinterpret_cast<void*>(q);
+  return rt_ret(r);
 }
 
 cudaError_t CUDARTAPI cudaHostGetFlags(unsigned int* pFlags, void* pHost) {
@@ -2327,19 +2358,7 @@ cudaError_t CUDARTAPI cudaHostGetFlags(unsigned int* pFlags, void* pHost) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  const uintptr_t addr = reinterpret_cast<uintptr_t>(pHost);
-  if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
-    if (rec->kind == AllocKind::HostPinned) {
-      *pFlags = (rec->flags & ~static_cast<unsigned int>(cudaHostAllocPortable)) |
-                static_cast<unsigned int>(cudaHostAllocMapped);
-      return cudaSuccess;
-    }
-  }
-  if (const HostRegRecord* reg = s.find_host_reg_locked(addr)) {
-    *pFlags = reg->flags;
-    return cudaSuccess;
-  }
-  return rt_ret(cudaErrorInvalidValue);
+  return s.host_flags_locked(reinterpret_cast<uintptr_t>(pHost), pFlags) ? cudaSuccess : rt_ret(cudaErrorInvalidValue);
 }
 
 cudaError_t CUDARTAPI cudaMemGetInfo(size_t* free_bytes, size_t* total_bytes) {
@@ -3200,19 +3219,11 @@ CUresult CUDAAPI cuMemHostGetDevicePointer_v2(CUdeviceptr* pdptr, void* p, unsig
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  if (!pdptr || !p || Flags != 0) return CUDA_ERROR_INVALID_VALUE;
-  const uintptr_t addr = reinterpret_cast<uintptr_t>(p);
-  if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
-    if (rec->kind == AllocKind::HostPinned) {
-      *pdptr = static_cast<CUdeviceptr>(addr);
-      return CUDA_SUCCESS;
-    }
-  }
-  if (s.find_host_reg_locked(addr) != nullptr) {
-    *pdptr = static_cast<CUdeviceptr>(addr);
-    return CUDA_SUCCESS;
-  }
-  return CUDA_ERROR_INVALID_VALUE;
+  if (!pdptr || Flags != 0) return CUDA_ERROR_INVALID_VALUE;
+  uintptr_t q = 0;
+  const cudaError_t r = s.host_device_pointer_locked(p, &q);
+  *pdptr = static_cast<CUdeviceptr>(q);
+  return rt_to_cu(r);
 }
 
 CUresult CUDAAPI cuMemHostGetFlags(unsigned int* pFlags, void* p) {
@@ -3222,19 +3233,7 @@ CUresult CUDAAPI cuMemHostGetFlags(unsigned int* pFlags, void* p) {
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!pFlags || !p) return CUDA_ERROR_INVALID_VALUE;
-  const uintptr_t addr = reinterpret_cast<uintptr_t>(p);
-  if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
-    if (rec->kind == AllocKind::HostPinned) {
-      *pFlags = (rec->flags & ~static_cast<unsigned int>(CU_MEMHOSTALLOC_PORTABLE)) |
-                static_cast<unsigned int>(CU_MEMHOSTALLOC_DEVICEMAP);
-      return CUDA_SUCCESS;
-    }
-  }
-  if (const HostRegRecord* reg = s.find_host_reg_locked(addr)) {
-    *pFlags = reg->flags;
-    return CUDA_SUCCESS;
-  }
-  return CUDA_ERROR_INVALID_VALUE;
+  return s.host_flags_locked(reinterpret_cast<uintptr_t>(p), pFlags) ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
 }
 
 CUresult CUDAAPI cuMemHostRegister_v2(void* p, size_t bytesize, unsigned int Flags) {
@@ -3246,6 +3245,7 @@ CUresult CUDAAPI cuMemHostRegister_v2(void* p, size_t bytesize, unsigned int Fla
   const unsigned int valid_mask = CU_MEMHOSTREGISTER_PORTABLE | CU_MEMHOSTREGISTER_DEVICEMAP | CU_MEMHOSTREGISTER_IOMEMORY | CU_MEMHOSTREGISTER_READ_ONLY;
   if (!p || bytesize == 0 || (Flags & ~valid_mask) != 0) return CUDA_ERROR_INVALID_VALUE;
   const uintptr_t addr = reinterpret_cast<uintptr_t>(p);
+  if (s.overlaps_cuda_memory_locked(addr, bytesize)) return CUDA_ERROR_INVALID_VALUE;
   if (s.host_reg_overlaps_locked(addr, bytesize)) return CUDA_ERROR_HOST_MEMORY_ALREADY_REGISTERED;
   s.host_regs.emplace(addr, HostRegRecord{p, bytesize, Flags});
   return CUDA_SUCCESS;
@@ -3259,7 +3259,7 @@ CUresult CUDAAPI cuMemHostUnregister(void* p) {
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!p) return CUDA_ERROR_INVALID_VALUE;
   auto it = s.host_regs.find(reinterpret_cast<uintptr_t>(p));
-  if (it == s.host_regs.end()) return CUDA_ERROR_HOST_MEMORY_NOT_REGISTERED;
+  if (it == s.host_regs.end()) return rt_to_cu(s.unregister_error_locked(reinterpret_cast<uintptr_t>(p)));
   s.host_regs.erase(it);
   return CUDA_SUCCESS;
 }
