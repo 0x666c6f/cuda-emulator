@@ -146,6 +146,12 @@ inline float flush_float(float x) {
   return bits<float>((v & 0x7f800000u) ? v : v & 0x80000000u);
 }
 
+// Floating conversion clips before extending the byte to its PTX register.
+template <class Dest, rounding::Mode Mode>
+inline uint16_t half_to_int8(uint16_t word) {
+  return uint16_t(rounding::integer<rounding::F32, Dest, Mode>(float_of_half(word)));
+}
+
 inline double widen(float x) {
   const auto a = rounding::number<rounding::F32>(x);
   if (a.kind == rounding::Number::nan) {

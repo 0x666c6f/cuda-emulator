@@ -498,6 +498,13 @@ for head in ('ld.global', 'ld.global.nc', 'st.global'):
                         CACHE.setdefault(name, (size, field))
 
 
+# FP16 quantization to bytes held in 16-bit registers.
+for dest, ctype in (('s8', '::int8_t'), ('u8', '::uint8_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        op = f'cvt.{ptx}.{dest}.f16'
+        SCALAR[op] = ('hh', f'::emu::ptx::half_to_int8<{ctype}, ::emu::rounding::{mode}>')
+
+
 def const_ld_forms():
     """All 39 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 ld.const scalar, .v2, .v4, and .b128 forms."""
     table = {}
