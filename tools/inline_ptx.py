@@ -217,6 +217,14 @@ for kind, bf in (('f16', 'false'), ('bf16', 'true')):
             SCALAR[op] = ('hh', fn)
 
 
+# The signed and unsigned wrapping forms have the same encoded result.
+for _wrap_sign in ('s', 'u'):
+    SCALAR[f'add.{_wrap_sign}8x4'] = ('rrr', '::emu::ptx::packed_wrap<8, false>')
+    SCALAR[f'add.{_wrap_sign}16x2'] = ('rrr', '::emu::ptx::packed_wrap<16, false>')
+    SCALAR[f'sub.{_wrap_sign}8x4'] = ('rrr', '::emu::ptx::packed_wrap<8, true>')
+SCALAR['neg.s8x4'] = ('rr', '::emu::ptx::packed_negate_s8')
+
+
 def approximate_ops():
     prefix = '::emu::ptx::approx::'
     ops = {
