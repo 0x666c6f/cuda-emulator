@@ -920,6 +920,16 @@ class Program:
         require(token.startswith('[') and token.endswith(']'), 'expected [address]')
         return self.read(token[1:-1].strip(), kind)
 
+    def global_nc_address(self, token):
+        if '+' not in token:
+            return self.address(token, 'l')
+        m = re.fullmatch(r'\[\s*(%?\w+)\s*\+\s*(-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9}))\s*\]', token)
+        require(m, 'expected a 64-bit global address register plus a signed byte literal')
+        base, offset = m.groups()
+        delta = int(offset, 0)
+        require(-(1 << 31) <= delta < (1 << 31), 'global byte displacement past signed 32 bits')
+        return f'({self.read(base, "l")} + static_cast<::uint64_t>({delta}))'
+
     @staticmethod
     def vector(token, size):
         require(token.startswith('{') and token.endswith('}'), 'expected register vector')
@@ -942,7 +952,8 @@ class Program:
         require(len(args) == 2, 'expected a register or vector and an address')
         load = self.op.startswith('ld.')
         value, address = args if load else args[::-1]
-        ptr = self.address(address, 'l')
+        ptr = (self.global_nc_address(address) if self.op.startswith('ld.global.nc.')
+               else self.address(address, 'l'))
         n, field = CACHE[self.op]
         width = int(field[1:]) // 8
         allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
@@ -1797,7 +1808,7 @@ class Program:
                 require(len(args) == 2, 'expected destination and address')
                 kind, n = LOADS[op]
                 weights = 'true' if '.nc.' in op else 'false'
-                ptr = self.address(args[1], 'l')
+                ptr = self.global_nc_address(args[1]) if weights else self.address(args[1], 'l')
                 self.result(args[0], kind, n, f'::emu::ptx::load<{TYPES[kind]}, {n}, {weights}>({ptr})')
             else:
                 require(len(args) in (3, 4) and args[2] in COPIES[op], 'unsupported copy size or arity')
