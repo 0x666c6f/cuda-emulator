@@ -564,7 +564,7 @@ template <class T, int OP> void crowded(const std::string& name) {
 template <class T> void views(const std::string& name) {
   Random r{17};
   std::vector<T> v(512);
-  for (T& x : v) x = T(float(int(r.below(200)) - 90));
+  for (T& x : v) { const int n = int(r.below(200)) - 90; x = std::is_unsigned_v<T> && n < 0 ? T(0) : T(float(n)); }  // C++ has no unsigned number for one below 0, and hosts differ
   std::vector<int> places(64);
   for (int b = 0; b < 8; b++) for (int k = 0; k < 8; k++) places[8 * b + k] = (k * (b % 2 ? 3 : 5) + b) % 8 + (b == 3 ? 4 : 0);
   Gpu<T> from(v), to(8 * 1024), tables(8 * 130);
