@@ -1688,6 +1688,10 @@ if(BUILD_TESTING)
     add_test(NAME libcudacxx_fpclass_installed COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_fpclass/check.py" "${CUDA_EMULATOR_LIBCUDACXX}" "${CMAKE_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(libcudacxx_fpclass libcudacxx_fpclass_installed PROPERTIES TIMEOUT 180 PROCESSORS 4)
+    add_test(NAME libcudacxx_mixed_compare COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_mixed_compare/check.py" "${CUDA_EMULATOR_LIBCUDACXX}")
+    add_test(NAME libcudacxx_mixed_compare_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_mixed_compare/check.py" "${CUDA_EMULATOR_LIBCUDACXX}" "${CMAKE_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(libcudacxx_mixed_compare libcudacxx_mixed_compare_installed PROPERTIES TIMEOUT 180 PROCESSORS 4)
 
     set(libcudacxx_bit_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_bit/check.py")
     foreach(target libcudacxx_bit libcudacxx_bit_wrong_value)
