@@ -592,6 +592,25 @@ class Region {
     }
     return true;
   }
+  // Generic ld/st may address global, local, shared (within B.sm_size), and
+  // read-only constant/parameter regions; writing to constant or parameter
+  // memory, crossing a bound Region, or touching shared guard memory fails closed.
+  static bool can_generic_access(uint64_t a, unsigned bytes, bool write) {
+    if (!bytes) return true;
+    if (!a || bytes - 1 > UINT64_MAX - a) return false;
+    for (auto* r = list; r; r = r->next) {
+      if (r->lane != B.cur || !overlap(r->start, r->size, a, bytes)) continue;
+      const bool ok_space =
+          r->space == Space::global || r->space == Space::local ||
+          ((r->space == Space::constant || r->space == Space::parameter) && !write);
+      return ok_space && r->size >= bytes && a - r->start <= r->size - bytes;
+    }
+    if (B.sm && B.sm_cap && overlap(uintptr_t(B.sm), B.sm_cap, a, bytes)) {
+      const uint64_t sm_start = uintptr_t(B.sm);
+      return B.sm_size >= bytes && a >= sm_start && a - sm_start <= B.sm_size - bytes;
+    }
+    return true;
+  }
   static const Region* find(uint64_t addr) {
     for (auto* r = list; r; r = r->next)
       if (r->lane == B.cur && addr - r->start < r->size) return r;
@@ -1126,4 +1145,6 @@ inline void wait() {
 }
 
 }  // namespace emu::ptx
+
+#include "ptx_generic_ldst.h"
 #endif
