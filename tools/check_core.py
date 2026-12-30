@@ -15,7 +15,7 @@ CORE = set("""
     emu/device_names.h emu/gb10_device.h emu/last_error.h
     emu/include/nvcc/cuda_runtime.h emu/include/nvcc/cuda.h emu/include/nvcc/nvrtc.h emu/include/cuda_profiler_api.h emu/host_math.h emu/kernel_types.h emu/ptx_module.h emu/ptx_modules.h emu/ptx_modules.cpp emu/nvcc_objects.cpp emu/device_runtime.cpp
     emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
-    emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
+    emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/nv_atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
     emu/cache_hints.h emu/fp16_class.h emu/fp16_raw.h
     emu/device_launch.h
     emu/device_common.h emu/include/builtin_types.h emu/include/common_functions.h emu/include/crt/common_functions.h

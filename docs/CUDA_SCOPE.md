@@ -375,6 +375,29 @@ Define `CUDA_EMU_ATOMICS` before including `cuda_builtins.h` for all of these, o
 
 See the [tests](../tests/atomics/README.md) [those of the wider and narrower types](../tests/atomics_wide/README.md) and [of 128 bits](../tests/atomics_128/README.md).
 
+### `__nv_atomic` functions
+
+CUDA's newer atomics have an order and a scope as arguments, and nvcc knows them without a header. CUB takes them where it finds `__CUDACC_DEVICE_ATOMIC_BUILTINS__`, though its own headers do not compile here yet for other reasons. `CUDA_EMU_ATOMICS` adds that macro and all of these, and so does `nvcc.h`:
+
+| Function | Types |
+|---|---|
+| `__nv_atomic_load`, `_store`, `_exchange`, `_compare_exchange` | any type of 1, 2, 4, 8 or 16 bytes that is copied bit by bit |
+| the same four with `_n` | whole numbers of 8 to 128 bits, and `bool` |
+| `__nv_atomic_fetch_add`, `_sub`, `_min`, `_max` | whole numbers of 8 to 128 bits, `float`, `double` |
+| `__nv_atomic_fetch_and`, `_or`, `_xor` | whole numbers of 8 to 128 bits, and enums |
+| the same seven without `fetch_`, such as `__nv_atomic_add` | the same, without a result |
+| `__nv_atomic_thread_fence` | |
+
+- **Values:** they are held to a GB10. `add` on `float` and `double` is that of `atomicAdd`, with its two ways to add. Of `sub`, `min` and `max` on them nvcc makes a loop with the instructions of the lane, which keep subnormal numbers in both memories.
+- **Scopes** hold under the race check: `__NV_THREAD_SCOPE_THREAD` and `_BLOCK` between the lanes of a block, `_CLUSTER` between the blocks of one cluster, `_DEVICE` and `_SYSTEM` between all. Another block's atomic on the word, with nothing that orders the two, is then a race.
+- **Orders** are those of [release and acquire](#release-and-acquire-in-the-race-check). `__NV_ATOMIC_CONSUME` is an acquire, and `__NV_ATOMIC_SEQ_CST` a fence in front of an access that acquires, or releases if it is a store. A `compare_exchange` has its two orders together, also where it fails. nvcc 13.5 does all of that.
+- **`expected`** is written each time, also where the exchange succeeds, as by nvcc 13.5. So another lane that reads it at that time is a race.
+- **What stops:** the calls that stop for the functions above, one in local memory, and an order that the function does not have. nvcc refuses such an order, and one that is no literal, when it compiles. Here a variable is taken.
+- **Less than nvcc:** `add`, `sub`, `min`, `max` and the logic on a `bool` or a pointer do not compile here. nvcc takes them, though its guide has no word on it.
+- **A loop** that waits for a word by `__nv_atomic_load` does not let other lanes go on, as with a `volatile` load.
+
+See the [tests](../tests/nv_atomics/README.md).
+
 ## Loads and stores with a cache hint
 
 Define `CUDA_EMU_ENABLE_CACHE_HINTS` before `cuda_builtins.h` for `__ldca`, `__ldcg`, `__ldcs`, `__ldcv`, `__ldlu`, `__stcg`, `__stcs`, `__stwb` and `__stwt`, outside API 1. They take CUDA's integers, `float`, `double`, FP16, BF16, and vectors of two or four of them up to
@@ -608,8 +631,6 @@ g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
 
 - [emu_nvcc.py](EMU_NVCC.md) builds a project with the command line of `nvcc` and does the passes below itself.
 - Launches with `<<<...>>>` and inline PTX need [a pass over the source](LAUNCH_SYNTAX.md) each, and then no change. Those of CUB and Thrust [have their own](CCCL.md).
-- `half(1.5f)`: write `__float2half(1.5f)`.
-- Launches with `<<<...>>>`, and inline PTX.
 - `half(1.5f)`: write `__float2half(1.5f)`, or define [`CUDA_EMU_ENABLE_HALF_CLASSES`](#opt-in-fp16-and-bf16-classes) for the whole build and keep it.
 - A member named `threadIdx`, as this is a macro. `gridDim`, `blockDim` and `blockIdx` are none here, so `config.gridDim = 4` compiles.
 
@@ -997,7 +1018,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | `cp.async`, as a store where it is issued and one where the thread waits for it or has a barrier track it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
-| The compiler's atomics of up to 64 bits in every order, also those of libcu++, with same-object atomic pairs exempted, and C++ fences | A file with an atomic of 128 bits does not link |
+| The compiler's atomics of up to 64 bits in every order, also those of libcu++, and the `__nv_atomic` functions with their scopes, with same-object atomic pairs exempted, and C++ fences | A file with an atomic of 128 bits does not link |
 
 A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
 update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store
