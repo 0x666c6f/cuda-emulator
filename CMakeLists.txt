@@ -2902,6 +2902,16 @@ if(BUILD_TESTING)
     set_tests_properties(cluster_fence_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_executable(cluster_dsmem_static_interior_store tests/cluster_dsmem_static_interior_store/check.cpp)
+    target_link_libraries(cluster_dsmem_static_interior_store PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_static_interior_store COMMAND cluster_dsmem_static_interior_store)
+    add_test(NAME cluster_dsmem_static_interior_store_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_static_interior_store/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_static_interior_store cluster_dsmem_static_interior_store_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_static_interior_store_installed PROPERTIES RUN_SERIAL TRUE)
+
     add_executable(cluster_fence_ordering_installed tests/cluster_fence_ordering_installed/check.cpp)
     target_link_libraries(cluster_fence_ordering_installed PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_fence_ordering_installed COMMAND cluster_fence_ordering_installed
