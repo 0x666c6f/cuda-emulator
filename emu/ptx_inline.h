@@ -12,6 +12,7 @@
 #include "mma_s8.h"
 #include "ptx_bits.h"
 #include "ptx_cvt_int.h"
+#include "ptx_cvt_short_f64.h"
 #include "ptx_mov.h"
 #include "ptx_shared_ldst.h"
 #include "ptx_carry.h"

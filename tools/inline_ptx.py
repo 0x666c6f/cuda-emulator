@@ -462,6 +462,13 @@ def conversions():
 
 
 SCALAR.update(conversions())
+
+SCALAR.update({
+    'cvt.f64.f16': ('dh', '::emu::ptx::widen_short_f64<10, false>'),
+    'cvt.sat.f64.f16': ('dh', '::emu::ptx::widen_short_f64<10, true>'),
+    'cvt.f64.bf16': ('dh', '::emu::ptx::widen_short_f64<7, false>'),
+})
+
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}
