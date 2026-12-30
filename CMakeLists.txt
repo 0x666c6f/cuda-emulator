@@ -485,6 +485,10 @@ if(BUILD_TESTING)
   # Keep the vector layout consistent across every translation unit in this executable.
   add_executable(surface_vector_replay tests/surface/run.cpp $<TARGET_PROPERTY:cuda_emulator_sim,SOURCES>)
   target_compile_definitions(surface_vector_replay PRIVATE CUDA_EMU_ENABLE_VECTORS)
+  add_test(NAME surface_cubemap_layered_trap_interior_face_layer_isolation_read_uint4_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_cubemap_layered_trap_interior_face_layer_isolation_read_uint4/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_cubemap_layered_trap_interior_face_layer_isolation_read_uint4_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   target_compile_features(surface_vector_replay PRIVATE cxx_std_17)
   target_compile_options(surface_vector_replay PRIVATE $<TARGET_PROPERTY:cuda_emulator_sim,INTERFACE_COMPILE_OPTIONS>)
   target_include_directories(surface_vector_replay PRIVATE $<TARGET_PROPERTY:cuda_emulator_sim,INCLUDE_DIRECTORIES>)
