@@ -921,7 +921,8 @@ if(BUILD_TESTING)
 
   # The same four for every type and any operand, from an installed package.
   add_test(NAME shuffle_widths_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shuffle_widths/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
-  set_tests_properties(shuffle_widths_installed PROPERTIES TIMEOUT 300 PROCESSORS 4)
+  add_test(NAME shuffle_widths_scattered COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shuffle_widths/scattered/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(shuffle_widths_installed shuffle_widths_scattered PROPERTIES TIMEOUT 300 PROCESSORS 4)
 
   # __activemask, the histogram that a kernel makes with it and a match, and ldmatrix with two matrices.
   foreach(library cuda_emulator races)
