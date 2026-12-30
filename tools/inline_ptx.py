@@ -429,6 +429,15 @@ for suffix, kind, generic in [('.u64', 'l', True), ('.shared::cluster.u32', 'r',
 
 POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
             'createpolicy.fractional.L2::evict_last.b64': 'evict_last'}
+# Round either 16-bit floating format to a signed or unsigned int64.
+for source, bf in (('f16', 'false'), ('bf16', 'true')):
+    for dest, ctype in (('s64', '::int64_t'), ('u64', '::uint64_t')):
+        for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+            op = f'cvt.{ptx}.{dest}.{source}'
+            fn = f'::emu::ptx::short_to_int64<{ctype}, {bf}, ::emu::rounding::{mode}>'
+            SCALAR[op] = ('lh', fn)
+
+
 # Full-CTA barrier, optionally with a voting predicate.
 BARRIER = {}
 for family in ('bar', 'bar.cta', 'barrier', 'barrier.cta'):
