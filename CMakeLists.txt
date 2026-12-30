@@ -1278,6 +1278,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_int_carry COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_int_carry/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_int_carry PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_fp32_half_pair_rz COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp32_half_pair_rz/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_fp32_half_pair_rz PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_bits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_bits/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_bits PROPERTIES TIMEOUT 420)

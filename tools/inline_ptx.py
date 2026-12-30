@@ -462,6 +462,12 @@ def conversions():
 
 
 SCALAR.update(conversions())
+
+for dtype, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
+    for relu_modifier, relu in (('', 'false'), ('.relu', 'true')):
+        for sat_modifier, sat in (('', 'false'), ('.satfinite', 'true')):
+            SCALAR[f'cvt.rz{relu_modifier}{sat_modifier}.{dtype}.f32'] = (
+                'rff', f'::emu::ptx::fp32_half_pair_rz<{bfloat}, {relu}, {sat}>')
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}
