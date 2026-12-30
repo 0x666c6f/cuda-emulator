@@ -926,6 +926,11 @@ if(BUILD_TESTING)
     target_compile_options(named_barriers_O${level} PRIVATE -O${level})
   endforeach()
 
+  # Groups of a warp at different votes at the same time, from an installed package.
+  add_test(NAME vote_groups_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vote_groups/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  add_test(NAME vote_groups_faults COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/vote_groups/check.py" --faults "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+  set_tests_properties(vote_groups_installed vote_groups_faults PROPERTIES TIMEOUT 240 PROCESSORS 3)
+
   # Votes and matches over a part of a warp and with lanes that have ended, against a count in Python that a GB10 confirmed. The reference has a host thread for each lane.
   foreach(kind plain O0 O3 reference)
     add_executable(partial_votes_${kind} tests/partial_votes/host.cpp)
