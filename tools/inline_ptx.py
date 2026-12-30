@@ -511,6 +511,47 @@ ARITHMETIC = dict(arithmetic_forms())
 SCALAR.update(ARITHMETIC)
 
 
+def integer_arithmetic_forms():
+    """PTX ISA 9.5 Section 9.7.1 integer arithmetic forms accepted by ptxas for sm_121a."""
+    ns = '::emu::ptx::intops::'
+    all_types = [('u16', 'h', 'false'), ('s16', 'h', 'true'),
+                 ('u32', 'r', 'false'), ('s32', 'r', 'true'),
+                 ('u64', 'l', 'false'), ('s64', 'l', 'true')]
+    for t, k, s in all_types:
+        yield f'add.{t}', (k * 3, f'{ns}add')
+        yield f'sub.{t}', (k * 3, f'{ns}sub')
+        yield f'mul.lo.{t}', (k * 3, f'{ns}mul_lo')
+        yield f'mul.hi.{t}', (k * 3, f'{ns}mul_hi<{s}>')
+        yield f'mad.lo.{t}', (k * 4, f'{ns}mad_lo')
+        yield f'mad.hi.{t}', (k * 4, f'{ns}mad_hi<{s}>')
+        yield f'div.{t}', (k * 3, f'{ns}div_int<{s}>')
+        yield f'rem.{t}', (k * 3, f'{ns}rem_int<{s}>')
+        yield f'min.{t}', (k * 3, f'{ns}min_int<{s}>')
+        yield f'max.{t}', (k * 3, f'{ns}max_int<{s}>')
+        if s == 'true':
+            yield f'abs.{t}', (k * 2, f'{ns}abs_s')
+            yield f'neg.{t}', (k * 2, f'{ns}neg_s')
+    for t, k, wk, s in [('u16', 'h', 'r', 'false'), ('s16', 'h', 'r', 'true'),
+                        ('u32', 'r', 'l', 'false'), ('s32', 'r', 'l', 'true')]:
+        yield f'mul.wide.{t}', (wk + k * 2, f'{ns}mul_wide<{s}>')
+        yield f'mad.wide.{t}', (wk + k * 2 + wk, f'{ns}mad_wide<{s}>')
+    for t, s in [('u32', 'false'), ('s32', 'true')]:
+        for mode, hi in [('lo', 'false'), ('hi', 'true')]:
+            yield f'mul24.{mode}.{t}', ('rrr', f'{ns}mul24<{s}, {hi}>')
+            yield f'mad24.{mode}.{t}', ('rrrr', f'{ns}mad24<{s}, {hi}>')
+        yield f'sad.{t}', ('rrrr', f'{ns}sad<{s}>')
+    yield 'add.sat.s32', ('rrr', f'{ns}add_sat_s32')
+    yield 'sub.sat.s32', ('rrr', f'{ns}sub_sat_s32')
+    yield 'mad.hi.sat.s32', ('rrrr', f'{ns}mad_hi_sat_s32')
+    yield 'mad24.hi.sat.s32', ('rrrr', f'{ns}mad24_hi_sat_s32')
+    yield 'min.relu.s32', ('rrr', f'{ns}min_relu_s32')
+    yield 'max.relu.s32', ('rrr', f'{ns}max_relu_s32')
+
+
+INT_ARITH = dict(integer_arithmetic_forms())
+SCALAR.update(INT_ARITH)
+
+
 def shared_conversion(expr):
     """Recognize only a cast of a complete call, not arithmetic on its low word."""
     cast = re.match(r'\(\s*(?:uint32_t|unsigned(?:\s+int)?)\s*\)\s*(__cvta_generic_to_shared\s*\()', expr)
