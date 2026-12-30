@@ -2195,6 +2195,13 @@ if(BUILD_TESTING)
   endforeach()
   add_test(NAME texture_bounds COMMAND texture_bounds)
   set_tests_properties(texture_mixed texture_cube texture_mixed_cube texture_zero_weight texture_bounds PROPERTIES TIMEOUT 300)
+  # A linear filter at the ends in depth of smaller mipmap levels, also from an installed emulator that was moved.
+  add_executable(texture_mip_slices_replay tests/texture_mip_slices/replay.cpp)
+  target_link_libraries(texture_mip_slices_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_slices COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_slices/check.py" "$<TARGET_FILE:texture_mip_slices_replay>")
+  add_test(NAME texture_mip_slices_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_slices/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_slices PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_slices_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   # The rules by themselves, with emu/texture.cpp inside, and with faults that must be noticed. They also have tex1DGrad, which the emulator rejects.
   add_executable(texture_aniso_level tests/texture/aniso_level.cpp)
   target_link_libraries(texture_aniso_level PRIVATE cuda_emulator::cuda_emulator)
