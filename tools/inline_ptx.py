@@ -727,6 +727,14 @@ def shared_ldst_forms():
     return table
 
 
+WIDE_DOUBLE_TO_HALF = {
+    f'cvt.{rnd}{policy}.f16.f64': (
+        f'::emu::ptx::narrow_double_to_wide_half<::emu::rounding::{mode}, {str(bool(policy)).lower()}>')
+    for rnd, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru'))
+    for policy in ('', '.sat')
+}
+
+
 SHARED_LDST = shared_ldst_forms()
 
 
@@ -2014,6 +2022,14 @@ class Program:
         for name, reg in self.regs.items():
             reg.readable, reg.written = before[name]
 
+    def wide_double_to_half(self, args):
+        dest = self.regs.get(args[0]) if len(args) == 2 else None
+        if not dest or dest.kind not in ('r', 'l'):
+            return False
+        source = self.read(args[1], 'd')
+        self.write(args[0], dest.kind, f'{WIDE_DOUBLE_TO_HALF[self.op]}({source})')
+        return True
+
     def compile(self):
         text = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', self.asm.template, flags=re.S).strip()
         if not text:  # it only keeps the compiler from looking through its operands
@@ -2047,7 +2063,9 @@ class Program:
                 self.code.append(f'{TYPES[kind]} {name};')
             else:
                 self.opcodes.append(self.op)
-                self.instruction(operands(args))
+                operands_list = operands(args)
+                if self.op not in WIDE_DOUBLE_TO_HALF or not self.wide_double_to_half(operands_list):
+                    self.instruction(operands_list)
         require(self.opcodes, 'asm without instructions')
         for i, name in enumerate(self.outputs):
             require(self.regs['%' + str(i)].written, f'output %{i} never written')

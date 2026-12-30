@@ -52,6 +52,29 @@ inline void output(T& x, Reg value) {
 
 // Preserve an asm volatile even when the caller ignores the output. A memory
 // clobber additionally bounds compiler motion on both sides of the statement.
+struct WideDoubleToHalf {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 10, E = 5;
+};
+
+template <rounding::Mode Mode, bool Saturate>
+inline uint16_t narrow_double_to_wide_half(double source) {
+  const auto n = rounding::number<rounding::F64>(source);
+  const uint64_t word = bits<uint64_t>(source);
+  if (n.kind == rounding::Number::nan) {
+    if constexpr (Saturate) return 0u;
+    return (uint16_t(n.negative) << 15) | 0x7e00u | ((word >> 42) & 0x3ffu);
+  }
+  if constexpr (Saturate) {
+    if (n.negative) return 0u;
+    if (word >= 0x3ff0000000000000ull) return 0x3c00u;
+  }
+  if (n.kind == rounding::Number::infinite)
+    return rounding::special<WideDoubleToHalf>(n.negative, true);
+  return rounding::rounded<WideDoubleToHalf, Mode>(n.negative, n.m, n.e);
+}
+
 template <class T>
 inline T sum(T a, T b) { return T(a + b); }
 template <class T>
