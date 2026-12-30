@@ -4,6 +4,7 @@ check.py real|whole|casts|shapes|sums|products|atomics|views|functions|small|lay
 check.py digests FOLDER    the lines of gb10.txt from what tiles wrote there"""
 import hashlib
 import os
+import re
 import resource
 import signal
 import subprocess
@@ -23,15 +24,15 @@ def run(*cmd, **more):
     return subprocess.run([str(c) for c in cmd], timeout=400, **more)
 
 
-def build(work, name, change=None, part=None):
-    cxx, opt, library = sys.argv[2:]
+def build(work, name, changes=(), part=None, opt=None):
+    cxx, given, library = sys.argv[2:]
     text = (HERE / name).read_text()
-    if change:
+    for change in changes:
         assert change[0] in text, change
         text = text.replace(*change)
     work.mkdir(exist_ok=True)
     (work / 'program.cpp').write_text(text)
-    run(cxx, *FLAGS, *([f'-DPART={PARTS.index(part)}'] if part else []), f'-O{opt}', work / 'program.cpp', Path(library).resolve(), '-ldl', '-o', work / 'program', check=True)
+    run(cxx, *FLAGS, *([f'-DPART={PARTS.index(part)}'] if part else []), f'-O{given if opt is None else opt}', work / 'program.cpp', Path(library).resolve(), '-ldl', '-o', work / 'program', check=True)
     return work / 'program'
 
 
@@ -59,7 +60,8 @@ def wrong(program, part, order='ascending'):
 
 
 def replay(work, part):
-    program = build(work, 'tiles.cu', part=part)
+    # Most parts take the compiler longer than they run, and -O1 doubles that.
+    program = build(work, 'tiles.cu', part=part, opt=None if part in ('products', 'functions', 'small') else 0)
     for order in ('ascending', 'descending', 'seeded:3'):
         bad, groups, size = wrong(program, part, order)
         assert not bad, (order, bad)
@@ -105,14 +107,18 @@ FAULTS = {  # a change of the source, and the groups that must show it
 
 
 def faults(work, _):
-    def shows(item):
-        i, (part, change, groups) = item
-        bad = set(wrong(build(work / str(i), 'tiles.cu', change, part), part)[0])
-        return bad, groups <= bad
+    """The faults of one part go into one program, and each has groups of its own to show in."""
+    parts = list(dict.fromkeys(part for part, _, _ in FAULTS.values()))
+    def shown(part):
+        return set(wrong(build(work / part, 'tiles.cu', [change for of, change, _ in FAULTS.values() if of == part], part, opt=0), part)[0])
+    for part in parts:
+        groups = [g for of, _, g in FAULTS.values() if of == part]
+        assert sum(map(len, groups)) == len(set().union(*groups))
     with ThreadPoolExecutor(3) as pool:
-        for what, (bad, right) in zip(FAULTS, pool.map(shows, enumerate(FAULTS.values()))):
-            assert right, (what, bad)
-            print(f'{what}: shows in {len(bad)} groups')
+        bad = dict(zip(parts, pool.map(shown, parts)))
+    for what, (part, _, groups) in FAULTS.items():
+        assert groups <= bad[part], (what, bad[part])
+        print(f'{what}: shows in {", ".join(sorted(groups))}')
 
 
 REFUSED = ['ct::tile<__nv_fp8_e4m3, ct::shape<4>> a{}; auto b = a + a;', 'ct::tile<__nv_fp8_e4m3, ct::shape<4>> a{}; ct::tile<__nv_fp8_e8m0, ct::shape<4>> b = a;',
@@ -132,11 +138,19 @@ MISSING = ['ct::tile<__nv_fp8_e5m2, ct::shape<4>> a;', 'ct::tile<__nv_fp8_ue5m3,
 
 
 def refused(work, _):
-    for i, body in enumerate(['ct::tile<int, ct::shape<4>> a{}; auto b = a + 1;', *REFUSED, *MISSING]):
-        (work / 'one.cpp').write_text(f'#include <cuda_builtins.h>\n#include <cuda_fp4.h>\n#include <cuda_fp8.h>\n#include <cuda_tile.h>\nnamespace ct = cuda::tiles;\nvoid f() {{ {body} }}\n')
-        done = run(sys.argv[2], *FLAGS, '-fsyntax-only', work / 'one.cpp', capture_output=True, text=True)
-        assert bool(done.returncode) == bool(i), (body, done.stderr[:500])
-    print(f'{len(REFUSED)} uses do not compile, as with CUDA, and {len(MISSING)} are missing')
+    head = '#include <cuda_builtins.h>\n#include <cuda_fp4.h>\n#include <cuda_fp8.h>\n#include <cuda_tile.h>\nnamespace ct = cuda::tiles;\n'
+    def errors(bodies):
+        (work / 'uses.cpp').write_text(head + ''.join(f'#line 1 "use{i}"\nvoid f{i}() {{ {body} }}\n' for i, body in bodies.items()))
+        done = run(sys.argv[2], *FLAGS, '-w', '-fmax-errors=0', '-fsyntax-only', work / 'uses.cpp', capture_output=True, text=True)
+        assert bool(done.returncode) == (' error: ' in done.stderr)
+        return {int(i) for i in re.findall(r'\buse(\d+):1:', done.stderr)} if done.returncode else set()
+    bodies = dict(enumerate(['ct::tile<int, ct::shape<4>> a{}; auto b = a + 1;', *REFUSED, *MISSING]))
+    seen = errors(bodies)
+    assert 0 not in seen and not errors({0: bodies[0]})
+    # The compiler says only once what is wrong with a type, so the others are asked alone.
+    for i in bodies.keys() - seen - {0}:
+        assert errors({i: bodies[i]}), bodies[i]
+    print(f'{len(REFUSED)} uses do not compile, as with CUDA, and {len(MISSING)} are missing. {len(seen)} were seen at once')
 
 
 if __name__ == '__main__':
