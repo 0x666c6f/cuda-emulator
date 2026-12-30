@@ -2792,6 +2792,11 @@ if(BUILD_TESTING)
     add_test(NAME nextafter_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/nextafter_edges/check.py")
     add_test(NAME nextafter_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/nextafter_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(nextafter_edges nextafter_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME cbrt_cubes COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cbrt_cubes/check.py")
+    add_test(NAME cbrt_cubes_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/cbrt_cubes/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cbrt_cubes cbrt_cubes_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
     add_test(NAME jn_rescale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_rescale/check.py")
     set_tests_properties(jn_rescale PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
