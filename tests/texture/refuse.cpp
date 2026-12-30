@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
     if (cudaMallocMipmappedArray(&r.res.mipmap.mipmap, &f, {8, 8, 0}, 4)) return 3;
     cudaTextureObject_t o;
     if (cudaCreateTextureObject(&o, &r, &t, nullptr)) return 4;
-    tex2DGrad<float>(o, 0.5f, 0.5f, {0.1f, 0}, {0, 0.1f});
+    tex2DGrad<float>(o, 0.5f, 0.5f, {1e-40f, 0}, {0, 0.1f}); // no such derivative was compared
   }
   if (what != "calls") return 9;
 

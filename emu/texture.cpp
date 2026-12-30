@@ -306,18 +306,18 @@ uint32_t blend_float(const Texture& t, const std::vector<Group>& groups, uint32_
   /* The groups are added in digits of base 16, two at a time: the two planes of a volume, then those of the next level. The last digit kept is 35
    * bits below the first power of 16 at or below the largest texel so far (of its biased exponent), and what is shifted to it is rounded down, as
    * two's complement is. A group that cancels to zero counts with its largest texel all the same.
-   * Several samples of sRGB texels are added four at a time, but not across levels, and no digit under 2^-22 is kept. */
+   * Several samples of texels of up to four bytes are added four at a time, but not across levels. Of sRGB texels no digit under 2^-22 is kept then. */
   const auto shifted = [](int64_t v, int down) { return down >= 0 ? v >> std::min(down, 63) : v * (int64_t(1) << -down); };
   int64_t total = 0;
   int unit = none;
-  const bool fours = curve && digits == kDigitsOfMany;
+  const bool fours = t.format.channels * t.format.bits <= 32 && digits == kDigitsOfMany;
   for (size_t first = 0, end; first < groups.size(); first = end) {
     end = std::min<size_t>(first + (fours ? 4 : 2), groups.size());
     while (fours && groups[end - 1].at[0].level != groups[first].at[0].level) end--;
     int next = unit;
     for (size_t i = first; i < end; i++)
       if (exponent[i] != none) next = std::max(next, ((exponent[i] + guard + digits + bias) & ~3) - 127 - (curve ? 15 : half ? 22 : 35));
-    if (fours) next = std::max(next, -22);
+    if (fours && curve) next = std::max(next, -22);
     total = shifted(total, next - unit), unit = next;
     for (size_t i = first; i < end; i++)
       if (exponent[i] != none) total += shifted(sum[i], unit - exponent[i]);
@@ -671,7 +671,7 @@ bool there(const Texture& t, const TextureRead& r) {
   if ((!cube && r.shape != Shape::D2 && r.shape != Shape::Layered2) || t.line || !t.desc.normalizedCoords) return false;
   for (int i = 0; i < (cube ? 3 : 0); i++)
     if (t.desc.addressMode[i] != cudaAddressModeClamp) return false;
-  if (t.format.channels != 4 || whole_number(t) || (t.desc.sRGB && !srgb(t, 0))) return false;
+  if (whole_number(t) || (t.desc.sRGB && !srgb(t, 0))) return false;
   if (t.whole.width > 8192 || t.whole.height > 8192) return false; // the array, not the view
   if (t.desc.mipmapLevelBias != 0 || t.desc.minMipmapLevelClamp != 0 || !(t.desc.maxMipmapLevelClamp >= float(t.levels.size() - 1))) return false;
   for (int i = 0; i < (cube ? 3 : 2); i++)
