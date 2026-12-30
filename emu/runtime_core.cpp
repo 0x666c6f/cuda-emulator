@@ -5282,15 +5282,17 @@ CUresult CUDAAPI cuMemSetAccess(CUdeviceptr ptr, size_t size, const CUmemAccessD
     }
     desired = desc[i].flags;
   }
-  /* Verify entire [base, base+size) is covered by VMM mapping(s) and apply mprotect. */
+  // Access permissions change only for whole mappings. Validate every
+  // mapping before touching host page protections or recorded access flags.
+  if (size > UINTPTR_MAX - base) return CUDA_ERROR_INVALID_VALUE;
   uintptr_t cur = base;
   const uintptr_t end = base + size;
   std::vector<VmmMappingRecord*> touched;
   while (cur < end) {
     VmmMappingRecord* vm = s.find_vmm_mapping_mut_locked(cur);
-    if (!vm) return CUDA_ERROR_INVALID_VALUE;
+    if (!vm || vm->base != cur || vm->size > end - cur) return CUDA_ERROR_INVALID_VALUE;
     touched.push_back(vm);
-    cur = vm->base + vm->size;
+    cur += vm->size;
   }
   if (mprotect(reinterpret_cast<void*>(base), size, access_flags_to_prot(desired)) != 0) {
     return CUDA_ERROR_OPERATING_SYSTEM;
