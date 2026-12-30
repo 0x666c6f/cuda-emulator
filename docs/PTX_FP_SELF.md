@@ -35,3 +35,11 @@ use `nvcc -std=c++17 -O3 -arch=sm_121a` with the fixture, optionally
 adding `-Xptxas=-O0` or `-DMUTANT`. They write `pairs.bin`.
 
 [ptx]: https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#data-movement-and-conversion-instructions-cvt
+
+## Combining with TF32 lowering
+
+Same-format floating conversions use their own opcode registration.
+When composing with FP32-to-TF32 and integer conversion support, keep
+all three registrations. Replay both FP self-conversion and TF32 tests
+on the composed tree to check independent lowering and the separate FTZ
+and rounding mutations.
