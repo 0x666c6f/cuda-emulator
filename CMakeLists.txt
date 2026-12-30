@@ -1898,6 +1898,13 @@ if(BUILD_TESTING)
   add_test(NAME texture_point_aniso COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_point_aniso>" point_aniso)
   add_test(NAME texture_filter_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_filter_installed/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_filter_installed PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
+  # Mirroring on smaller mipmap levels, without a filter, also from an installed emulator that was moved.
+  add_executable(texture_mip_mirror_replay tests/texture_mip_mirror/replay.cpp)
+  target_link_libraries(texture_mip_mirror_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_mirror COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_mirror/check.py" "$<TARGET_FILE:texture_mip_mirror_replay>")
+  add_test(NAME texture_mip_mirror_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_mirror/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_mirror PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_mirror_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   add_test(NAME texture_copies COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_copies>" copies)
   set_tests_properties(texture_reads texture_aniso texture_copies texture_views texture_view_gradients texture_views_mixed texture_point_aniso PROPERTIES TIMEOUT 300)
   # Reads with several samples: the captures of a GB10 through the texture calls, and what must still stop.
