@@ -174,7 +174,16 @@ struct State {
   std::vector<uint64_t> ties; // by thread: how often it has tied copies to an mbarrier
   uint64_t tied = 0;          // the next access is of such a copy: its `turn`
 };
-thread_local State S;
+/* That of this host thread. A thread_local State out here has a constructor, so each use would call the function that asks whether it has run: a third of the time
+ * of a program under the check. A plain pointer needs no such call. Where a function uses S often, it reads it once. */
+State& start();
+thread_local State* started = nullptr;
+inline State& state_here() { return __builtin_expect(started != nullptr, 1) ? *started : start(); }
+State& start() {
+  thread_local State made;
+  return *(started = &made);
+}
+#define S (state_here())
 
 /* The trial store of a file compiled for the check, until it arrives, and whether one did not. */
 const volatile void* trial = nullptr;
@@ -352,7 +361,8 @@ void conflict(const char* space, size_t at, const Access& n, const Record& r, si
 }
 
 void byte_access(Byte& b, const char* space, size_t at, const Record& n, size_t region = SIZE_MAX) {
-  if (region != SIZE_MAX || S.peers || b.phase == uint32_t(S.phase)) {  // a barrier of this block says nothing of another one's access
+  State& here = S;
+  if (region != SIZE_MAX || here.peers || b.phase == uint32_t(here.phase)) {  // a barrier of this block says nothing of another one's access
     conflict(space, at, *n, b.write, region);
     const bool strong_all = strong(n->kind) && !n->own_block && !b.mixed && b.first && same_atomic_object(*n, *b.first);
     if (!strong_all && (b.updated || writes(n->kind))) {
@@ -367,7 +377,7 @@ void byte_access(Byte& b, const char* space, size_t at, const Record& n, size_t 
   } else {
     keep(b, n);
   }
-  b.phase = uint32_t(S.phase);
+  b.phase = uint32_t(here.phase);
 }
 
 /* Calls `see` with each lane of the block that has a cp.async in flight. */
@@ -444,25 +454,26 @@ struct Early {
  * the records of the reads since the last store tell it, and the wait's own store is the latest that finds them: a read costs nothing.
  * The lowest byte is reported, then the lowest lane that copies, its oldest copy, and the lowest lane that reads. */
 Early read_in_flight(size_t first, size_t end) {
+  State& here = S;
   Early e;
   size_t from = first;
-  while (from < end && !(S.bytes[from].first && S.landing[from / 4u])) ++from;
+  while (from < end && !(here.bytes[from].first && here.landing[from / 4u])) ++from;
   if (from == end) return e;
   // Copies that have landed leave `landing` here. This does not touch `copying`, whose order decides what a barrier reports.
-  S.landing.reset();
-  for (const Fiber* f : S.copying)
+  here.landing.reset();
+  for (const Fiber* f : here.copying)
     for (const Copy& c : f->copies) {
       const size_t to = (uintptr_t)c.dst - (uintptr_t)B.sm, last = to + c.bytes;
-      for (size_t i = to / 4u; 4u * i < last; ++i) S.landing.set(i);
+      for (size_t i = to / 4u; 4u * i < last; ++i) here.landing.set(i);
       for (size_t i = std::max(from, to); i < std::min(end, last); ++i) {
-        if (!S.bytes[i].first) continue;
+        if (!here.bytes[i].first) continue;
         if (!e.copy || i < e.at || (i == e.at && thread_number(*f) < e.lane)) e.copy = &c, e.lane = thread_number(*f), e.at = i;
         break;
       }
     }
   if (!e.copy) return e;
-  e.read = S.bytes[e.at].first;
-  for (const Record& r : S.bytes[e.at].more)
+  e.read = here.bytes[e.at].first;
+  for (const Record& r : here.bytes[e.at].more)
     if (r->thread < e.read->thread) e.read = r;
   return e;
 }
@@ -582,49 +593,54 @@ void pass_word(uint32_t thread, uintptr_t at, size_t n, Kind kind, bool store) {
 
 /* Whether it is memory that the check looks at */
 bool check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, bool row = false, bool instrumented = false, bool store = false) {
-  const bool own_block = S.own_block && atomic(kind);
-  if (S.in_check || !n) return false;
-  if (atomic(kind)) S.own_block = false;
+  State& here = S;
+  const bool own_block = here.own_block && atomic(kind);
+  if (here.in_check || !n) return false;
+  if (atomic(kind)) here.own_block = false;
   const uintptr_t sm = (uintptr_t)B.sm, from = (uintptr_t)p;
   const bool shared = intersects(sm, B.sm_size, from, n);
   GlobalRegion* global = nullptr;
-  for (auto& r : S.all->regions) {
+  for (auto& r : here.all->regions) {
     if (!intersects(r.base, r.size, from, n)) continue;
     if (from < r.base || from - r.base >= r.size || n > r.size - (from - r.base) || global || shared)
       stop("a memory access crosses a registered global memory boundary");
     global = &r;
   }
-  State* owner = &S;  // of the shared memory
-  if (!shared && !global && S.peers)
-    for (void* const p : *S.peers) {
+  State* owner = &here;  // of the shared memory
+  if (!shared && !global && here.peers)
+    for (void* const p : *here.peers) {
       State* const other = static_cast<State*>(p);
-      if (other != &S && intersects(other->shared_base, other->bytes.size(), from, n)) owner = other;
+      if (other != &here && intersects(other->shared_base, other->bytes.size(), from, n)) owner = other;
     }
-  const bool remote = owner != &S;
+  const bool remote = owner != &here;
   if (!shared && !global && !remote) return false;
   if (n > UINTPTR_MAX - from) stop("race check address overflow");
   if (atomic(kind) && ((n & (n - 1)) || from % n)) stop("race check requires a naturally aligned atomic object");
-  if (thread >= S.threads || !S.block) stop("race check access outside a block");
+  if (thread >= here.threads || !here.block) stop("race check access outside a block");
   // The interposed libc routines also service shadow allocations, which are not device accesses.
-  struct Guard { Guard() { S.in_check = true; } ~Guard() { S.in_check = false; } } guard;
-  if (instrumented && ((shared && from - sm < B.sm_size) || remote)) ++S.all->checked; // preserve the original metric
-  if (global) ++S.all->global_checked;
-  uint64_t& event = S.local[thread];
+  struct Guard {
+    State& s;
+    explicit Guard(State& s) : s(s) { s.in_check = true; }
+    ~Guard() { s.in_check = false; }
+  } guard(here);
+  if (instrumented && ((shared && from - sm < B.sm_size) || remote)) ++here.all->checked; // preserve the original metric
+  if (global) ++here.all->global_checked;
+  uint64_t& event = here.local[thread];
   if (event == UINT64_MAX) stop("race check logical clock overflow");
   ++event;
-  if (S.dense) clock(thread)[thread] = event;
-  if (kind == ATOMIC_WRITE) S.all->words_used = true;
+  if (here.dense) clock(thread)[thread] = event;
+  if (kind == ATOMIC_WRITE) here.all->words_used = true;
   uint64_t turn = 0;
   if (kind == ATOMIC_WRITE) {
-    const auto w = S.all->words.find(from);
-    turn = 1 + (w == S.all->words.end() ? 0 : w->second.turns);
+    const auto w = here.all->words.find(from);
+    turn = 1 + (w == here.all->words.end() ? 0 : w->second.turns);
   }
-  const Record now = std::make_shared<Access>(Access{event, S.block, thread, B.idx, kind, row, code, from, n, own_block, S.tied ? S.tied : turn, S.tied ? tied_lane(thread) : 0, store});
+  const Record now = std::make_shared<Access>(Access{event, here.block, thread, B.idx, kind, row, code, from, n, own_block, here.tied ? here.tied : turn, here.tied ? tied_lane(thread) : 0, store});
   if (shared) {
     const size_t first = from < sm ? 0 : from - sm;
     const size_t end = std::min<size_t>(from + n - sm, B.sm_size);
     const Early e = kind == WRITE ? read_in_flight(first, end) : Early{};
-    for (size_t i = first; i < end; i++) byte_access(S.bytes[i], "shared", i, now);
+    for (size_t i = first; i < end; i++) byte_access(here.bytes[i], "shared", i, now);
     if (e.copy) early(e); // a race of this store with any access goes first
   } else if (remote) {
     const size_t first = from < owner->shared_base ? 0 : from - owner->shared_base;
@@ -636,10 +652,10 @@ bool check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
     Page* page = nullptr;
     for (size_t i = first; i < first + n; ++i) {
       if (!page || i % kPageBytes == 0) page = &global_page(*global, i, writes(kind));
-      byte_access(page->bytes[i % kPageBytes], "global", i, now, size_t(global - S.all->regions.data()));
+      byte_access(page->bytes[i % kPageBytes], "global", i, now, size_t(global - here.all->regions.data()));
     }
   }
-  if (S.all->words_used) pass_word(thread, from, n, kind, store);
+  if (here.all->words_used) pass_word(thread, from, n, kind, store);
   return true;
 }
 
