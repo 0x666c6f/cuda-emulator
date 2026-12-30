@@ -511,6 +511,31 @@ ARITHMETIC = dict(arithmetic_forms())
 SCALAR.update(ARITHMETIC)
 
 
+def integer_conversions():
+    """All 102 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.9 integer-to-integer cvt[.sat] forms."""
+    types = [
+        ('u8', 'b', '::uint8_t', False, 0, (1 << 8) - 1),
+        ('s8', 'b', '::uint8_t', True, -(1 << 7), (1 << 7) - 1),
+        ('u16', 'h', '::uint16_t', False, 0, (1 << 16) - 1),
+        ('s16', 'h', '::uint16_t', True, -(1 << 15), (1 << 15) - 1),
+        ('u32', 'r', '::uint32_t', False, 0, (1 << 32) - 1),
+        ('s32', 'r', '::uint32_t', True, -(1 << 31), (1 << 31) - 1),
+        ('u64', 'l', '::uint64_t', False, 0, (1 << 64) - 1),
+        ('s64', 'l', '::uint64_t', True, -(1 << 63), (1 << 63) - 1),
+    ]
+    for sat in (False, True):
+        for dt, dk, dty, ds, dmin, dmax in types:
+            for st, sk, sty, ss, smin, smax in types:
+                if sat and dmin <= smin and dmax >= smax:
+                    continue  # 26 redundant .sat forms rejected by ptxas sm_121a
+                op = f'cvt{".sat" if sat else ""}.{dt}.{st}'
+                fn = f'::emu::ptx::cvtint::convert<{dty}, {str(ds).lower()}, {sty}, {str(ss).lower()}, {str(sat).lower()}>'
+                yield op, (dk + sk, fn)
+
+
+SCALAR.update(integer_conversions())
+
+
 def shared_conversion(expr):
     """Recognize only a cast of a complete call, not arithmetic on its low word."""
     cast = re.match(r'\(\s*(?:uint32_t|unsigned(?:\s+int)?)\s*\)\s*(__cvta_generic_to_shared\s*\()', expr)
@@ -584,6 +609,31 @@ def bit_operations():
 
 BIT_OPS = bit_operations()
 LOP3 = {'lop3.b32': None, 'lop3.or.b32': '||', 'lop3.and.b32': '&&'}
+
+
+def shared_ldst_forms():
+    """All 312 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 plain and .volatile shared ld/st forms."""
+    table = {}
+    types = [
+        ('b8', 1, False), ('u8', 1, False), ('s8', 1, True),
+        ('b16', 2, False), ('u16', 2, False), ('s16', 2, True),
+        ('b32', 4, False), ('u32', 4, False), ('s32', 4, True), ('f32', 4, False),
+        ('b64', 8, False), ('u64', 8, False), ('s64', 8, True), ('f64', 8, False),
+        ('b128', 16, False),
+    ]
+    for dirm in ('ld', 'st'):
+        for qual in ('', '.volatile'):
+            volatile = qual == '.volatile'
+            for sp in ('shared', 'shared::cta'):
+                for vec, n in (('', 1), ('.v2', 2), ('.v4', 4)):
+                    for t, width, signed in types:
+                        if width * n > 16:
+                            continue
+                        table[f'{dirm}{qual}.{sp}{vec}.{t}'] = (dirm == 'ld', n, t, width, signed, volatile)
+    return table
+
+
+SHARED_LDST = shared_ldst_forms()
 
 
 def carry_operations():
@@ -908,6 +958,29 @@ class Program:
         else:
             values = ', '.join(self.read(x, kind) for x in items)
             self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::cache_store<{width}>({ptr}, v); }}')
+
+    def shared_ldst(self, args):
+        require(len(args) == 2, 'expected a register or vector and a shared address')
+        is_load, n, field, width, signed, volatile = SHARED_LDST[self.op]
+        value, address = args if is_load else args[::-1]
+        require(address.startswith('[') and address.endswith(']'), 'expected [address]')
+        inner = address[1:-1].strip()
+        areg = self.regs.get(inner)
+        require(areg and areg.kind in ('r', 'l'), f'expected shared address register, got {inner}')
+        ptr = self.read(inner, areg.kind)
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        vol = 'true' if volatile else 'false'
+        if is_load:
+            sgn = 'true' if signed else 'false'
+            call = f'::emu::ptx::shared_ldst::load<{ty}, {width}, {n}, {sgn}, {vol}>({ptr})'
+            self.result(value, kind, n, call)
+        else:
+            values = ', '.join(self.read(x, kind) for x in items)
+            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::shared_ldst::store<{width}, {vol}>({ptr}, v); }}')
 
     def atomic(self, args):
         space, level, compare = ATOM128[self.op]
@@ -1662,6 +1735,8 @@ class Program:
             self.write(args[0], kinds[0], f'{fn}({src})')
         elif op in BIT_OPS:
             self.bit_operation(args)
+        elif op in SHARED_LDST:
+            self.shared_ldst(args)
         elif op in CARRY_OPS:
             kinds, fn, reads_cc, writes_cc = CARRY_OPS[op]
             require(len(args) == len(kinds), 'wrong carry-chain operand count')
