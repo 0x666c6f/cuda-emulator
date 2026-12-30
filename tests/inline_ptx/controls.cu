@@ -26,6 +26,20 @@ int main(int argc, char** argv) {
   if (MODE("plain")) asm("unimplemented.plain %0;" :: "l"(forbidden()));
   if (MODE("volatile")) asm volatile("unimplemented.volatile;");
   if (MODE("gnu")) __asm__("unimplemented.gnu;");
+  // Even an unused operand must not run when the instruction has no
+  // translation. Each spelling has a distinct diagnostic.
+  if (MODE("alias0")) asm("unsupported.keyword0;" :: "l"(forbidden()));
+  if (MODE("alias1")) asm volatile("unsupported.keyword1;" :: "l"(forbidden()));
+  if (MODE("alias2")) asm __volatile("unsupported.keyword2;" :: "l"(forbidden()));
+  if (MODE("alias3")) asm __volatile__("unsupported.keyword3;" :: "l"(forbidden()));
+  if (MODE("alias4")) __asm("unsupported.keyword4;" :: "l"(forbidden()));
+  if (MODE("alias5")) __asm volatile("unsupported.keyword5;" :: "l"(forbidden()));
+  if (MODE("alias6")) __asm __volatile("unsupported.keyword6;" :: "l"(forbidden()));
+  if (MODE("alias7")) __asm __volatile__("unsupported.keyword7;" :: "l"(forbidden()));
+  if (MODE("alias8")) __asm__("unsupported.keyword8;" :: "l"(forbidden()));
+  if (MODE("alias9")) __asm__ volatile("unsupported.keyword9;" :: "l"(forbidden()));
+  if (MODE("alias10")) __asm__ __volatile("unsupported.keyword10;" :: "l"(forbidden()));
+  if (MODE("alias11")) __asm__ __volatile__("unsupported.keyword11;" :: "l"(forbidden()));
 #ifdef CUDA_EMULATOR_TRANSLATE_PTX
   const auto* literal = R"tag(
 cuda_emu_ptx_translation_required
@@ -48,7 +62,7 @@ cuda_emu_ptx_asm volatile("bad;");
   }
   if (MODE("suffix")) asm("cvt.rn.f16x2.f32.extra %0,%1,%1;" : "=r"(out) : "f"(0.f));
   if (MODE("width")) asm("cp.async.cg.shared.global [%0],[%1],8;" :: "r"(out), "l"(data));
-  if (MODE("wait")) asm("cp.async.wait_group 8;");
+  if (MODE("wait")) asm("cp.async.wait_group %0;" : : "r"(k));
   if (MODE("ok")) {
     volatile H value = 0xffff;
     U x[] = {0, 0, 0x3f803f80, 0};

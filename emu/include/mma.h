@@ -8,7 +8,7 @@
 
 #include "cuda_bf16.h"
 #include "cuda_fp16.h"
-#include "../mma_sync.h"
+#include "../wmma_tile.h"
 
 namespace nvcuda {
 namespace wmma {
@@ -78,9 +78,9 @@ template <> struct Of<double> { static constexpr Type type = Type::f64; typedef 
 template <> struct Of<int> { static constexpr Type type = Type::s32; typedef int Memory; };
 template <> struct Of<signed char> { static constexpr Type type = Type::s8; typedef signed char Memory; };
 template <> struct Of<unsigned char> { static constexpr Type type = Type::u8; typedef unsigned char Memory; };
-template <> struct Of<nvcuda::wmma::experimental::precision::u4> { static constexpr Type type = Type::u4; typedef nvcuda::wmma::experimental::precision::u4 Memory; };
-template <> struct Of<nvcuda::wmma::experimental::precision::s4> { static constexpr Type type = Type::s4; typedef nvcuda::wmma::experimental::precision::s4 Memory; };
-template <> struct Of<nvcuda::wmma::experimental::precision::b1> { static constexpr Type type = Type::b1; typedef nvcuda::wmma::experimental::precision::b1 Memory; };
+template <> struct Of<nvcuda::wmma::experimental::precision::u4> { static constexpr Type type = Type::u4; typedef void Memory; };
+template <> struct Of<nvcuda::wmma::experimental::precision::s4> { static constexpr Type type = Type::s4; typedef void Memory; };
+template <> struct Of<nvcuda::wmma::experimental::precision::b1> { static constexpr Type type = Type::b1; typedef void Memory; };
 template <class Use> constexpr char kUse = 0;
 template <> constexpr char kUse<nvcuda::wmma::matrix_a> = 'a';
 template <> constexpr char kUse<nvcuda::wmma::matrix_b> = 'b';
@@ -88,113 +88,6 @@ template <> constexpr char kUse<nvcuda::wmma::accumulator> = 'c';
 template <class Layout> constexpr int kRows = -1;
 template <> constexpr int kRows<nvcuda::wmma::row_major> = 1;
 template <> constexpr int kRows<nvcuda::wmma::col_major> = 0;
-
-// A matrix that a warp has in fragments. A and B have `lines`, rows of A or columns of B, with K elements each.
-struct Tile {
-  char use;
-  int m, n, k;
-  Type type;
-  constexpr int bits() const { return Form().bits(type); }
-  constexpr int lines() const { return use == 'a' ? m : n; }
-  constexpr bool three() const { return k == 16 && ((m == 16 && n == 16) || (m == 32 && n == 8) || (m == 8 && n == 32)); }
-  // How many elements a lane has, or 0 for a fragment that CUDA does not have. `rows` is -1 without a layout.
-  constexpr int elements(int rows) const {
-    if (use == 'c') {
-      const bool has = three() ? type == Type::f16 || type == Type::f32 || type == Type::s32 : m == 16 && n == 16 && k == 8 ? type == Type::f32
-                       : m == 8 && n == 8 && (k == 4 ? type == Type::f64 : (k == 32 || k == 128) && type == Type::s32);
-      return has && rows < 0 ? m * n / 32 : 0;
-    }
-    if (rows < 0) return 0;
-    switch (type) {
-      case Type::f16: return three() ? 16 : 0;  // twice or four times the same where the matrix has less for a lane
-      case Type::bf16: case Type::u8: case Type::s8: return three() ? lines() * k / 32 : 0;
-      case Type::tf32: return m == 16 && n == 16 && k == 8 ? 4 : 0;
-      case Type::f64: return m == 8 && n == 8 && k == 4 ? 1 : 0;
-      case Type::u4: case Type::s4: return m == 8 && n == 8 && k == 32 && rows == (use == 'a') ? 8 : 0;
-      case Type::b1: return m == 8 && n == 8 && k == 128 && rows == (use == 'a') ? 32 : 0;
-      default: return 0;
-    }
-  }
-  // And in how many words of storage.
-  constexpr int stored(int rows) const { return bits() < 8 && use != 'c' ? elements(rows) * bits() / 32 : elements(rows); }
-};
-// Which element of the matrix a GB10 has as element i of the fragment of lane 4g + t.
-struct Place {
-  int row, column;
-};
-constexpr Place place(const Tile& tile, int lane, int i) {
-  const int g = lane / 4, t = lane % 4;
-  if (tile.use == 'c') {
-    const int low = i % 2, high = i / 2;
-    if (tile.m == 8 && tile.n == 8) return {g, 2 * t + i};
-    if (tile.m == 32) return {g + 8 * high, 2 * t + low};
-    if (tile.n == 32) return {2 * t + low, g + 8 * high};
-    return {g + 8 * (high % 2), 2 * t + low + 8 * (high / 2)};
-  }
-  // Registers of `each` elements go through K in steps of four lanes. A tall tile has lines g and g + 8 in turn, then two more. The other has one after the other.
-  const int each = tile.bits() == 64 ? 1 : 32 / tile.bits(), steps = tile.k / (4 * each), all = tile.lines(), word = i / each % (steps * (all / 8));
-  const bool tall = all == 32 || (tile.use == 'a' && all == 16);
-  const int line = g + (tall ? 8 * (word % 2) + 16 * (word / (2 * steps)) : 8 * (word / steps)), step = tall ? word / 2 % steps : word % steps;
-  const int along = each * (4 * step + t) + i % each;
-  return tile.use == 'a' ? Place{line, along} : Place{along, line};
-}
-
-// In the library: all lanes are here with the same address, stride and tile. What CUDA leaves undefined stops.
-void meet_memory(const void* p, unsigned ldm, const Tile& tile, bool rows, bool store);
-
-inline int lane() { return int(B.cur->tid.x % 32u); }
-// Each lane reads and writes its own elements here, in the caller's code, where a race check sees them.
-template <class Storage, class Memory>
-inline void load(Storage* x, int storage, const Memory* p, unsigned ldm, const Tile& tile, bool rows) {
-  meet_memory(p, ldm, tile, rows, false);
-  const int l = lane(), packed = 8 * int(sizeof(Storage)) / tile.bits();
-  for (int i = 0; i < storage; i++) {
-    const Place at = place(tile, l, i * packed);
-    const size_t index = rows ? size_t(at.row) * ldm + size_t(at.column) : size_t(at.column) * ldm + size_t(at.row);
-    x[i] = reinterpret_cast<const Storage*>(p)[index / size_t(packed)];
-  }
-}
-template <class T>
-inline void store(T* p, const T* x, int count, unsigned ldm, const Tile& tile, bool rows) {
-  meet_memory(p, ldm, tile, rows, true);
-  const int l = lane();
-  for (int i = 0; i < count; i++) {
-    const Place at = place(tile, l, i);
-    p[rows ? size_t(at.row) * ldm + size_t(at.column) : size_t(at.column) * ldm + size_t(at.row)] = x[i];
-  }
-}
-
-// D = A B + C by the instructions that nvcc makes of it for a GB10. A shape of 16 x 16 or 32 x 8 is two of 16 x 8, and 8 x 32 is that with rows and columns in each
-// other's place. An FP16 C under an FP32 D is widened, and an FP16 D over an FP32 C is rounded once more. tf32 takes K in two steps of four.
-constexpr Form form(const Tile& a, Type sum, int k, bool saturate, bool exclusive) {
-  Form f;
-  f.refused = nullptr;
-  f.m = uint16_t(a.m * a.n == 64 ? 8 : 16);
-  f.n = 8;
-  f.k = uint16_t(k);
-  f.a = f.b = a.type;
-  f.d = f.c = sum;
-  f.saturate = saturate;
-  f.exclusive = exclusive;
-  return f;
-}
-template <Type SUM, class D, class A, class C>
-inline void product(D* d, const A* a, const A* b, const C* c, const Tile& tile, bool saturate = false, bool exclusive = false) {
-  const int k = tile.type == Type::tf32 ? 4 : tile.k;
-  const Form f = form(tile, SUM, k, saturate, exclusive);
-  const bool flipped = tile.n == 32, square = tile.m == 16;
-  const uint32_t *tall = reinterpret_cast<const uint32_t*>(flipped ? b : a), *flat = reinterpret_cast<const uint32_t*>(flipped ? a : b);
-  for (int half = 0; half < tile.m * tile.n / (8 * f.m); half++) {
-    const uint32_t *x = tall + (square ? 0 : half * f.a_words()), *y = flat + (square ? half * f.b_words() * (tile.k / k) : 0);
-    const int each = f.m * f.n / 32;  // elements of C and D
-    alignas(8) uint32_t sum[8] = {}, *const words = sum;
-    if constexpr (SUM == Type::f32 && sizeof(C) == 2) for (int i = 0; i < each; i++) sum[i] = bits<uint32_t>(__half2float(c[each * half + i]));
-    else memcpy(sum, c + each * half, size_t(each) * sizeof(C));
-    for (int step = 0; step < tile.k / k; step++) mma::sync(f, words, x + step * f.a_words(), y + step * f.b_words(), words);
-    if constexpr (SUM == Type::f32 && sizeof(D) == 2) for (int i = 0; i < each; i++) d[each * half + i] = __float2half_rn(bits<float>(sum[i]));
-    else memcpy(d + each * half, sum, size_t(each) * sizeof(D));
-  }
-}
 
 }  // namespace wmma
 }  // namespace emu

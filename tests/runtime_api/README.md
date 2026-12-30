@@ -141,3 +141,18 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   `cuPointerGetAttributes` unregistered-host behavior & `SYNC_MEMOPS`, pinned/registered host memory
   flags & double-register/unregister errors, `cuMemGetInfo`, and Driver MemPool lifecycle/attributes/access/trim)
   bit-for-bit against GB10 `sm_121a` (`gpuq` gate 723) with five negative controls.
+- `gb10_parity_mem_ipc_peer_batch.cpp` + `gb10_golden_mem_ipc_peer_batch.txt` + `check_parity_mem_ipc_peer_batch.py`:
+  GB10 parity fixture covering 24 `memory_vmm` entries (Driver IPC memory handles, generic `cuMemcpy`/`cuMemcpyDtoD`
+  sync/async, Driver & Runtime Peer and 3D Peer copies with FNV-1a payload hash, Driver & Runtime 1D/3D Batch memcpy
+  with legacy NULL stream rejection and FNV-1a payload hash, and Driver & Runtime Batch prefetch/discard with legacy
+  NULL stream and non-managed device pointer rejection) bit-for-bit against GB10 `sm_121a` (`gpuq` gate 787) with five
+  planted negative controls.
+- `gb10_parity_mem_ext_multicast_sym.cu` + `gb10_golden_mem_ext_multicast_sym.txt` + `check_parity_mem_ext_multicast_sym.py`:
+  GB10 parity fixture closing out the remaining 17 GB10-testable `memory_vmm` entries (Runtime async symbol copies
+  with offset/OOB/FNV-1a hash, Driver & Runtime external memory and external semaphore lifecycle/errors,
+  `cuMulticastBindMem` GB10 `801` fail-closed behavior, `cuTensorMapEncodeIm2colWide` swizzle validation, and
+  `cudaLogsDumpToMemory`) bit-for-bit against GB10 `sm_121a` with five planted negative controls.
+- `gb10_parity_ptsz_jit.cpp` + `gb10_golden_ptsz_jit.txt` + `check_parity_ptsz_jit.py`: GB10 parity fixture for Driver `_ptsz` entry points and `cuModuleLoadDataEx` JIT options (`gpuq` gate 679).
+- `gb10_parity_jit_link.cu` + `gb10_golden_jit_link.txt` + `check_parity_jit_link.py`: GB10 parity fixture for JIT/linker, module/library/kernel/func/param, and graph node params APIs (`gpuq` gate 892).
+- `gb10_parity_graphs_update.cpp` + `gb10_golden_graphs_update.txt` + `check_parity_graphs_update.py`: GB10 parity fixture for CUDA Graph update/lifetime/child-graph/user-object/capture-dependencies APIs (46 graphs + 2 jit_modules_libs entries, `gpuq` gate 844).
+- `gb10_parity_streams_events.cpp` + `gb10_golden_streams_events.txt` + `check_parity_streams_events.py`: GB10 parity fixture for streams, events, external record flags, IPC events, graph event nodes, and coredump callbacks (`gpuq` gate 872).

@@ -41,6 +41,18 @@ template <>
 struct Memory<precision::tf32> {
   typedef float type;
 };
+template <>
+struct Memory<experimental::precision::s4> {
+  typedef void type;
+};
+template <>
+struct Memory<experimental::precision::u4> {
+  typedef void type;
+};
+template <>
+struct Memory<experimental::precision::b1> {
+  typedef void type;
+};
 
 template <int M, int N, int K, class T, class LayoutA, class LayoutB, class D, class C, int EXTRA>
 __global__ void product_kernel(const Input* in, Output* out) {

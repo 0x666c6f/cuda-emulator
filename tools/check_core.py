@@ -12,17 +12,19 @@ CORE = set("""
     emu/surface.cpp emu/surface.h emu/include/surface_types.h emu/include/surface_indirect_functions.h
     emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/e2m1x2.h
     emu/include/cuda_awbarrier.h emu/include/cuda_awbarrier_primitives.h emu/include/cuda_pipeline.h emu/include/cuda_pipeline_primitives.h
+    emu/device_names.h emu/gb10_device.h emu/last_error.h
     emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
-    emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
-    emu/fp16_class.h emu/fp16_raw.h
+    emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/nv_atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
+    emu/cache_hints.h emu/fp16_class.h emu/fp16_raw.h
     emu/device_math.h
     emu/include/vector_functions.h emu/include/vector_types.h
-    emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h
+    emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h emu/include/cuda/std/__thread/threading_support.h
+    emu/include/cuda/std/__cmath/fpclassify.h emu/include/cuda/std/__cmath/traits.h
     emu/cluster.h
-    emu/nvcc.h
+    emu/nvcc.h emu/cccl.h emu/include/cudaTypedefs.h emu/include/thrust/system/cuda/detail/core/triple_chevron_launch.h
     emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_core_types.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/dim3.h emu/include/driver_types.h
     emu/integer.h emu/launch_ex.h emu/mma_exact.h emu/mma_gb10.h emu/mma_int.h emu/mma_s8.h
-    emu/mxf4_emu.h emu/ptx_inline.h emu/ptx_traps.h emu/runtime_core.cpp emu/runtime_state.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tanh_approx.h emu/tensor_inputs.h emu/tensor_sum.h emu/include/cooperative_groups.h
+    emu/mxf4_emu.h emu/ptx_const_ld.h emu/ptx_inline.h emu/ptx_traps.h emu/runtime_core.cpp emu/runtime_state.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tanh_approx.h emu/tensor_inputs.h emu/tensor_sum.h emu/include/cooperative_groups.h
     emu/include/cooperative_groups/details/invoke.h
     emu/cooperative_groups_fp64.cpp emu/include/cooperative_groups/reduce.h emu/include/cooperative_groups/scan.h
     emu/include/cooperative_groups/details/operations.h
@@ -37,15 +39,29 @@ SYSTEM.update({'cerrno', 'cfenv', 'charconv'})  # PTX initializer parsing and ro
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
 CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
 SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
+CORE.add('emu/ptx_generic.h')  # atomics, loads and stores at generic addresses from inline PTX
+CORE.add('emu/last_error.h')  # cudaGetLastError and cudaPeekAtLastError
 CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
+CORE.add('emu/ptx_cvt_int.h')  # integer-to-integer conversions from inline PTX
+CORE.add('emu/ptx_mov.h')  # scalar mov and vector pack/unpack from inline PTX
+CORE.add('emu/ptx_shared_ldst.h')  # shared-memory scalar and vector ld/st from inline PTX
+CORE.add('emu/ptx_carry.h')  # extended-precision integer carry-chain operations from inline PTX
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
 CORE |= {'emu/bulk.h', 'emu/ptx_bulk.h', 'emu/ptx_tile.h'}  # bulk copies, tiles of tensors and the transactions of an mbarrier
+CORE |= {f'emu/include/cuda/__{x}.h' for x in ('driver/driver_api', 'functional/for_each_canceled', 'launch/launch', 'memcpy_async/group_traits')}  # libcu++'s C++ runtime
+CORE.add('emu/include/cuda_tile.h')  # CUDA Tile C++
+CORE.add('emu/ptx_texture.h')  # tex and tld4 from inline PTX
+CORE.add('emu/ptx_surface.h')  # suld.b and sust.b from inline PTX
 CORE.add('emu/include/cuda/ptx')  # the functions of <cuda/ptx>, from CUDA's own header
+SYSTEM |= {'concepts', 'limits', 'tuple'}  # of cuda_tile.h
+CORE |= {'emu/ptx_wmma.h', 'emu/wmma_tile.h'}  # wmma.load, wmma.store and wmma.mma from inline PTX
 SYSTEM.add('time.h')  # clock_t, for clock()
+SYSTEM.add('dlfcn.h')  # dlopen and dlsym, before driver_api.h of libcu++ gets the emulator's
 SYSTEM.add('new')  # std::bad_alloc when storing compiler launch configurations
+SYSTEM.update({'pthread.h', 'sched.h', 'semaphore.h'})  # those of libcu++'s threading_support.h, before the emulator gives sched_yield another meaning
 
 
 def includes(root):

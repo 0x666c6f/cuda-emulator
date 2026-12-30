@@ -6,13 +6,15 @@
 
 #include "arith.h"
 #include "cuda_emu.h"
+#include <memory>
+#include <type_traits>
 
 namespace emu::atomics {
 enum Scope { BLOCK, DEVICE, SYSTEM };
 
 /* Where a device takes no atomic, or the test's launch has no memory. */
 template <class T>
-void check(const char* name, const T* word) {
+void check(const char* name, const T* word, bool reads = false) {
   const auto refuse = [name](const char* why) {
     char text[96];
     snprintf(text, sizeof text, "%s %s", name, why);
@@ -25,7 +27,7 @@ void check(const char* name, const T* word) {
   const auto offset = address - reinterpret_cast<uintptr_t>(b.sm);
   if (offset < b.sm_cap && offset + sizeof(T) > b.sm_size) refuse("outside launch shared memory");
   const auto weights = reinterpret_cast<uintptr_t>(b.weights);
-  if (b.weight_bytes && (address - weights < b.weight_bytes || weights - address < sizeof(T))) refuse("to read-only weights");
+  if (!reads && b.weight_bytes && (address - weights < b.weight_bytes || weights - address < sizeof(T))) refuse("to read-only weights");
 }
 
 /* `next` gives the new value from the old one. Lanes take turns and there is none in here, so the exchange fails only if another host thread writes the word. */
@@ -98,20 +100,27 @@ T add_floats(const char* name, T* w, T v) {
   return each<S, float>(name, w, v, [](float a, float b) { return sum(false, a, b); });
 }
 
-/* 128 bits, of any type that is copied bit by bit. */
-template <Scope S, class T>
-T swap_128(const char* name, T* word, const T* compare, T value) {
-  static_assert(sizeof(T) == 16 && alignof(T) >= 16 && std::is_trivially_copyable_v<T>, "a 128-bit atomic takes a type of 16 bytes, aligned to 16");
-  check(name, word);
-  uint64_t old[2], want[2];
-  atomic_old(word, old, 16);
+/* 128 bits, for any type that is copied bit by bit: null for `compare` is an exchange. What was there goes to `result`. */
+template <Scope S>
+void swap_128(const char* name, void* word, const void* compare, const void* value, void* result) {
+  struct alignas(16) Bits { uint64_t halves[2]; };
+  check(name, static_cast<const Bits*>(word));
+  uint64_t old[2], want[2], next[2];
+  memcpy(next, value, 16);
   if (compare) memcpy(want, compare, 16);
+  atomic_old(word, old, 16);
   const bool writes = !compare || (old[0] == want[0] && old[1] == want[1]);
-  atomic_new(word, writes ? &value : nullptr, 16, 1, S == BLOCK);
-  T r;
-  memcpy((void*)&r, old, 16);
-  return r;
+  atomic_new(word, writes ? next : nullptr, 16, 1, S == BLOCK);
+  memcpy(result, old, 16);
 }
+/* As in CUDA the templates are not there for another type, and take one without a default constructor or with an operator& of its own. */
+template <class T>
+using Of128 = std::enable_if_t<sizeof(T) == 16 && alignof(T) >= 16 && std::is_trivially_copyable_v<T>, T>;
+template <class T>
+union Uninitialized {
+  T value;
+  Uninitialized() {}
+};
 }  // namespace emu::atomics
 
 #define CUDA_EMU_ATOMIC_1(T, name, f, scope) \
@@ -158,20 +167,32 @@ CUDA_EMU_CAS(unsigned)
 CUDA_EMU_CAS(CUDA_EMU_WIDE)
 CUDA_EMU_CAS_1(unsigned short, atomicCAS, DEVICE)
 
-/* As in CUDA these are templates, so a call on one of the types above takes the function above. */
-#define CUDA_EMU_128(suffix, scope)                                                                                                  \
-  template <class T>                                                                                                                 \
-  static inline std::enable_if_t<sizeof(T) == 16, T> atomicExch##suffix(T* address, T val) {                                         \
-    return emu::atomics::swap_128<emu::atomics::scope>("atomicExch" #suffix, address, (const T*)nullptr, val);                       \
-  }                                                                                                                                  \
-  template <class T>                                                                                                                 \
-  static inline std::enable_if_t<sizeof(T) == 16, T> atomicCAS##suffix(T* address, T compare, T val) {                               \
-    return emu::atomics::swap_128<emu::atomics::scope>("atomicCAS" #suffix, address, &compare, val);                                 \
+/* As in CUDA these are templates, so a call on one of the types above takes the function above. The functions on void* are what CUDA's templates call. */
+#ifndef __NV_DISABLE_128_ATOMICS
+#define CUDA_EMU_128(suffix, scope)                                                                                            \
+  static inline void __u128AtomicCAS##suffix(void* address, void* compare, void* val, void* result) {                          \
+    emu::atomics::swap_128<emu::atomics::scope>("atomicCAS" #suffix, address, compare, val, result);                           \
+  }                                                                                                                            \
+  static inline void __u128AtomicExch##suffix(void* address, void* val, void* result) {                                        \
+    emu::atomics::swap_128<emu::atomics::scope>("atomicExch" #suffix, address, nullptr, val, result);                          \
+  }                                                                                                                            \
+  template <class T>                                                                                                           \
+  static inline emu::atomics::Of128<T> atomicExch##suffix(T* address, T val) {                                                 \
+    emu::atomics::Uninitialized<T> old;                                                                                        \
+    __u128AtomicExch##suffix((void*)address, (void*)std::addressof(val), (void*)std::addressof(old.value));                    \
+    return old.value;                                                                                                          \
+  }                                                                                                                            \
+  template <class T>                                                                                                           \
+  static inline emu::atomics::Of128<T> atomicCAS##suffix(T* address, T compare, T val) {                                       \
+    emu::atomics::Uninitialized<T> old;                                                                                        \
+    __u128AtomicCAS##suffix((void*)address, (void*)std::addressof(compare), (void*)std::addressof(val), (void*)std::addressof(old.value)); \
+    return old.value;                                                                                                          \
   }
 CUDA_EMU_128(, DEVICE)
 CUDA_EMU_128(_block, BLOCK)
 CUDA_EMU_128(_system, SYSTEM)
 #undef CUDA_EMU_128
+#endif
 
 #undef CUDA_EMU_ATOMICS_OF
 #undef CUDA_EMU_WIDE

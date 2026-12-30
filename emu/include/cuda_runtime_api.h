@@ -49,6 +49,16 @@ extern cudaError_t CUDARTAPI cudaDeviceCanAccessPeer(int* canAccessPeer, int dev
 extern cudaError_t CUDARTAPI cudaDeviceGetPCIBusId(char* pciBusId, int len, int device);
 extern cudaError_t CUDARTAPI cudaDeviceGetByPCIBusId(int* device, const char* pciBusId);
 
+/* ---- Basic kernel launch ------------------------------------------------------------------ */
+extern cudaError_t CUDARTAPI cudaLaunchKernel(
+    const void* func, struct dim3 grid, struct dim3 block, void** args, size_t shared, cudaStream_t stream);
+extern cudaError_t CUDARTAPI cudaLaunchKernel_ptsz(
+    const void* func, struct dim3 grid, struct dim3 block, void** args, size_t shared, cudaStream_t stream);
+
+#ifdef CUDA_API_PER_THREAD_DEFAULT_STREAM
+#define cudaLaunchKernel cudaLaunchKernel_ptsz
+#endif
+
 /* ---- Stream management and host callbacks ------------------------------------------------- */
 extern cudaError_t CUDARTAPI cudaStreamCreate(cudaStream_t* pStream);
 extern cudaError_t CUDARTAPI cudaStreamCreateWithFlags(cudaStream_t* pStream, unsigned int flags);

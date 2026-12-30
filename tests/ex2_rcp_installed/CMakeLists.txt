@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(installed_ex2_rcp LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+add_executable(ex2_rcp_replay check.cpp)
+target_link_libraries(ex2_rcp_replay PRIVATE cuda_emulator::cuda_emulator)
+install(TARGETS ex2_rcp_replay RUNTIME DESTINATION bin)

@@ -20,6 +20,25 @@ def differing(lines, golden, named=0):
     return {n for n, (a, b) in enumerate(zip(got, golden)) if a != b}
 
 
+# What a GB10 gave for each line of TEXTURE_VIEW_GRADIENTS in emulator.cpp.
+VIEW_GRADIENTS = '''
+    1800344760b6c652 ac748f91d4fd640d 51a09022c068f9ac 54d5d824e0c8e0f5 d590ef9d867c75dd e4f3bf7ab6ec5927 2dfca498383ed17f 7631100122743d8a
+    e89b124e0205bc23 6d7588523a9afeb9 d3062bdf876a2456 dc263c266d314d17 b83d2e60a88c20ea 2d239195d0febae4 d6b07a1fe458c15b 5bb97ee2215f8fd9
+    b4a7b05946b713e6 b225a3ac5d343702 7a9a4a5190f85a7b cec809f0f0bca052 a43d10713487e90d 1f40c282c006d21d 6cf186949d3b7374 8ac9d5d212309f54
+    c0d01876e6bde68b 94afee94d512f31d 2102b3d23d109998 a0333fe90869cdcf 0710c0f288e3de06 b5099f576bf5064a 410a34ea89c7d9db a2b0b10ea0d784d8
+    853616e491ad03c0 4380a65580dd51e6 9d83a0934f5debf7 66c41eb57a3c9125 8c5fefff86e825ed b8cf21b97da35833 65f7fbf628788fc5 418cbb95ae38f888
+    c63451577abfd12b 93668ac71fc3f96e a7c259d2e89a3385 91601e044899da4d a2e1bfbf97bfa279 83bb1b633b8194dc ccb1ff44ed854b04 38cad294d7138dc1
+    3444dd035ca92f4a da84eaff66b59522 b2a35c0093a221dc 079e2efbc4bd6c0a 5a6f8a889d72a4df 0af1cc50d1022b7c 9570b522fc643d36 ad9a60f99c917675
+    f18a368a7087c4ec 10a9a0bb784bdf81 16991e79bd59abe7 ee4a048a1dcdaab3 9c036dbc3871b98e 47d57b05b8ecfec6 ac3ce0bc726b052e 9d30ed893f460c29
+    dd2e87005a2986d0 0593d32ed013ff58 da7681069a902c45 aa3064ee137cfc7e c20de2c305cdce8f a97cf697d292e81e b6c846318cdab09d 4ac2a770a524aa58
+    12293170ea9c9e83 410a6f71d0bfb47f 0e8dfc175ff31d18 08b9ff296ea876a9 4e8781864ba60785 c43ce2692a768217 f1c61cf01a1b2986 1cb116d82bfbd44e
+    aac3fa52f0d0682f 5f79d8d85b4c8242 9bd4c1c4f959e62d a4f50069f925483c f2c11f1464a00870 ebf603df4c800155 f899f9dbbe156e0f 808b19d7fb55ab07
+    684a2b19c333e5f3 b30f9e10fc7467c1 4de513fb9ce5a1cd 493dee41e47862e0 028f8c1693066c87 ffc81a98d756698b a0c41b7c874e64ca 7cd54937b70cebc6
+    449e4ee5e77f40b2 5a1d3525eb077687 4462e064b8144106 8cebeb5ece577ce1 ebc2e07325818e0b d3ca368e1b0eb397 a2cf9ffcefe5a5c5 25faae4b6ea10401
+    0ea44a8d50dc17d2 be3cb909e640f12f 15b8d09af735ed4b 94d2a22b7694c25c 907893e830139650 6364df42aa814684 943fb24c040d7d84 90b5d573dd0b0a3a
+    bffcac7feef8f57c 7607b34d099bc382 e5d549d96ad209f0 9d0082d00c1f8473 f8353ee842285fc4 cf0586ddca1f6dfb 166412c1b8ecd58d b56f680e3b0c5fd9
+'''.split()
+
 # The values of maxAnisotropy that aniso.cu tries, and which of them read alike: CUDA cuts a value to the first of its class.
 VALUES = [*range(18), 24, 32, 1000, 2**31 - 1, 2**31, 2**32 - 1]
 SAMPLES = [0, 2, 4, 6, 8, 10, 12, 16]  # the largest number of samples, for derivatives
@@ -157,8 +176,8 @@ def whole_lines(kind, lines):
 
 def main():
     kind = sys.argv[2] if len(sys.argv) > 2 else ''
-    named = {'': 0, 'aniso': 2, 'long_sides': None, 'side_limits': None}.get(kind, 1)
-    golden = (Path(__file__).parent / (f'{kind}.txt' if kind else 'golden.txt')).read_text().split()
+    named = {'': 0, 'aniso': 2, 'views': 2, 'long_sides': None, 'side_limits': None}.get(kind, 1)
+    golden = VIEW_GRADIENTS if kind == 'view_gradients' else (Path(__file__).parent / (f'{kind}.txt' if kind else 'golden.txt')).read_text().split()
     run = subprocess.run([sys.argv[1]], capture_output=True, text=True, timeout=300)
     if run.returncode:
         sys.exit(f'the program ended with {run.returncode}: {(run.stdout + run.stderr)[-500:]}')

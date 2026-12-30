@@ -1268,6 +1268,17 @@ static cudaError_t capture_record_batch_memop_locked(RuntimeState& s, StreamReco
 static CUresult exec_batch_memop_array_locked(unsigned int count, const CUstreamBatchMemOpParams* paramArray,
                                               unsigned int flags);
 
+// Peer copies, prefetches and discards cannot be recorded. On GB10 they end the capture of the stream, before a look at the other arguments.
+static bool capture_refuses(CUstream stream, cudaError_t* rc);
+
+static cudaError_t capture_record_memset3d_locked(RuntimeState& s, StreamRecord& sr, const struct cudaPitchedPtr& to, int value,
+                                                  const struct cudaExtent& e);
+static cudaError_t capture_record_memset2d_cu_locked(RuntimeState& s, StreamRecord& sr, CUdeviceptr dst, size_t pitch, size_t width,
+                                                     size_t height, uint32_t value, unsigned int elem_bytes);
+static cudaError_t capture_record_memcpy2d_cu_locked(RuntimeState& s, StreamRecord& sr, const CUDA_MEMCPY2D* p);
+static cudaError_t capture_record_value_locked(RuntimeState& s, StreamRecord& sr, CUstreamBatchMemOpType op, CUdeviceptr addr,
+                                               cuuint64_t value, unsigned int flags);
+
 static int64_t now_ns() {
   using namespace std::chrono;
   return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
@@ -2102,6 +2113,8 @@ cudaError_t CUDARTAPI cudaEventRecordWithFlags(cudaEvent_t event, cudaStream_t s
     return rt_ret(capture_record_event_record_locked(s, *cap, event, flags));
   }
   if (cerr != cudaSuccess) return rt_ret(cerr);
+  /* GB10 (sm_121a): cudaEventRecordExternal is only permitted during active stream capture. */
+  if (flags == cudaEventRecordExternal) return rt_ret(cudaErrorIllegalState);
   it->second.captured_id = 0;
   it->second.captured_graph = nullptr;
   it->second.captured_deps.clear();
@@ -2603,11 +2616,16 @@ cudaError_t CUDARTAPI cudaMemset3DAsync(struct cudaPitchedPtr pitchedDevPtr, int
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) return rt_ret(capture_record_memset3d_locked(s, *cap, pitchedDevPtr, value, extent));
+  if (cerr != cudaSuccess) return rt_ret(cerr);
   return rt_ret(do_memset_3d_locked(s, pitchedDevPtr, value, extent));
 }
 
 cudaError_t CUDARTAPI cudaMemPrefetchAsync(const void* devPtr, size_t count, struct cudaMemLocation location, unsigned int flags, cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  cudaError_t refused = cudaSuccess;
+  if (flags == 0 && capture_refuses(stream, &refused)) return rt_ret(refused);
   if (!devPtr || count == 0 || flags != 0) return rt_ret(cudaErrorInvalidValue);
   if (location.type == cudaMemLocationTypeDevice && (location.id < 0 || location.id >= kDeviceCount)) {
     return rt_ret(cudaErrorInvalidDevice);
@@ -3438,6 +3456,9 @@ CUresult CUDAAPI cuMemcpy2DAsync_v2(const CUDA_MEMCPY2D* pCopy, CUstream hStream
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) return rt_to_cu(capture_record_memcpy2d_cu_locked(s, *cap, pCopy));
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   return do_cu_memcpy_2d_locked(s, pCopy);
 }
 
@@ -3621,6 +3642,9 @@ CUresult CUDAAPI cuMemsetD2D8Async(CUdeviceptr dstDevice, size_t dstPitch, unsig
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) return rt_to_cu(capture_record_memset2d_cu_locked(s, *cap, dstDevice, dstPitch, Width, Height, uc, 1u));
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   if (Width > dstPitch) return CUDA_ERROR_INVALID_VALUE;
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, uc, 1u);
 }
@@ -3632,6 +3656,9 @@ CUresult CUDAAPI cuMemsetD2D16Async(CUdeviceptr dstDevice, size_t dstPitch, unsi
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) return rt_to_cu(capture_record_memset2d_cu_locked(s, *cap, dstDevice, dstPitch, Width, Height, us, 2u));
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   if (Width * 2u > dstPitch || (dstPitch & 1u) != 0) return CUDA_ERROR_INVALID_VALUE;
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, us, 2u);
 }
@@ -3643,6 +3670,9 @@ CUresult CUDAAPI cuMemsetD2D32Async(CUdeviceptr dstDevice, size_t dstPitch, unsi
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) return rt_to_cu(capture_record_memset2d_cu_locked(s, *cap, dstDevice, dstPitch, Width, Height, ui, 4u));
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   if (Width * 4u > dstPitch || (dstPitch & 3u) != 0) return CUDA_ERROR_INVALID_VALUE;
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, ui, 4u);
 }
@@ -3976,6 +4006,10 @@ CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData)
   return CUDA_SUCCESS;
 }
 
+CUresult CUDAAPI cuLaunchHostFunc_ptsz(CUstream hStream, CUhostFn fn, void* userData) {
+  return cuLaunchHostFunc(hStream ? hStream : CU_STREAM_PER_THREAD, fn, userData);
+}
+
 CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   if (!fn || (syncMode != CU_HOST_TASK_BLOCKING && syncMode != CU_HOST_TASK_SPINWAIT)) return CUDA_ERROR_INVALID_VALUE;
@@ -3995,6 +4029,10 @@ CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userDa
   CallbackGuard guard;
   fn(userData);
   return CUDA_SUCCESS;
+}
+
+CUresult CUDAAPI cuLaunchHostFunc_v2_ptsz(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode) {
+  return cuLaunchHostFunc_v2(hStream ? hStream : CU_STREAM_PER_THREAD, fn, userData, syncMode);
 }
 
 CUresult CUDAAPI cuStreamIsCapturing(CUstream hStream, CUstreamCaptureStatus* captureStatus) {
@@ -4063,6 +4101,8 @@ CUresult CUDAAPI cuEventRecordWithFlags(CUevent hEvent, CUstream hStream, unsign
     return rt_to_cu(capture_record_event_record_locked(s, *cap, hEvent, flags));
   }
   if (cerr != cudaSuccess) return rt_to_cu(cerr);
+  /* GB10 (sm_121a): CU_EVENT_RECORD_EXTERNAL is only permitted during active stream capture. */
+  if (flags == CU_EVENT_RECORD_EXTERNAL) return CUDA_ERROR_ILLEGAL_STATE;
   it->second.captured_id = 0;
   it->second.captured_graph = nullptr;
   it->second.captured_deps.clear();
@@ -4620,6 +4660,9 @@ cudaError_t CUDARTAPI cudaMallocFromPoolAsync(void** ptr, size_t size, cudaMemPo
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   auto it = s.mempools.find(memPool);
   if (it == s.mempools.end() || it->second.is_imported) return rt_ret(cudaErrorInvalidValue);
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) return rt_ret(capture_record_mem_alloc_locked(s, *cap, ptr, size, memPool));
+  if (cerr != cudaSuccess) return rt_ret(cerr);
   const AllocKind kind = (it->second.alloc_type == CU_MEM_ALLOCATION_TYPE_MANAGED) ? AllocKind::Managed : AllocKind::Device;
   return rt_ret(do_alloc_locked(s, ptr, size, kind, 0u, g_tls.ctx_stack.back(), memPool));
 }
@@ -4857,6 +4900,8 @@ cudaError_t CUDARTAPI cudaMemcpyPeerAsync(void* dst, int dstDevice, const void* 
   if (dstDevice < 0 || dstDevice >= kDeviceCount || srcDevice < 0 || srcDevice >= kDeviceCount) {
     return rt_ret(cudaErrorInvalidDevice);
   }
+  cudaError_t refused = cudaSuccess;
+  if (capture_refuses(stream, &refused)) return rt_ret(refused);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -4889,6 +4934,8 @@ cudaError_t CUDARTAPI cudaMemcpy3DPeerAsync(const struct cudaMemcpy3DPeerParms* 
   if (p->srcDevice < 0 || p->srcDevice >= kDeviceCount || p->dstDevice < 0 || p->dstDevice >= kDeviceCount) {
     return rt_ret(cudaErrorInvalidDevice);
   }
+  cudaError_t refused = cudaSuccess;
+  if (capture_refuses(stream, &refused)) return rt_ret(refused);
   struct cudaMemcpy3DParms p3;
   memset(&p3, 0, sizeof(p3));
   p3.srcArray = p->srcArray;
@@ -5093,6 +5140,13 @@ CUresult CUDAAPI cuMemAllocFromPoolAsync(CUdeviceptr* dptr, size_t bytesize, CUm
   auto it = s.mempools.find(pool);
   if (it == s.mempools.end() || it->second.is_imported) return CUDA_ERROR_INVALID_VALUE;
   void* p = nullptr;
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) {
+    const cudaError_t recorded = capture_record_mem_alloc_locked(s, *cap, &p, bytesize, pool);
+    if (recorded == cudaSuccess) *dptr = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(p));
+    return rt_to_cu(recorded);
+  }
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   const AllocKind kind = (it->second.alloc_type == CU_MEM_ALLOCATION_TYPE_MANAGED) ? AllocKind::Managed : AllocKind::Device;
   const cudaError_t r = do_alloc_locked(s, &p, bytesize, kind, 0u, g_tls.ctx_stack.back(), pool);
   if (r != cudaSuccess) return rt_to_cu(r);
@@ -5228,6 +5282,8 @@ CUresult CUDAAPI cuMemMap(CUdeviceptr ptr, size_t size, size_t offset, CUmemGene
   if (offset > hit->second.size || size > hit->second.size - offset) return CUDA_ERROR_INVALID_VALUE;
   if (!s.find_vmm_reservation_locked(base, size)) return CUDA_ERROR_INVALID_VALUE;
   if (s.vmm_mapping_overlaps_locked(base, size)) return CUDA_ERROR_INVALID_VALUE;
+  // GB10 supports mapping complete physical allocations at offset zero.
+  if (offset != 0 || size != hit->second.size) return CUDA_ERROR_NOT_SUPPORTED;
 
   void* mapped = mmap(reinterpret_cast<void*>(base), size, PROT_NONE, MAP_SHARED | MAP_FIXED, hit->second.fd,
                       static_cast<off_t>(offset));
@@ -5361,6 +5417,8 @@ CUresult CUDAAPI cuMemAdvise_v2(CUdeviceptr devPtr, size_t count, CUmem_advise a
 
 CUresult CUDAAPI cuMemPrefetchAsync_v2(CUdeviceptr devPtr, size_t count, CUmemLocation location, unsigned int flags,
                                        CUstream hStream) {
+  cudaError_t refused = cudaSuccess;
+  if (flags == 0 && capture_refuses(hStream, &refused)) return rt_to_cu(refused);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
@@ -5522,6 +5580,9 @@ CUresult CUDAAPI cuStreamWaitValue32_v2(CUstream stream, CUdeviceptr addr, cuuin
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!s.valid_stream_locked(stream)) return CUDA_ERROR_INVALID_HANDLE;
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) return rt_to_cu(capture_record_value_locked(s, *cap, CU_STREAM_MEM_OP_WAIT_VALUE_32, addr, value, flags));
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   return eval_wait32(addr, value, flags);
 }
 
@@ -5532,6 +5593,9 @@ CUresult CUDAAPI cuStreamWaitValue64_v2(CUstream stream, CUdeviceptr addr, cuuin
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!s.valid_stream_locked(stream)) return CUDA_ERROR_INVALID_HANDLE;
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) return rt_to_cu(capture_record_value_locked(s, *cap, CU_STREAM_MEM_OP_WAIT_VALUE_64, addr, value, flags));
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   return eval_wait64(addr, value, flags);
 }
 
@@ -5542,6 +5606,9 @@ CUresult CUDAAPI cuStreamWriteValue32_v2(CUstream stream, CUdeviceptr addr, cuui
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!s.valid_stream_locked(stream)) return CUDA_ERROR_INVALID_HANDLE;
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) return rt_to_cu(capture_record_value_locked(s, *cap, CU_STREAM_MEM_OP_WRITE_VALUE_32, addr, value, flags));
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   return eval_write32(addr, value, flags);
 }
 
@@ -5552,6 +5619,9 @@ CUresult CUDAAPI cuStreamWriteValue64_v2(CUstream stream, CUdeviceptr addr, cuui
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!s.valid_stream_locked(stream)) return CUDA_ERROR_INVALID_HANDLE;
+  cudaError_t cerr = cudaSuccess;
+  if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) return rt_to_cu(capture_record_value_locked(s, *cap, CU_STREAM_MEM_OP_WRITE_VALUE_64, addr, value, flags));
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   return eval_write64(addr, value, flags);
 }
 
@@ -5649,6 +5719,10 @@ CUresult CUDAAPI cuStreamGetCtx_v2(CUstream hStream, CUcontext* pCtx, CUgreenCtx
   return CUDA_SUCCESS;
 }
 
+CUresult CUDAAPI cuStreamGetCtx_v2_ptsz(CUstream hStream, CUcontext* pCtx, CUgreenCtx* pGreenCtx) {
+  return cuStreamGetCtx_v2(hStream ? hStream : CU_STREAM_PER_THREAD, pCtx, pGreenCtx);
+}
+
 /* ---- Driver Peer Access & P2P ------------------------------------------------------------- */
 
 CUresult CUDAAPI cuCtxEnablePeerAccess(CUcontext peerContext, unsigned int Flags) {
@@ -5706,6 +5780,8 @@ CUresult CUDAAPI cuMemcpyPeer(CUdeviceptr dstDevice, CUcontext dstContext, CUdev
 
 CUresult CUDAAPI cuMemcpyPeerAsync(CUdeviceptr dstDevice, CUcontext dstContext, CUdeviceptr srcDevice, CUcontext srcContext,
                                    size_t ByteCount, CUstream hStream) {
+  cudaError_t refused = cudaSuccess;
+  if (capture_refuses(hStream, &refused)) return rt_to_cu(refused);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
@@ -5766,6 +5842,8 @@ CUresult CUDAAPI cuMemcpy3DPeer(const CUDA_MEMCPY3D_PEER* pCopy) {
 }
 
 CUresult CUDAAPI cuMemcpy3DPeerAsync(const CUDA_MEMCPY3D_PEER* pCopy, CUstream hStream) {
+  cudaError_t refused = cudaSuccess;
+  if (capture_refuses(hStream, &refused)) return rt_to_cu(refused);
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -5888,6 +5966,17 @@ static StreamRecord* active_capture_stream_locked(RuntimeState& s, CUstream stre
     *out_err = cudaErrorStreamCaptureInvalidated;
   }
   return nullptr;
+}
+
+static bool capture_refuses(CUstream stream, cudaError_t* rc) {
+  if (g_tls.in_callback) return false;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  if (StreamRecord* cap = active_capture_stream_locked(s, stream, rc)) {
+    invalidate_capture_id_locked(s, cap->capture_id);
+    *rc = cudaErrorStreamCaptureUnsupported;
+  }
+  return *rc != cudaSuccess;
 }
 
 static CUgraph graph_alloc_handle_locked(RuntimeState& s) {
@@ -6220,6 +6309,83 @@ static cudaError_t capture_record_memset_locked(RuntimeState& s, StreamRecord& s
   nr->memset_params.height = height;
   capture_attach_node_locked(sr, nr->handle);
   return cudaSuccess;
+}
+
+// Layers that follow each other without a gap are one node on GB10, others are one node each.
+static cudaError_t capture_record_memset3d_locked(RuntimeState& s, StreamRecord& sr, const struct cudaPitchedPtr& to, int value,
+                                                  const struct cudaExtent& e) {
+  if (e.width > to.pitch) return cudaErrorInvalidValue;
+  if (e.width == 0 || e.height == 0 || e.depth == 0) return cudaSuccess;
+  if (!to.ptr) return cudaErrorInvalidValue;
+  const size_t nodes = e.height == to.ysize ? 1u : e.depth;
+  for (size_t i = 0; i < nodes; ++i) {
+    const cudaError_t r = capture_record_memset_locked(
+        s, sr, static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(to.ptr)) + i * to.pitch * to.ysize, to.pitch, e.width,
+        nodes == 1u ? e.height * e.depth : e.height, static_cast<uint32_t>(value & 0xFF), 1u);
+    if (r != cudaSuccess) return r;
+  }
+  return cudaSuccess;
+}
+
+static cudaError_t capture_record_memset2d_cu_locked(RuntimeState& s, StreamRecord& sr, CUdeviceptr dst, size_t pitch, size_t width,
+                                                     size_t height, uint32_t value, unsigned int elem_bytes) {
+  if (width == 0 || height == 0) return cudaSuccess;
+  const size_t row = width * elem_bytes;
+  if ((dst & (elem_bytes - 1u)) != 0 || (height > 1u && (row > pitch || (pitch & (elem_bytes - 1u)) != 0))) return cudaErrorInvalidValue;
+  return capture_record_memset_locked(s, sr, dst, height > 1u ? pitch : row, width, height, value, elem_bytes);
+}
+
+static cudaError_t capture_record_memcpy2d_cu_locked(RuntimeState& s, StreamRecord& sr, const CUDA_MEMCPY2D* p) {
+  if (!p) return cudaErrorInvalidValue;
+  if (p->srcMemoryType == CU_MEMORYTYPE_ARRAY || p->dstMemoryType == CU_MEMORYTYPE_ARRAY) return cudaErrorNotSupported;
+  if (p->WidthInBytes == 0 || p->Height == 0) return cudaSuccess;
+  if ((p->srcPitch && p->WidthInBytes > p->srcPitch) || (p->dstPitch && p->WidthInBytes > p->dstPitch)) return cudaErrorInvalidValue;
+  if ((p->srcMemoryType == CU_MEMORYTYPE_HOST ? p->srcHost == nullptr : p->srcDevice == 0) ||
+      (p->dstMemoryType == CU_MEMORYTYPE_HOST ? p->dstHost == nullptr : p->dstDevice == 0)) {
+    return cudaErrorInvalidValue;
+  }
+  CUDA_MEMCPY3D q;
+  memset(&q, 0, sizeof(q));
+  q.srcXInBytes = p->srcXInBytes;
+  q.srcY = p->srcY;
+  q.srcMemoryType = p->srcMemoryType;
+  q.srcHost = p->srcHost;
+  q.srcDevice = p->srcDevice;
+  q.srcPitch = p->srcPitch;
+  q.dstXInBytes = p->dstXInBytes;
+  q.dstY = p->dstY;
+  q.dstMemoryType = p->dstMemoryType;
+  q.dstHost = p->dstHost;
+  q.dstDevice = p->dstDevice;
+  q.dstPitch = p->dstPitch;
+  q.WidthInBytes = p->WidthInBytes;
+  q.Height = p->Height;
+  q.Depth = 1u;
+  return capture_record_memcpy3d_cu_locked(s, sr, &q);
+}
+
+// One value to write or to wait for is a batch of one operation in the graph. A null address is found when the graph runs.
+static cudaError_t capture_record_value_locked(RuntimeState& s, StreamRecord& sr, CUstreamBatchMemOpType op, CUdeviceptr addr,
+                                               cuuint64_t value, unsigned int flags) {
+  const bool wide = op == CU_STREAM_MEM_OP_WAIT_VALUE_64 || op == CU_STREAM_MEM_OP_WRITE_VALUE_64;
+  const bool wait = op == CU_STREAM_MEM_OP_WAIT_VALUE_64 || op == CU_STREAM_MEM_OP_WAIT_VALUE_32;
+  const unsigned int known = wait ? static_cast<unsigned int>(CU_STREAM_WAIT_VALUE_FLUSH) | CU_STREAM_WAIT_VALUE_NOR
+                                  : static_cast<unsigned int>(CU_STREAM_WRITE_VALUE_NO_MEMORY_BARRIER);
+  if ((addr & (wide ? 7u : 3u)) != 0 || (flags & ~known) != 0) return cudaErrorInvalidValue;
+  CUstreamBatchMemOpParams p;
+  memset(&p, 0, sizeof(p));
+  if (wait) {
+    p.waitValue.operation = op;
+    p.waitValue.address = addr;
+    p.waitValue.value64 = value;
+    p.waitValue.flags = flags;
+  } else {
+    p.writeValue.operation = op;
+    p.writeValue.address = addr;
+    p.writeValue.value64 = value;
+    p.writeValue.flags = flags;
+  }
+  return capture_record_batch_memop_locked(s, sr, 1u, &p, 0u);
 }
 
 static cudaError_t capture_record_host_locked(RuntimeState& s, StreamRecord& sr, CUhostFn fn, void* userData,
@@ -6562,10 +6728,16 @@ static cudaError_t graph_exec_update_impl_locked(RuntimeState& s, GraphExecRecor
       return cudaErrorGraphExecUpdateFailure;
     }
   }
-  /* Topology and node types match: apply in-place parameter updates. */
+  /* Topology and node types match: apply in-place parameter updates (including child graphs). */
   for (size_t i = 0; i < old_nodes.size(); ++i) {
     GraphNodeRecord& o = s.graph_nodes.at(old_nodes[i]);
     const GraphNodeRecord& n = s.graph_nodes.at(new_nodes[i]);
+    if (o.type == CU_GRAPH_NODE_TYPE_GRAPH && o.child_graph && n.child_graph) {
+      GraphExecRecord child_ge;
+      child_ge.snapshot_graph = o.child_graph;
+      const cudaError_t cr = graph_exec_update_impl_locked(s, child_ge, n.child_graph, res_out, err_node_out, err_from_out);
+      if (cr != cudaSuccess) return cr;
+    }
     o.memcpy_is_rt = n.memcpy_is_rt;
     o.memcpy_is_1d = n.memcpy_is_1d;
     o.memcpy_dst1d = n.memcpy_dst1d;
@@ -6823,6 +6995,7 @@ cudaError_t CUDARTAPI cudaMemcpyBatchAsync(void* const* dsts, const void* const*
   for (size_t i = 0; i < numAttrs; ++i) {
     if (attrsIdxs[i] >= count || (i > 0 && attrsIdxs[i] <= attrsIdxs[i - 1])) return rt_ret(cudaErrorInvalidValue);
   }
+  if (stream == nullptr || stream == cudaStreamLegacy) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -6865,6 +7038,7 @@ cudaError_t CUDARTAPI cudaMemcpy3DBatchAsync(size_t numOps, struct cudaMemcpy3DB
                                              cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (flags != 0 || (numOps > 0 && !opList)) return rt_ret(cudaErrorInvalidValue);
+  if (stream == nullptr || stream == cudaStreamLegacy) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -6887,12 +7061,15 @@ cudaError_t CUDARTAPI cudaMemPrefetchBatchAsync(void** dptrs, size_t* sizes, siz
                                                 struct cudaMemLocation* prefetchLocs, size_t* prefetchLocIdxs,
                                                 size_t numPrefetchLocs, unsigned long long flags, cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  cudaError_t refused = cudaSuccess;
+  if (flags == 0 && capture_refuses(stream, &refused)) return rt_ret(refused);
   if (flags != 0 || (count > 0 && (!dptrs || !sizes))) return rt_ret(cudaErrorInvalidValue);
   if (numPrefetchLocs == 0 && count > 0) return rt_ret(cudaErrorInvalidValue);
   if (numPrefetchLocs > 0 && (!prefetchLocs || !prefetchLocIdxs)) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
+  if (stream == nullptr || stream == cudaStreamLegacy) return rt_ret(cudaErrorInvalidValue);
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   size_t li = 0;
   for (size_t i = 0; i < count; ++i) {
@@ -6902,6 +7079,7 @@ cudaError_t CUDARTAPI cudaMemPrefetchBatchAsync(void** dptrs, size_t* sizes, siz
     if (loc.type != cudaMemLocationTypeDevice && loc.type != cudaMemLocationTypeHost) return rt_ret(cudaErrorInvalidValue);
     if (!dptrs[i] || sizes[i] == 0) return rt_ret(cudaErrorInvalidValue);
     if (AllocRecord* rec = s.find_alloc_mut_locked(reinterpret_cast<uintptr_t>(dptrs[i]))) {
+      if (rec->kind != AllocKind::Managed) return rt_ret(cudaErrorInvalidValue);
       rec->last_prefetch_location = (loc.type == cudaMemLocationTypeHost) ? cudaCpuDeviceId : loc.id;
     }
   }
@@ -6911,13 +7089,19 @@ cudaError_t CUDARTAPI cudaMemPrefetchBatchAsync(void** dptrs, size_t* sizes, siz
 cudaError_t CUDARTAPI cudaMemDiscardBatchAsync(void** dptrs, size_t* sizes, size_t count, unsigned long long flags,
                                                cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  cudaError_t refused = cudaSuccess;
+  if (flags == 0 && capture_refuses(stream, &refused)) return rt_ret(refused);
   if (flags != 0 || (count > 0 && (!dptrs || !sizes))) return rt_ret(cudaErrorInvalidValue);
+  if (stream == nullptr || stream == cudaStreamLegacy) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   for (size_t i = 0; i < count; ++i) {
     if (!dptrs[i] || sizes[i] == 0) return rt_ret(cudaErrorInvalidValue);
+    if (const AllocRecord* rec = s.find_alloc_locked(reinterpret_cast<uintptr_t>(dptrs[i]))) {
+      if (rec->kind != AllocKind::Managed) return rt_ret(cudaErrorInvalidValue);
+    }
   }
   return cudaSuccess;
 }
@@ -8093,7 +8277,7 @@ cudaError_t CUDARTAPI cudaGraphNodeSetParams(cudaGraphNode_t node, struct cudaGr
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cudaGraphExternalSemaphoresWaitNodeSetParams(node, &wp);
     }
-    default: return rt_ret(cudaErrorNotSupported);
+    default: return rt_ret(cudaErrorInvalidValue);
   }
 }
 
@@ -8353,7 +8537,7 @@ cudaError_t CUDARTAPI cudaGraphExecNodeSetParams(cudaGraphExec_t graphExec, cuda
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cudaGraphExecExternalSemaphoresWaitNodeSetParams(graphExec, node, &wp);
     }
-    default: return rt_ret(cudaErrorNotSupported);
+    default: return rt_ret(cudaErrorInvalidValue);
   }
 }
 
@@ -8470,7 +8654,8 @@ cudaError_t CUDARTAPI cudaGraphDebugDotPrint(cudaGraph_t graph, const char* path
 cudaError_t CUDARTAPI cudaUserObjectCreate(cudaUserObject_t* object_out, void* ptr, cudaHostFn_t destroy,
                                            unsigned int initialRefcount, unsigned int flags) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!object_out || initialRefcount == 0 || (flags != 0 && flags != cudaUserObjectNoDestructorSync)) {
+  /* GB10 (sm_121a): flags must be cudaUserObjectNoDestructorSync (1); 0 returns cudaErrorInvalidValue. */
+  if (!object_out || initialRefcount == 0 || flags != cudaUserObjectNoDestructorSync) {
     return rt_ret(cudaErrorInvalidValue);
   }
   RuntimeState& s = state();
@@ -8702,6 +8887,7 @@ CUresult CUDAAPI cuMemcpyBatchAsync_v2(CUdeviceptr* dsts, CUdeviceptr* srcs, siz
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (count > 0 && (!dsts || !srcs || !sizes)) return CUDA_ERROR_INVALID_VALUE;
   if (numAttrs > 0 && (!attrs || !attrsIdxs)) return CUDA_ERROR_INVALID_VALUE;
@@ -8729,6 +8915,7 @@ CUresult CUDAAPI cuMemcpy3DBatchAsync_v2(size_t numOps, CUDA_MEMCPY3D_BATCH_OP* 
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (flags != 0 || (numOps > 0 && !opList)) return CUDA_ERROR_INVALID_VALUE;
   for (size_t i = 0; i < numOps; ++i) {
@@ -8746,11 +8933,14 @@ CUresult CUDAAPI cuMemcpy3DWithAttributesAsync(CUDA_MEMCPY3D_BATCH_OP* op, unsig
 CUresult CUDAAPI cuMemPrefetchBatchAsync(CUdeviceptr* dptrs, size_t* sizes, size_t count, CUmemLocation* prefetchLocs,
                                          size_t* prefetchLocIdxs, size_t numPrefetchLocs, unsigned long long flags,
                                          CUstream hStream) {
+  cudaError_t refused = cudaSuccess;
+  if (flags == 0 && capture_refuses(hStream, &refused)) return rt_to_cu(refused);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (flags != 0 || (count > 0 && (!dptrs || !sizes))) return CUDA_ERROR_INVALID_VALUE;
   if (numPrefetchLocs == 0 && count > 0) return CUDA_ERROR_INVALID_VALUE;
@@ -8763,6 +8953,7 @@ CUresult CUDAAPI cuMemPrefetchBatchAsync(CUdeviceptr* dptrs, size_t* sizes, size
     if (loc.type != CU_MEM_LOCATION_TYPE_DEVICE && loc.type != CU_MEM_LOCATION_TYPE_HOST) return CUDA_ERROR_INVALID_VALUE;
     if (dptrs[i] == 0 || sizes[i] == 0) return CUDA_ERROR_INVALID_VALUE;
     if (AllocRecord* rec = s.find_alloc_mut_locked(static_cast<uintptr_t>(dptrs[i]))) {
+      if (rec->kind != AllocKind::Managed) return CUDA_ERROR_INVALID_VALUE;
       rec->last_prefetch_location = (loc.type == CU_MEM_LOCATION_TYPE_HOST) ? CU_DEVICE_CPU : loc.id;
     }
   }
@@ -8771,15 +8962,21 @@ CUresult CUDAAPI cuMemPrefetchBatchAsync(CUdeviceptr* dptrs, size_t* sizes, size
 
 CUresult CUDAAPI cuMemDiscardBatchAsync(CUdeviceptr* dptrs, size_t* sizes, size_t count, unsigned long long flags,
                                         CUstream hStream) {
+  cudaError_t refused = cudaSuccess;
+  if (flags == 0 && capture_refuses(hStream, &refused)) return rt_to_cu(refused);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (flags != 0 || (count > 0 && (!dptrs || !sizes))) return CUDA_ERROR_INVALID_VALUE;
   for (size_t i = 0; i < count; ++i) {
     if (dptrs[i] == 0 || sizes[i] == 0) return CUDA_ERROR_INVALID_VALUE;
+    if (const AllocRecord* rec = s.find_alloc_locked(static_cast<uintptr_t>(dptrs[i]))) {
+      if (rec->kind != AllocKind::Managed) return CUDA_ERROR_INVALID_VALUE;
+    }
   }
   return CUDA_SUCCESS;
 }
@@ -9475,7 +9672,7 @@ CUresult CUDAAPI cuGraphNodeSetParams(CUgraphNode hNode, CUgraphNodeParams* node
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cuGraphExternalSemaphoresWaitNodeSetParams(hNode, &wp);
     }
-    default: return CUDA_ERROR_NOT_SUPPORTED;
+    default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
 
@@ -9623,7 +9820,7 @@ CUresult CUDAAPI cuGraphExecNodeSetParams(CUgraphExec hGraphExec, CUgraphNode hN
           nodeParams->extSemWait.extSemArray, nodeParams->extSemWait.paramsArray, nodeParams->extSemWait.numExtSems};
       return cuGraphExecExternalSemaphoresWaitNodeSetParams(hGraphExec, hNode, &wp);
     }
-    default: return CUDA_ERROR_NOT_SUPPORTED;
+    default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
 
@@ -11911,6 +12108,14 @@ CUresult CUDAAPI cuTensorMapEncodeIm2colWide(CUtensorMap* tensorMap, CUtensorMap
   if (mode != CU_TENSOR_MAP_IM2COL_WIDE_MODE_W && mode != CU_TENSOR_MAP_IM2COL_WIDE_MODE_W128) {
     return CUDA_ERROR_INVALID_VALUE;
   }
+  /* GB10 / CUDA 13.5: Im2colWide only supports 64B, 128B, and 128B_ATOM_32B swizzle modes. */
+  const bool swizzle_ok =
+      swizzle == CU_TENSOR_MAP_SWIZZLE_64B ||
+      swizzle == CU_TENSOR_MAP_SWIZZLE_128B ||
+      swizzle == CU_TENSOR_MAP_SWIZZLE_128B_ATOM_32B;
+  if (!swizzle_ok) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
   if (pixelBoxLowerCornerWidth > pixelBoxUpperCornerWidth || channelsPerPixel == 0u || channelsPerPixel > 256u ||
       pixelsPerColumn == 0u || pixelsPerColumn > 1024u) {
     return CUDA_ERROR_INVALID_VALUE;
@@ -12012,10 +12217,8 @@ CUresult CUDAAPI cuMulticastBindMem_v2(CUmemGenericAllocationHandle mcHandle, CU
                                        unsigned long long flags) {
   const CUresult ic = cu_check_init_only();
   if (ic != CUDA_SUCCESS) return ic;
-  (void)mcOffset; (void)memOffset;
-  if (mcHandle == 0u || memHandle == 0u || size == 0u || flags != 0ull) return CUDA_ERROR_INVALID_VALUE;
-  if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
-  return CUDA_ERROR_NOT_SUPPORTED;
+  (void)mcHandle; (void)dev; (void)mcOffset; (void)memHandle; (void)memOffset; (void)size; (void)flags;
+  return CUDA_ERROR_NOT_SUPPORTED;  /* GB10 measured: 801 before handle validation */
 }
 
 CUresult CUDAAPI cuMulticastBindAddr(CUmemGenericAllocationHandle mcHandle, size_t mcOffset,
@@ -13247,7 +13450,62 @@ CUresult CUDAAPI cuModuleLoadData(CUmodule* module, const void* image) {
 CUresult CUDAAPI cuModuleLoadDataEx(CUmodule* module, const void* image, unsigned int numOptions,
                                     CUjit_option* options, void** optionValues) {
   if (numOptions > 0 && (!options || !optionValues)) return CUDA_ERROR_INVALID_VALUE;
-  return cuModuleLoadData(module, image);
+  char* info_buf = nullptr;
+  int info_sz_idx = -1;
+  size_t info_cap = 0;
+  char* err_buf = nullptr;
+  int err_sz_idx = -1;
+  size_t err_cap = 0;
+  int wall_idx = -1;
+  for (unsigned int i = 0; i < numOptions; ++i) {
+    const int opt = static_cast<int>(options[i]);
+    if (opt < 0 || opt >= static_cast<int>(CU_JIT_NUM_OPTIONS)) return CUDA_ERROR_INVALID_VALUE;
+    switch (options[i]) {
+      case CU_JIT_INFO_LOG_BUFFER:
+        info_buf = static_cast<char*>(optionValues[i]);
+        break;
+      case CU_JIT_INFO_LOG_BUFFER_SIZE_BYTES:
+        info_sz_idx = static_cast<int>(i);
+        info_cap = reinterpret_cast<uintptr_t>(optionValues[i]);
+        break;
+      case CU_JIT_ERROR_LOG_BUFFER:
+        err_buf = static_cast<char*>(optionValues[i]);
+        break;
+      case CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES:
+        err_sz_idx = static_cast<int>(i);
+        err_cap = reinterpret_cast<uintptr_t>(optionValues[i]);
+        break;
+      case CU_JIT_WALL_TIME:
+        wall_idx = static_cast<int>(i);
+        break;
+      default:
+        break;
+    }
+  }
+  const CUresult r = cuModuleLoadData(module, image);
+  if (info_buf && info_cap > 0) info_buf[0] = '\0';
+  if (info_sz_idx >= 0) optionValues[info_sz_idx] = reinterpret_cast<void*>(static_cast<uintptr_t>(0u));
+  if (r == CUDA_SUCCESS) {
+    if (err_buf && err_cap > 0) err_buf[0] = '\0';
+    if (err_sz_idx >= 0) optionValues[err_sz_idx] = reinterpret_cast<void*>(static_cast<uintptr_t>(0u));
+  } else {
+    const char* msg = "ptxas error : invalid PTX module image";
+    const size_t msg_len = strlen(msg);
+    size_t written = 0;
+    if (err_buf && err_cap > 0) {
+      written = (msg_len < err_cap - 1) ? msg_len : (err_cap - 1);
+      memcpy(err_buf, msg, written);
+      err_buf[written] = '\0';
+    }
+    if (err_sz_idx >= 0) optionValues[err_sz_idx] = reinterpret_cast<void*>(static_cast<uintptr_t>(written));
+  }
+  if (wall_idx >= 0) {
+    const float elapsed_ms = 0.0f;
+    uintptr_t bits = 0;
+    memcpy(&bits, &elapsed_ms, sizeof(elapsed_ms));
+    optionValues[wall_idx] = reinterpret_cast<void*>(bits);
+  }
+  return r;
 }
 
 CUresult CUDAAPI cuModuleLoadFatBinary(CUmodule* module, const void* fatCubin) {
@@ -15255,6 +15513,41 @@ CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVer
     {"cuParamSetv", 2000, reinterpret_cast<void*>(&cuParamSetv)},
     {"cuParamSetTexRef", 2000, reinterpret_cast<void*>(&cuParamSetTexRef)},
   };
+
+  const bool want_ptsz = (flags & CU_GET_PROC_ADDRESS_PER_THREAD_DEFAULT_STREAM) != 0 &&
+                         (flags & CU_GET_PROC_ADDRESS_LEGACY_STREAM) == 0;
+  if (want_ptsz) {
+    if (strcmp(symbol, "cuStreamGetCtx") == 0 || strcmp(symbol, "cuStreamGetCtx_v2") == 0) {
+      if (cudaVersion < 12050) {
+        *pfn = nullptr;
+        if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_VERSION_NOT_SUFFICIENT;
+        return CUDA_SUCCESS;
+      }
+      *pfn = reinterpret_cast<void*>(&cuStreamGetCtx_v2_ptsz);
+      if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_SUCCESS;
+      return CUDA_SUCCESS;
+    }
+    if (strcmp(symbol, "cuLaunchHostFunc") == 0) {
+      if (cudaVersion < 10000) {
+        *pfn = nullptr;
+        if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_VERSION_NOT_SUFFICIENT;
+        return CUDA_SUCCESS;
+      }
+      *pfn = reinterpret_cast<void*>(&cuLaunchHostFunc_ptsz);
+      if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_SUCCESS;
+      return CUDA_SUCCESS;
+    }
+    if (strcmp(symbol, "cuLaunchHostFunc_v2") == 0) {
+      if (cudaVersion < 13050) {
+        *pfn = nullptr;
+        if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_VERSION_NOT_SUFFICIENT;
+        return CUDA_SUCCESS;
+      }
+      *pfn = reinterpret_cast<void*>(&cuLaunchHostFunc_v2_ptsz);
+      if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_SUCCESS;
+      return CUDA_SUCCESS;
+    }
+  }
 
   for (size_t i = 0; i < sizeof(kTable) / sizeof(kTable[0]); ++i) {
     if (strcmp(kTable[i].name, symbol) == 0) {

@@ -19,6 +19,7 @@
 #define CUDA_EMU_LAUNCH_EX_H
 
 #include <type_traits>
+#include <utility>
 
 #include "cuda_runtime.h"
 #include "cuda_emu.h"
@@ -69,11 +70,60 @@ inline void launch_config(const cudaLaunchConfig_t* config, const void* kernel, 
   }
   if (!grid.x || !grid.y || !grid.z) stop("a launch of an empty grid");
   if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
-  if (block.x > 1024u) stop("a larger block than a device takes");
+  if (too_large(block)) stop("a larger block than a device takes");
   run_grid(grid, block, cluster, smem, std::move(body), non_portable_clusters(kernel), preferred); /* checks the clusters, the rest of the block, and the shared memory */
 }
 
+// Host code compiled as C++ can supply the types discarded by the C launch ABI.
+class BasicLaunchBinding {
+ public:
+  using Invoke = cudaError_t (*)(const void*, dim3, dim3, size_t, void**);
+  BasicLaunchBinding(const void* kernel, Invoke invoke);
+  ~BasicLaunchBinding();
+  BasicLaunchBinding(const BasicLaunchBinding&) = delete;
+  BasicLaunchBinding& operator=(const BasicLaunchBinding&) = delete;
+  static Invoke find(const void* kernel);
+
+ private:
+  const void* kernel_;
+  Invoke invoke_;
+  BasicLaunchBinding* previous_;
+  static thread_local BasicLaunchBinding* current_;
+};
+
+template <class... K, size_t... I>
+cudaError_t invoke_basic(const void* address, dim3 grid, dim3 block, size_t shared,
+                         void** args, std::index_sequence<I...>) {
+  if constexpr (sizeof...(K) != 0) {
+    if (!args || ((args[I] == nullptr) || ...)) return cudaErrorInvalidValue;
+  }
+  auto kernel = reinterpret_cast<void (*)(K...)>(const_cast<void*>(address));
+  dim3 declared{};
+  if (declared_cluster_dims(address, declared)) return cudaErrorNotSupported;
+  [&](K... values) {
+    run_grid(grid, block, shared, [=] { kernel(values...); });
+  }(*static_cast<const K*>(args[I])...);
+  return cudaSuccess;
+}
+
+template <class... K>
+BasicLaunchBinding bind_basic_launch(void (*kernel)(K...)) {
+  static_assert((std::is_trivially_copyable_v<K> && ...), "kernel parameters must be plain values");
+  return {reinterpret_cast<const void*>(kernel),
+          [](const void* address, dim3 grid, dim3 block, size_t shared, void** args) {
+            return invoke_basic<K...>(address, grid, block, shared, args,
+                                      std::index_sequence_for<K...>{});
+          }};
+}
+
 }  // namespace emu
+
+template <class... K>
+inline cudaError_t cudaLaunchKernel(void (*kernel)(K...), dim3 grid, dim3 block,
+                                   void** args, size_t shared = 0, cudaStream_t stream = nullptr) {
+  const auto binding = emu::bind_basic_launch(kernel);
+  return ::cudaLaunchKernel(reinterpret_cast<const void*>(kernel), grid, block, args, shared, stream);
+}
 
 template <class... K, class... A>
 inline int cudaLaunchKernelEx(const cudaLaunchConfig_t* config, void (*kernel)(K...), A&&... args) {

@@ -14,7 +14,11 @@ See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and
 
 Include `ptx_traps.h` **after** the host and emulator headers and **before** the code that uses
 inline PTX. It can be in a test harness that includes unchanged device code. Without the switch,
-`asm` and `asm volatile` still stop at use, now showing the statement. With the switch, the header
+all combinations of `asm`, `__asm` or `__asm__` with no qualifier, `volatile`, `__volatile`
+or `__volatile__` stop at use, showing the statement before evaluating its operands.
+The keyword aliases are for GNU inline syntax. A variable qualifier such as `volatile int x`
+is unaffected. Other assembly syntax (for instance `asm goto`) is outside the subset.
+With the switch, the header
 inserts a marker that fails C++ compilation if the pass is skipped. Use GNU C++17 and Python 3.
 Here is the complete CPU replay from the source tree.
 
@@ -73,11 +77,12 @@ after the marker, checks each whole PTX template, and leaves each C++ operand fo
 It binds output lvalues and snapshots input register bits once, executes instructions in order,
 then writes outputs. A repeated placeholder reads the same register. Volatile outputs are consumed
 even if dead, and a `"memory"` clobber adds compiler barriers. The supported syntax includes
-adjacent strings, braced `.reg` locals, numbered `%0` operands, `h/r/l/f/d/q` registers,
+adjacent strings, braced `.reg` locals (also typed ones such as `.u8` and `.s32`, and predicates),
+`@p` and `@!p` before one instruction, numbered `%0` operands, `h/r/l/f/d/q` registers,
 `=` and `+` outputs, and `"n"` immediate waits. Addresses use 64-bit generic pointers and
 32-bit shared addresses from `__cvta_generic_to_shared`. No C++ expression is evaluated by Python.
 
-Unknown instructions, unimplemented modifiers, invalid register flow, predicates, labels and
+Unknown instructions, unimplemented modifiers, invalid register flow, unset predicates, labels and
 unsupported operand shapes stop the **entire statement** before any operand is evaluated.
 `--strict` rejects such a unit at translation, including unreachable code. A malformed C++
 interface, unsupported constraint or missing marker is a translation error. The compiler checks
@@ -127,7 +132,9 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `cp.async.ca.shared.global` | Queue 4, 8 or 16 bytes, optionally zero the suffix in the same group | M43–46, M65–70, every source length |
 | `cp.async.cg.shared.global` | Queue 16 bytes with optional source size | M39–42 and M61–64 |
 | `cp.async.cg.shared.global.L2::cache_hint` | Same with checked policy | M47–54, both full and partial |
-| `cp.async.commit_group`, `cp.async.wait_group` | `copies_commit`, `copies_wait<N>` with immediate 0–7 | M39–54 and M61–70, two groups, waits 1 and 0 |
+| `cp.async.commit_group`, `cp.async.wait_group` | `copies_commit`, `copies_wait<N>` with an immediate, 63 for a larger one as in ptxas | M39–54 and M61–70, two groups, waits 1 and 0 |
+| `atom` and `red` with an order or a scope, `ld` and `st` plain, `.volatile`, `.mmio` or with an order, all at generic addresses | [All 2,242 names](../tests/ptx_generic/README.md) that `ptxas` takes for an `sm_121a`: one word of any type, 128 bits too | All of them on 256 pairs of numbers in both memories |
+| `membar.cta`, `membar.gl`, `membar.sys` | `fence` | In `cuda::atomic`, no numbers |
 | `ldmatrix.sync.aligned.m8n8.x2.shared.b16`, `ldmatrix.sync.aligned.m8n8.x4.shared.b16` | `ldmatrix_x2`, `ldmatrix_x4` with 16 and 32 supplying lanes | M55–56 and M57–60, permuted rows |
 | `prefetch.global.L2` | Host prefetch, no architectural result | Issued in M and production, no latency or residency claim |
 | `griddepcontrol.wait`, `griddepcontrol.launch_dependents` | Compiler barriers within a serial `run_grid` launch | Issued in M and production. No overlapping grids or detection of missing dependencies |
@@ -135,7 +142,46 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 
 All other matrix products, `ldmatrix`, `stmatrix` and `movmatrix` of an `sm_121a` are taken too: see [their replay and limits](../tests/ptx_tensor/README.md).
 
-So are `cp.async.bulk`, `cp.async.bulk.tensor`, both as reductions, `tensormap`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies and tiles of tensors](PTX_BULK.md).
+### Warp matrices
+
+`wmma.load`, `wmma.store` and `wmma.mma` work with each shape, type and layout that `ptxas` 13.5 takes for an `sm_121a`: the 138 products, FP64 with all four roundings, and 122 loads and stores in global, shared or generic memory. The words after `.aligned` stand in any order.
+The fragments have the registers of a GB10, the same as those of [`<mma.h>`](CUDA_SCOPE.md#warp-matrix-functions). [Their replay](../tests/ptx_wmma/README.md).
+
+- **The address** must be a multiple of the bytes that a lane gets, and the stride of 16 bytes, or of the lane's bytes where they are fewer. Without a stride the lines follow each other. Anything else stops, and so do lanes of a warp with different addresses.
+- **`wmma` with factors of two types**, as `s8` and `u8`, is refused, as by `ptxas`.
+
+### Small instructions of memory
+
+| Instruction | What it does here |
+|---|---|
+| `st.bulk`, `.weak`, `.shared::cta` or generic | Zeros in shared memory. The address and the size are multiples of 8, or it stops |
+| `discard.L2` | The 128 bytes have no value until the next write: 0xA5 is there |
+| `applypriority.L2::evict_normal` | Checks the address. There is no cache |
+| `tensormap.replace.tile` with `.alloc_small`, `.alloc_large` or `.alloc_same`, `tensormap.query.alloc_class_large` | [The allocation class of a tensor map](PTX_BULK.md) |
+
+And with `CUDA_EMU_ENABLE_TEXTURES` for the whole build, reads of texture objects:
+
+### Texture reads
+
+| | What is there |
+|---|---|
+| `tex`, `tex.base`, `tex.level`, `tex.grad` | `.1d`, `.2d`, `.3d`, `.a1d`, `.a2d`, `.cube` and `.acube` with `.f32` coordinates, and `.1d` with `.s32` for linear memory |
+| `tld4` | Each component of `.2d` |
+| Types | `.v4.u32`, `.v4.s32` and `.v4.f32` give the same words. `.v4.f16` and `.v2.f16x2` round each word, taken as FP32, to nearest even |
+| The predicate <code>&#124;p</code> | Always true: no array here is sparse |
+| A value to compare with | Read and without effect, as on a GB10 for arrays of colors. Not with `.grad` |
+
+The words are [those of a GB10](../tests/ptx_texture/README.md), as in [C++](CUDA_SCOPE.md#opt-in-texture-objects). Refused by name: offsets, `.s32` coordinates of arrays, samplers of their own, `tld4` of layers and cubes, `txq`, and `.2dms`.
+
+### Surface reads and writes
+
+`suld.b` and `sust.b` work on the objects of [`emu::Surface`](CUDA_SCOPE.md#surface-object-access), without a switch: `.1d`, `.2d`, `.3d`, `.a1d` and `.a2d`, one, two or four numbers of 8 to 64 bits up to 16 bytes, with `.trap`, `.clamp` and `.zero`. Those are 330 names, and each
+moves [the bytes that a GB10 moves](../tests/ptx_surface/README.md). x counts bytes. A number of 8 bits may be in a register of 16 or 32 bits, and a read leaves 0 above it.
+
+These stop: `.a2d` on a cubemap, which `emu::Surface` has as a type of its own, and a name with another number of bytes than an element of the surface has. Refused by name: cache operators (`suld.b.2d.ca`), `sust.p`, `sured`, and `suq`. `emu::Surface` keeps no format, and
+has no atomic operation.
+
+Taken without a switch are `cp.async.bulk`, `cp.async.bulk.tensor`, both as reductions, `tensormap`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies and tiles of tensors](PTX_BULK.md).
 
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,
 and checks the entire range of `.nc` loads against `emu::weights`. Shared rows and copies must lie
@@ -185,6 +231,16 @@ See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address for
 `inline_ptx_gb10` compares three input and six output SHA-256 digests in
 [gb10.json](../tests/inline_ptx/gb10.json). It then swaps the inputs of the FP16 pack in the
 preprocessed source, recompiles and requires only the scalar output digest to change.
+[The spelling probe](../tests/inline_ptx/aliases.cu) tests all 12 combinations on
+every 16-bit input. Each statement converts a different permutation of the inputs
+and increments two distinct counters, once in the output expression and once in
+the input. On a GB10, CUDA 13.5.79 with `-std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a`
+and each of `-Xptxas=-O0` and `-Xptxas=-O3` produced identical `aliases.out`.
+The 65,536 rows each have 12 zero extensions and two evaluation counts.
+[The check](../tests/inline_ptx/check.py) pins the source and result digests.
+It also requires 24 named stops on an unknown opcode before the input can run.
+The spelling variants add no CUDA instructions to the coverage total.
+
 `inline_ptx_fail_closed` exercises the default traps, malformed templates, strict mode,
 out-of-bounds copies, invalid policies, local registers and ignored row addresses.
 Scalar inputs sweep all upper halfwords of a float crossed with eight low-word boundaries,

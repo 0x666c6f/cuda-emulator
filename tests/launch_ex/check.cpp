@@ -174,16 +174,16 @@ void k_nested(const cudaLaunchConfig_t* c) {
 }
 
 int refuse(const char* mode) {
-  // Behind a size, `_first` adds a block that is not whole warps. run_grid has the words for the size too, but tells such a block before it. So
+  // Behind a size, `_first` adds an empty block. run_grid has the words for the size too, but tells such a block before it. So
   // the size is told only if the configuration's own check of it is there.
   std::string name = mode;
   const bool first_of_two = name.size() > 6 && name.compare(name.size() - 6, 6, "_first") == 0;
   if (first_of_two) name.resize(name.size() - 6);
-  const uint32_t warp = first_of_two ? 48 : 32;
+  const dim3 warp = first_of_two ? dim3(0) : dim3(32);
   const auto is = [&](const char* one) { return name == one; };
   cudaLaunchAttribute at[2] = {};
   at[0].id = cudaLaunchAttributePriority;
-  at[1].id = 77;
+  at[1].id = cudaLaunchAttributeLaunchCompletionEvent;
   void (*kernel)(int) = k_ran;
   cudaLaunchConfig_t c = config(1, 32);
   const cudaLaunchConfig_t* given = &c;
@@ -201,11 +201,13 @@ int refuse(const char* mode) {
   else if (is("grid_x")) c = config(dim3(0x80000000u, 1, 1), warp);
   else if (is("grid_y")) c = config(dim3(1, 65536, 1), warp);
   else if (is("grid_z")) c = config(dim3(1, 1, 65536), warp);
-  else if (is("block_x")) c = config(1, first_of_two ? 1040 : 1056);
-  else if (is("block_empty")) c = config(1, dim3(0, 1, 1));
-  else if (is("block_part")) c = config(1, 48);
-  else if (is("block_y")) c = config(1, dim3(32, 2, 1));
-  else if (is("block_z")) c = config(1, dim3(32, 1, 2));
+  else if (is("block_x")) c = config(1, first_of_two ? dim3(1056, 0) : dim3(1056));
+  else if (is("block_y")) c = config(1, dim3(1, 1025));
+  else if (is("block_z")) c = config(1, dim3(1, 1, 65));
+  else if (is("block_product")) c = config(1, dim3(32, 32, 2));
+  else if (is("block_x_0")) c = config(1, dim3(0, 1, 1));
+  else if (is("block_y_0")) c = config(1, dim3(32, 0, 1));
+  else if (is("block_z_0")) c = config(1, dim3(32, 1, 0));
   else if (is("smem_device")) c = config(1, 32, 101377);
   else if (is("smem_region")) c = config(1, 32, kSmem + 1);
   else if (is("nested") || is("nested_null")) {

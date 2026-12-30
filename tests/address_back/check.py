@@ -151,7 +151,8 @@ def faults(cxx):
 
 
 if __name__ == "__main__":
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte and not 0: with 0 the kernel still starts the crash reporter at each expected abort
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     if sys.argv[1] == "--judge": judge(*(pathlib.Path(f).read_bytes() for f in sys.argv[2:4])), print("the words of the device are what they must be")
     elif sys.argv[1] == "--faults": sys.exit(faults(sys.argv[2]))
     else: emulator(*sys.argv[1:4])
