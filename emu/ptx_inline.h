@@ -605,11 +605,11 @@ class Region {
     if (!has(s)) stop(invalid);
     return s == Space::global ? addr : base + (addr - start);
   }
-  static uint64_t generic(Space s, uint64_t addr, const char* invalid) {
+  static uint64_t generic(Space s, uint64_t addr, const char* invalid, unsigned bytes = 1) {
     for (auto* r = list; r; r = r->next) {
       if (r->lane != B.cur || !r->has(s)) continue;
       const uint64_t delta = addr - (s == Space::global ? r->start : r->base);
-      if (delta < r->size) return r->start + delta;
+      if (delta < r->size && bytes <= r->size - delta) return r->start + delta;
     }
     stop(invalid);
   }
@@ -739,6 +739,29 @@ inline Vector<Reg, N> cache_load(uint64_t addr) {
     }
     return result;
   }
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed>
+inline Vector<Reg, N> load_displaced_constant(uint64_t addr) {
+  constexpr unsigned bytes = Width * N;
+  if (addr % bytes) stop("PTX displaced constant load is misaligned");
+  const auto host = Region::generic(Space::constant, addr,
+      "PTX displaced constant load outside a constant binding", bytes);
+  const auto* p = reinterpret_cast<const uint8_t*>(host);
+  Vector<Reg, N> out{};
+  if constexpr (sizeof(Reg) == Width) {
+    memcpy(out.v, p, bytes);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> raw[N];
+    memcpy(raw, p, bytes);
+    constexpr uint64_t sign = uint64_t(1) << (Width * 8 - 1);
+    for (unsigned i = 0; i < N; ++i) {
+      const uint64_t v = raw[i];
+      out.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
+    }
+  }
+  return out;
 }
 
 template <unsigned Width, class Reg, unsigned N>

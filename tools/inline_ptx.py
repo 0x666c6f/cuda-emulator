@@ -660,6 +660,10 @@ def carry_operations():
 
 
 CARRY_OPS = carry_operations()
+CONST_DISPLACED_OPS = {
+    op.replace('.shared.', '.const.'): shape[1:5]
+    for op, shape in SHARED_LDST.items() if op.startswith('ld.shared.')
+}
 
 
 class Program:
@@ -981,6 +985,29 @@ class Program:
         else:
             values = ', '.join(self.read(x, kind) for x in items)
             self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::shared_ldst::store<{width}, {vol}>({ptr}, v); }}')
+
+    def displaced_const(self, args):
+        require(len(args) == 2, 'expected a register or vector and a constant address')
+        count, field, width, signed = CONST_DISPLACED_OPS[self.op]
+        value, addr = args
+        literal = r'-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9})'
+        match = re.fullmatch(r'\[\s*(%?\w+)\s*\+\s*(' + literal + r')\s*\]', addr)
+        require(match, 'expected a constant address register plus a signed byte literal')
+        base, offset = match.groups()
+        reg = self.regs.get(base)
+        require(reg and reg.kind in ('r', 'l'), 'expected 32- or 64-bit constant address register')
+        delta = int(offset, 0)
+        require(-(1 << 31) <= delta < (1 << 31), 'constant byte displacement past signed 32 bits')
+        ty = TYPES[reg.kind]
+        ptr = f'{ty}({self.read(base, reg.kind)} + static_cast<{ty}>({delta}))'
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if count == 1 else self.vector(value, count)
+        data = self.regs.get(items[0])
+        require(data and data.kind in allowed, f'expected {field} data register')
+        kind, ty = data.kind, TYPES[data.kind]
+        sign = str(signed).lower()
+        self.result(value, kind, count,
+                    f'::emu::ptx::load_displaced_constant<{ty}, {width}, {count}, {sign}>({ptr})')
 
     def atomic(self, args):
         space, level, compare = ATOM128[self.op]
@@ -1726,7 +1753,9 @@ class Program:
                                            'mbarrier.expect_tx.', 'mbarrier.complete_tx.'))
                             or op in MB_COPY):
             self.tokens.clear()
-        if op in SCALAR:
+        if op in CONST_DISPLACED_OPS and any(arg.startswith('[') and '+' in arg for arg in args):
+            self.displaced_const(args)
+        elif op in SCALAR:
             kinds, fn = SCALAR[op]
             require(len(args) == len(kinds), 'wrong scalar operand count')
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
