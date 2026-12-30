@@ -391,7 +391,28 @@ With `CUDA_EMU_ENABLE_ADDRESS_SPACES` or `nvcc.h`, the number that `__cvta_gener
 - **In a cluster** the number of a place in another block leads back to that block, as on a GB10.
 - **Stops:** a number of another block outside the cluster, of another lane's local memory, or of another memory. On a device such a number would mean another place without a word.
 - **`__isShared` is also 1 for a `__shared__` array with a size of its own.** To the emulator any `thread_local` of the program is one.
-- **Absent:** the functions for constant memory and for `__grid_constant__` parameters. The emulator cannot tell either from another variable.
+- **A pointer that another lane handed over** is in the same memory for all lanes, as on a GB10: its variables are local, and its `__grid_constant__` parameters are grid constants ([test](../tests/address_lanes/README.md)). To use such a local variable as global memory, or to ask for its number, stops.
+  Only the lanes of blocks that run on the same host thread are known: the local variable of a block on another one is still global.
+
+### Constant memory and `__grid_constant__` parameters
+
+To g++ both words mean nothing. [tools/constant_memory.py](../tools/constant_memory.py) tells the emulator which variables and parameters have them, with the source as it is:
+
+```sh
+g++ $flags -include nvcc.h -DCUDA_EMU_MARK_CONSTANTS -E -P launches.cpp -o launches.ii
+python3 -IB tools/constant_memory.py launches.ii -o marked.ii
+g++ $flags -c marked.ii
+```
+
+- **As on a GB10:** an address in a `__constant__` variable is in constant memory and in no other. One in a `__grid_constant__` parameter is a grid constant and global, and not local. `__cvta_generic_to_constant` counts from the first variable of the file, in nvcc's order, and
+  `__cvta_generic_to_grid_constant` from the first parameter of the kernel.
+- **Not as there:** nvcc leaves out a variable that no kernel uses, which changes the numbers behind it. Here it counts. Of several files one comes behind the other, and on a device each has a memory of its own.
+- **Without the tool** no address is in either memory, and the four conversions stop.
+- **Stops:** a number or an address that is in no marked variable or parameter. A mark in a class, in a function or on a template variable is refused, with its line.
+
+See the [tests](../tests/constant_address/README.md).
+
+### Old names of the block votes
 
 `CUDA_EMU_ENABLE_SYNCTHREADS_NAMES`, beside the three switches of the [block votes](../tests/block_votes/README.md), gives them their old names `syncthreads_count`, `syncthreads_and` and `syncthreads_or`, which take a `bool`. See the [tests](../tests/address_back/README.md).
 
@@ -414,7 +435,7 @@ eleven functions `__mbarrier_…`, and in `nvcuda::experimental` the classes `pi
 | Define before `cuda_builtins.h` | Names |
 |---|---|
 | `CUDA_EMU_ENABLE_MEMCPY_ASYNC` | `__nv_memcpy_async_shared_global_4`, `_8` and `_16`, and `__nv_associate_access_property`, which changes nothing here |
-| `CUDA_EMU_ENABLE_ADDRESS_SPACES` | `__isShared`, `__isLocal`, `__isGlobal`, `__isConstant`, `__cvta_generic_to_global`, `__cvta_generic_to_local`, and [back to a pointer](#from-an-address-back-to-a-pointer) `__cvta_shared_to_generic`, `__cvta_local_to_generic`, `__cvta_global_to_generic`. There is no constant memory, so no address is in it |
+| `CUDA_EMU_ENABLE_ADDRESS_SPACES` | `__isShared`, `__isLocal`, `__isGlobal`, `__isConstant`, `__isGridConstant`, `__cvta_generic_to_global`, `__cvta_generic_to_local`, `__cvta_generic_to_constant`, `__cvta_generic_to_grid_constant`, and [back to a pointer](#from-an-address-back-to-a-pointer) `__cvta_shared_to_generic`, `__cvta_local_to_generic`, `__cvta_global_to_generic`, `__cvta_constant_to_generic`, `__cvta_grid_constant_to_generic`. Those of constant memory and of parameters need [a step of their own](#constant-memory-and-__grid_constant__-parameters) |
 | `CUDA_EMU_ENABLE_CLOCK` | `clock64()`, `clock()` and `__nanosleep`. **This is the time of no device.** It goes up at each look at it and over a sleep. `clock` is a macro, so `std::clock()` does not compile behind it |
 
 - **Copies that a barrier tracks** come when a lane waits at that barrier, one after the other in a drawn order, and never before. So a kernel that reads too early finds the pattern 0xA5 and not, by luck, the right bytes.

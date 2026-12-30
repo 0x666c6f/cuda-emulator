@@ -179,13 +179,18 @@ CUDA_EMU_MATCH(double)
 #undef CUDA_EMU_MATCH
 #endif
 #ifdef CUDA_EMU_ENABLE_ADDRESS_SPACES
-/* The emulator has no constant memory, so no address is in it. */
+/* Constant memory and __grid_constant__ parameters are there for a file that went through tools/constant_memory.py. Without it no address is in one. */
 static inline unsigned __isShared(const void* p) { return emu::in_block(p); }
-static inline unsigned __isLocal(const void* p) { return emu::in_local(p); }
-static inline unsigned __isConstant(const void*) { return 0; }
-static inline unsigned __isGlobal(const void* p) { return !emu::in_local(p) && !emu::in_block(p); }
+static inline unsigned __isLocal(const void* p) { return emu::in_local(p) && !emu::in_parameter(p); }
+static inline unsigned __isConstant(const void* p) { return emu::in_constant(p); }
+static inline unsigned __isGridConstant(const void* p) { return emu::in_parameter(p); }
+static inline unsigned __isGlobal(const void* p) { return emu::in_parameter(p) || (!emu::in_local(p) && !emu::in_block(p) && !emu::in_constant(p)); }
 static inline size_t __cvta_generic_to_global(const void* p) { return emu::to_global(p); }
 static inline size_t __cvta_generic_to_local(const void* p) { return emu::to_local(p); }
+static inline size_t __cvta_generic_to_constant(const void* p) { return emu::to_constant(p); }
+static inline size_t __cvta_generic_to_grid_constant(const void* p) { return emu::to_parameter(p); }
+static inline void* __cvta_constant_to_generic(size_t rawbits) { return emu::from_constant(rawbits); }
+static inline void* __cvta_grid_constant_to_generic(size_t rawbits) { return emu::from_parameter(rawbits); }
 static inline void* __cvta_global_to_generic(size_t rawbits) { return emu::from_global(rawbits); }
 static inline void* __cvta_shared_to_generic(size_t rawbits) { return emu::from_shared(rawbits); }
 static inline void* __cvta_local_to_generic(size_t rawbits) { return emu::from_local(rawbits); }

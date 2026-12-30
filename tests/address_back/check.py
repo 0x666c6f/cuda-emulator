@@ -123,7 +123,7 @@ FAULTS = {
     "any number is global": ("cuda_emu.cpp", "  if (in_local(p) || spot(p).rank != kNobody || in_block(p)) stop(", "  if (false) stop("),
     "peers of the cluster are nobody": ("cuda_emu.cpp", "spot(p).rank != kNobody; };\n  void* const whole", "spot(p).rank == place.rank; };\n  void* const whole"),
     "the end is no place": ("cuda_emu.cpp", "return p == B.sm + B.sm_size || spot(p)", "return spot(p)"),
-    "to_local takes all": ("cuda_emu.cpp", "  if (!in_local(p) && !in_local(static_cast<const char*>(p) - 1)) stop(", "  if (false) stop("),
+    "to_local takes all": ("cuda_emu.cpp", "  if (!own_local(p) && !own_local(static_cast<const char*>(p) - 1)) stop(", "  if (false) stop("),
     "and is or": ("cuda_builtins.h", "((bool)__syncthreads_and((bool)(pred)))", "((bool)__syncthreads_or((bool)(pred)))"),
     "or is and": ("cuda_builtins.h", "((bool)__syncthreads_or((bool)(pred)))", "((bool)__syncthreads_and((bool)(pred)))"),
     "count takes an int": ("cuda_builtins.h", "__syncthreads_count((bool)(pred))", "__syncthreads_count((int)(pred))"),
