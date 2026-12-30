@@ -946,11 +946,25 @@ static inline float cuda_emu_fmaf(float x, float y, float z) { return emu::devic
 static inline float cuda_emu_fma(float x, float y, float z) { return cuda_emu_fmaf(x, y, z); }
 template <class T, class U, class V> static inline emu::device_math::Doubles<T, U, V> cuda_emu_fma(T x, U y, V z) { return ::fma(double(x), double(y), double(z)); }
 // A second operand of another type, or a second result. X(name, its type)
+// ldexp, scalbn and scalbln of an FP64 number, as in CUDA 13.0 and 13.5: one factor, or for a far exponent four, each with about a quarter of it. The result is rounded once: where an earlier
+// product is subnormal, the last one is 0. -ftz=true has no part in them.
+namespace emu {
+namespace device_math {
+static inline double ldexp_fp64(double x, int n) {
+  n = n < -2099 ? -2099 : n > 2099 ? 2099 : n;
+  if (n > -217 && n < 217) return x * bits<double>(uint64_t(n + 1023) << 52);
+  const uint64_t all = uint64_t(n + 4092), quarter = all >> 2;
+  const double q = bits<double>(quarter << 52);
+  return x * bits<double>((all - 3u * quarter) << 52) * q * q * q;
+}
+static inline double ldexp_fp64(double x, long n) { return ldexp_fp64(x, n < -2099 ? -2099 : n > 2099 ? 2099 : int(n)); }
+}  // namespace device_math
+}  // namespace emu
 #define CUDA_EMU_MATH_PARTS(X) X(ldexp, int) X(scalbn, int) X(scalbln, long)
 #define CUDA_EMU_MATH_PART(name, N)                                                                          \
   static inline float cuda_emu_##name##f(float x, N n) { return emu::device_math::Functions::name(x, n); }   \
   static inline float cuda_emu_##name(float x, N n) { return emu::device_math::Functions::name(x, n); }      \
-  template <class T> static inline emu::device_math::Doubles<T> cuda_emu_##name(T x, N n) { return ::name(double(x), n); } \
+  template <class T> static inline emu::device_math::Doubles<T> cuda_emu_##name(T x, N n) { return emu::device_math::ldexp_fp64(double(x), n); } \
   namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
 CUDA_EMU_MATH_PARTS(CUDA_EMU_MATH_PART)
 #undef CUDA_EMU_MATH_PART

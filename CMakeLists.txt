@@ -2422,6 +2422,11 @@ if(BUILD_TESTING)
     add_test(NAME remquo_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/remquo_edges/check.py")
     set_tests_properties(remquo_edges PROPERTIES LABELS standalone_fixture TIMEOUT 240)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME scalbn_double COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/scalbn_double/check.py")
+    add_test(NAME scalbn_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/scalbn_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(scalbn_double scalbn_double_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_executable(layout_prefix tests/layout_prefix/check.cpp)
     target_link_libraries(layout_prefix PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME layout_prefix COMMAND layout_prefix)
