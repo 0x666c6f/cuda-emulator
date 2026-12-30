@@ -18,6 +18,7 @@ CORE = set("""
     emu/device_math.h
     emu/include/vector_functions.h emu/include/vector_types.h
     emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h emu/include/cuda/std/__thread/threading_support.h
+    emu/include/cuda/std/__cmath/fpclassify.h emu/include/cuda/std/__cmath/traits.h
     emu/cluster.h
     emu/nvcc.h
     emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_core_types.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/dim3.h emu/include/driver_types.h
