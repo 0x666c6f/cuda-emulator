@@ -5,6 +5,7 @@
 
 #ifdef CUDA_EMULATOR_TRANSLATE_PTX
 #include "ptx_inline.h"
+#include "ptx_s2f6_encode.h"
 #include "ptx_tensor.h"
 #include "ptx_bulk.h"
 #include "ptx_tile.h"

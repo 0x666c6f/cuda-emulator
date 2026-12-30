@@ -349,6 +349,12 @@ PREFETCH = {'prefetch.global.' + x for x in ('L1', 'L2', 'L1::32B.valid_addr', '
 # The fields of a tensor map: a dimension first where there are several (n), and the new value as a register of 32 or 64 bits or as an immediate
 MAP_FIELDS = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr',
               **dict.fromkeys(('elemtype', 'interleave_layout', 'swizzle_mode', 'fill_mode', 'swizzle_atomicity'), 'n')}
+
+for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
+    for mod, relu in (('', 'false'), ('.relu', 'true')):
+        SCALAR[f'cvt.rn.satfinite{mod}.s2f6x2.{source}'] = (
+            signature, f'::emu::ptx::s2f6_encode<{relu}>')
+
 FENCES = {'fence.proxy.' + x for x in (
     'alias', 'alias.acquire.sys', 'alias.release.sys', 'async', 'async.global', 'async.shared::cta', 'async.shared::cluster', 'async::generic.acquire.sync_restrict::shared::cluster.cluster',
     'async::generic.release.sync_restrict::shared::cta.cluster', 'async::generic.release.sync_restrict::shared::cluster::read.cta',
