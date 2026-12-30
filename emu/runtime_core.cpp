@@ -11294,27 +11294,37 @@ CUresult CUDAAPI cuMemExportToShareableHandle(void* shareableHandle, CUmemGeneri
   return CUDA_SUCCESS;
 }
 
+// Whether fd is memory of cuMemCreate. The name tells it, also after the handles are gone or in another process.
+static bool vmm_fd_size(int fd, size_t* size) {
+  char name[64] = {};
+  const std::string link = "/proc/self/fd/" + std::to_string(fd);
+  struct stat st;
+  if (fd < 0 || readlink(link.c_str(), name, sizeof(name) - 1u) < 0 || fstat(fd, &st) != 0) return false;
+  *size = static_cast<size_t>(st.st_size);
+  return strcmp(name, "/memfd:cuda_emu_vmm (deleted)") == 0;
+}
+
 CUresult CUDAAPI cuMemImportFromShareableHandle(CUmemGenericAllocationHandle* handle, void* osHandle,
                                                 CUmemAllocationHandleType shHandleType) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
-  if (!handle || shHandleType != CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR) return CUDA_ERROR_INVALID_VALUE;
+  if (!handle) return CUDA_ERROR_INVALID_VALUE;
+  if (shHandleType == CU_MEM_HANDLE_TYPE_WIN32 || shHandleType == CU_MEM_HANDLE_TYPE_WIN32_KMT) return CUDA_ERROR_NOT_SUPPORTED;
+  if (shHandleType != CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR) return CUDA_ERROR_INVALID_VALUE;
   const int fd = static_cast<int>(reinterpret_cast<intptr_t>(osHandle));
-  std::pair<uint64_t, uint64_t> ikey;
-  if (!fd_inode_key(fd, &ikey)) return CUDA_ERROR_UNKNOWN;  /* GB10 measured: 999 on invalid fd */
-  auto iit = s.vmm_inodes.find(ikey);
-  if (iit == s.vmm_inodes.end()) return CUDA_ERROR_UNKNOWN;
-  auto vit = s.vmm_handles.find(iit->second);
-  if (vit == s.vmm_handles.end()) return CUDA_ERROR_UNKNOWN;
+  size_t size = 0;
+  if (!vmm_fd_size(fd, &size)) return CUDA_ERROR_UNKNOWN;  /* GB10 measured: 999 on invalid fd */
   const int dfd = dup(fd);
   if (dfd < 0) return CUDA_ERROR_OPERATING_SYSTEM;
   const CUmemGenericAllocationHandle nh = s.next_vmm_handle++;
   VmmHandleRecord rec;
   rec.fd = dfd;
-  rec.size = vit->second.size;
-  rec.prop = vit->second.prop;
+  rec.size = size;
+  // A GB10 says memory of the host that cannot be exported, wherever it was made.
+  rec.prop.type = CU_MEM_ALLOCATION_TYPE_PINNED;
+  rec.prop.location.type = CU_MEM_LOCATION_TYPE_HOST_NUMA;
   rec.refcount = 1u;
   s.vmm_handles.emplace(nh, rec);
   *handle = nh;
