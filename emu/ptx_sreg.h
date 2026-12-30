@@ -3,8 +3,8 @@
 #ifndef CUDA_EMULATOR_PTX_SREG_H
 #define CUDA_EMULATOR_PTX_SREG_H
 
-#include <atomic>
-#include <chrono>
+#include <stdint.h>
+#include <time.h>
 #include "cuda_emu.h"
 
 namespace emu::ptx::sreg {
@@ -26,14 +26,15 @@ inline uint64_t grid_id() {
 
 inline uint64_t global_timer() {
   running_lane();
-  static std::atomic<uint64_t> last_ns{1ULL};
-  const uint64_t now = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::steady_clock::now().time_since_epoch()).count());
+  static uint64_t last_ns = 1ULL;
+  struct timespec ts {};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  const uint64_t now = uint64_t(ts.tv_sec) * 1000000000ULL + uint64_t(ts.tv_nsec);
   const uint64_t sample = now > 0ULL ? now : 1ULL;
-  uint64_t prev = last_ns.load(std::memory_order_relaxed);
+  uint64_t prev = __atomic_load_n(&last_ns, __ATOMIC_RELAXED);
   while (true) {
     const uint64_t next = sample >= prev ? sample : prev;
-    if (last_ns.compare_exchange_weak(prev, next, std::memory_order_relaxed)) return next;
+    if (__atomic_compare_exchange_n(&last_ns, &prev, next, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return next;
   }
 }
 

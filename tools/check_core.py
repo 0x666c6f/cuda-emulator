@@ -54,7 +54,6 @@ SYSTEM |= {'concepts', 'limits', 'tuple'}  # of cuda_tile.h
 CORE |= {'emu/ptx_wmma.h', 'emu/wmma_tile.h'}  # wmma.load, wmma.store and wmma.mma from inline PTX
 SYSTEM.add('time.h')  # clock_t, for clock()
 SYSTEM.add('new')  # std::bad_alloc when storing compiler launch configurations
-SYSTEM.add('atomic')  # std::atomic for monotonic special registers (gridid, globaltimer)
 SYSTEM.update({'pthread.h', 'sched.h', 'semaphore.h'})  # those of libcu++'s threading_support.h, before the emulator gives sched_yield another meaning
 
 
