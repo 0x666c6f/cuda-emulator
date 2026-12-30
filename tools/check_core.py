@@ -15,6 +15,15 @@ CORE = set("""
     emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
     emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
     emu/fp16_class.h emu/fp16_raw.h
+    emu/device_common.h emu/include/builtin_types.h emu/include/common_functions.h emu/include/crt/common_functions.h
+    emu/include/crt/device_double_functions.h emu/include/crt/device_functions.h emu/include/crt/host_config.h emu/include/crt/host_defines.h
+    emu/include/crt/math_functions.h emu/include/crt/mma.h emu/include/crt/sm_100_rt.h emu/include/crt/sm_70_rt.h emu/include/crt/sm_80_rt.h
+    emu/include/crt/sm_90_rt.h emu/include/cuda_stdint.h emu/include/device_atomic_functions.h emu/include/device_double_functions.h
+    emu/include/device_functions.h emu/include/device_launch_parameters.h emu/include/device_types.h emu/include/driver_functions.h
+    emu/include/host_config.h emu/include/host_defines.h emu/include/library_types.h emu/include/math_constants.h emu/include/math_functions.h
+    emu/include/sm_20_atomic_functions.h emu/include/sm_20_intrinsics.h emu/include/sm_30_intrinsics.h emu/include/sm_32_atomic_functions.h
+    emu/include/sm_32_intrinsics.h emu/include/sm_35_atomic_functions.h emu/include/sm_35_intrinsics.h emu/include/sm_60_atomic_functions.h
+    emu/include/sm_61_intrinsics.h
     emu/device_math.h
     emu/include/vector_functions.h emu/include/vector_types.h
     emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h emu/include/cuda/std/__thread/threading_support.h

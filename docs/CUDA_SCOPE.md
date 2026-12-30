@@ -524,7 +524,7 @@ are independent of each other and of the indexed shuffle switch, and outside API
 
 ## Unchanged source
 
-`-include nvcc.h` gives a `.cu` file what nvcc gives it before its first line, so it needs no switch and no header of the emulator. Outside API 1.
+`-include nvcc.h` gives a `.cu` file what nvcc gives it before its first line, so it needs no header of the emulator. Two switches for the whole build stay: `CUDA_EMU_ENABLE_TEXTURES` for texture objects and `CUDA_EMU_ENABLE_HALF_CLASSES` for FP16 as a class. Outside API 1.
 
 ```sh
 g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
@@ -533,13 +533,18 @@ g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
 - **Names:** all device functions of the emulator that CUDA declares without a header, with CUDA's exact types. `cuda_fp16.h` and `cuda_bf16.h` then have all their functions here too, and `cuda_fp8.h` includes them as CUDA's does.
 - **Shuffles:** `__shfl_sync`, `__shfl_xor_sync`, `__shfl_up_sync` and `__shfl_down_sync` are functions for every type that CUDA lists, also of 16 and 64 bits, with the width 32 as a default. The limits on masks, widths and offsets stay.
 - **Vector types:** all of them, as with [`CUDA_EMU_ENABLE_VECTORS`](#opt-in-vector-types), so `uint2` and `float2` have CUDA's alignment of 8. A file without `nvcc.h` that shares them needs that switch.
-- **Macros:** `__CUDACC__`, `__NVCC__` and `__CUDACC_VER_MAJOR__` and `_MINOR__` for 13.5.
+- **Macros:** `__CUDACC__`, `__NVCC__` and `__CUDACC_VER_MAJOR__` and `_MINOR__` for 13.5, and four guard names of the toolkit that sources ask for, such as `__DRIVER_TYPES_H__`.
+- **Kernels** may be `static` or `extern "C"`, and another file may launch them. `__managed__`, `__maxnreg__` and `__no_return__` are there.
+- **`min` and `max`:** CUDA's own for every pair of whole numbers, FP32 and FP64, so a NaN loses to a number. Without `nvcc.h` they are templates that compare with `<`.
+- **Also here:** `umin`, `umax`, `llmin`, `llmax`, `ullmin`, `ullmax`, `warpSize` and `__nv_aligned_device_malloc`.
+- **The toolkit's small headers** exist by their names and give what the emulator has of them: `builtin_types.h`, `math_functions.h`, `math_constants.h`, `library_types.h`, `device_functions.h`, `sm_20_intrinsics.h` to `sm_61_intrinsics.h`, `crt/sm_70_rt.h` to `crt/sm_100_rt.h` and others. See the [tests](../tests/header_names/README.md). Not there: `crt/func_macro.h`, `crt/storage_class.h` and `crt/cudacc_ext.h`, which are for the compiler, and the headers of the libraries.
+- **Mathematical functions:** `-include nvcc.h -include device_math.h` gives a file that stays as it is those [with the bits of a GB10](#functions-of-mathh-for-fp32) too. Not with the headers of CCCL (libcu++, Thrust, CUB), which refuse a `<math.h>` whose names are macros.
 - **Order:** it must come before every other header of the emulator, and says so if not.
 
 **What still needs a change of the source:**
 
 - Launches with `<<<...>>>`, and inline PTX.
-- `half(1.5f)`: write `__float2half(1.5f)`.
+- `half(1.5f)`: write `__float2half(1.5f)`, or define [`CUDA_EMU_ENABLE_HALF_CLASSES`](#opt-in-fp16-and-bf16-classes) for the whole build and keep it.
 - A member named `threadIdx`, as this is a macro. `gridDim`, `blockDim` and `blockIdx` are none here, so `config.gridDim = 4` compiles.
 
 **Shared memory of the launch:** a kernel names it as `extern __shared__ float s[];`, and nothing defines `s`. [tools/shared_memory.py](../tools/shared_memory.py) reads the object files and prints a flag of the linker for each such name. The names are then the shared memory of the launch, and no `emu::shared_region()` is needed:
