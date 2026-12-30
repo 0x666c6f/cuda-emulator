@@ -2963,6 +2963,11 @@ if(BUILD_TESTING)
     add_test(NAME hypot_scale_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_scale/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(hypot_scale hypot_scale_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME hypot_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_steps/check.py")
+    add_test(NAME hypot_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(hypot_steps hypot_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_executable(cluster_peer_mapping tests/cluster_peer_mapping/check.cpp)
     target_link_libraries(cluster_peer_mapping PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_peer_mapping COMMAND cluster_peer_mapping
