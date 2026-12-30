@@ -16,6 +16,8 @@ CORE = set("""
     emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
     emu/fp16_class.h emu/fp16_raw.h
     emu/device_math.h
+    emu/device_math64.cpp
+    emu/device_math64.h
     emu/include/vector_functions.h emu/include/vector_types.h
     emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h emu/include/cuda/std/__thread/threading_support.h
     emu/cluster.h
