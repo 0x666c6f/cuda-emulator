@@ -601,6 +601,10 @@ class Region {
   }
   bool has(Space s) const { return s == space || (s == Space::global && space == Space::parameter); }
 
+  bool contains(uint64_t addr, unsigned bytes) const {
+    return bytes <= size && addr - start <= size - bytes;
+  }
+
   uint64_t relative(Space s, uint64_t addr, const char* invalid) const {
     if (!has(s)) stop(invalid);
     return s == Space::global ? addr : base + (addr - start);
@@ -1126,6 +1130,77 @@ inline void wait() {
   running_lane();
   copies_wait<int(N)>();
 }
+
+namespace displaced_generic {
+template <bool Write>
+inline uint8_t* resolve(uint64_t addr, unsigned bytes) {
+  running_lane();
+  if (!addr || addr % bytes || bytes - 1 > UINT64_MAX - addr)
+    stop("PTX displaced generic access is null or misaligned");
+  auto* p = reinterpret_cast<uint8_t*>(addr);
+  if (const auto* region = Region::find(addr)) {
+    if (!region->contains(addr, bytes)) stop("PTX displaced generic access crosses a binding");
+    if (Write && (region->has(Space::constant) || region->has(Space::parameter)))
+      stop("PTX displaced generic store to a read-only binding");
+    if (bytes == 32 && (!region->has(Space::global) || region->has(Space::parameter)))
+      stop("PTX 256-bit displaced generic access requires global memory");
+  } else if (addr - uintptr_t(B.sm) < B.sm_size) {
+    if (bytes == 32) stop("PTX 256-bit displaced generic access requires global memory");
+    if (bytes > B.sm_size - (addr - uintptr_t(B.sm)))
+      stop("PTX displaced generic access crosses CTA shared memory");
+  } else if (in_local(p) && in_local(reinterpret_cast<const void*>(addr + bytes - 1))) {
+    if (bytes == 32) stop("PTX 256-bit displaced generic access requires global memory");
+  } else {
+    stop("PTX displaced generic access has no known memory provenance");
+  }
+  if (Write && touches(addr, bytes, B.weights, B.weight_bytes))
+    stop("PTX displaced generic store to read-only weights");
+  return p;
+}
+
+template <bool Write, bool Volatile, unsigned Bytes>
+inline void transfer(uint8_t* memory, uint8_t* registers) {
+  constexpr unsigned chunk = Bytes == 32 ? 16 : Bytes;
+  for (unsigned i = 0; i < Bytes; i += chunk) {
+    if constexpr (Write) shared_ldst::raw_write<Volatile>(memory + i, registers + i, chunk);
+    else shared_ldst::raw_read<Volatile>(registers + i, memory + i, chunk);
+  }
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed, bool Volatile>
+inline Vector<Reg, N> load(uint64_t addr) {
+  auto* p = resolve<false>(addr, Width * N);
+  Vector<Reg, N> out{};
+  if constexpr (sizeof(Reg) == Width) {
+    transfer<false, Volatile, Width * N>(p, reinterpret_cast<uint8_t*>(out.v));
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> raw[N];
+    transfer<false, Volatile, Width * N>(p, reinterpret_cast<uint8_t*>(raw));
+    constexpr uint64_t sign = uint64_t(1) << (Width * 8 - 1);
+    for (unsigned i = 0; i < N; ++i) {
+      const uint64_t v = raw[i];
+      out.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
+    }
+  }
+  return out;
+}
+
+template <unsigned Width, bool Volatile, class Reg, unsigned N>
+inline void store(uint64_t addr, const Reg (&v)[N]) {
+  auto* p = resolve<true>(addr, Width * N);
+  if constexpr (sizeof(Reg) == Width) {
+    uint8_t raw[Width * N];
+    memcpy(raw, v, sizeof(raw));
+    transfer<true, Volatile, Width * N>(p, raw);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> raw[N];
+    for (unsigned i = 0; i < N; ++i) raw[i] = v[i];
+    transfer<true, Volatile, Width * N>(p, reinterpret_cast<uint8_t*>(raw));
+  }
+}
+}  // namespace displaced_generic
 
 }  // namespace emu::ptx
 #endif

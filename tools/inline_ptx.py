@@ -659,6 +659,19 @@ def carry_operations():
     return table
 
 
+GENERIC_DISPLACED_OPS = {
+    op.replace('.shared.', '.'): shape
+    for op, shape in SHARED_LDST.items() if '.shared.' in op
+}
+for _dir in ('ld', 'st'):
+    for _qual in ('', '.volatile'):
+        for _count, _width in ((4, 8), (8, 4)):
+            for _kind in 'busf':
+                _field = f'{_kind}{_width * 8}'
+                GENERIC_DISPLACED_OPS[f'{_dir}{_qual}.v{_count}.{_field}'] = (
+                    _dir == 'ld', _count, _field, _width, _kind == 's', bool(_qual))
+
+
 CARRY_OPS = carry_operations()
 
 
@@ -934,6 +947,34 @@ class Program:
         for i, item in enumerate(items):
             self.write(item, kind, f'value.v[{i}]')
         self.code.append('}')
+
+    def displaced_generic(self, args):
+        require(len(args) == 2, 'expected a register or vector and a generic address')
+        load, count, field, width, signed, volatile = GENERIC_DISPLACED_OPS[self.op]
+        value, addr = args if load else args[::-1]
+        literal = r'-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9})'
+        match = re.fullmatch(r'\[\s*(%?\w+)\s*\+\s*(' + literal + r')\s*\]', addr)
+        require(match, 'expected a generic address register plus a signed byte literal')
+        base, offset = match.groups()
+        reg = self.regs.get(base)
+        require(reg and reg.kind == 'l', 'expected 64-bit generic address register')
+        delta = int(offset, 0)
+        require(-(1 << 31) <= delta < (1 << 31), 'generic byte displacement past signed 32 bits')
+        ty = TYPES[reg.kind]
+        ptr = f'{ty}({self.read(base, reg.kind)} + static_cast<{ty}>({delta}))'
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if count == 1 else self.vector(value, count)
+        data = self.regs.get(items[0])
+        require(data and data.kind in allowed, f'expected {field} data register')
+        kind, ty = data.kind, TYPES[data.kind]
+        vol = str(volatile).lower()
+        ns = '::emu::ptx::displaced_generic::'
+        if load:
+            sign = str(signed).lower()
+            self.result(value, kind, count, f'{ns}load<{ty}, {width}, {count}, {sign}, {vol}>({ptr})')
+        else:
+            values = ', '.join(self.read(item, kind) for item in items)
+            self.code.append(f'{{ const {ty} v[] = {{{values}}}; {ns}store<{width}, {vol}>({ptr}, v); }}')
 
     def cache(self, args):
         if '.L2::cache_hint' in self.op:
@@ -1755,6 +1796,8 @@ class Program:
             self.add_components(args)
         elif op in ATOM128:
             self.atomic(args)
+        elif op in GENERIC_DISPLACED_OPS and any(arg.startswith('[') and '+' in arg for arg in args):
+            self.displaced_generic(args)
         elif op == 'mov.b128':
             self.move128(args)
         elif op in CACHE:
