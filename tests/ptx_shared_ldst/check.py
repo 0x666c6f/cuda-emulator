@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Differential GB10 parity + fail-closed + planted-fault checker for PTX-SHARED-LDST-01.
+"""Per-form differential GB10 parity + provenance + fail-closed + planted-fault checker for PTX-SHARED-LDST-01.
 
 Verifies all 312 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 plain and
 .volatile shared-memory scalar & vector (.v2/.v4) ld/st forms against the
-frozen 2x-captured GB10 golden binary (gpuq job 1048), plus 48/48 invalid
->128-bit vector forms rejected fail-closed, 2/2 runtime alignment traps,
-3 block execution orders, and 5/5 planted negative controls.
+frozen 2x-captured per-form GB10 golden binary (gpuq job 1067, 81,920 bytes =
+32 threads x 160 dedicated non-aliased 16-byte raw output records, zero hash
+folding), validates tests/ptx_shared_ldst/per_form_map.json, rejects all 48
+>128-bit vector forms fail-closed, verifies 2 runtime alignment traps, 3 block
+execution orders, and 6 planted negative controls (including cross-lane
+.volatile handoff / ordering controls).
 """
 
 import hashlib
+import json
 import os
 import pathlib
 import signal
@@ -21,8 +25,11 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import inline_ptx  # noqa: E402
 
-GOLDEN_SHA256 = "fdda402b3c65341f8215dbf1ba9c393629798ee5343a05030f0399172307b518"
-GOLDEN_BYTES = 2048
+GOLDEN_SHA256 = "7be8673bd353606b4b4c51180c75c50fae9cd3e3a4f525885f2ae4e385f79adc"
+THREADS = 32
+SLOTS_PER_THREAD = 160
+REC_BYTES = 16
+GOLDEN_BYTES = THREADS * SLOTS_PER_THREAD * REC_BYTES  # 81,920
 
 
 def compile_and_link(compiler, lib, opt_level, src_path, workdir, tag):
@@ -91,21 +98,49 @@ void bad(unsigned a) {{
     assert rejected == 48, f"expected 48 invalid forms rejected, got {rejected}"
 
 
+def verify_per_form_map():
+    pmap = json.loads((HERE / "per_form_map.json").read_text(encoding="utf-8"))
+    assert pmap["summary"]["ptxas_sm121a_accepted"] == 312
+    assert pmap["summary"]["ptxas_sm121a_rejected"] == 48
+    assert pmap["summary"]["translated_by_inline_ptx"] == 312
+    assert pmap["summary"]["executed_in_gb10_kernel"] == 312
+    assert pmap["summary"]["gb10_per_form_value_oracle"] == 312
+    assert pmap["golden"]["sha256"] == GOLDEN_SHA256
+    assert pmap["golden"]["bytes"] == GOLDEN_BYTES
+    accepted_names = {row["form"] for row in pmap["accepted_forms"]}
+    assert accepted_names == set(inline_ptx.SHARED_LDST), "per_form_map.json does not match inline_ptx.SHARED_LDST"
+    return {row["slot_index"]: row["form"] for row in pmap["accepted_forms"] if row["form"].startswith("ld")}
+
+
+def diff_per_form(got, golden, slot_to_form, order):
+    if got == golden:
+        return
+    for t in range(THREADS):
+        for s in range(SLOTS_PER_THREAD):
+            off = (t * SLOTS_PER_THREAD + s) * REC_BYTES
+            if got[off:off + REC_BYTES] != golden[off:off + REC_BYTES]:
+                label = slot_to_form.get(s, f"handoff_slot_{s}")
+                raise AssertionError(
+                    f"GB10 per-form mismatch under order={order} at thread={t} slot={s} ({label}): "
+                    f"got={got[off:off+REC_BYTES].hex()} expected={golden[off:off+REC_BYTES].hex()}"
+                )
+
+
 def main():
     if len(sys.argv) < 4:
         print(f"usage: {sys.argv[0]} <compiler> <libcuda_emulator_sim> <opt_level>", file=sys.stderr)
         return 2
     compiler, lib, opt_level = sys.argv[1], sys.argv[2], sys.argv[3]
 
-    # 1. Verify exact 312-form table size
+    # 1. Verify exact 312-form table size & machine-readable provenance map
     assert len(inline_ptx.SHARED_LDST) == 312, f"expected 312 forms, got {len(inline_ptx.SHARED_LDST)}"
+    slot_to_form = verify_per_form_map()
 
     # 2. Verify all 48 >128-bit vector forms fail closed at translation
     check_invalid_forms()
 
-    # 3. Load frozen GB10 golden
-    golden_path = HERE / "gb10_golden.bin"
-    golden = golden_path.read_bytes()
+    # 3. Load frozen per-form GB10 golden (81,920 bytes)
+    golden = (HERE / "gb10_golden.bin").read_bytes()
     assert len(golden) == GOLDEN_BYTES, f"golden size {len(golden)} != {GOLDEN_BYTES}"
     got_sha = hashlib.sha256(golden).hexdigest()
     assert got_sha == GOLDEN_SHA256, f"golden sha256 mismatch: {got_sha} != {GOLDEN_SHA256}"
@@ -116,28 +151,23 @@ def main():
         workdir = pathlib.Path(td)
         exe = compile_and_link(compiler, lib, opt_level, HERE / "run.cu", workdir, "clean")
 
-        # 4. Run under 3 block schedules and require bit-exact match with GB10 golden
+        # 4. Run under 3 block schedules and require bit-exact match on every per-form slot
         for order in ("forward", "reverse", "interleaved"):
             out_bin = workdir / f"emu_{order}.bin"
             env = os.environ.copy()
             env["CUDA_EMU_ORDER"] = order
             subprocess.run([str(exe), str(out_bin)], check=True, env=env)
-            got = out_bin.read_bytes()
-            if got != golden:
-                raise AssertionError(
-                    f"GB10 mismatch under order={order}: sha256={hashlib.sha256(got).hexdigest()}"
-                )
+            diff_per_form(out_bin.read_bytes(), golden, slot_to_form, order)
 
         # 5. Runtime fail-closed alignment traps
         for flag in ("--misaligned-v4", "--misaligned-b128"):
             proc = subprocess.run([str(exe), flag], capture_output=True, text=True)
             if proc.returncode >= 0:
                 raise AssertionError(f"expected SIGABRT for {flag}, got rc={proc.returncode}")
-            sig = -proc.returncode
-            if sig != signal.SIGABRT:
-                raise AssertionError(f"expected SIGABRT for {flag}, got signal {sig}")
+            if -proc.returncode != signal.SIGABRT:
+                raise AssertionError(f"expected SIGABRT for {flag}, got signal {-proc.returncode}")
 
-        # 6. Five planted negative controls (each must compile, run, and differ from GB10)
+        # 6. Six planted negative controls (value, lane-order, NaN, and cross-lane .volatile ordering)
         faults = [
             (
                 "s8_sign_ext_to_u8",
@@ -160,7 +190,12 @@ def main():
                 'const float f32_in = u2f(0x7fc00001u | (static_cast<uint32_t>(TID) << 4));',
             ),
             (
-                "volatile_handoff_self_instead_of_peer",
+                "volatile_shared_peer_to_self",
+                'asm volatile("ld.volatile.shared.v2.u64 {%0, %1}, [%2];" : "=l"(r0), "=l"(r1) : "r"(peer_sh) : "memory");',
+                'asm volatile("ld.volatile.shared.v2.u64 {%0, %1}, [%2];" : "=l"(r0), "=l"(r1) : "r"(my_sh) : "memory");',
+            ),
+            (
+                "volatile_cta_peer_to_self",
                 'asm volatile("ld.volatile.shared::cta.v2.u64 {%0, %1}, [%2];" : "=l"(r0), "=l"(r1) : "r"(peer_sh) : "memory");',
                 'asm volatile("ld.volatile.shared::cta.v2.u64 {%0, %1}, [%2];" : "=l"(r0), "=l"(r1) : "r"(my_sh) : "memory");',
             ),
@@ -177,8 +212,8 @@ def main():
                 raise AssertionError(f"planted fault {name} was NOT detected!")
 
     print(
-        f"PASS: 312/312 sm_121a shared ld/st forms bit-exact vs GB10 "
-        f"(sha256={GOLDEN_SHA256}, 3 orders, 48/48 invalid rejected, 2/2 traps, 5/5 faults)"
+        f"PASS: 312/312 sm_121a shared ld/st forms verified per-form vs GB10 "
+        f"(81,920 B non-aliased, sha256={GOLDEN_SHA256}, 3 orders, 48/48 invalid rejected, 2/2 traps, 6/6 faults)"
     )
     return 0
 
