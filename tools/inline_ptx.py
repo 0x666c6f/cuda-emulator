@@ -489,8 +489,7 @@ for head in ('ld.global', 'ld.global.nc', 'st.global'):
                         CACHE.setdefault(name, (size, field))
 
 
-# Explicit modes prevent contraction across instructions. The default-mode
-# multiply and add are not in this allowlist.
+# Explicit modes prevent contraction across instructions.
 def arithmetic_forms():
     for name in ('add', 'sub', 'mul', 'fma', 'mad', 'div', 'rcp', 'sqrt'):
         arity = 1 if name in ('rcp', 'sqrt') else 3 if name in ('fma', 'mad') else 2
@@ -509,6 +508,11 @@ def arithmetic_forms():
 
 ARITHMETIC = dict(arithmetic_forms())
 SCALAR.update(ARITHMETIC)
+
+# PTX defaults to nearest-even. Only use these aliases when device compilation
+# disables fusion, since ptxas can otherwise fuse a default-rounding chain.
+DEFAULT_ROUNDING = {name.replace('.rn', '', 1): form for name, form in ARITHMETIC.items()
+                    if name.startswith(('add.rn.', 'sub.rn.', 'mul.rn.'))}
 
 
 def shared_conversion(expr):
@@ -613,8 +617,9 @@ CARRY_OPS = carry_operations()
 
 
 class Program:
-    def __init__(self, asm):
+    def __init__(self, asm, *, fmad_off):
         self.asm = asm
+        self.fmad_off = fmad_off
         self.regs = {}
         self.code = []
         self.outputs = []
@@ -1653,11 +1658,15 @@ class Program:
                                            'mbarrier.expect_tx.', 'mbarrier.complete_tx.'))
                             or op in MB_COPY):
             self.tokens.clear()
-        if op in SCALAR:
-            kinds, fn = SCALAR[op]
+        if op in SCALAR or op in DEFAULT_ROUNDING:
+            if op in DEFAULT_ROUNDING:
+                require(self.fmad_off, 'default rounding requires --fmad-off and CUDA --fmad=false')
+                kinds, fn = DEFAULT_ROUNDING[op]
+            else:
+                kinds, fn = SCALAR[op]
             require(len(args) == len(kinds), 'wrong scalar operand count')
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
-            if op in ARITHMETIC:
+            if op in ARITHMETIC or op in DEFAULT_ROUNDING:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
             self.write(args[0], kinds[0], f'{fn}({src})')
         elif op in BIT_OPS:
@@ -1791,7 +1800,7 @@ class Program:
         return 'do { ' + fence + ' '.join(self.code) + fence + ' } while (false)'
 
 
-def translate(source, strict=False):
+def translate(source, strict=False, *, fmad_off=False):
     """Return GNU C++ preprocessed source and counts of lowered or refused opcodes."""
     # Search lexically: a raw string can contain the marker on its own line.
     # Before the marker only the statements of <cuda/ptx> are of PTX, and the others belong to the host.
@@ -1815,7 +1824,7 @@ def translate(source, strict=False):
             pos = statement.parse_operands()
         except Refuse as error:
             raise Refuse(f'{statement.template}: {error}') from error
-        program = Program(statement)
+        program = Program(statement, fmad_off=fmad_off)
         try:
             code = program.compile()
         except Refuse as error:
@@ -1838,12 +1847,14 @@ def main():
     parser.add_argument('input', type=pathlib.Path, help='marked g++ -E -P output')
     parser.add_argument('-o', '--output', type=pathlib.Path, required=True, help='translated .ii file')
     parser.add_argument('--strict', action='store_true', help='fail translation instead of trapping an unsupported opcode at use')
+    parser.add_argument('--fmad-off', action='store_true',
+                        help='allow default-rounding add/sub/mul when CUDA uses --fmad=false')
     parser.add_argument('--report', type=pathlib.Path, help='write JSON instruction counts')
     args = parser.parse_args()
     try:
         paths = [args.input, args.output] + ([args.report] if args.report else [])
         require(len({p.resolve() for p in paths}) == len(paths), 'use separate input, output and report files')
-        result, report = translate(args.input.read_text(), args.strict)
+        result, report = translate(args.input.read_text(), args.strict, fmad_off=args.fmad_off)
         args.output.write_text(result)
         if args.report:
             args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
