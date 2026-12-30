@@ -13,7 +13,8 @@ do with libstdc++. Behind them CUDA has names of its own, whose `int` is 1 or 0 
 With the header they give a GB10's values. `__signbitd`, `__isnand`, `__isinfd`, `__isfinited` and `__isfinitef` are CUDA's names on another system, and nvcc has none of them on Linux.
 
 `words.txt` has 432 lines with a GB10's answers: the word of a `double`, that of a `float`, and for each of the two the answers of `signbit`, `isnan`, `isinf` and `isfinite`. CUDA 13.0 (V13.0.88) and 13.5
-(V13.5.79) give the same, each with and without `-ftz=true`, and its own names give the same as the others. The first lines have zeros, subnormal numbers, numbers around 1, the largest one, infinity and NaNs, quiet
+(V13.5.79) give the same, each with and without `-ftz=true`, and its own names give the same as the others. A GB10 was asked for 4,032 words of each type, all equal to
+the emulator's; the table keeps 432 of them. The first lines have zeros, subnormal numbers, numbers around 1, the largest one, infinity and NaNs, quiet
 and signaling ones, among them some whose payload is in the lower half alone, each with both signs. The others are random. All answers also follow from the bits, and `check.py` compares them.
 
 ```sh
