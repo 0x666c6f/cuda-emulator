@@ -181,6 +181,11 @@ struct Block {
  * use of B runs no initializer, and one that ran at the library's first use would replace a seed set before it. */
 static_assert((Block(), true) && std::is_trivially_destructible<Block>::value, "B must need no code at the start or end of a thread");
 extern thread_local Block B;
+/* The threads of a block, and where one is among them: x first, then y, then z. 32 that follow each other are a warp, and the last one can have fewer. */
+inline bool too_large(dim3 block) { return block.x > 1024u || block.y > 1024u || block.z > 64u || uint64_t(block.x) * block.y * block.z > 1024u; }
+inline uint32_t block_threads() { return B.dims.x * B.dims.y * B.dims.z; }
+inline uint32_t thread_number(const Fiber& f) { return f.tid.x + B.dims.x * (f.tid.y + B.dims.y * f.tid.z); }
+inline uint32_t lane_number() { return thread_number(*B.cur) % 32u; }
 
 /* Where `extern __shared__` arrays of the kernel file live. */
 void shared_region(void* base, size_t capacity);
@@ -246,10 +251,14 @@ constexpr uint32_t mbarrier_pending(uint64_t state) { return 0x100000u - uint32_
 /* cp.async.mbarrier.arrive.shared.b64: one more arrival, which comes when all copies are there that the lane has issued so far. They come when a lane waits for them, and not before. */
 void copies_arrive_on(uint64_t* word);
 
-/* p … p + n lies in the launch's shared memory, at a multiple of `align`. */
+/* p … p + n lies in the `__shared__` variables of this block that have a size of their own. The race check stops here: it knows copies, barriers and matrix rows in the memory of the launch only. */
+bool in_variables(const void* p, size_t n);
+/* p … p + n lies in the block's shared memory, at a multiple of `align`. */
 inline void check_shared(const void* p, size_t n, size_t align, const char* what) {
   const uint8_t* q = (const uint8_t*)p;
-  if (q < B.sm || q + n > B.sm + B.sm_size || ((uintptr_t)(q - B.sm) & (align - 1))) stop(what);
+  if (q < B.sm || q + n > B.sm + B.sm_size) {
+    if (uintptr_t(q) & (align - 1) || !in_variables(q, n)) stop(what);
+  } else if ((uintptr_t)(q - B.sm) & (align - 1)) stop(what);
 }
 
 /* In which memory an address is: that of the block, that of the running lane, whose variables are on its stack, or else global memory. */
@@ -257,6 +266,8 @@ inline bool in_shared(const void* p) { return uintptr_t(p) - uintptr_t(B.sm) < B
 bool in_local(const void* p);
 /* Also a `__shared__` variable with a size of its own, which is not in the region of the launch. */
 bool in_block(const void* p);
+/* The place in the `__shared__` variables of a block of the cluster with these low 32 bits, or with this number of a device. Null if there is none. Without a rank it is the lane's own block. */
+uint8_t* variable_at(uint32_t number, size_t bytes, uint32_t rank = UINT32_MAX);
 /* From the number that __cvta_generic_to_… gave back to the pointer. It can also be the low 32 bits of it. A number of another block, unless it is one of the cluster, or of another
  * lane stops, as does one of another memory. */
 void* from_shared(uint64_t number);
@@ -390,7 +401,7 @@ template <Way WAY, class T>
 inline T shuffle_part(uint32_t mask, T v, uint32_t operand, uint32_t width) {
   static_assert(sizeof(T) <= 8);
   if (!B.cur || B.cur->state != RUN) stop("a shuffle outside a running lane");
-  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a shuffle does not have the calling lane");
+  if (!(mask >> lane_number() & 1u)) stop("the mask of a shuffle does not have the calling lane");
   if (!width || width > 32u || (width & (width - 1u))) stop("the width of a shuffle is no power of two up to 32");
   uint32_t words[2] = {}, in[4] = {mask, operand, width};
   memcpy(words, &v, sizeof v);
@@ -472,7 +483,7 @@ inline void ldmatrix_x4(uint32_t r[4], const void* p) {
 /* The same with .x2: two matrices, whose rows lanes 0 to 15 give. The address of another lane is not looked at. */
 inline void ldmatrix_x2(uint32_t r[2], const void* p) {
   running_lane();
-  if (B.cur->tid.x % 32u < 16u) check_shared(p, 16, 16, "ldmatrix: a row is outside shared memory or not aligned");
+  if (lane_number() < 16u) check_shared(p, 16, 16, "ldmatrix: a row is outside shared memory or not aligned");
   const uint64_t a = (uint64_t)(uintptr_t)p;
   uint32_t in[2];
   memcpy(in, &a, 8);

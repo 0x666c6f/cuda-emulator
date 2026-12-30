@@ -65,7 +65,7 @@ the union of requested sources, then broadcasts one word per distinct
 source in ascending lane order. This models values only. It can cost more
 CPU work than a single warp instruction.
 
-The scheduler requires whole warps in a one-dimensional block. No caller
+The last warp of a block can have fewer than 32 lanes. No caller
 can be omitted from its own mask. Named lanes that have already exited
 are outside this subset. The scheduler diagnoses a missing participant or
 conflicting masks. A selected shuffle source outside the group, two sites

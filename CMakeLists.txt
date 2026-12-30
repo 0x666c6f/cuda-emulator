@@ -957,6 +957,14 @@ if(BUILD_TESTING)
   set_tests_properties(vote_groups_installed vote_groups_faults PROPERTIES TIMEOUT 240 PROCESSORS 3)
 
   # Votes and matches over a part of a warp and with lanes that have ended, against a count in Python that a GB10 confirmed. The reference has a host thread for each lane.
+  foreach(part replay races faults) # blocks of any shape
+    set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
+    if(part STREQUAL "races")
+      set(libraries "$<TARGET_FILE:cuda_emulator_races>" ${libraries})
+    endif()
+    add_test(NAME block_shapes_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/block_shapes/check.py" ${part} "${CMAKE_CXX_COMPILER}" 1 ${libraries})
+    set_tests_properties(block_shapes_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
   foreach(kind plain O0 O3 reference)
     add_executable(partial_votes_${kind} tests/partial_votes/host.cpp)
     add_test(NAME partial_votes_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/partial_votes/check.py" "$<TARGET_FILE:partial_votes_${kind}>")
@@ -1452,6 +1460,16 @@ if(BUILD_TESTING)
       "${test_compiler}" 1 ${libraries})
     set_tests_properties(inline_ptx_bulk_${part} PROPERTIES TIMEOUT 420)
   endforeach()
+  foreach(part replay faults stops) # copies, barriers and rows in `__shared__` variables with a size of their own
+    add_test(NAME shared_variables_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_variables/check.py" ${part}
+      "${test_compiler}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "$<TARGET_FILE:cuda_emulator_races>")
+    set_tests_properties(shared_variables_${part} PROPERTIES TIMEOUT 300)
+  endforeach()
+  foreach(part replay faults stops) # atomics, loads and stores at generic addresses from inline PTX
+    add_test(NAME inline_ptx_generic_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_generic/check.py" ${part}
+      "${test_compiler}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "$<TARGET_FILE:cuda_emulator_races>")
+    set_tests_properties(inline_ptx_generic_${part} PROPERTIES TIMEOUT 300)
+  endforeach()
   foreach(part real whole casts shapes types stops faults refused) # CUDA Tile C++, which needs C++20
     add_test(NAME tile_cxx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/tile_cxx/check.py" ${part}
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
@@ -1500,11 +1518,11 @@ if(BUILD_TESTING)
   foreach(mode grid_x grid_y grid_z grid_x_first grid_y_first grid_z_first)
     add_abort_test(${mode} "a larger grid than a device takes" launch_ex)
   endforeach()
-  foreach(mode block_x block_x_first)
+  foreach(mode block_x block_y block_z block_product block_x_first)
     add_abort_test(${mode} "a larger block than a device takes" launch_ex)
   endforeach()
-  foreach(mode block_empty block_part block_y block_z)
-    add_abort_test(${mode} "blocks are whole warps in x" launch_ex)
+  foreach(mode block_x_0 block_y_0 block_z_0)
+    add_abort_test(${mode} "a launch of empty blocks" launch_ex)
   endforeach()
   add_abort_test(smem_device "more shared memory than a block of the device may have" launch_ex)
   add_abort_test(smem_region "the test's shared region is too small" launch_ex)
@@ -1725,6 +1743,14 @@ if(BUILD_TESTING)
     add_test(NAME cuda_ptx_header COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda_ptx/check.py" header
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}") # the functions of the header itself
     set_tests_properties(cuda_ptx_header PROPERTIES TIMEOUT 420)
+    foreach(part replay faults stops) # CUB and Thrust, their own kernels
+      add_test(NAME cccl_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cccl/check.py" ${part}
+        "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}")
+      set_tests_properties(cccl_${part} PROPERTIES TIMEOUT 600)
+      add_test(NAME cuda_cxx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda_cxx/check.py" ${part} # CUDA's C++ runtime
+        "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}")
+      set_tests_properties(cuda_cxx_${part} PROPERTIES TIMEOUT 600)
+    endforeach()
     add_test(NAME nvcc_libcu_matrix COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_libcu_matrix/check.py" "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}" "${CMAKE_CXX_COMPILER}")
     set_tests_properties(libcudacxx_pcg libcudacxx_pcg_refused libcudacxx_pcg_changed_seed libcudacxx_pcg_installed nvcc_libcu_matrix PROPERTIES TIMEOUT 120)
