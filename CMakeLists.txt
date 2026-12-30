@@ -2495,6 +2495,11 @@ if(BUILD_TESTING)
     add_test(NAME scalbn_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/scalbn_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(scalbn_double scalbn_double_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    add_test(NAME driver_cluster_occupancy_mode_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_cluster_occupancy_mode_installed/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(driver_cluster_occupancy_mode_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_executable(layout_prefix tests/layout_prefix/check.cpp)
     target_link_libraries(layout_prefix PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME layout_prefix COMMAND layout_prefix)

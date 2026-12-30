@@ -21,6 +21,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <type_traits>
 #include <unistd.h>
 #include <vector>
 
@@ -14325,6 +14326,19 @@ CUresult CUDAAPI cuOccupancyAvailableDynamicSMemPerBlock(size_t* dynamicSmemSize
   return CUDA_SUCCESS;
 }
 
+static bool has_portable_cluster_size_mode(const CUlaunchConfig& config) {
+  if (!config.attrs) return false;
+  using AttributeID = std::underlying_type_t<CUlaunchAttributeID>;
+  // CUDA 13.5 Driver ABI ID. The public emulator enum does not yet name it.
+  constexpr AttributeID kPortableClusterSizeMode = 17;
+  for (unsigned int index = 0; index < config.numAttrs; ++index) {
+    AttributeID id;
+    memcpy(&id, &config.attrs[index].id, sizeof(id));
+    if (id == kPortableClusterSizeMode) return true;
+  }
+  return false;
+}
+
 CUresult CUDAAPI cuOccupancyMaxPotentialClusterSize(int* clusterSize, CUfunction func, const CUlaunchConfig* config) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
@@ -14334,6 +14348,7 @@ CUresult CUDAAPI cuOccupancyMaxPotentialClusterSize(int* clusterSize, CUfunction
   if (!clusterSize || !config) return CUDA_ERROR_INVALID_VALUE;
   KernelRecord* kr = resolve_func_locked(s, func);
   if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  if (has_portable_cluster_size_mode(*config)) return CUDA_ERROR_INVALID_VALUE;
   const int bsz = static_cast<int>(config->blockDimX * config->blockDimY * config->blockDimZ);
   if (bsz <= 0 || gb10_occ_active_blocks(*kr, bsz, config->sharedMemBytes) <= 0) {
     *clusterSize = 0;
@@ -14352,6 +14367,7 @@ CUresult CUDAAPI cuOccupancyMaxActiveClusters(int* numClusters, CUfunction func,
   if (!numClusters || !config) return CUDA_ERROR_INVALID_VALUE;
   KernelRecord* kr = resolve_func_locked(s, func);
   if (!kr) return CUDA_ERROR_INVALID_HANDLE;
+  if (has_portable_cluster_size_mode(*config)) return CUDA_ERROR_INVALID_VALUE;
   if (!config->attrs || config->numAttrs == 0u) {
     *numClusters = 0;
     return CUDA_SUCCESS;
