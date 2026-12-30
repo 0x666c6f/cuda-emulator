@@ -1062,6 +1062,28 @@ class Program:
         self.code.append('}')
         return True
 
+    def pack_lane(self, token, width):
+        reg = self.regs.get(token)
+        kind = {8: 'b', 16: 'h', 32: 'r'}[width]
+        ty = TYPES[kind]
+        ns = '::emu::ptx::movops::'
+        if reg and reg.kind == 'n':
+            return f'{ns}pack_immediate<{ty}, {self.read(token, "n")}>()', 'integer'
+        if width == 32 and re.fullmatch(r'0[fF][0-9a-fA-F]{8}', token):
+            return f'0x{token[2:]}u', 'float'
+        literal = re.fullmatch(
+            r'([+-]?)(0[xX][0-9a-fA-F]+|0[bB][01]+|0[0-7]*|[1-9][0-9]*)U?', token)
+        if literal:
+            sign, digits = literal.groups()
+            base = 0 if digits.lower().startswith(('0x', '0b')) else (8 if digits.startswith('0') else 10)
+            value = int(digits, base)
+            require(value < (1 << 64), 'pack integer literal exceeds 64 bits')
+            value = (-value if sign == '-' else value) & ((1 << width) - 1)
+            return f'{ty}({value}u)', 'integer'
+        if width == 32 and reg and reg.kind == 'f':
+            return f'{ns}copy_bits<::uint32_t>({self.read(token, "f")})', None
+        return self.read(token, kind), None
+
     def mov_pack(self, args):
         """Scalar register mov and vector pack/unpack mov.b16/b32/b64 (PTX ISA 9.5 Section 9.7.8)."""
         op = self.op
@@ -1092,28 +1114,22 @@ class Program:
             dk = self.regs[dst].kind if dst in self.regs else ''
             require(dk in allowed, f'invalid pack destination for {op}')
             items = [x.strip() for x in src[1:-1].split(',') if x.strip()]
-            if op == 'mov.b16':
-                require(len(items) == 2, 'mov.b16 pack expects 2 8-bit registers')
-                v = f'{ns}pack16_2x8({self.read(items[0], "b")}, {self.read(items[1], "b")})'
-                self.write(dst, 'h', v)
-            elif op == 'mov.b32':
-                require(len(items) == 2, 'mov.b32 pack expects 2 16-bit registers')
-                raw = f'{ns}pack32_2x16({self.read(items[0], "h")}, {self.read(items[1], "h")})'
-                self.write(dst, dk, raw if dk == 'r' else f'{ns}copy_bits<float>({raw})')
-            else:
-                if len(items) == 2:
-                    raws = []
-                    for it in items:
-                        ik = self.regs[it].kind if it in self.regs else ''
-                        require(ik in ('r', 'f'), 'mov.b64 2-way pack expects 32-bit registers')
-                        rval = self.read(it, ik)
-                        raws.append(rval if ik == 'r' else f'{ns}copy_bits<::uint32_t>({rval})')
-                    raw = f'{ns}pack64_2x32({raws[0]}, {raws[1]})'
-                elif len(items) == 4:
-                    raw = f'{ns}pack64_4x16(' + ', '.join(self.read(it, 'h') for it in items) + ')'
-                else:
-                    require(False, 'mov.b64 pack expects 2x32-bit or 4x16-bit registers')
-                self.write(dst, dk, raw if dk == 'l' else f'{ns}copy_bits<double>({raw})')
+            shapes = {'mov.b16': {2: (8, 'pack16_2x8')},
+                      'mov.b32': {2: (16, 'pack32_2x16')},
+                      'mov.b64': {2: (32, 'pack64_2x32'), 4: (16, 'pack64_4x16')}}
+            shape = shapes[op].get(len(items))
+            require(shape, {
+                'mov.b16': 'mov.b16 pack expects 2 8-bit registers',
+                'mov.b32': 'mov.b32 pack expects 2 16-bit registers',
+                'mov.b64': 'mov.b64 pack expects 2x32-bit or 4x16-bit registers',
+            }[op])
+            width, helper = shape
+            lanes, types = zip(*(self.pack_lane(item, width) for item in items))
+            require(not ('integer' in types and 'float' in types), 'mixed pack immediate types')
+            raw = f'{ns}{helper}(' + ', '.join(lanes) + ')'
+            if dk in ('f', 'd'):
+                raw = f'{ns}copy_bits<{TYPES[dk]}>({raw})'
+            self.write(dst, dk, raw)
             return True
         # Unpack
         sk = self.regs[src].kind if src in self.regs else ''
