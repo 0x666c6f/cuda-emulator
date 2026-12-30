@@ -36,6 +36,11 @@ def main():
 
     golden = json.loads((HERE / 'golden.json').read_text())
 
+    ties = bytes.fromhex((HERE / 'opposite-ties-gb10.hex').read_text())
+    mode_bytes = 16  # two lane orders, four source formats, two bytes per word
+    if len(ties) != 4 * mode_bytes:
+        raise SystemExit('expected 32 E3M2 opposite-sign midpoint words')
+
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         stage = td / 'stage'
@@ -59,6 +64,7 @@ def main():
         cbld = td / 'consumer-build'
         csrc.mkdir()
         shutil.copy(HERE / 'boundaries.cpp', csrc / 'boundaries.cpp')
+        shutil.copy(HERE / 'opposite-ties.cu', csrc / 'opposite-ties.cpp')
         (csrc / 'CMakeLists.txt').write_text(
             'cmake_minimum_required(VERSION 3.16)\n'
             'project(e3m2x2_packed_boundaries_relocated LANGUAGES CXX)\n'
@@ -67,6 +73,9 @@ def main():
             'add_executable(e3m2x2_packed_boundaries_consumer boundaries.cpp)\n'
             'target_link_libraries(e3m2x2_packed_boundaries_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
             'target_compile_options(e3m2x2_packed_boundaries_consumer PRIVATE -Wall -Wextra -Werror)\n'
+            'add_executable(e3m2x2_opposite_ties_consumer opposite-ties.cpp)\n'
+            'target_link_libraries(e3m2x2_opposite_ties_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
+            'target_compile_options(e3m2x2_opposite_ties_consumer PRIVATE -Wall -Wextra -Werror)\n'
         )
         run([cmake, '-S', str(csrc), '-B', str(cbld),
              f'-DCMAKE_CXX_COMPILER={cxx}',
@@ -76,6 +85,10 @@ def main():
 
         out = run([str(cbld / 'e3m2x2_packed_boundaries_consumer')], env=env).stdout
         verify_output(out, golden)
+
+        ties_cmd = [str(cbld / 'e3m2x2_opposite_ties_consumer')]
+        if run(ties_cmd, env=env).stdout != ties:
+            raise SystemExit('E3M2 opposite-sign midpoint words differ from GB10')
 
         # Negative controls on the disposable relocated installation.
         controls = [
@@ -117,6 +130,13 @@ def main():
             try:
                 run([cmake, '--build', str(cbld), '--parallel'], env=env)
                 bad = run([str(cbld / 'e3m2x2_packed_boundaries_consumer')], env=env).stdout
+                if label == 'wrong-directed-round-mode':
+                    directed = 2 * mode_bytes
+                    down = 3 * mode_bytes
+                    wrong = ties[:directed] + ties[down:] + ties[directed:down]
+                    actual = run(ties_cmd, env=env).stdout
+                    if actual == ties or actual != wrong:
+                        raise SystemExit('wrong rounding did not exchange the directed-mode words')
                 try:
                     verify_output(bad, golden)
                 except ValueError:
@@ -126,7 +146,7 @@ def main():
             finally:
                 header_path.write_text(orig)
 
-    print(f"relocated packed E3M2x2 boundaries: {golden['line_count']} CUDA 13.5.1 host lines exact, 4 controls rejected")
+    print(f"relocated packed E3M2x2 boundaries: {golden['line_count']} CUDA 13.5.1 host lines and 32 GB10 opposite-sign midpoint words exact, 4 controls rejected")
 
 
 if __name__ == '__main__':
