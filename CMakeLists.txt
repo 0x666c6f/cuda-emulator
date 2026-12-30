@@ -532,6 +532,7 @@ if(BUILD_TESTING)
 
   set(cg_invoke_header_dir "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
   include(tests/cooperative_groups/invoke/replay.cmake)
+  include(tests/cooperative_groups/tile_unsigned_wide_inclusive_add_double_carry/replay.cmake)
 
   add_test(NAME surface_3d_trap_z_low_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_3d_trap_z_low/check.py"
