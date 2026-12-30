@@ -17,6 +17,7 @@ target_link_libraries(app PRIVATE cuda_emulator::cuda_emulator)
 """
 TEST = 'add_test(NAME app COMMAND app)\n'
 RELATIVE = 'file(RELATIVE_PATH emu "${CMAKE_BINARY_DIR}" "%s/emu")\ntarget_compile_options(app PRIVATE "-I${emu}")\n' % ROOT
+RECORD = 'target_link_options(app PRIVATE "-Wl,--dependency-file=%s")\n'
 # {name: (the rest of CMakeLists.txt, what is said, or None when it is right)}
 CASES = {
     'right': (TEST, None),
@@ -25,6 +26,11 @@ CASES = {
     'shared library': (TEST + 'target_link_libraries(app PRIVATE "@/libextra.so")\n', 'which is not of the package'),  # its folder for the loader is refused first
     'library by name': (TEST + 'target_link_libraries(app PRIVATE "-L@" -lextra)\n', 'which is not of the package'),
     'library for the linker': (TEST + 'target_link_libraries(app PRIVATE "-Wl,@/libextra.so")\n', 'libextra.so, which is not of the package'),
+    # CMake 3.31 writes this option by itself: an output, but only with this one name
+    'record of the linker': (TEST + RECORD % 'CMakeFiles/app.dir/link.d', None),
+    'record of the linker, then a library': (TEST + RECORD % 'CMakeFiles/app.dir/link.d,@/libextra.so', 'libextra.so, which is not of the package'),
+    'record of the linker, elsewhere': (TEST + RECORD % '@/link.d', 'link.d, which is not of the package'),
+    'record of the linker, another name': (TEST + RECORD % 'CMakeFiles/app.dir/main.d', 'main.d, which is not of the package'),
     'skipped': (TEST + 'set_tests_properties(app PROPERTIES SKIP_RETURN_CODE 0)\n', 'not every test of the fixture ran'),
     'disabled': (TEST + 'add_test(NAME off COMMAND app)\nset_tests_properties(off PROPERTIES DISABLED TRUE)\n', 'not every test of the fixture ran'),
     'no test': ('', 'No tests were found'),

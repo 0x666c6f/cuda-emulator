@@ -40,6 +40,13 @@ def ran_in(record):
     return next((p.parent for p in record.parents if p.name == 'CMakeFiles'), record.parent)
 
 
+def record_of(link):
+    """The option by which CMake 3.31 and later have the linker write down what it read, beside link.txt. It names an output. Only this one name is
+    taken, and none with a comma: behind that the linker would find a further option or an input."""
+    name = (link.parent / 'link.d').relative_to(ran_in(link)).as_posix()
+    return None if ',' in name else f'-Wl,--dependency-file={name}'
+
+
 def linked(link, moved):
     """Nothing but options of the compiler, objects of the fixture and archives of the package. What is not known here is refused."""
     base, words, archives = ran_in(link), shlex.split(link.read_text())[1:], 0
@@ -49,7 +56,7 @@ def linked(link, moved):
             words.pop(0)
         elif word.endswith('.a') and moved in (base / word).resolve().parents:
             archives += 1
-        elif not (word.endswith('.o') and base in (base / word).resolve().parents or OPTIONS.fullmatch(word)):
+        elif not (word.endswith('.o') and base in (base / word).resolve().parents or OPTIONS.fullmatch(word) or word == record_of(link)):
             sys.exit(f'{link.parent.name} is linked with {word}, which is not of the package')
     if not archives:
         sys.exit(f'{link.parent.name} is linked without the package')
