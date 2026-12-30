@@ -5156,6 +5156,21 @@ CUresult CUDAAPI cuMemAllocFromPoolAsync(CUdeviceptr* dptr, size_t bytesize, CUm
 
 /* ---- Driver Virtual Memory Management (VMM: real POSIX memfd + mmap + mprotect) ----------- */
 
+static bool host_location_cu(const CUmemLocation& loc) {
+  return loc.type == CU_MEM_LOCATION_TYPE_HOST || loc.type == CU_MEM_LOCATION_TYPE_HOST_NUMA;
+}
+
+// What a GB10 refuses before it looks at the address: wrong arguments first,
+// then everything but the whole allocation.
+static CUresult vmm_map_check_locked(const RuntimeState& s, CUdeviceptr ptr, size_t size, size_t offset,
+                                     CUmemGenericAllocationHandle handle, unsigned long long flags) {
+  const auto it = s.vmm_handles.find(handle);
+  if (ptr == 0 || size == 0 || flags != 0 || it == s.vmm_handles.end() || it->second.refcount == 0) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  return offset != 0 || size != it->second.size ? CUDA_ERROR_NOT_SUPPORTED : CUDA_SUCCESS;
+}
+
 CUresult CUDAAPI cuMemGetAllocationGranularity(size_t* granularity, const CUmemAllocationProp* prop,
                                                CUmemAllocationGranularity_flags option) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
@@ -5166,9 +5181,7 @@ CUresult CUDAAPI cuMemGetAllocationGranularity(size_t* granularity, const CUmemA
   if (option != CU_MEM_ALLOC_GRANULARITY_MINIMUM && option != CU_MEM_ALLOC_GRANULARITY_RECOMMENDED) {
     return CUDA_ERROR_INVALID_VALUE;
   }
-  if (prop->type != CU_MEM_ALLOCATION_TYPE_PINNED) return CUDA_ERROR_INVALID_VALUE;
-  if (!valid_device_location_cu(&prop->location)) return CUDA_ERROR_INVALID_DEVICE;
-  *granularity = kVmmGranularity;
+  *granularity = kVmmGranularity;  // a GB10 does not look at the type or location
   return CUDA_SUCCESS;
 }
 
@@ -5179,8 +5192,10 @@ CUresult CUDAAPI cuMemAddressReserve(CUdeviceptr* ptr, size_t size, size_t align
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!ptr || size == 0 || (size % kVmmGranularity) != 0 || flags != 0) return CUDA_ERROR_INVALID_VALUE;
-  const size_t eff_align = (alignment == 0) ? kVmmGranularity : alignment;
-  if (!is_pow2(eff_align) || eff_align < kVmmGranularity) return CUDA_ERROR_INVALID_VALUE;
+  if (alignment != 0 && !is_pow2(alignment)) return CUDA_ERROR_INVALID_VALUE;
+  if (alignment >= (size_t{1} << 58)) return CUDA_ERROR_INVALID_VALUE;
+  if (alignment >= (size_t{1} << 47)) return CUDA_ERROR_OUT_OF_MEMORY;  // no such address
+  const size_t eff_align = std::max<size_t>(alignment, kVmmGranularity);
   if (addr != 0 && (addr % eff_align) != 0) return CUDA_ERROR_INVALID_VALUE;
 
   const size_t reserve_len = size + eff_align;
@@ -5222,8 +5237,15 @@ CUresult CUDAAPI cuMemCreate(CUmemGenericAllocationHandle* handle, size_t size, 
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!handle || !prop || size == 0 || (size % kVmmGranularity) != 0 || flags != 0) return CUDA_ERROR_INVALID_VALUE;
+  // Allocations in host memory work on a GB10. The emulator refuses them.
+  const CUmemLocation& loc = prop->location;
+  if (loc.type != CU_MEM_LOCATION_TYPE_DEVICE && !host_location_cu(loc)) return CUDA_ERROR_INVALID_VALUE;
+  if (loc.type == CU_MEM_LOCATION_TYPE_HOST_NUMA && loc.id != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (!valid_device_location_cu(&loc)) return CUDA_ERROR_INVALID_DEVICE;
   if (prop->type != CU_MEM_ALLOCATION_TYPE_PINNED) return CUDA_ERROR_INVALID_VALUE;
-  if (!valid_device_location_cu(&prop->location)) return CUDA_ERROR_INVALID_DEVICE;
+  const unsigned int no_handle_types = CU_MEM_HANDLE_TYPE_WIN32 | CU_MEM_HANDLE_TYPE_WIN32_KMT | CU_MEM_HANDLE_TYPE_FABRIC;
+  if ((prop->requestedHandleTypes & no_handle_types) != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (size > kDeviceTotalMem) return CUDA_ERROR_OUT_OF_MEMORY;
   const int fd = memfd_create("cuda_emu_vmm", MFD_CLOEXEC);
   if (fd < 0) return CUDA_ERROR_OPERATING_SYSTEM;
   if (ftruncate(fd, static_cast<off_t>(size)) != 0) {
@@ -5272,6 +5294,8 @@ CUresult CUDAAPI cuMemMap(CUdeviceptr ptr, size_t size, size_t offset, CUmemGene
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
+  const CUresult bad = vmm_map_check_locked(s, ptr, size, offset, handle, flags);
+  if (bad != CUDA_SUCCESS) return bad;
   const uintptr_t base = static_cast<uintptr_t>(ptr);
   if (base == 0 || size == 0 || (base % kVmmGranularity) != 0 || (size % kVmmGranularity) != 0 ||
       (offset % kVmmGranularity) != 0 || flags != 0) {
@@ -5317,13 +5341,18 @@ CUresult CUDAAPI cuMemSetAccess(CUdeviceptr ptr, size_t size, const CUmemAccessD
     return CUDA_ERROR_INVALID_VALUE;
   }
   CUmemAccess_flags desired = CU_MEM_ACCESS_FLAGS_PROT_NONE;
+  bool applied = false, host_seen = false;  // a GB10 applies the entries before the first one for the host
   for (size_t i = 0; i < count; ++i) {
-    if (!valid_device_location_cu(&desc[i].location)) return CUDA_ERROR_INVALID_DEVICE;
+    const bool host = host_location_cu(desc[i].location);
+    if (!host && !valid_device_location_cu(&desc[i].location)) return CUDA_ERROR_INVALID_VALUE;
     if (desc[i].flags != CU_MEM_ACCESS_FLAGS_PROT_NONE &&
         desc[i].flags != CU_MEM_ACCESS_FLAGS_PROT_READ &&
         desc[i].flags != CU_MEM_ACCESS_FLAGS_PROT_READWRITE) {
       return CUDA_ERROR_INVALID_VALUE;
     }
+    host_seen = host_seen || host;
+    if (host_seen) continue;
+    applied = true;
     desired = desc[i].flags;
   }
   /* Verify entire [base, base+size) is covered by VMM mapping(s) and apply mprotect. */
@@ -5336,11 +5365,12 @@ CUresult CUDAAPI cuMemSetAccess(CUdeviceptr ptr, size_t size, const CUmemAccessD
     touched.push_back(vm);
     cur = vm->base + vm->size;
   }
+  if (!applied) return CUDA_ERROR_NOT_SUPPORTED;
   if (mprotect(reinterpret_cast<void*>(base), size, access_flags_to_prot(desired)) != 0) {
     return CUDA_ERROR_OPERATING_SYSTEM;
   }
   for (VmmMappingRecord* vm : touched) vm->access = desired;
-  return CUDA_SUCCESS;
+  return host_seen ? CUDA_ERROR_NOT_SUPPORTED : CUDA_SUCCESS;
 }
 
 CUresult CUDAAPI cuMemGetAccess(unsigned long long* flags, const CUmemLocation* location, CUdeviceptr ptr) {
@@ -5349,10 +5379,12 @@ CUresult CUDAAPI cuMemGetAccess(unsigned long long* flags, const CUmemLocation* 
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!flags || !location || ptr == 0) return CUDA_ERROR_INVALID_VALUE;
-  if (!valid_device_location_cu(location)) return CUDA_ERROR_INVALID_DEVICE;
+  if (!valid_device_location_cu(location) && !host_location_cu(*location)) return CUDA_ERROR_INVALID_DEVICE;
+  *flags = 0;
   const VmmMappingRecord* vm = s.find_vmm_mapping_locked(static_cast<uintptr_t>(ptr));
   if (!vm) return CUDA_ERROR_INVALID_VALUE;
-  *flags = static_cast<unsigned long long>(vm->access);
+  // The host sees what the device sees. A NUMA node has no access of its own.
+  if (location->type != CU_MEM_LOCATION_TYPE_HOST_NUMA) *flags = static_cast<unsigned long long>(vm->access);
   return CUDA_SUCCESS;
 }
 
