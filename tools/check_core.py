@@ -12,15 +12,29 @@ CORE = set("""
     emu/surface.cpp emu/surface.h emu/include/surface_types.h emu/include/surface_indirect_functions.h
     emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/e2m1x2.h
     emu/include/cuda_awbarrier.h emu/include/cuda_awbarrier_primitives.h emu/include/cuda_pipeline.h emu/include/cuda_pipeline_primitives.h
+    emu/device_names.h emu/gb10_device.h emu/last_error.h
+    emu/include/nvcc/cuda_runtime.h emu/include/nvcc/cuda.h emu/include/nvcc/nvrtc.h emu/include/cuda_profiler_api.h emu/host_math.h emu/kernel_types.h emu/ptx_module.h emu/ptx_modules.h emu/ptx_modules.cpp emu/nvcc_objects.cpp
     emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
     emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
     emu/cache_hints.h emu/fp16_class.h emu/fp16_raw.h
+    emu/device_launch.h
+    emu/device_common.h emu/include/builtin_types.h emu/include/common_functions.h emu/include/crt/common_functions.h
+    emu/include/crt/device_double_functions.h emu/include/crt/device_functions.h emu/include/crt/host_config.h emu/include/crt/host_defines.h
+    emu/include/crt/math_functions.h emu/include/crt/mma.h emu/include/crt/sm_100_rt.h emu/include/crt/sm_70_rt.h emu/include/crt/sm_80_rt.h
+    emu/include/crt/sm_90_rt.h emu/include/cuda_stdint.h emu/include/device_atomic_functions.h emu/include/device_double_functions.h
+    emu/include/device_functions.h emu/include/device_launch_parameters.h emu/include/device_types.h emu/include/driver_functions.h
+    emu/include/host_config.h emu/include/host_defines.h emu/include/library_types.h emu/include/math_constants.h emu/include/math_functions.h
+    emu/include/sm_20_atomic_functions.h emu/include/sm_20_intrinsics.h emu/include/sm_30_intrinsics.h emu/include/sm_32_atomic_functions.h
+    emu/include/sm_32_intrinsics.h emu/include/sm_35_atomic_functions.h emu/include/sm_35_intrinsics.h emu/include/sm_60_atomic_functions.h
+    emu/include/sm_61_intrinsics.h
     emu/device_math.h
+    emu/device_math64.cpp
+    emu/device_math64.h
     emu/include/vector_functions.h emu/include/vector_types.h
     emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h emu/include/cuda/std/__thread/threading_support.h
     emu/include/cuda/std/__cmath/fpclassify.h emu/include/cuda/std/__cmath/traits.h
     emu/cluster.h
-    emu/nvcc.h
+    emu/nvcc.h emu/cccl.h emu/include/cudaTypedefs.h emu/include/thrust/system/cuda/detail/core/triple_chevron_launch.h
     emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_core_types.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/dim3.h emu/include/driver_types.h
     emu/integer.h emu/launch_ex.h emu/mma_exact.h emu/mma_gb10.h emu/mma_int.h emu/mma_s8.h
     emu/mxf4_emu.h emu/ptx_const_ld.h emu/ptx_inline.h emu/ptx_traps.h emu/runtime_core.cpp emu/runtime_state.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tanh_approx.h emu/tensor_inputs.h emu/tensor_sum.h emu/include/cooperative_groups.h
@@ -30,14 +44,17 @@ CORE = set("""
     emu/approx_unit.h emu/fast_math.h emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h
     emu/e4m3x2.h emu/e5m2x2.h emu/ue8m0x2.h
     emu/w25.h
+    emu/array_functions.cpp emu/include/array_functions.h emu/last_error.h
     emu/texture.cpp emu/texture.h emu/texture_tables.inc emu/include/texture_types.h emu/include/channel_descriptor.h emu/include/texture_indirect_functions.h
 """.split())  # a new file of the core is added here
-LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
+LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt', 'BSL-1.0-SLEEF.txt'}
 SYSTEM.add('string_view')
 SYSTEM.update({'cerrno', 'cfenv', 'charconv'})  # PTX initializer parsing and rounding
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
 CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
 SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
+CORE.add('emu/ptx_generic.h')  # atomics, loads and stores at generic addresses from inline PTX
+CORE |= {'emu/launch_syntax.h', 'emu/last_error.h'}  # launches in unchanged source, after tools/launch_syntax.py
 CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
 CORE.add('emu/ptx_cvt_int.h')  # integer-to-integer conversions from inline PTX
 CORE.add('emu/ptx_mov.h')  # scalar mov and vector pack/unpack from inline PTX
@@ -48,13 +65,18 @@ CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
 CORE |= {'emu/bulk.h', 'emu/ptx_bulk.h', 'emu/ptx_tile.h'}  # bulk copies, tiles of tensors and the transactions of an mbarrier
+CORE |= {f'emu/include/cuda/__{x}.h' for x in ('driver/driver_api', 'functional/for_each_canceled', 'launch/launch', 'memcpy_async/group_traits')}  # libcu++'s C++ runtime
 CORE.add('emu/include/cuda_tile.h')  # CUDA Tile C++
+CORE |= {'emu/device_fp128.cpp', 'emu/device_fp128.h', 'emu/include/crt/device_fp128_functions.h'}  # functions of _Float128
+CORE.add('emu/include/cuComplex.h')  # CUDA's complex numbers
 CORE.add('emu/ptx_texture.h')  # tex and tld4 from inline PTX
 CORE.add('emu/ptx_surface.h')  # suld.b and sust.b from inline PTX
 CORE.add('emu/include/cuda/ptx')  # the functions of <cuda/ptx>, from CUDA's own header
 SYSTEM |= {'concepts', 'limits', 'tuple'}  # of cuda_tile.h
 CORE |= {'emu/ptx_wmma.h', 'emu/wmma_tile.h'}  # wmma.load, wmma.store and wmma.mma from inline PTX
 SYSTEM.add('time.h')  # clock_t, for clock()
+SYSTEM.add('dlfcn.h')  # dlopen and dlsym, before driver_api.h of libcu++ gets the emulator's
+SYSTEM.update({'atomic', 'chrono'})  # %globaltimer of PTX modules
 SYSTEM.add('new')  # std::bad_alloc when storing compiler launch configurations
 SYSTEM.update({'pthread.h', 'sched.h', 'semaphore.h'})  # those of libcu++'s threading_support.h, before the emulator gives sched_yield another meaning
 
@@ -67,7 +89,7 @@ def includes(root):
             name = line[1:-1]
             places = [emu, emu / 'include'] + ([f.parent] if line[0] == '"' else [])
             inside = any((p / name).is_file() and (p / name).resolve().is_relative_to(emu.resolve()) for p in places)
-            if not (inside or line[0] == '<' and name in SYSTEM):
+            if not (inside or line[0] == '<' and name in SYSTEM or (f.name, line) == ('nvrtc.h', 'CUDA_EMU_NVRTC')):  # NVRTC of a toolkit, for hosts that name one
                 wrong.append(f'{f.relative_to(root)} includes {line}, which is not of the core')
     cmake = '\n'.join(l.split('#')[0] for l in (root / 'CMakeLists.txt').read_text().splitlines())
     for word in ('adapters', 'FetchContent', 'ExternalProject', 'find_package', 'find_library', 'add_subdirectory'):
@@ -81,7 +103,8 @@ def roster(root):
     here = {str(p.relative_to(root)) for p in (root / 'emu').rglob('*') if p.is_file()}
     wrong = [f'{name} is missing from the core' for name in sorted(CORE - here)]
     wrong += [f'{name} is not listed in tools/check_core.py' for name in sorted(here - CORE)]
-    for name, words in (('LICENSE', 'Apache License'), ('NOTICE', 'CUTLASS'),
+    for name, words in (('LICENSE', 'Apache License'), ('NOTICE', 'CUTLASS'), ('NOTICE', 'SLEEF'),
+                        ('LICENSES/BSL-1.0-SLEEF.txt', 'Boost Software License'),
                         ('LICENSES/BSD-3-Clause-CUTLASS.txt', 'Redistribution and use in source and binary forms')):
         if words not in text(root / name):
             wrong.append(f'{name} is missing or lacks "{words}"')
@@ -90,7 +113,7 @@ def roster(root):
 
 def package(root, prefix):
     want = {f'include/cuda-emulator/{f.relative_to(root / "emu")}': f for f in (root / 'emu').rglob('*') if f.is_file() and (f.suffix == '.h' or f.name in ('target', 'ptx'))}
-    want.update({f'share/licenses/cuda-emulator/{n}': root / ('LICENSES' if n.startswith('BSD') else '') / n for n in LICENSES})
+    want.update({f'share/licenses/cuda-emulator/{n}': root / ('LICENSES' if n.startswith('BS') else '') / n for n in LICENSES})
     have = {str(f.relative_to(prefix)): f for f in prefix.rglob('*') if f.is_file()}
     wrong = [f'the package lacks {n}' for n in sorted(want.keys() - have.keys())]
     wrong += [f'the package has another {n}' for n in sorted(want.keys() & have.keys()) if want[n].read_bytes() != have[n].read_bytes()]

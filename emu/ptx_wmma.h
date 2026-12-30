@@ -26,7 +26,7 @@ template <> struct Element<8> { typedef uint8_t type; };
 // Shared memory by 32 bits, checked from the first to the last element, or a generic address.
 inline uint8_t* memory(uint32_t address, const Tile& t, bool rows, uint32_t stride) {
   const uint64_t elements = uint64_t(lines(t, rows) - 1) * stride + line(t, rows), bytes = elements * uint64_t(t.bits()) / 8;
-  if (bytes > B.sm_size) stop("wmma.load or wmma.store outside the launch's shared memory");
+  if (bytes > 101376u) stop("wmma.load or wmma.store outside the block's shared memory");  // more than any block has
   return bulk::place<bulk::Space::cta>(address, size_t(bytes));
 }
 inline uint8_t* memory(uint64_t address, const Tile&, bool, uint32_t) { return reinterpret_cast<uint8_t*>(uintptr_t(address)); }

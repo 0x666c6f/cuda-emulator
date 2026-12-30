@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+// The kernels of PTX modules that tools/ptx_module.py has made C++ of, for cuModuleLoadData() and cuLaunchKernel(). docs/PTX_MODULES.md. Outside API 1.
+#ifndef CUDA_EMU_PTX_MODULES_H
+#define CUDA_EMU_PTX_MODULES_H
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#pragma push_macro("__noinline__")
+#undef __noinline__  // CUDA's name, and the C++ library's
+#include <string>
+#include <vector>
+#pragma pop_macro("__noinline__")
+
+#include "cuda.h"
+
+namespace emu::ptx_module {
+using Function = void (*)(unsigned char* result, unsigned char* const* parameter);
+struct Kernel {
+  const char* name;
+  Function run;
+  uint32_t fixed;    // bytes of its own shared variables
+  uint32_t dynamic;  // where the memory of the launch begins
+  uint32_t bytes;    // of its parameters in one buffer, for a launch from inside a kernel
+  const uint32_t* places;  // of each parameter there, and ~0 behind the last
+};
+struct Global {
+  const char* name;
+  unsigned char** at;
+};
+/* One module. The text that it was made of is known by a hash of 64 bits. */
+struct Image {
+  uint64_t text;
+  const Kernel* kernels;
+  const Global* globals;
+  void (*names)();  // writes the addresses that initial values of variables have
+};
+/* A word of a variable whose initial value is an address. The host may have written it before the first launch, and that stays. */
+inline void initial(unsigned char* word, uint64_t address) {
+  uint64_t now;
+  memcpy(&now, word, 8);
+  if (!now) memcpy(word, &address, 8);
+}
+void add(const Image* image);
+struct Added {
+  explicit Added(const Image* image) { add(image); }
+};
+/* What %envreg1 and %envreg2 point to in a cooperative launch, and null in another: cooperative_groups counts the arrivals of blocks in it */
+struct Workspace {
+  uint32_t size = 16, barrier = 0, rest[2] = {};
+};
+extern thread_local Workspace* workspace;
+/* A launch without clusters and with the host's addresses for shared memory: then a number that lies in the block's memory is that place */
+extern thread_local bool plain_shared;
+/* %globaltimer in nanoseconds, with the time that lanes slept. It sleeps first if it gets a time. */
+uint64_t global_time(uint32_t sleep = 0);
+/* The functions that every device has */
+void system_vprintf(unsigned char* result, unsigned char* const* parameter);
+void system_malloc(unsigned char* result, unsigned char* const* parameter);
+void system_free(unsigned char* result, unsigned char* const* parameter);
+[[noreturn]] void system_assertfail(unsigned char* result, unsigned char* const* parameter);
+/* Launches from inside a kernel, and what else CUDA has there */
+void system_cudaCDP2GetParameterBufferV2(unsigned char* result, unsigned char* const* parameter);
+void system_cudaCDP2LaunchDeviceV2(unsigned char* result, unsigned char* const* parameter);
+void system_cudaCDP2MemcpyAsync(unsigned char* result, unsigned char* const* parameter);
+void system_cudaCDP2MemsetAsync(unsigned char* result, unsigned char* const* parameter);
+void system_cudaCDP2GetLastError(unsigned char* result, unsigned char* const* parameter);
+void system_cudaCDP2PeekAtLastError(unsigned char* result, unsigned char* const* parameter);
+void system_cudaCDP2GetErrorString(unsigned char* result, unsigned char* const* parameter);
+void system_cudaCDP2StreamCreateWithFlags(unsigned char* result, unsigned char* const* parameter);
+void system_cudaCDP2StreamDestroy(unsigned char* result, unsigned char* const* parameter);
+void system_cudaCDP2Malloc(unsigned char* result, unsigned char* const* parameter);
+void system_cudaCDP2Free(unsigned char* result, unsigned char* const* parameter);
+}  // namespace emu::ptx_module
+
+namespace emu::rt {
+/* What the text of a PTX module says about its kernels and variables. False if it is no such text. */
+struct PtxKernel {
+  std::string name;
+  std::vector<size_t> sizes;  // of its parameters
+};
+struct PtxVariable {
+  std::string name;
+  std::vector<unsigned char> bytes;  // what it begins with
+};
+bool read_ptx(const char* text, std::vector<PtxKernel>& kernels, std::vector<PtxVariable>& variables);
+
+struct ModuleLaunch {
+  const void* module;  // which one: two loads of one text have their own variables
+  const char* text;
+  const char* kernel;
+  unsigned grid[3], block[3], shared;
+  void* const* parameters;
+  void* (*global)(const void* module, const char* name);  // the address of a variable of the module, or null
+  bool cooperative = false, non_portable = false;
+  unsigned cluster[3] = {0, 0, 0};  // blocks, or 0 without a cluster dimension
+};
+/* Runs a kernel of a module. CUDA_ERROR_NOT_SUPPORTED if there is no C++ of it and no way to make it. */
+CUresult run_module(const ModuleLaunch& launch);
+/* The bytes of the shared variables that a kernel of a module has itself, or -1 if there is no C++ of the module */
+long shared_of_module(const ModuleLaunch& launch);
+}  // namespace emu::rt
+#endif

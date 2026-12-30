@@ -1,0 +1,43 @@
+a function: ac0508267fa6ed45, error 0
+numbers that become the parameters' types: 7242e40ac61e5025, error 0
+parameters that threads change: 1e92224b51bdc525, error 0
+from a macro: 20750680848bf9d5, error 0
+without braces around it: 19ad34d87bee6775, error 0
+one of two: 8f772f2cfb6d1285, error 0
+two with a comma: 507d8257cf99c0c5, error 0
+a template with its types: dff5f5f2d5070010, error 0
+a template without them: 156fdccb38c303a8, error 0
+a template with some of them: 07ea5b9d85bacda5, error 0
+an overload for int: 08369c5c2e0b2fa5, error 0
+an overload for double: cdf5bea687e00ca5, error 0
+arguments left out: e5a11137cbcb77a5, error 0
+a null pointer that is not used: 9ba6954dbf0cf325, error 0
+structures by value, one in braces: 01ef130a5d0b0ba5, error 0
+a function object: 8cb9120fb698a3e5, error 0
+names in namespaces: a04b9237a8a5ff25, error 0
+other linkages: c549ee5f19b29925, error 0
+a kernel by its arguments, in a template: a3d1cd0dff2d0619, error 0
+a kernel by dependent names: ca2d082bd0f29da5, error 0
+a pack of arguments, over several lines: 788275827ee6a3e5, error 0
+pointers to a kernel: b971db0057c259a5, error 0
+a table of kernels: c0c0d66e0cf7eba5, error 0
+a member of an object: fbd2c4cf4a29f3e8, error 0
+three dimensions: 956a1ef19d77ce55, error 0
+shared memory: 5d44d690116ca83d, error 0
+a configuration with shifts: 60734ee445002ad4, error 0
+once each: b67fc94c15421545, error 0
+the configuration first 1
+no blocks: 9ba6954dbf0cf325, error 1
+no threads: 9ba6954dbf0cf325, error 1
+too many threads: 9ba6954dbf0cf325, error 1
+too many in two dimensions: 9ba6954dbf0cf325, error 1
+a grid that is too wide: 9ba6954dbf0cf325, error 1
+too much shared memory: 9ba6954dbf0cf325, error 1
+fewer than none: 9ba6954dbf0cf325, error 1
+an error stays: 1, then 1
+a launch behind an error: 7c164d49953c9145, error 0
+arguments of a launch that fails: 6
+and its memory: 9ba6954dbf0cf325, error 1
+the thread's stream: 7c164d49953c9145, error 0
+plain<<<1, 32>>>(m.p)
+k<<<1

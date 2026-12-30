@@ -45,6 +45,21 @@ const char* device_pci_bus_id(int device);
 /* True while the calling host thread is executing a cudaLaunchHostFunc / cudaStreamAddCallback. */
 bool in_host_callback();
 
+/* What kernel_types.h knows about the kernels of a program, for the kernel nodes of graphs. Null in a program without it: such a node is then kept as it is and does not run.
+ * known: that it is a kernel. check: what CUDA says about a launch with these. keep: takes a copy of the arguments, and kernelParams then points there. drop: gives it back. run: the grid. */
+struct KernelTypes {
+  bool (*known)(const void* function);
+  cudaError_t (*check)(const cudaKernelNodeParams& node);
+  void* (*keep)(cudaKernelNodeParams* node);
+  void (*drop)(void* kept);
+  void (*run)(const cudaKernelNodeParams& node);
+};
+extern const KernelTypes* kernel_types;
+/* The memory and the size of a variable that an object of nvcc has registered, by its address for the host: 1, or 0 if this is no such variable, and -1 if it can be no other either. Null in a program without such objects. */
+extern int (*symbol_of)(const void* host, void** place, size_t* size);
+/* A launch into a stream. If the stream records a graph this makes a node of it, and *recorded is true. */
+cudaError_t record_kernel(cudaStream_t stream, const cudaKernelNodeParams& node, bool* recorded);
+
 /* Resets all runtime/driver state (allocations, streams, events, contexts, errors). Test helper only. */
 void reset_all_for_test();
 

@@ -70,8 +70,17 @@ int main() {
   CHECK(cuModuleLoadData(&mod, "GARBAGE") == CUDA_ERROR_INVALID_IMAGE);
   const char* unsupported_initializer =
       ".version 8.5\n.target sm_90\n.address_size 64\n"
-      ".global .u32 value = 42;\n.global .u64 pointer = generic(value);\n";
+      ".global .u32 value = 42;\n.global .u64 pointer = generic(missing);\n";
   CHECK(cuModuleLoadData(&mod, unsupported_initializer) == CUDA_ERROR_INVALID_IMAGE);
+  const char* addresses =
+      ".version 8.5\n.target sm_90\n.address_size 64\n"
+      ".global .u32 value[4] = {42, 43, 44, 45};\n.global .u64 pointer[3] = {7, generic(value), generic(value)+8};\n";
+  CUdeviceptr value_at = 0, pointer_at = 0;
+  unsigned long long words[3] = {};
+  CHECK(cuModuleLoadData(&mod, addresses) == CUDA_SUCCESS);
+  CHECK(cuModuleGetGlobal(&value_at, nullptr, mod, "value") == CUDA_SUCCESS && cuModuleGetGlobal(&pointer_at, nullptr, mod, "pointer") == CUDA_SUCCESS);
+  CHECK(cuMemcpyDtoH(words, pointer_at, sizeof words) == CUDA_SUCCESS && words[0] == 7 && words[1] == value_at && words[2] == value_at + 8);
+  CHECK(cuModuleUnload(mod) == CUDA_SUCCESS);
   CHECK(cuModuleLoad(&mod, "/nonexistent_xyz.ptx") == CUDA_ERROR_FILE_NOT_FOUND);
   CHECK(cuModuleLoadFatBinary(&mod, nullptr) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuModuleLoad(&mod, ptx_path) == CUDA_SUCCESS && mod != nullptr);

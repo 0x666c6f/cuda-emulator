@@ -1,0 +1,51 @@
+maths, float: 3000 values, 75d9f93e296681a2
+maths, double: 3000 values, ef8901174b8eb374
+maths, arguments in a buffer: 3000 values, 9c6d1f6c125559d1
+structures: 3000 values, 26823bb997c4ae8c
+methods: 3000 values, 853b9503a54d12b9
+chosen 32, counted 16 bytes
+together: 3000 values, 41d9755865349850
+bins: 16 values, 4e4e8e13292da764
+counted 3068
+counted 3069
+counted 3070
+counted 3071
+reached 868 18820991
+too much shared memory: 1
+too many threads: 1
+fewer lanes: 800 values, f4564baf01cb3d5f
+halves of a block: 256 values, 4a5920a8c084925d
+tiles: 2048 values, 54aa6ab8949fcecb
+image: 200 values, 663eb8e6d8810022
+not cooperative: 2
+workspace of 1 blocks, not cooperative: 4294967295 4294967295
+workspace of 3 blocks, not cooperative: 4294967295 4294967295
+workspace of 5000 blocks, not cooperative: 4294967295 4294967295
+all blocks at once: 20 values, 792c54fe224c0083
+workspace 16 0
+workspace 16 0
+too many blocks: 720
+clusters of 1: 0
+clusters: 96 values, 5df78722db173f0b
+clusters of 2: 0
+clusters: 96 values, 436f67f9bcd3157b
+clusters of 4: 0
+clusters: 96 values, b9eca170c2d0dfbb
+clusters of 8: 0
+clusters: 96 values, e044f5e1c693043b
+clusters of 12: 912
+clusters: 96 values, 55fdcdeee4c49583
+times 1 1
+block 0 of 3: text -3.75 1099511627776
+[42   |-0007|+3|beef|0XFF|10|4294967295|x|%]
+[1.000000e-03 1e+20 -0.000       lett -5 4464]
+[%*.*f]
+no more
+5 arguments
+8 arguments
+6 arguments
+0 arguments
+0 arguments
+heap: 64 values, 006ef0b331627e38
+short numbers: 54 values, aff092e1712d1b6f
+done

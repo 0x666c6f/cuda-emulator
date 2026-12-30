@@ -1,0 +1,34 @@
+# Building unchanged CUDA projects
+
+[tools/emu_nvcc.py](../tools/emu_nvcc.py) takes the command line of `nvcc` and builds for the emulator, so a project keeps its sources and its Makefile:
+
+```
+cmake -S . -B build && cmake --build build --target cuda_emulator_sim
+make NVCC="python3 $EMULATOR/tools/emu_nvcc.py"
+```
+
+| Variable | Meaning |
+|---|---|
+| `CXX` | the host's compiler, `g++` if it is not there |
+| `CUDA_EMULATOR_LIBRARY` | `libcuda_emulator_sim.a`, if it is not in `build/` |
+| `CUDA_EMULATOR_CCCL` | `include/cccl` of a CUDA toolkit, for sources with Thrust, CUB or libcu++ |
+| `CUDA_EMULATOR_NVCC` | the `nvcc` of a CUDA toolkit, for [modules](PTX_MODULES.md) that a program loads, and for NVRTC |
+| `CUDA_EMULATOR_DEVICE_CODE` | `nvcc`: [the kernels are the PTX of that nvcc](NVCC_OBJECTS.md), with its roundings and all its options for numbers |
+
+**What it does with a `.cu` file:** the preprocessor with the emulator's headers in front, then the passes for [launches](LAUNCH_SYNTAX.md) and [inline PTX](INLINE_PTX.md), then the compiler. Other sources go to `g++` as they are, with the emulator's `cuda_runtime.h`. The link adds the library and the addresses of `extern __shared__` arrays. A project that names headers of CCCL gets [them](CCCL.md) as device code.
+
+**The functions of `<math.h>`** have the bits of a GB10, for `float` and `double`. Host code gets those of the host's library, as with nvcc, also inside a `__host__ __device__` function.
+
+**Products and sums:** nvcc fuses `a * b + c` into one rounding unless it gets `-fmad=false`. Here each rounds by itself, and the tool says so once if that option is missing. Give it on both sides and the bits agree. `fma()` is one rounding on both.
+
+**Refused, with a message and no output:**
+- `-use_fast_math`, `-ftz=true`, `-prec-div=false`, `-prec-sqrt=false`: they change the numbers of a kernel
+- `-ptx`, `-cubin` and `-fatbin` without the nvcc of a toolkit, which [makes PTX for them](PTX_MODULES.md), and `-ltoir`, `-optix-ir`: there is no device code
+- `-dryrun`: `-v` shows the commands
+- options that nvcc 13.5 does not have
+
+**Taken and without a meaning here:** `-arch`, `-gencode`, `-Xptxas`, `-rdc`, `-maxrregcount` and their like. The device is one GB10. `-lcudart` is the emulator. Other libraries of the toolkit (cuBLAS, cuFFT) are not there, and the linker says so.
+
+**Kernels in graphs:** launches into a stream that records become nodes, and `cudaGraphAddKernelNode` takes each kernel of the program, [as on a GB10](../tests/graph_kernels/README.md).
+
+**Measured:** 72 of the 138 sample directories of NVIDIA build without a change. Of the others 21 want OpenGL or EGL, 16 a library of the toolkit, and the rest functions that are not there yet. Of the 72, all that end within four minutes and use no random or timed numbers print what a GB10 prints, but for three: `dxtc` relies on the order of loads and stores in a race, `simpleAssert` ends at its `assert`, and `stereoDisparity` uses a video instruction.

@@ -88,7 +88,7 @@ memory that starts before its tensor or has the swizzle with a flip, `128B_ATOM_
 | The bits of a tensor map | Those of the emulator, not of a device. Only `cuTensorMapEncodeTiled` and `tensormap.replace` may write them |
 | `st.async` of `.b128`, `.mbarrier::report::validity`, 32-bit generic addresses | Refused by the translator |
 | A missing `fence.proxy` | Not found. The emulator has one path to memory |
-| Variables declared `__shared__` with a value of the library | The barrier and the buffers must be in the [shared memory of the launch](CUDA_SCOPE.md#what-they-do) |
+| The end of one `__shared__` variable with a size of its own | Barriers and buffers can be [in such variables](../tests/shared_variables/README.md), but a copy that runs from one into the next is not noticed. The race check stops at them: it knows copies in dynamic shared memory only |
 | Time, and the order in which a device moves the bytes | Nothing is said about it |
 
 **Under the race check** a copy from global memory to the block's own memory is a write that only who has seen the phase end is behind, and a read of the destination while it is on its way stops. The same goes for tiles. The check does not know copies to global memory, between blocks,

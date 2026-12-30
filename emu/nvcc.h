@@ -53,6 +53,12 @@
 
 // cuda_runtime.h comes with the first of these, and rounding.h with the second.
 #include "cuda_builtins.h"
+// Programs ask by these names of the toolkit's guards whether the headers came.
+#define __CUDA_RUNTIME_H__
+#define __CUDA_RUNTIME_API_H__
+#define __DRIVER_TYPES_H__
+#define __VECTOR_TYPES_H__
+#include "device_common.h"
 #include "fast_math.h"
 #include "fp32_pairs.h"
 #include "fsub_rn.h"

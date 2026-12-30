@@ -319,6 +319,7 @@ static inline cudaError_t cudaLibraryGetUnifiedFunction(T** fptr, cudaLibrary_t 
 #ifdef CUDA_EMU_ENABLE_TEXTURES
 #include "channel_descriptor.h"
 #include "texture_indirect_functions.h"
+#include "array_functions.h"
 #endif
 
 #endif

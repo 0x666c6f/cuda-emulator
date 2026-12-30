@@ -1,0 +1,55 @@
+float: cudaSuccess
+mix<float> 10fda1752c164f7d
+int: cudaSuccess
+mix<int> adb2f1e1d61de83f
+tell: cudaSuccess
+total 15
+seen 5 7 7 8
+weights 0.5 2, 8 bytes
+too many bytes: cudaErrorInvalidValue, cudaErrorInvalidValue, cudaErrorInvalidValue
+no symbol: cudaErrorInvalidSymbol, cudaErrorInvalidSymbol, cudaErrorInvalidSymbol
+managed: cudaSuccess, cudaSuccess, 4 bytes
+total 100
+mix<float> again 9f0b17b0d7463ae7
+tell c89db67cdaf36f03
+rooms: cudaErrorInvalidSymbol
+rooms f285fa35b64b9416
+rooms, 45056 more: cudaSuccess
+rooms, 45060 more: cudaErrorInvalidValue
+rooms, 49152 more: cudaErrorInvalidValue
+rooms, 49156 more: cudaErrorInvalidValue
+mix: 0 shared, 1024 threads, at most 49152 more
+ 24 20 2 2 6 6 2 2 1 1 1 1
+rooms: 4096 shared, 1024 threads, at most 45056 more
+ 20 11 2 0 6 6 2 0 1 1 1 0
+large: 40000 shared, 1024 threads, at most 9152 more
+ 2 2 0 0 2 2 0 0 1 1 0 0
+rooms, 60000 more: cudaSuccess
+rooms, 60004 more: cudaErrorInvalidValue
+rooms: 4096 shared, 1024 threads, at most 60000 more
+ 20 11 2 1 6 6 2 1 1 1 1 1
+large: cudaSuccess
+large, 20000 more: cudaErrorInvalidValue
+no blocks: cudaErrorInvalidValue
+1025 threads: cudaErrorInvalidValue
+70000 blocks in y: cudaErrorInvalidValue
+cooperative: cudaSuccess
+meet 299c2a401909f336
+cooperative, 2000 blocks: cudaErrorCooperativeLaunchTooLarge
+clusters of 4: cudaSuccess
+ranks 8fef9230c76f5ebe
+clusters of 8: cudaSuccess
+ranks c8a6801e25d2d099
+clusters of 12: cudaErrorInvalidClusterSize
+ranks c8a6801e25d2d099
+clusters of 5: cudaErrorInvalidClusterSize
+ranks c8a6801e25d2d099
+node 4264928a37784e50
+2 nodes, total 100
+recorded 3dc145730e3eb260
+total 105
+a function of the host: cudaErrorInvalidResourceHandle
+attributes of one: cudaErrorInvalidResourceHandle
+processors 48, cudaErrorInvalidResourceHandle
+profiler: cudaSuccess, cudaSuccess
+done

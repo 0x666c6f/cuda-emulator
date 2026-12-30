@@ -13,6 +13,7 @@
 #include <charconv>
 #include <chrono>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <stdint.h>
 #include <stdio.h>
@@ -26,8 +27,15 @@
 
 #include "cuda.h"
 #include "cuda_runtime_api.h"
+#include "ptx_modules.h"
 #include "runtime_state.h"
 #include "texture.h"
+
+namespace emu {  // cuda_emu.cpp: a kernel can call these too (docs/CUDA_SCOPE.md, launches from a kernel)
+bool copy_from_kernel(void* to, const void* from, size_t bytes, int kind, cudaStream_t stream, cudaError_t& said);
+bool set_from_kernel(void* to, int value, size_t bytes, cudaStream_t stream);
+void not_from_kernel();
+}  // namespace emu
 
 namespace {
 
@@ -605,6 +613,7 @@ struct GraphNodeRecord {
   std::vector<CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS> ext_sem_wait_params;
   bool kernel_is_rt = false;
   struct cudaKernelNodeParams kernel_rt = {};
+  std::shared_ptr<void> kernel_args;  // what kernel_rt.kernelParams points to. Null: the node has only the caller's pointer
   CUDA_KERNEL_NODE_PARAMS kernel_drv = {};
   std::map<int, CUkernelNodeAttrValue> kernel_attrs;
 };
@@ -800,6 +809,7 @@ struct ParsedPtxGlobal {
   size_t count = 1;
   bool is_managed = false;
   std::vector<uint64_t> init_vals;
+  std::map<size_t, std::pair<std::string, uint64_t>> names;  // words that begin with the address of a variable or a function, and what is added to it
 };
 
 struct ModuleGlobalRecord {
@@ -827,6 +837,7 @@ struct LibraryModuleRecord {
   std::vector<CUkernel> kernels;
   std::map<std::string, CUkernel> kernels_by_name;
   std::map<CUcontext, CUmodule> context_modules;
+  std::shared_ptr<const std::string> text;  // the PTX, for ptx_modules.h
 };
 
 struct LinkStateRecord {
@@ -1267,6 +1278,7 @@ static cudaError_t capture_record_batch_memop_locked(RuntimeState& s, StreamReco
                                                      const CUstreamBatchMemOpParams* params, unsigned int flags);
 static CUresult exec_batch_memop_array_locked(unsigned int count, const CUstreamBatchMemOpParams* paramArray,
                                               unsigned int flags);
+static cudaError_t capture_record_kernel(cudaStream_t stream, const cudaKernelNodeParams& p, bool* recorded);
 
 static int64_t now_ns() {
   using namespace std::chrono;
@@ -1592,6 +1604,9 @@ namespace rt {
 
 cudaError_t record_error(cudaError_t err) { return rt_ret(err); }
 cudaError_t peek_last_error() { return g_tls.last_error; }
+const KernelTypes* kernel_types = nullptr;
+int (*symbol_of)(const void* host, void** place, size_t* size) = nullptr;
+cudaError_t record_kernel(cudaStream_t stream, const cudaKernelNodeParams& node, bool* recorded) { return capture_record_kernel(stream, node, recorded); }
 cudaError_t take_last_error() {
   const cudaError_t e = g_tls.last_error;
   g_tls.last_error = cudaSuccess;
@@ -2418,6 +2433,7 @@ cudaError_t CUDARTAPI cudaMemcpy(void* dst, const void* src, size_t count, enum 
 }
 
 cudaError_t CUDARTAPI cudaMemcpyAsync(void* dst, const void* src, size_t count, enum cudaMemcpyKind kind, cudaStream_t stream) {
+  if (cudaError_t said; emu::copy_from_kernel(dst, src, count, kind, stream, said)) return said;
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
@@ -2442,6 +2458,7 @@ cudaError_t CUDARTAPI cudaMemcpy2D(void* dst, size_t dpitch, const void* src, si
 }
 
 cudaError_t CUDARTAPI cudaMemcpy2DAsync(void* dst, size_t dpitch, const void* src, size_t spitch, size_t width, size_t height, enum cudaMemcpyKind kind, cudaStream_t stream) {
+  emu::not_from_kernel();
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
@@ -2510,6 +2527,7 @@ cudaError_t CUDARTAPI cudaMemcpy3D(const struct cudaMemcpy3DParms* p) {
 }
 
 cudaError_t CUDARTAPI cudaMemcpy3DAsync(const struct cudaMemcpy3DParms* p, cudaStream_t stream) {
+  emu::not_from_kernel();
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
@@ -2535,6 +2553,7 @@ cudaError_t CUDARTAPI cudaMemset(void* devPtr, int value, size_t count) {
 }
 
 cudaError_t CUDARTAPI cudaMemsetAsync(void* devPtr, int value, size_t count, cudaStream_t stream) {
+  if (emu::set_from_kernel(devPtr, value, count, stream)) return cudaSuccess;
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
@@ -2561,6 +2580,7 @@ cudaError_t CUDARTAPI cudaMemset2D(void* devPtr, size_t pitch, int value, size_t
 }
 
 cudaError_t CUDARTAPI cudaMemset2DAsync(void* devPtr, size_t pitch, int value, size_t width, size_t height, cudaStream_t stream) {
+  emu::not_from_kernel();
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
@@ -2600,6 +2620,7 @@ cudaError_t CUDARTAPI cudaMemset3D(struct cudaPitchedPtr pitchedDevPtr, int valu
 }
 
 cudaError_t CUDARTAPI cudaMemset3DAsync(struct cudaPitchedPtr pitchedDevPtr, int value, struct cudaExtent extent, cudaStream_t stream) {
+  emu::not_from_kernel();
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
@@ -4723,6 +4744,16 @@ cudaError_t CUDARTAPI cudaStreamCopyAttributes(cudaStream_t dst, cudaStream_t sr
 
 /* ---- Runtime Device Symbols --------------------------------------------------------------- */
 
+/* Where a symbol is, if an object of nvcc has brought it */
+static cudaError_t symbol_place(const void*& symbol, size_t count, size_t offset) {
+  void* place;
+  size_t size;
+  const int known = emu::rt::symbol_of ? emu::rt::symbol_of(symbol, &place, &size) : 0;
+  if (known <= 0) return known ? cudaErrorInvalidSymbol : cudaSuccess;
+  symbol = place;
+  return offset <= size && count <= size - offset ? cudaSuccess : cudaErrorInvalidValue;
+}
+
 cudaError_t CUDARTAPI cudaGetSymbolAddress(void** devPtr, const void* symbol) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!devPtr) return rt_ret(cudaErrorInvalidValue);
@@ -4731,6 +4762,8 @@ cudaError_t CUDARTAPI cudaGetSymbolAddress(void** devPtr, const void* symbol) {
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   *devPtr = const_cast<void*>(symbol);
+  size_t size;
+  if (emu::rt::symbol_of && emu::rt::symbol_of(symbol, devPtr, &size) < 0) return rt_ret(cudaErrorInvalidSymbol);
   return cudaSuccess;
 }
 
@@ -4741,6 +4774,8 @@ cudaError_t CUDARTAPI cudaGetSymbolSize(size_t* size, const void* symbol) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
+  void* place;
+  if (emu::rt::symbol_of && emu::rt::symbol_of(symbol, &place, size) > 0) return cudaSuccess;
   if (const AllocRecord* rec = s.find_alloc_locked(reinterpret_cast<uintptr_t>(symbol))) {
     *size = rec->size;
     return cudaSuccess;
@@ -4753,6 +4788,7 @@ cudaError_t CUDARTAPI cudaMemcpyToSymbol(const void* symbol, const void* src, si
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   if (!symbol) return rt_ret(cudaErrorInvalidSymbol);
+  if (const cudaError_t e = symbol_place(symbol, count, offset)) return rt_ret(e);
   if (count == 0) return cudaSuccess;
   if (!src) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
@@ -4768,6 +4804,7 @@ cudaError_t CUDARTAPI cudaMemcpyToSymbolAsync(const void* symbol, const void* sr
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   if (!symbol) return rt_ret(cudaErrorInvalidSymbol);
+  if (const cudaError_t e = symbol_place(symbol, count, offset)) return rt_ret(e);
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -4788,6 +4825,7 @@ cudaError_t CUDARTAPI cudaMemcpyFromSymbol(void* dst, const void* symbol, size_t
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   if (!symbol) return rt_ret(cudaErrorInvalidSymbol);
+  if (const cudaError_t e = symbol_place(symbol, count, offset)) return rt_ret(e);
   if (count == 0) return cudaSuccess;
   if (!dst) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
@@ -4803,6 +4841,7 @@ cudaError_t CUDARTAPI cudaMemcpyFromSymbolAsync(void* dst, const void* symbol, s
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   if (!symbol) return rt_ret(cudaErrorInvalidSymbol);
+  if (const cudaError_t e = symbol_place(symbol, count, offset)) return rt_ret(e);
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -6073,6 +6112,11 @@ static cudaError_t graph_clone_locked(RuntimeState& s, CUgraph orig, CUgraph* ou
     dst->memset_params = src.memset_params;
     dst->host_params = src.host_params;
     dst->host_sync_mode = src.host_sync_mode;
+    dst->kernel_is_rt = src.kernel_is_rt;
+    dst->kernel_rt = src.kernel_rt;
+    dst->kernel_args = src.kernel_args;
+    dst->kernel_drv = src.kernel_drv;
+    dst->kernel_attrs = src.kernel_attrs;
     dst->event = src.event;
     dst->alloc_params = src.alloc_params;
     dst->alloc_live = src.alloc_live;
@@ -6250,6 +6294,46 @@ static cudaError_t capture_record_host_locked(RuntimeState& s, StreamRecord& sr,
   nr->host_params.userData = userData;
   nr->host_sync_mode = syncMode;
   capture_attach_node_locked(sr, nr->handle);
+  return cudaSuccess;
+}
+
+static void keep_kernel_locked(GraphNodeRecord& nr, const cudaKernelNodeParams& p) {
+  nr.kernel_rt = p;
+  nr.kernel_args.reset();
+  if (const auto* types = emu::rt::kernel_types) nr.kernel_args = std::shared_ptr<void>(types->keep(&nr.kernel_rt), types->drop);
+}
+
+static cudaError_t capture_record_kernel(cudaStream_t stream, const cudaKernelNodeParams& p, bool* recorded) {
+  *recorded = false;
+  if (g_tls.in_callback) return cudaErrorNotPermitted;
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  (void)s.ensure_rt_ctx_locked();
+  if (!s.valid_stream_locked(stream)) return cudaErrorInvalidResourceHandle;
+  if (!stream || stream == cudaStreamLegacy) {  // it would have to wait for each stream that does not say cudaStreamNonBlocking, also one that records
+    bool waits = false;
+    for (const auto& [handle, record] : s.streams)
+      if (handle && handle != cudaStreamLegacy && handle != cudaStreamPerThread && record.capture_status == cudaStreamCaptureStatusActive && !(record.flags & cudaStreamNonBlocking)) {
+        invalidate_capture_id_locked(s, record.capture_id);
+        waits = true;
+      }
+    if (waits) return cudaErrorStreamCaptureImplicit;
+  }
+  cudaError_t error = cudaSuccess;
+  StreamRecord* const sr = active_capture_stream_locked(s, stream, &error);
+  if (!sr) return error;
+  *recorded = true;
+  if (const cudaError_t e = emu::rt::kernel_types->check(p)) {  // the recording is spoilt
+    invalidate_capture_id_locked(s, sr->capture_id);
+    return e;
+  }
+  GraphNodeRecord* nr = nullptr;
+  if (const cudaError_t e = graph_create_node_locked(s, sr->capture_graph, sr->capture_deps.empty() ? nullptr : sr->capture_deps.data(),
+                                                     sr->capture_edge_data.empty() ? nullptr : sr->capture_edge_data.data(), sr->capture_deps.size(), CU_GRAPH_NODE_TYPE_KERNEL, &nr))
+    return e;
+  nr->kernel_is_rt = true;
+  keep_kernel_locked(*nr, p);
+  capture_attach_node_locked(*sr, nr->handle);
   return cudaSuccess;
 }
 
@@ -6492,6 +6576,15 @@ static cudaError_t graph_execute_graph_locked(RuntimeState& s, std::unique_lock<
         if (r != cudaSuccess) return r;
         break;
       }
+      case CU_GRAPH_NODE_TYPE_KERNEL: {
+        if (!nr.kernel_args) return cudaErrorNotSupported;
+        const cudaKernelNodeParams p = nr.kernel_rt;
+        const std::shared_ptr<void> args = nr.kernel_args;
+        lk.unlock();
+        emu::rt::kernel_types->run(p);
+        lk.lock();
+        break;
+      }
       default:
         return cudaErrorNotSupported;
     }
@@ -6599,6 +6692,11 @@ static cudaError_t graph_exec_update_impl_locked(RuntimeState& s, GraphExecRecor
     o.memset_params = n.memset_params;
     o.host_params = n.host_params;
     o.host_sync_mode = n.host_sync_mode;
+    o.kernel_is_rt = n.kernel_is_rt;
+    o.kernel_rt = n.kernel_rt;
+    o.kernel_args = n.kernel_args;
+    o.kernel_drv = n.kernel_drv;
+    o.kernel_attrs = n.kernel_attrs;
     o.event = n.event;
     o.memop_ctx = n.memop_ctx;
     o.memop_flags = n.memop_flags;
@@ -12804,7 +12902,8 @@ static bool parse_ptx_module(const char* text, ParsedPtxModule& out) {
             for (size_t ti = 0; ti < toks.size(); ++ti) {
               const std::string& tk = toks[ti];
               if (tk == ".align" && ti + 1 < toks.size()) {
-                explicit_align = static_cast<size_t>(strtoull(toks[++ti].c_str(), nullptr, 0));
+                const size_t n = static_cast<size_t>(strtoull(toks[++ti].c_str(), nullptr, 0));
+                if (std::find(toks.begin(), toks.begin() + ti, ".ptr") == toks.begin() + ti) explicit_align = n;  // else it is that of the memory that a pointer means
               } else if (tk == ".v2") {
                 vec_mul = 2;
               } else if (tk == ".v4") {
@@ -12924,6 +13023,18 @@ static bool parse_ptx_module(const char* text, ParsedPtxModule& out) {
           }
           for (const auto& vt : split_ws(rhs)) {
             uint64_t bits = 0;
+            // The address of a variable or a function, for a word of 64 bits. Those of functions come with the C++ of the module: until the first launch the word is 0
+            if (g.elem_size == 8 && type != ".f64" && (isalpha(static_cast<unsigned char>(vt[0])) || vt[0] == '_' || vt[0] == '$')) {
+              std::string name = vt.compare(0, 8, "generic(") == 0 ? vt.substr(8) : vt;
+              const size_t plus = name.find('+');
+              const uint64_t more = plus == std::string::npos ? 0 : strtoull(name.c_str() + plus + 1, nullptr, 0);
+              name = name.substr(0, name.find_first_of("+)"));
+              const size_t there = name.empty() ? std::string::npos : clean.find(name);
+              if (there == std::string::npos || (there >= pos && clean.find(name, semi) == std::string::npos) || g.init_vals.size() == g.count) return false;
+              g.names[g.init_vals.size()] = {name, more};
+              g.init_vals.push_back(0);
+              continue;
+            }
             if (g.init_vals.size() == g.count || !parse_ptx_initializer(vt, type, g.elem_size, bits)) return false;
             g.init_vals.push_back(bits);
           }
@@ -12979,6 +13090,13 @@ static CUresult materialize_library_for_context_locked(RuntimeState& s, LibraryM
     }
     mod.globals.emplace(g.name, ModuleGlobalRecord{g.name, dptr, total_bytes});
   }
+
+  for (const auto& g : lib.parsed_globals)
+    for (const auto& [i, what] : g.names)
+      if (const auto of = mod.globals.find(what.first); of != mod.globals.end()) {
+        const uint64_t address = uint64_t(reinterpret_cast<uintptr_t>(of->second.dev_ptr)) + what.second;
+        memcpy(static_cast<uint8_t*>(mod.globals.at(g.name).dev_ptr) + 8 * i, &address, 8);
+      }
 
   for (CUkernel kh : lib.kernels) {
     const KernelRecord& krec = s.kernels.at(kh);
@@ -13045,6 +13163,7 @@ static CUresult load_ptx_library_locked(RuntimeState& s, const char* ptx_text, b
   rec.lib_handle = reinterpret_cast<CUlibrary>(static_cast<uintptr_t>(s.next_lib_handle));
   s.next_lib_handle += 8u;
   rec.is_library = is_library;
+  rec.text = std::make_shared<const std::string>(ptx_text);
   for (auto& g : parsed.globals) {
     if (g.is_managed) {
       const size_t total_bytes = g.elem_size * g.count;
@@ -13250,6 +13369,22 @@ static CUresult kernel_set_attr_propagate_locked(RuntimeState& s, KernelRecord& 
 }
 
 }  // namespace
+
+bool emu::rt::read_ptx(const char* text, std::vector<PtxKernel>& kernels, std::vector<PtxVariable>& variables) {
+  ParsedPtxModule parsed;
+  if (!parse_ptx_module(text, parsed)) return false;
+  for (const ParsedPtxKernel& k : parsed.kernels) {
+    PtxKernel one{k.name, {}};
+    for (const KernelParamInfo& p : k.params) one.sizes.push_back(p.size);
+    kernels.push_back(std::move(one));
+  }
+  for (const ParsedPtxGlobal& g : parsed.globals) {
+    PtxVariable one{g.name, std::vector<unsigned char>(g.elem_size * g.count)};
+    for (size_t i = 0; i < g.init_vals.size(); i++) memcpy(&one.bytes[i * g.elem_size], &g.init_vals[i], g.elem_size);  // little endian, as every host that the emulator runs on
+    variables.push_back(std::move(one));
+  }
+  return true;
+}
 
 extern "C" {
 
@@ -14368,8 +14503,11 @@ cudaError_t CUDARTAPI cudaGraphAddKernelNode(cudaGraphNode_t* pGraphNode, cudaGr
                                              const cudaGraphNode_t* pDependencies, size_t numDependencies,
                                              const struct cudaKernelNodeParams* pNodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!pGraphNode || !pNodeParams || !pNodeParams->func) return rt_ret(cudaErrorInvalidValue);
-  if (pNodeParams->gridDim.x == 0 || pNodeParams->gridDim.y == 0 || pNodeParams->gridDim.z == 0 ||
+  if (!pGraphNode || !pNodeParams) return rt_ret(cudaErrorInvalidValue);
+  if (!pNodeParams->func) return rt_ret(emu::rt::kernel_types ? cudaErrorInvalidDeviceFunction : cudaErrorInvalidValue);
+  if (emu::rt::kernel_types) {
+    if (const cudaError_t e = emu::rt::kernel_types->check(*pNodeParams)) return rt_ret(e);
+  } else if (pNodeParams->gridDim.x == 0 || pNodeParams->gridDim.y == 0 || pNodeParams->gridDim.z == 0 ||
       pNodeParams->blockDim.x == 0 || pNodeParams->blockDim.y == 0 || pNodeParams->blockDim.z == 0) {
     return rt_ret(cudaErrorInvalidConfiguration);
   }
@@ -14381,7 +14519,7 @@ cudaError_t CUDARTAPI cudaGraphAddKernelNode(cudaGraphNode_t* pGraphNode, cudaGr
                                                  CU_GRAPH_NODE_TYPE_KERNEL, &nr);
   if (r != cudaSuccess) return rt_ret(r);
   nr->kernel_is_rt = true;
-  nr->kernel_rt = *pNodeParams;
+  keep_kernel_locked(*nr, *pNodeParams);
   *pGraphNode = nr->handle;
   return cudaSuccess;
 }
@@ -14402,7 +14540,9 @@ cudaError_t CUDARTAPI cudaGraphKernelNodeSetParams(cudaGraphNode_t node,
                                                    const struct cudaKernelNodeParams* pNodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!node || !pNodeParams || !pNodeParams->func) return rt_ret(cudaErrorInvalidValue);
-  if (pNodeParams->gridDim.x == 0 || pNodeParams->gridDim.y == 0 || pNodeParams->gridDim.z == 0 ||
+  if (emu::rt::kernel_types) {
+    if (const cudaError_t e = emu::rt::kernel_types->check(*pNodeParams)) return rt_ret(e);
+  } else if (pNodeParams->gridDim.x == 0 || pNodeParams->gridDim.y == 0 || pNodeParams->gridDim.z == 0 ||
       pNodeParams->blockDim.x == 0 || pNodeParams->blockDim.y == 0 || pNodeParams->blockDim.z == 0) {
     return rt_ret(cudaErrorInvalidConfiguration);
   }
@@ -14412,7 +14552,7 @@ cudaError_t CUDARTAPI cudaGraphKernelNodeSetParams(cudaGraphNode_t node,
   auto it = s.graph_nodes.find(node);
   if (it == s.graph_nodes.end() || it->second.type != CU_GRAPH_NODE_TYPE_KERNEL) return rt_ret(cudaErrorInvalidValue);
   it->second.kernel_is_rt = true;
-  it->second.kernel_rt = *pNodeParams;
+  keep_kernel_locked(it->second, *pNodeParams);
   return cudaSuccess;
 }
 
@@ -14420,6 +14560,8 @@ cudaError_t CUDARTAPI cudaGraphExecKernelNodeSetParams(cudaGraphExec_t hGraphExe
                                                        const struct cudaKernelNodeParams* pNodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!hGraphExec || !node || !pNodeParams || !pNodeParams->func) return rt_ret(cudaErrorInvalidValue);
+  if (emu::rt::kernel_types)
+    if (const cudaError_t e = emu::rt::kernel_types->check(*pNodeParams)) return rt_ret(e);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -14430,7 +14572,7 @@ cudaError_t CUDARTAPI cudaGraphExecKernelNodeSetParams(cudaGraphExec_t hGraphExe
   auto nit = s.graph_nodes.find(en);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_KERNEL) return rt_ret(cudaErrorInvalidValue);
   nit->second.kernel_is_rt = true;
-  nit->second.kernel_rt = *pNodeParams;
+  keep_kernel_locked(nit->second, *pNodeParams);
   return cudaSuccess;
 }
 
@@ -14624,7 +14766,32 @@ static CUresult cu_validate_and_run_launch_locked(RuntimeState& s, CUfunction f,
     }
   }
   if (!kr->body_is_noop) {
-    return CUDA_ERROR_NOT_SUPPORTED;
+    const auto lib = s.libraries.find(kr->library);
+    if (lib == s.libraries.end() || !lib->second.text) return CUDA_ERROR_NOT_SUPPORTED;
+    if (const auto sr = s.streams.find(reinterpret_cast<cudaStream_t>(hStream)); sr != s.streams.end() && sr->second.capture_status != cudaStreamCaptureStatusNone) return CUDA_ERROR_NOT_SUPPORTED;
+    std::vector<std::vector<max_align_t>> bytes;  // the arguments as the call gives them
+    std::vector<void*> at;
+    const unsigned char* block = nullptr;
+    for (size_t i = 0; extra && extra[i] != CU_LAUNCH_PARAM_END; i += 2)
+      if (extra[i] == CU_LAUNCH_PARAM_BUFFER_POINTER) block = static_cast<const unsigned char*>(extra[i + 1]);
+    if (!kr->params.empty() && !kernelParams && !block) return CUDA_ERROR_INVALID_VALUE;
+    for (size_t i = 0; i < kr->params.size(); ++i) {
+      bytes.emplace_back((kr->params[i].size + sizeof(max_align_t) - 1) / sizeof(max_align_t));
+      memcpy(bytes.back().data(), block ? block + kr->params[i].offset : kernelParams[i], kr->params[i].size);
+      at.push_back(bytes.back().data());
+    }
+    const auto global = [](const void* module, const char* name) -> void* {
+      CUdeviceptr p = 0;
+      RuntimeState& state_now = state();
+      const auto m = state_now.modules.find(static_cast<CUmodule>(const_cast<void*>(module)));
+      if (m == state_now.modules.end()) return nullptr;
+      if (const auto g = m->second.globals.find(name); g != m->second.globals.end()) return reinterpret_cast<void*>(g->second.dev_ptr);
+      if (const auto l = state_now.libraries.find(m->second.lib_handle); l != state_now.libraries.end())
+        if (const auto g = l->second.managed_globals.find(name); g != l->second.managed_globals.end()) return reinterpret_cast<void*>(g->second.dev_ptr);
+      return reinterpret_cast<void*>(p);
+    };
+    return emu::rt::run_module({kr->module, lib->second.text->c_str(), kr->name.c_str(), {gridDimX, gridDimY, gridDimZ}, {blockDimX, blockDimY, blockDimZ}, sharedMemBytes, at.data(), global,
+                                cooperative, bool(kr->non_portable_cluster_size_allowed), {has_cluster_dim ? clX : 0, has_cluster_dim ? clY : 0, has_cluster_dim ? clZ : 0}});
   }
   return CUDA_SUCCESS;
 }

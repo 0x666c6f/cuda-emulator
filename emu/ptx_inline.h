@@ -45,13 +45,15 @@ inline Reg input(T x) {
 template <class T, class Reg>
 inline void output(T& x, Reg value) {
   using V = std::remove_cv_t<T>;
-  static_assert((std::is_integral_v<V> && std::is_unsigned_v<Reg>) ||
+  static_assert((std::is_integral_v<V> && std::is_unsigned_v<Reg>) || (std::is_pointer_v<V> && std::is_same_v<Reg, uint64_t>) ||
                 std::is_same_v<V, Reg> || wide_operand<Reg, V>, "inline PTX output constraint and type disagree");
   x = bits<V>(value);
 }
 
 // Preserve an asm volatile even when the caller ignores the output. A memory
 // clobber additionally bounds compiler motion on both sides of the statement.
+template <class T>
+inline T sum(T a, T b) { return T(a + b); }
 template <class T>
 inline void consume(T x) { __asm__ volatile("" : : "g"(x)); }
 inline void clobber() { __asm__ volatile("" ::: "memory"); }
@@ -719,7 +721,9 @@ inline Vector<T, N> load(uint64_t addr) {
   constexpr unsigned bytes = sizeof(T) * N;
   global_address<false>(addr, bytes);
   const void* p = reinterpret_cast<const void*>(addr);
+#ifndef CUDA_EMU_CCCL  // CUB loads all its input this way
   if constexpr (Weights) check_weight(p, bytes);
+#endif
   Vector<T, N> result;
   memcpy(result.v, p, bytes);
   return result;
@@ -747,6 +751,33 @@ inline Vector<Reg, N> cache_load(uint64_t addr) {
   }
 }
 
+/* A lane that loads the same words again and again, and finds the same there, waits for another one: that one gets its turn here. Nothing of what is waited for in a block can
+ * take a hundred thousand turns, so then the wait is for something that never comes, such as a block that this order of the blocks has behind this one. */
+inline void polled(uint64_t address, uint64_t value) {
+  struct Seen { uint64_t address, value; };
+  struct Lane { Seen seen[64]; uint32_t same; };
+  static thread_local Lane lanes[1024];
+  static thread_local uint32_t turns = 0;
+  Lane& l = lanes[thread_number(*B.cur)];
+  Seen& s = l.seen[address * 0x9E3779B97F4A7C15u >> 58];
+  if (s.address != address || s.value != value) {
+    s = {address, value};
+    l.same = turns = 0;
+  } else if (++l.same > 32) {
+    l.same = 0;
+    if (++turns > 1u << 17) stop("lanes load the same words again and again, and nothing changes: what they wait for never comes. CUB needs the blocks in their own order");
+    look_again();
+  }
+}
+template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
+inline Vector<Reg, N> ordered_load(uint64_t addr) {
+  const auto v = cache_load<Reg, Width, N, Weights, Signed>(addr);
+  uint64_t sum = 0;
+  for (unsigned i = 0; i < N; ++i) sum = sum * 31 + bits<std::conditional_t<sizeof(Reg) == 8, uint64_t, std::conditional_t<sizeof(Reg) == 4, uint32_t, std::conditional_t<sizeof(Reg) == 2, uint16_t, uint8_t>>>>(v.v[i]);
+  polled(addr, sum);
+  return v;
+}
+
 template <unsigned Width, class Reg, unsigned N>
 inline void cache_store(uint64_t addr, const Reg (&v)[N]) {
   global_address<true>(addr, Width * N);
@@ -766,7 +797,12 @@ inline void cache_store(uint64_t addr, const Reg (&v)[N]) {
 // address that resolves differently under the two representations.
 static inline uint8_t* shared(uint32_t addr, uint32_t size,
                               const char* invalid = "cp.async/ldmatrix: address outside the launch's shared memory") {
-  if (!B.sm || size > B.sm_size) stop(invalid);
+  const auto variable = [&] {
+    uint8_t* const p = variable_at(addr, size);
+    if (!p) stop(invalid);
+    return p;
+  };
+  if (!B.sm || size > B.sm_size) return variable();
   const uint32_t first = uint32_t(__cvta_generic_to_shared(B.sm));
   const uint32_t offset = addr - first;
   const size_t last = B.sm_size - size;
@@ -777,7 +813,7 @@ static inline uint8_t* shared(uint32_t addr, uint32_t size,
     return B.sm + device;
   }
 #endif
-  if (offset > last) stop(invalid);
+  if (offset > last) return variable();
   return B.sm + offset;
 }
 
@@ -909,7 +945,7 @@ inline Vector<uint32_t, N> matrix_load(uint32_t addr) {
   Vector<uint32_t, N> result;
   if constexpr (N == 2) {
     // The upper half warp participates but supplies no row address.
-    ldmatrix_x2(result.v, B.cur->tid.x % 32 < 16 ? shared(addr, 16) : B.sm);
+    ldmatrix_x2(result.v, lane_number() < 16 ? shared(addr, 16) : B.sm);
   } else {
     ldmatrix_x4(result.v, shared(addr, 16));
   }
@@ -932,6 +968,11 @@ inline uint64_t direct_offset(SharedInput addr, uint64_t base, uint64_t size, ui
     stop(invalid);
   return offset;
 }
+inline uint8_t* direct(SharedInput addr, uint32_t n, const char* invalid) {
+  auto* const p = reinterpret_cast<uint8_t*>(uintptr_t(addr.host));
+  if (!in_shared(p) && uint32_t(addr.host) == addr.word && in_variables(p, n)) return p;
+  return B.sm + direct_offset(addr, uintptr_t(B.sm), B.sm_size, n, invalid);
+}
 // With emu::device_shared_addresses the full number is that of a device.
 inline SharedInput on_host(SharedInput addr) {
   if (!device_shared()) return addr;
@@ -940,9 +981,7 @@ inline SharedInput on_host(SharedInput addr) {
   return {uint32_t(host), host};
 }
 inline uint8_t* copy_dst(SharedInput addr, uint32_t n) {
-  addr = on_host(addr);
-  const auto offset = direct_offset(addr, uintptr_t(B.sm), B.sm_size, n);
-  return B.sm + offset;
+  return direct(on_host(addr), n, "cp.async: direct destination outside the launch's shared memory");
 }
 
 // Layout v0, current CTA only. The scheduler owns the live object and
@@ -956,9 +995,9 @@ inline uint64_t* mbar_word(uint32_t addr, const char* op) {
 }
 inline uint64_t* mbar_place(SharedInput addr, const char* op) {
   running_lane();
-  const auto off = direct_offset(addr, uintptr_t(B.sm), B.sm_size, 8, op);
-  check_shared(B.sm + off, 8, 8, op);
-  return reinterpret_cast<uint64_t*>(B.sm + off);
+  uint8_t* const p = direct(addr, 8, op);
+  check_shared(p, 8, 8, op);
+  return reinterpret_cast<uint64_t*>(p);
 }
 inline uint64_t* mbar_word(SharedInput addr, const char* op) { return mbar_place(on_host(addr), op); }
 
@@ -1012,7 +1051,7 @@ inline void copy(Dst dst, uint64_t src, uint32_t count = N) {
 // exchange here is a barrier or a memory fence. Only bar.warp.sync is one.
 inline uint32_t lane_id() {
   running_lane();
-  return B.cur->tid.x % 32;
+  return lane_number();
 }
 
 inline uint32_t active(const void* site) {
@@ -1040,11 +1079,13 @@ inline uint32_t matching(uint32_t mask, T value) {
 
 // The source location must agree before sharing any operand. In particular
 // two paths at different vote instructions cannot supply one another's bits.
-inline void members(uint32_t mask, const void* site, const char* error) {
+// The members that are there: a GB10 leaves out those that have ended, and
+// those that a short last warp never had.
+inline uint32_t members(uint32_t mask, const void* site, const char* error) {
   if (!(mask >> lane_id() & 1u)) stop(error);
   const uint32_t here = matching<true>(mask, uintptr_t(site));
   if (!here) stop(error);
-  if (here != mask) stop("a lane in the member mask has ended and does not take part");
+  return here;
 }
 
 template <Reduce Op>
@@ -1107,7 +1148,7 @@ struct BlockReduction {
 inline uint32_t rendezvous(BlockReduction& state, uint32_t id, uint32_t count,
                            bool predicate, const char* error) {
   running_lane();
-  if (id > 15 || count != B.dims.x || (state.arrived && state.id != id)) stop(error);
+  if (id > 15 || count != block_threads() || (state.arrived && state.id != id)) stop(error);
   state.id = id;
   state.pending += predicate;
   if (++state.arrived == count) {
@@ -1127,13 +1168,13 @@ inline void commit() {
 
 template <auto N>
 inline void wait() {
-  static_assert(std::is_integral_v<decltype(N)> && N >= 0 && N <= 7,
-                "cp.async.wait_group: expected immediate 0..7");
+  static_assert(std::is_integral_v<decltype(N)>, "cp.async.wait_group: expected an integer");
   running_lane();
-  copies_wait<int(N)>();
+  copies_wait<(N < 0 || N > 63) ? 63 : int(N)>();  // ptxas has 63 for all that is larger, also for a number below 0
 }
 
 }  // namespace emu::ptx
 
+#include "ptx_generic.h"
 #include "ptx_const_ld.h"
 #endif

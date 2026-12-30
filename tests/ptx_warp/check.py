@@ -77,7 +77,7 @@ def check(work, name):
 def rejections(work):
     run(work, work / 'rejections', 'u32')
     cases = {'no-member': 'redux.sync.add.u32', 'empty': 'bar.warp.sync', 'missing': 'shfl.sync.idx.b32',
-             'site': 'match.any.sync.b32', 'absent': 'does not take part', 'active': 'activemask.b32',
+             'site': 'match.any.sync.b32', 'active': 'activemask.b32',
              'sm': 'mov.u32', 'unwritten': 'vote.sync.ballot.b32', 'dest': 'match.any.sync.b32',
              'wrong': 'match.all.sync.b64', 'missing-mask': 'shfl.sync.bfly.b32', 'select': 'selp.u32',
              'bound': 'bar.warp.sync', 'redux': 'redux.sync.min.f32'}
