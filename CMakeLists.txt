@@ -2098,6 +2098,11 @@ if(BUILD_TESTING)
   add_abort_test(aniso_cube "a gradient read with maxAnisotropy over 1 is not there" texture_refuse)
 
   # Host CUDA Runtime API core (74 names) and Driver API (98 canonical names), plus GB10 bit-exact parity.
+  add_test(NAME driver_context_stack_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_context_stack/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_context_stack_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
   add_executable(runtime_api_check tests/runtime_api/check_runtime.cpp)
   target_link_libraries(runtime_api_check PRIVATE cuda_emulator::cuda_emulator -pthread)
   add_test(NAME runtime_api_check COMMAND runtime_api_check)

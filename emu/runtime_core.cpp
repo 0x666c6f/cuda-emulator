@@ -2936,10 +2936,7 @@ CUresult CUDAAPI cuCtxPopCurrent_v2(CUcontext* pctx) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
-  if (g_tls.ctx_stack.empty()) {
-    if (pctx) *pctx = nullptr;
-    return CUDA_ERROR_INVALID_CONTEXT;
-  }
+  if (g_tls.ctx_stack.empty()) return CUDA_ERROR_INVALID_CONTEXT;
   const CUcontext top = g_tls.ctx_stack.back();
   g_tls.ctx_stack.pop_back();
   if (pctx) *pctx = top;
