@@ -34,6 +34,9 @@ struct cudaFuncAttributes {
   int maxThreadsPerBlock, numRegs, ptxVersion, binaryVersion, cacheModeCA, maxDynamicSharedSizeBytes, preferredShmemCarveout;
 };
 
+namespace emu {
+void non_portable_clusters(const void* kernel, bool allowed);  // cluster.h
+}
 namespace emu::occupancy {
 constexpr int kProcessors = 48, kWarps = 48, kBlocks = 24, kMostShared = 101376;
 constexpr size_t kMemory = 102400;  // what the blocks of one processor share
@@ -88,6 +91,7 @@ cudaError_t cudaFuncGetAttributes(cudaFuncAttributes* to, F* kernel) {
 }
 template <class F>
 cudaError_t cudaFuncSetAttribute(F* kernel, cudaFuncAttribute attribute, int value) {
+  if (attribute == cudaFuncAttributeNonPortableClusterSizeAllowed) return emu::non_portable_clusters(reinterpret_cast<const void*>(kernel), value != 0), cudaSuccess;
   if (attribute != cudaFuncAttributeMaxDynamicSharedMemorySize || value < 0 || value > emu::occupancy::kMostShared) return emu::rt::record_error(cudaErrorInvalidValue);
   emu::occupancy::most_shared(reinterpret_cast<const void*>(kernel), &value);
   emu::rt::take_last_error();  // on a GB10 cudaGetLastError() then has forgotten an earlier error

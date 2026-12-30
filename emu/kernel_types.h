@@ -112,13 +112,16 @@ inline void* keep(cudaKernelNodeParams* p) {
   p->kernelParams = kept->at.data();
   return kept.release();
 }
-inline void run(const cudaKernelNodeParams& p) {
+inline cudaError_t run(const cudaKernelNodeParams& p, const rt::LaunchWith& with) {
   const Type& type = *find(p.func);
-  start(p.gridDim, p.blockDim, p.sharedMemBytes, [call = type.call, kernel = p.func, a = p.kernelParams, graph = rt::graph_run] {
+  rt::run_blocks(p.gridDim, p.blockDim, p.sharedMemBytes, with, non_portable_clusters(p.func), [call = type.call, kernel = p.func, a = p.kernelParams, graph = rt::graph_run] {
     rt::graph_run = graph;
     call(kernel, a);
   });
+  return cudaSuccess;
 }
+inline int active(const cudaKernelNodeParams& p) { return occupancy::active(p.func, int(p.blockDim.x * p.blockDim.y * p.blockDim.z), p.sharedMemBytes); }
+inline bool declared(const void* function, dim3* cluster) { return declared_cluster_dims(function, *cluster); }
 /* At the places that nvcc gives to the parameters */
 inline bool write(const cudaKernelNodeParams& p, size_t offset, const void* value, size_t bytes) {
   const Type& type = *find(p.func);
@@ -131,7 +134,7 @@ inline bool write(const cudaKernelNodeParams& p, size_t offset, const void* valu
   }
   return offset <= at && bytes <= at - offset;
 }
-inline const rt::KernelTypes hooks{[](const void* k) { return find(k) != nullptr; }, check, keep, [](void* p) { delete static_cast<Kept*>(p); }, run, write};
+inline const rt::KernelTypes hooks{[](const void* k) { return find(k) != nullptr; }, check, keep, [](void* p) { delete static_cast<Kept*>(p); }, run, write, active, declared};
 inline const bool connected = (rt::kernel_types = &hooks, true);
 }  // namespace emu::kernels
 #pragma pop_macro("blockDim")

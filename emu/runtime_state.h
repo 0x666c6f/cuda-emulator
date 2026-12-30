@@ -3,14 +3,19 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Intentionally includes only C headers and driver_types.h so it compiles safely
- * behind CUDA_EMU_NOINLINE and does not inject kernel race-check marks.
+ * It compiles behind CUDA_EMU_NOINLINE, and does not inject kernel race-check marks.
  */
 #ifndef CUDA_EMU_RUNTIME_STATE_H
 #define CUDA_EMU_RUNTIME_STATE_H
 
 #include <stddef.h>
 #include <stdint.h>
+
+#pragma push_macro("__noinline__")
+#undef __noinline__
+#include <functional>
+#include <map>
+#pragma pop_macro("__noinline__")
 
 #include "driver_types.h"
 
@@ -46,22 +51,43 @@ const char* device_pci_bus_id(int device);
 /* True while the calling host thread is executing a cudaLaunchHostFunc / cudaStreamAddCallback. */
 bool in_host_callback();
 
+/* What the attributes of a launch or a node change about the blocks: whether all of them are there at once, and the dimensions of the clusters */
+struct LaunchWith {
+  bool cooperative = false, clusters = false;
+  dim3 cluster{0, 0, 0}, preferred{0, 0, 0};  // the larger clusters that a device may take instead
+};
+using LaunchAttributes = std::map<int, cudaLaunchAttributeValue>;  // by cudaLaunchAttributeID
+
 /* What kernel_types.h knows about the kernels of a program, for the kernel nodes of graphs. Null in a program without it: such a node is then kept as it is and does not run.
- * known: that it is a kernel. check: what CUDA says about a launch with these. keep: takes a copy of the arguments, and kernelParams then points there. drop: gives it back. run: the grid. */
+ * known: that it is a kernel. check: what CUDA says about a launch with these. keep: takes a copy of the arguments, and kernelParams then points there. drop: gives it back. run: the grid.
+ * active: how many blocks of it one processor has at once. declared: whether it has __cluster_dims__, and which. */
 struct KernelTypes {
   bool (*known)(const void* function);
   cudaError_t (*check)(const cudaKernelNodeParams& node);
   void* (*keep)(cudaKernelNodeParams* node);
   void (*drop)(void* kept);
-  void (*run)(const cudaKernelNodeParams& node);
+  cudaError_t (*run)(const cudaKernelNodeParams& node, const LaunchWith& with);
   /* Bytes of the arguments that keep() has copied, at their places in the kernel's block of parameters. False: they lie outside. Without a value it only looks. */
   bool (*write)(const cudaKernelNodeParams& node, size_t offset, const void* value, size_t bytes);
+  int (*active)(const cudaKernelNodeParams& node);
+  bool (*declared)(const void* function, dim3* cluster);
 };
 extern const KernelTypes* kernel_types;
 /* The memory and the size of a variable that an object of nvcc has registered, by its address for the host: 1, or 0 if this is no such variable, and -1 if it can be no other either. Null in a program without such objects. */
 extern int (*symbol_of)(const void* host, void** place, size_t* size);
-/* A launch into a stream. If the stream records a graph this makes a node of it, and *recorded is true. */
-cudaError_t record_kernel(cudaStream_t stream, const cudaKernelNodeParams& node, bool* recorded);
+/* A launch into a stream. If the stream records a graph this makes a node of it, and *recorded is true. The attributes then have the handle of a node that kernels may change. */
+cudaError_t record_kernel(cudaStream_t stream, const cudaKernelNodeParams& node, bool* recorded, LaunchAttributes& attributes);
+
+/* launch_attributes.cpp. attribute_size: that of the value that a node gives back, false for one that it does not have. attribute_value: whether a node or a launch takes this value, which can become another.
+ * settle: the clusters that a kernel declares, and all that CUDA refuses before a launch or a node with these runs. run_blocks: a grid with them. launch_kernel: a launch, at once or into a stream that records. */
+bool attribute_size(int id, size_t* bytes);
+cudaError_t attribute_value(int id, cudaLaunchAttributeValue* value, bool node);
+LaunchWith launch_with(const LaunchAttributes& attributes);
+cudaError_t settle(const cudaKernelNodeParams& node, LaunchWith* with);
+cudaError_t settle_preferred(dim3 grid, const LaunchWith& with);
+void run_blocks(dim3 grid, dim3 block, size_t bytes, const LaunchWith& with, bool non_portable, std::function<void()> body);
+cudaError_t launch_kernel(const cudaKernelNodeParams& node, cudaStream_t stream, const cudaLaunchAttribute* attributes, unsigned count);
+cudaError_t event_of_launch(cudaEvent_t event);  // whether a launch may record it
 
 /* The graph that runs: the values of the handles of its conditional nodes, and the graphs that its kernels launch. Each host thread that runs blocks of a kernel of it has the pointer; null in other launches. */
 struct GraphRun;

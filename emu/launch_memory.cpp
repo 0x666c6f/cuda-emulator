@@ -95,13 +95,8 @@ cudaError_t launch_basic(const void* func, dim3 grid, dim3 block, void** args,
   if (emu::launching() || emu::rt::in_host_callback())
     return record_error(cudaErrorNotPermitted);
   if (const auto* types = emu::rt::kernel_types; types && func && !emu::BasicLaunchBinding::find(func)) {
-    const cudaKernelNodeParams node{const_cast<void*>(func), grid, block, unsigned(shared), args, nullptr};
-    if (!types->known(func)) return record_error(cudaErrorInvalidResourceHandle);  // so a GB10
-    bool recorded = false;
-    if (const cudaError_t e = emu::rt::record_kernel(stream, node, &recorded); e || recorded) return record_error(e);
-    if (const cudaError_t e = shared > 101376 ? cudaErrorInvalidValue : types->check(node)) return record_error(e);
-    types->run(node);
-    return cudaSuccess;
+    const cudaKernelNodeParams node{const_cast<void*>(func), grid, block, unsigned(shared > 101376 ? 101377 : shared), args, nullptr};
+    return emu::rt::launch_kernel(node, stream, nullptr, 0);
   }
   if (!valid_basic_launch(grid, block, shared))
     return record_error(cudaErrorInvalidValue);

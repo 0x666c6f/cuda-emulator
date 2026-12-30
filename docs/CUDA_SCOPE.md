@@ -886,7 +886,7 @@ at[0].val.clusterDim.x = 8, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
 
 ### Clusters of more than 8 blocks
 
-`emu::non_portable_clusters(kernel, true)` allows them for later launches of this kernel by `cudaLaunchKernelEx`, until it is called with `false`. It stands for `cudaFuncSetAttribute` with `cudaFuncAttributeNonPortableClusterSizeAllowed`, which the emulator does not have.
+`emu::non_portable_clusters(kernel, true)` allows them for later launches of this kernel by `cudaLaunchKernelEx`, until it is called with `false`. `cudaFuncSetAttribute` with `cudaFuncAttributeNonPortableClusterSizeAllowed` does the same.
 `emu::run_grid` takes the same as its last argument.
 
 **`cudaLaunchAttributePortableClusterSizeMode` stops, whatever its value.** That is what a GB10 does with driver 580.196.07, and not what the header of CUDA 13.5 says:
@@ -915,7 +915,7 @@ See the [tests](../tests/cluster/README.md#a-preferred-cluster-dimension-preferr
 
 ### What clusters do not have
 
-`__cluster_dims__`, which does not compile; `cudaFuncSetAttribute`; the occupancy queries; and barrier objects (`mbarrier`).
+`cluster_group` of `cooperative_groups.h`, and new clusters for an executable graph, which [a GB10 mixes up](../tests/launch_attributes/README.md).
 
 ## Launches from a kernel
 
@@ -970,7 +970,7 @@ The tool runs 15 fixed block/warp combinations in fresh processes, rejects failu
 
 ## Cooperative launches
 
-`emu::run_cooperative_grid(grid, block, smem, body)` launches a grid whose blocks are all there together and can meet at one barrier, outside API 1. `grid_group` of `cooperative_groups.h` does not use it yet.
+`emu::run_cooperative_grid(grid, block, smem, body)` launches a grid whose blocks are all there together and can meet at one barrier, outside API 1. Programs that [emu_nvcc.py](EMU_NVCC.md) builds have `cudaLaunchCooperativeKernel` and `this_grid()` instead, [as on a GB10](../tests/launch_attributes/README.md).
 
 - **It needs `emu::blocks_together` for as many blocks as the grid has,** up to 256. Otherwise it stops before the first block runs. Only this launch is cooperative, and the next `run_grid` is not.
 - **The barrier:** `emu::grid_sync()`, or `emu::grid_arrive()` and `emu::grid_wait(arrival)` with work between them. Each part is also a barrier of the block, barrier 0, as in CUDA's own.

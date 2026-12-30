@@ -230,7 +230,7 @@ class Module:
             elif t == '.pragma':
                 self.until(';')
             else:
-                need(t in ('.noreturn', '.blocksareclusters'), f'{t} at a function')
+                need(t in ('.noreturn', '.blocksareclusters', '.explicitcluster'), f'{t} at a function')
                 f.limits[t[1:]] = True
         if self.take() == '{':
             f.defined = True
@@ -507,7 +507,7 @@ def fuse(f):
     return len(taken), carried
 
 
-TIMES = {'current_graph_exec': '::emu::ptx_module::current_graph()', 'clock64': '::uint64_t(::emu::clock_cycles())', 'globaltimer': '::emu::ptx_module::global_time()', 'globaltimer_lo': '::uint32_t(::emu::ptx_module::global_time())',
+TIMES = {'is_explicit_cluster': '::emu::bulk::here().given', 'current_graph_exec': '::emu::ptx_module::current_graph()', 'clock64': '::uint64_t(::emu::clock_cycles())', 'globaltimer': '::emu::ptx_module::global_time()', 'globaltimer_lo': '::uint32_t(::emu::ptx_module::global_time())',
          'globaltimer_hi': '::uint32_t(::emu::ptx_module::global_time() >> 32)', 'envreg1': '::uint32_t(::uint64_t(::uintptr_t(::emu::ptx_module::workspace)) >> 32)',
          'envreg2': '::uint32_t(::uint64_t(::uintptr_t(::emu::ptx_module::workspace)))'}
 SPECIAL = {name[2:]: value for name, value in inline_ptx.SPECIAL.items()}
@@ -664,6 +664,11 @@ class Writer:
         if head == 'cvta' and p[1] == 'to' and len(p) == 4 and p[2] in SPACES:
             value = self.value(args[1], 8)
             return out(0, f'::uint64_t(::__cvta_generic_to_shared(::emu::ptx_module::place({value}, 0)))' if p[2] == 'shared' else f'::uint64_t({value})')
+        if head in ('mapa', 'getctarank') and p[1:2] == ['shared::cluster']:  # a 32-bit number, as every address of a shared variable here
+            place = f'::emu::from_shared(::uint32_t({self.bits(args[1], W)}))'
+            if head == 'getctarank':
+                return out(0, f'::emu::cluster_rank_of({place})')
+            return out(0, f'::__cvta_generic_to_shared(::emu::cluster_map({place}, {self.bits(args[2], 4)}))')
         if op == 'nanosleep.u32':
             return [f'(void)::emu::ptx_module::global_time({self.bits(args[0], 4)});']
         if op == 'activemask.b32':  # the lanes that wait at this place when no other can go on, as __activemask() of a C++ kernel. A GB10 may give fewer
@@ -1101,8 +1106,10 @@ def translate(text, strict=False):
                 at = -(-at // x.align) * x.align
                 places.append(at)
                 at += x.size
+            cluster = f.limits.get('reqnctapercluster', ['0', '0'])
+            cluster = cluster + ['1' if cluster[0] != '0' else '0'] * (3 - len(cluster))
             layouts.append(f'const ::uint32_t places_{len(layouts)}[] = {{{"".join(f"{x}, " for x in places)}~0u}};')
-            tail.append(f'  {{{json.dumps(f.name)}, {name_of(f.name)}, {ends[f.name]}, {dynamic}, {at}, places_{len(layouts) - 1}}},')
+            tail.append(f'  {{{json.dumps(f.name)}, {name_of(f.name)}, {ends[f.name]}, {dynamic}, {at}, places_{len(layouts) - 1}, {{{", ".join(cluster)}}}}},')
     seed = 1469598103934665603
     for b in text.encode(errors='surrogateescape'):
         seed = (seed ^ b) * 1099511628211 & (1 << 64) - 1

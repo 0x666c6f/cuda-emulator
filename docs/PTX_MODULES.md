@@ -27,7 +27,7 @@ python3 tools/ptx_module.py module.ptx --strict -o module.cpp   # --strict: ever
 
 **Modules of a toolkit:** if `CUDA_EMULATOR_NVCC` names the nvcc of a CUDA toolkit, `emu_nvcc.py -ptx`, `-cubin` and `-fatbin` have it make PTX for an `sm_121a`, so a Makefile that builds a fatbin for the driver's functions stays as it is. `<nvrtc.h>` is that of the toolkit then. A program that asks NVRTC for a cubin gets the PTX.
 
-**What works:** integers, FP16, BF16, FP32 and FP64, carries, branches, `brx.idx`, functions, recursion, pointers to functions and virtual methods, all spaces of memory, variables of the module, also managed ones and those whose initial values are addresses, `extern .shared` memory, `printf`, `malloc`, `free`, cooperative launches, clusters, [launches from inside a kernel](../tests/device_launch/README.md), [graphs that a kernel launches or changes](../tests/graph_device/README.md), [the functions of the runtime for kernels](../tests/device_runtime/README.md) and every [instruction that inline PTX has](INLINE_PTX.md): atomics, tensor cores, bulk copies, barriers, textures.
+**What works:** integers, FP16, BF16, FP32 and FP64, carries, branches, `brx.idx`, functions, recursion, pointers to functions and virtual methods, all spaces of memory, variables of the module, also managed ones and those whose initial values are addresses, `extern .shared` memory, `printf`, `malloc`, `free`, cooperative launches, clusters, [all attributes of launches and nodes](../tests/launch_attributes/README.md), [launches from inside a kernel](../tests/device_launch/README.md), [graphs that a kernel launches or changes](../tests/graph_device/README.md), [the functions of the runtime for kernels](../tests/device_runtime/README.md) and every [instruction that inline PTX has](INLINE_PTX.md): atomics, tensor cores, bulk copies, barriers, textures.
 
 **What stops or is refused:**
 
@@ -35,8 +35,7 @@ python3 tools/ptx_module.py module.ptx --strict -o module.cpp   # --strict: ever
 |---|---|
 | an instruction that is not there | the kernel stops if a thread comes to it, with its name. `--report FILE` lists them, `--strict` refuses the module |
 | a cubin or a fatbin of nvcc | `CUDA_ERROR_INVALID_IMAGE`: it is code of the GPU |
-| a cooperative launch or one with clusters into a stream that records | `CUDA_ERROR_NOT_SUPPORTED`. Other launches become nodes, and `cuGraphAddKernelNode` takes the kernels: [tests](../tests/graph_conditional/README.md) |
-| a cooperative launch with clusters, or with more than 256 blocks | stops |
+| a cooperative launch with clusters, or with more than 256 blocks, and a preferred cluster of more than 12 | stops |
 | `cudaGraphLaunch` in a kernel that no graph runs | stops. A GB10 refuses the launch of such a kernel with 801 |
 | `assert` in a kernel | stops with the file, the line and the text. On a device the program goes on with error 710 |
 | two modules of the same text, made ahead, with variables | stops: they would share them. Made at run time, each has its own |

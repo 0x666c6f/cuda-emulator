@@ -27,6 +27,10 @@
 #define CCCL_ENABLE_EXPERIMENTAL_HOST_ATOMICS_128B
 #endif
 
+// nv_atomics.h says that nvcc's own atomics are there. CUB's scans then wait for the blocks before them with __nv_atomic_load, and a lane that waits so gives no other one its turn: a scan of 70,001
+// numbers took minutes. Without this name CUB takes cuda::atomic_ref, whose loads do.
+#undef __CUDACC_DEVICE_ATOMIC_BUILTINS__
+
 #define __CUDA_ARCH_LIST__ 1210
 #define NV_TARGET_SM_INTEGER_LIST 121
 #define NV_TARGET_MINIMUM_SM_INTEGER 121
@@ -82,14 +86,6 @@ CUDA_EMU_CCCL_OLDER(__cuda_ptx_cp_async_shared_global_is_not_supported_before_SM
 CUDA_EMU_CCCL_OLDER(__cuda_ptx_memcpy_async_tx_is_not_supported_before_SM_90__)
 CUDA_EMU_CCCL_OLDER(__cuda_ptx_pragma_enable_smem_spilling_is_not_supported_before_SM_75__)
 #undef CUDA_EMU_CCCL_OLDER
-/* A launch is over before the next one of its thread starts, so there is nothing to wait for. */
-inline void cudaGridDependencySynchronize() {
-  if (!emu::cccl::in_kernel()) emu::stop("cudaGridDependencySynchronize outside a kernel");
-}
-inline void cudaTriggerProgrammaticLaunchCompletion() {
-  if (!emu::cccl::in_kernel()) emu::stop("cudaTriggerProgrammaticLaunchCompletion outside a kernel");
-}
-
 // Last: the marker of the translation. From here on `asm` is PTX.
 #include "ptx_traps.h"
 

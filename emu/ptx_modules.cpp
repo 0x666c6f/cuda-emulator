@@ -4,6 +4,7 @@
 #include "ptx_modules.h"
 #include "runtime_state.h"
 
+#include <algorithm>
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -315,6 +316,13 @@ long rt::shared_of_module(const ModuleLaunch& launch) {
   return -1;
 }
 
+bool rt::cluster_of_module(const ModuleLaunch& launch, unsigned cluster[3]) {
+  const ptx_module::Image* const image = ptx_module::image_of(launch);
+  for (const ptx_module::Kernel* k = image ? image->kernels : nullptr; k && k->name; k++)
+    if (!strcmp(k->name, launch.kernel)) return std::copy_n(k->cluster, 3, cluster), k->cluster[0] != 0;
+  return false;
+}
+
 CUresult rt::run_module(const ModuleLaunch& launch) {
   const ptx_module::Image* const image = ptx_module::image_of(launch);
   if (!image) return CUDA_ERROR_NOT_SUPPORTED;
@@ -323,28 +331,24 @@ CUresult rt::run_module(const ModuleLaunch& launch) {
   if (!kernel->name) return CUDA_ERROR_NOT_FOUND;
   const size_t bytes = launch.shared ? size_t(kernel->dynamic) + launch.shared : kernel->fixed;
   if (bytes > 101376u) return CUDA_ERROR_INVALID_VALUE;
-  // Blocks that wait for each other are there together, each on a host thread of its own
-  const dim3 grid(launch.grid[0], launch.grid[1], launch.grid[2]), block(launch.block[0], launch.block[1], launch.block[2]), cluster(launch.cluster[0], launch.cluster[1], launch.cluster[2]);
-  const uint64_t together = launch.cooperative ? uint64_t(grid.x) * grid.y * grid.z : uint64_t(cluster.x) * cluster.y * cluster.z;
-  if (launch.cooperative && (cluster.x || together > 256)) ptx_module::refuse("a cooperative launch of a PTX module with clusters, or with more than 256 blocks");
-  const auto memory = [] {
-    size_t capacity;
-    void* const at = cuda_emu_launch_memory_here(&capacity);
-    shared_region(at, capacity);
-  };
-  memory();
+  LaunchWith with;
+  with.cooperative = launch.cooperative, with.clusters = launch.cluster[0] != 0, with.cluster = dim3(launch.cluster[0], launch.cluster[1], launch.cluster[2]);
+  with.preferred = dim3(launch.preferred[0], launch.preferred[1], launch.preferred[2]);
+  if (kernel->cluster[0]) {
+    const uint32_t* const own = kernel->cluster;
+    if (with.clusters && (own[0] != launch.cluster[0] || own[1] != launch.cluster[1] || own[2] != launch.cluster[2])) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
+    if (launch.grid[0] % own[0] || launch.grid[1] % own[1] || launch.grid[2] % own[2]) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
+    with.clusters = true, with.cluster = dim3(own[0], own[1], own[2]);
+  }
+  const dim3 grid(launch.grid[0], launch.grid[1], launch.grid[2]), block(launch.block[0], launch.block[1], launch.block[2]);
   ptx_module::Workspace space;
   auto* const parameters = reinterpret_cast<unsigned char* const*>(launch.parameters);
-  const auto body = [run = kernel->run, parameters, at = launch.cooperative ? &space : nullptr, plain = !cluster.x && !device_shared(), graph = rt::graph_run] {
+  const auto body = [run = kernel->run, parameters, at = launch.cooperative ? &space : nullptr, plain = !with.clusters && !device_shared(), graph = rt::graph_run] {
     rt::graph_run = graph;
     ptx_module::workspace = at, ptx_module::plain_shared = plain;
     run(nullptr, parameters);
   };
-  if (together > 1) blocks_together(uint32_t(together), memory, 1u << 24);
-  if (launch.cooperative) run_cooperative_grid(grid, block, bytes, body);
-  else if (cluster.x) run_grid(grid, block, cluster, bytes, body, launch.non_portable);
-  else run_grid(grid, block, bytes, body);
-  if (together > 1) blocks_together(1);
+  run_blocks(grid, block, bytes, with, launch.non_portable, body);
   return CUDA_SUCCESS;
 }
 }  // namespace emu

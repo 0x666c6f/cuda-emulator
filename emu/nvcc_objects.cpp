@@ -163,19 +163,27 @@ void drop(void* p) {
   if (kept->other) all().others->drop(kept->other);
   delete kept;
 }
-cudaError_t run_with(const cudaKernelNodeParams& p, bool cooperative, dim3 cluster) {
+cudaError_t run(const cudaKernelNodeParams& p, const rt::LaunchWith& with) {
   Registered k;
-  find(p.func, &k);
+  if (!find(p.func, &k)) return all().others->run(p, with);
   rt::ModuleLaunch launch = launch_of(k, p);
-  launch.cooperative = cooperative, launch.non_portable = non_portable_clusters(p.func);
-  launch.cluster[0] = cluster.x, launch.cluster[1] = cluster.y, launch.cluster[2] = cluster.z;
+  launch.cooperative = with.cooperative, launch.non_portable = non_portable_clusters(p.func);
+  launch.cluster[0] = with.cluster.x, launch.cluster[1] = with.cluster.y, launch.cluster[2] = with.cluster.z;
+  launch.preferred[0] = with.preferred.x, launch.preferred[1] = with.preferred.y, launch.preferred[2] = with.preferred.z;
   const CUresult r = rt::run_module(launch);
   if (r == CUDA_ERROR_NOT_SUPPORTED) stop("a kernel of nvcc without C++ of its PTX: link the program with tools/emu_nvcc.py, or set CUDA_EMULATOR_PTX");
   return cudaError_t(r);
 }
-void run(const cudaKernelNodeParams& p) {
-  if (!find(p.func)) return all().others->run(p);
-  if (run_with(p, false, dim3(0, 0, 0)) != cudaSuccess) stop("a kernel with more shared memory than a block of a GB10 has");
+int active(const cudaKernelNodeParams& p) {
+  if (!find(p.func)) return all().others->active(p);
+  return occupancy::active(p.func, int(p.blockDim.x * p.blockDim.y * p.blockDim.z), p.sharedMemBytes, own_shared(p.func));
+}
+bool declared(const void* f, dim3* cluster) {
+  Registered k;
+  if (!find(f, &k)) return all().others->declared(f, cluster);
+  unsigned own[3];
+  if (!rt::cluster_of_module(launch_of(k, {const_cast<void*>(f), dim3(1), dim3(1), 0, nullptr, nullptr}), own)) return false;
+  return *cluster = dim3(own[0], own[1], own[2]), true;
 }
 bool write(const cudaKernelNodeParams& p, size_t offset, const void* value, size_t bytes) {
   Registered k;
@@ -188,7 +196,7 @@ bool write(const cudaKernelNodeParams& p, size_t offset, const void* value, size
   }
   return offset <= end && bytes <= end - offset;
 }
-const rt::KernelTypes hooks{known, check, keep, drop, run, write};
+const rt::KernelTypes hooks{known, check, keep, drop, run, write, active, declared};
 
 int symbol(const void* host, void** place, size_t* size) {
   All& a = all();
@@ -200,23 +208,6 @@ int symbol(const void* host, void** place, size_t* size) {
 }
 
 /* A launch that is no node: cudaLaunchCooperativeKernel and cudaLaunchKernelExC */
-cudaError_t launch_with(const cudaKernelNodeParams& p, cudaStream_t stream, bool cooperative, dim3 cluster) {
-  if (launching() || rt::in_host_callback()) return rt::record_error(cudaErrorNotPermitted);
-  if (!p.func || !find(p.func)) return rt::record_error(p.func ? cudaErrorInvalidResourceHandle : cudaErrorInvalidDeviceFunction);
-  if (stream && stream != cudaStreamLegacy && stream != cudaStreamPerThread)
-    if (const cudaError_t e = rt::validate_stream(stream)) return rt::record_error(e);
-  if (const cudaError_t e = check(p)) return rt::record_error(e);
-  if (cluster.x) {
-    const uint64_t blocks = uint64_t(cluster.x) * cluster.y * cluster.z;
-    if (!blocks || blocks > (non_portable_clusters(p.func) ? kLargestCluster : kPortableCluster) || p.gridDim.x % cluster.x || p.gridDim.y % cluster.y || p.gridDim.z % cluster.z)
-      return rt::record_error(cudaErrorInvalidClusterSize);
-  }
-  if (cooperative) {
-    const int each = occupancy::active(p.func, int(p.blockDim.x * p.blockDim.y * p.blockDim.z), p.sharedMemBytes, own_shared(p.func));
-    if (uint64_t(p.gridDim.x) * p.gridDim.y * p.gridDim.z > uint64_t(each) * occupancy::kProcessors) return rt::record_error(cudaErrorCooperativeLaunchTooLarge);
-  }
-  return rt::record_error(run_with(p, cooperative, cluster));
-}
 cudaKernelNodeParams node(const void* f, dim3 grid, dim3 block, size_t shared, void** arguments) { return {const_cast<void*>(f), grid, block, unsigned(shared), arguments, nullptr}; }
 }  // namespace
 }  // namespace emu
@@ -304,40 +295,6 @@ cudaError_t __cudaLaunchKernel_ptsz(cudaKernel_t kernel, dim3 grid, dim3 block, 
 }
 
 /* What the headers of the emulator have as templates, for the addresses that objects of nvcc give */
-cudaError_t objects_cooperative(const void* f, dim3 grid, dim3 block, void** arguments, size_t shared, cudaStream_t stream) __asm__("cudaLaunchCooperativeKernel");
-cudaError_t objects_cooperative(const void* f, dim3 grid, dim3 block, void** arguments, size_t shared, cudaStream_t stream) {
-  return launch_with(node(f, grid, block, shared, arguments), stream, true, dim3(0, 0, 0));
-}
-cudaError_t objects_cooperative_thread(const void* f, dim3 grid, dim3 block, void** arguments, size_t shared, cudaStream_t stream) __asm__("cudaLaunchCooperativeKernel_ptsz");
-cudaError_t objects_cooperative_thread(const void* f, dim3 grid, dim3 block, void** arguments, size_t shared, cudaStream_t stream) {
-  return launch_with(node(f, grid, block, shared, arguments), stream ? stream : cudaStreamPerThread, true, dim3(0, 0, 0));
-}
-cudaError_t objects_config(const cudaLaunchConfig_t* config, const void* f, void** arguments) __asm__("cudaLaunchKernelExC");
-cudaError_t objects_config(const cudaLaunchConfig_t* config, const void* f, void** arguments) {
-  if (!config || (config->numAttrs && !config->attrs)) return rt::record_error(cudaErrorInvalidValue);
-  dim3 cluster(0, 0, 0);
-  bool cooperative = false;
-  for (unsigned i = 0; i < config->numAttrs; i++) {
-    const auto& value = config->attrs[i].val;
-    switch (config->attrs[i].id) {
-      case cudaLaunchAttributeProgrammaticStreamSerialization:
-      case cudaLaunchAttributePriority: break;
-      case cudaLaunchAttributeClusterDimension: cluster = dim3(value.clusterDim.x, value.clusterDim.y, value.clusterDim.z); break;
-      case cudaLaunchAttributeCooperative: cooperative = value.cooperative; break;
-      default: stop("cudaLaunchKernelExC with an attribute that the emulator does not have for kernels of nvcc");
-    }
-  }
-  const cudaKernelNodeParams p = node(f, config->gridDim, config->blockDim, config->dynamicSmemBytes, arguments);
-  if (!cluster.x && !cooperative) return cudaLaunchKernel(f, p.gridDim, p.blockDim, arguments, config->dynamicSmemBytes, config->stream);
-  return launch_with(p, config->stream, cooperative, cluster);
-}
-cudaError_t objects_config_thread(const cudaLaunchConfig_t* config, const void* f, void** arguments) __asm__("cudaLaunchKernelExC_ptsz");
-cudaError_t objects_config_thread(const cudaLaunchConfig_t* config, const void* f, void** arguments) {
-  if (!config) return rt::record_error(cudaErrorInvalidValue);
-  cudaLaunchConfig_t mine = *config;
-  if (!mine.stream) mine.stream = cudaStreamPerThread;
-  return objects_config(&mine, f, arguments);
-}
 cudaError_t objects_get_attributes(cudaFuncAttributes* to, const void* f) __asm__("cudaFuncGetAttributes");
 cudaError_t objects_get_attributes(cudaFuncAttributes* to, const void* f) {
   if (!find(f)) return rt::record_error(cudaErrorInvalidResourceHandle);
@@ -348,7 +305,6 @@ cudaError_t objects_get_attributes(cudaFuncAttributes* to, const void* f) {
 cudaError_t objects_set_attribute(const void* f, cudaFuncAttribute attribute, int value) __asm__("cudaFuncSetAttribute");
 cudaError_t objects_set_attribute(const void* f, cudaFuncAttribute attribute, int value) {
   if (!find(f)) return rt::record_error(cudaErrorInvalidResourceHandle);
-  if (attribute == cudaFuncAttributeNonPortableClusterSizeAllowed) return non_portable_clusters(f, value != 0), cudaSuccess;
   return cudaFuncSetAttribute<const void>(f, attribute, value);
 }
 cudaError_t objects_active(int* blocks, const void* f, int threads, size_t bytes) __asm__("cudaOccupancyMaxActiveBlocksPerMultiprocessor");

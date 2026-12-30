@@ -72,9 +72,10 @@ void run(const Config& how, const void* kernel, void** arguments, std::function<
   if (rt::in_host_callback()) return void(rt::record_error(cudaErrorNotPermitted));
   if (!how.tiles && rt::ensure_initialized() == cudaSuccess) {
     bool recorded = false;
+    rt::LaunchAttributes attributes;
     if (!kernel && records(how.stream)) stop("a launch into a stream that records a graph: write the types of the kernel in the launch");
     if (kernel)
-      if (const cudaError_t error = rt::record_kernel(how.stream, {const_cast<void*>(kernel), how.grid, how.block, unsigned(std::min(how.bytes, size_t(UINT32_MAX))), arguments, nullptr}, &recorded); error || recorded)
+      if (const cudaError_t error = rt::record_kernel(how.stream, {const_cast<void*>(kernel), how.grid, how.block, unsigned(std::min(how.bytes, size_t(UINT32_MAX))), arguments, nullptr}, &recorded, attributes); error || recorded)
         return void(rt::record_error(error));
   }
   if (how.tiles) return tiles(how.grid, Tiles{std::move(body)}, 0);
@@ -83,7 +84,13 @@ void run(const Config& how, const void* kernel, void** arguments, std::function<
   if (!how.fits() || !may) return void(rt::record_error(cudaErrorInvalidValue));
   if (how.stream && how.stream != cudaStreamLegacy && how.stream != cudaStreamPerThread)
     if (const cudaError_t error = rt::validate_stream(how.stream); error != cudaSuccess) return void(rt::record_error(error));
-  kernels::start(how.grid, how.block, how.bytes, std::move(body));
+  rt::LaunchWith with;
+  if (kernel && declared_cluster_dims(kernel, with.cluster)) {
+    with.clusters = true;
+    if (how.grid.x % with.cluster.x || how.grid.y % with.cluster.y || how.grid.z % with.cluster.z) return void(rt::record_error(cudaErrorInvalidClusterSize));
+  }
+  if (!with.clusters) return kernels::start(how.grid, how.block, how.bytes, std::move(body));
+  rt::run_blocks(how.grid, how.block, how.bytes, with, non_portable_clusters(kernel), std::move(body));
 }
 
 /* The address of the kernel by which cudaFuncSetAttribute knows it, if the types of its parameters are these */
@@ -131,4 +138,28 @@ auto bind(const Config& how, Kernel, Named named, Body body) {
   else return Deduced<Named, Body>{how, std::move(named), std::move(body)};
 }
 }  // namespace emu::syntax
+
+/* The templates of cuda_runtime.h in front of the functions that take addresses */
+extern "C" {
+cudaError_t cudaLaunchCooperativeKernel(const void* kernel, dim3 grid, dim3 block, void** arguments, size_t bytes, cudaStream_t stream);
+cudaError_t cudaLaunchKernelExC(const cudaLaunchConfig_t* config, const void* kernel, void** arguments);
+}
+template <class T>
+inline cudaError_t cudaLaunchCooperativeKernel(T* kernel, dim3 grid, dim3 block, void** arguments, size_t bytes = 0, cudaStream_t stream = nullptr) {
+  return ::cudaLaunchCooperativeKernel(reinterpret_cast<const void*>(kernel), grid, block, arguments, bytes, stream);
+}
+#ifndef CUDA_EMU_LAUNCH_EX_H  // it has one that stops where this one gives back the error
+template <class... P, class... A>
+inline cudaError_t cudaLaunchKernelEx(const cudaLaunchConfig_t* config, void (*kernel)(P...), A&&... arguments) {
+  return [&](P... given) {
+    void* all[] = {const_cast<void*>(static_cast<const volatile void*>(std::addressof(given)))..., nullptr};
+    return ::cudaLaunchKernelExC(config, reinterpret_cast<const void*>(kernel), all);
+  }(std::forward<A>(arguments)...);
+}
+template <class... A>
+inline cudaError_t cudaLaunchKernelEx(const cudaLaunchConfig_t* config, const cudaKernel_t kernel, A&&... arguments) {
+  void* all[] = {const_cast<void*>(static_cast<const volatile void*>(std::addressof(arguments)))..., nullptr};
+  return ::cudaLaunchKernelExC(config, reinterpret_cast<const void*>(kernel), all);
+}
+#endif
 #endif

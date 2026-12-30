@@ -22,6 +22,7 @@ struct Kernel {
   uint32_t dynamic;  // where the memory of the launch begins
   uint32_t bytes;    // of its parameters in one buffer, for a launch from inside a kernel
   const uint32_t* places;  // of each parameter there, and ~0 behind the last
+  uint32_t cluster[3];  // the clusters that it declares, or 0
 };
 struct Global {
   const char* name;
@@ -103,10 +104,12 @@ struct ModuleLaunch {
   void* (*global)(const void* module, const char* name);  // the address of a variable of the module, or null
   bool cooperative = false, non_portable = false;
   unsigned cluster[3] = {0, 0, 0};  // blocks, or 0 without a cluster dimension
+  unsigned preferred[3] = {0, 0, 0};
 };
 /* Runs a kernel of a module. CUDA_ERROR_NOT_SUPPORTED if there is no C++ of it and no way to make it. */
 CUresult run_module(const ModuleLaunch& launch);
 /* The bytes of the shared variables that a kernel of a module has itself, or -1 if there is no C++ of the module */
 long shared_of_module(const ModuleLaunch& launch);
+bool cluster_of_module(const ModuleLaunch& launch, unsigned cluster[3]);  // whether the kernel declares the dimensions of its clusters
 }  // namespace emu::rt
 #endif

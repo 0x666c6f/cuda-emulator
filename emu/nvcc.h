@@ -56,6 +56,13 @@
 #ifndef CUDA_EMU_ENABLE_CLOCK
 static inline void __nanosleep(unsigned nanoseconds) { emu::sleep_lane(nanoseconds); }
 #endif
+/* A launch is over before the next one of its thread starts, so there is nothing to wait for and nobody to tell */
+static inline void cudaGridDependencySynchronize() {
+  if (!emu::B.cur) emu::stop("cudaGridDependencySynchronize outside a kernel");
+}
+static inline void cudaTriggerProgrammaticLaunchCompletion() {
+  if (!emu::B.cur) emu::stop("cudaTriggerProgrammaticLaunchCompletion outside a kernel");
+}
 // Programs ask by these names of the toolkit's guards whether the headers came.
 #define __CUDA_RUNTIME_H__
 #define __CUDA_RUNTIME_API_H__

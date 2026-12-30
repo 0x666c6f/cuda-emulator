@@ -30,6 +30,8 @@ make NVCC="python3 $EMULATOR/tools/emu_nvcc.py"
 
 **Taken and without a meaning here:** `-arch`, `-gencode`, `-Xptxas`, `-rdc`, `-maxrregcount` and their like. The device is one GB10. `-lcudart` is the emulator. Other libraries of the toolkit (cuBLAS, cuFFT) are not there, and the linker says so.
 
+**Launches with attributes:** `cudaLaunchKernelEx`, `cudaLaunchCooperativeKernel` with `this_grid()`, `__cluster_dims__` and the attributes of kernel nodes, [as on a GB10](../tests/launch_attributes/README.md). A cooperative launch has at most 256 blocks here.
+
 **Kernels in graphs:** launches into a stream that records become nodes, and `cudaGraphAddKernelNode` takes each kernel of the program, [as on a GB10](../tests/graph_kernels/README.md). Conditional nodes (IF, WHILE, SWITCH) run too, with `cudaGraphSetConditional` in kernels: [tests](../tests/graph_conditional/README.md). Kernels can launch graphs and change kernel nodes (`cudaGraphLaunch`, `cudaGetCurrentGraphExec`, `cudaGraphKernelNodeSetParam` and its like): [tests and what a GB10 does](../tests/graph_device/README.md).
 
 **Measured:** 72 of the 138 sample directories of NVIDIA build without a change. Of the others 21 want OpenGL or EGL, 16 a library of the toolkit, and the rest functions that are not there yet. Of the 72, all that end within four minutes and use no random or timed numbers print what a GB10 prints, but for three: `dxtc` relies on the order of loads and stores in a race, `simpleAssert` ends at its `assert`, and `stereoDisparity` uses a video instruction.
