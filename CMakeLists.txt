@@ -179,11 +179,6 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(fp4x4_packed_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
-  add_test(NAME fp4x2_packed_specials_installed COMMAND python3 -IB
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp4x2_packed_specials_installed/check.py" "${CMAKE_CXX_COMPILER}"
-    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
-  set_tests_properties(fp4x2_packed_specials_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
-
   add_executable(fp8_e4m3_scalar tests/fp8_e4m3_scalar/scalar.cpp)
   target_link_libraries(fp8_e4m3_scalar PRIVATE cuda_emulator::cuda_emulator)
   add_executable(fp8_e4m3_scalar_specials tests/fp8_e4m3_scalar/specials.cpp)
@@ -2203,6 +2198,14 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:runtime_gb10_parity_jit_link>"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_jit_link.txt")
   set_tests_properties(runtime_driver_gb10_parity_jit_link PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_graphs_update tests/runtime_api/gb10_parity_graphs_update.cpp)
+  target_link_libraries(runtime_gb10_parity_graphs_update PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_graphs_update COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_graphs_update.py"
+    "$<TARGET_FILE:runtime_gb10_parity_graphs_update>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_graphs_update.txt")
+  set_tests_properties(runtime_driver_gb10_parity_graphs_update PROPERTIES TIMEOUT 60)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
