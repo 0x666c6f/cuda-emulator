@@ -6,6 +6,7 @@
 #include "add_bf16x2.h"
 #include "e2m1x2.h"
 #include "e4m3x2.h"
+#include "e5m2x2.h"
 #include "approx_unit.h"
 #include "bulk.h"
 #include "mma_gb10.h"
@@ -109,6 +110,16 @@ inline T extremum(T x, T y, T z = {}) {
 
 inline uint32_t half_pair(float hi, float lo) {
   return uint32_t(half_rn(hi)) << 16 | half_rn(lo);
+}
+
+// Both FP8 decoders canonicalize NaNs to positive FP16 NaNs. ReLU
+// therefore clears any remaining sign-bit value, including negative zero.
+template <bool E5M2>
+constexpr uint32_t fp8_pair_relu(uint16_t input) {
+  const uint32_t bits = E5M2 ? cvt_rn_f16x2_e5m2x2(input) : cvt_rn_f16x2_e4m3x2(input);
+  const uint32_t high = (bits & 0x80000000u) ? 0u : (bits & 0xffff0000u);
+  const uint32_t low = (bits & 0x8000u) ? 0u : (bits & 0xffffu);
+  return high | low;
 }
 
 inline uint16_t e4m3_pair(float hi, float lo) {

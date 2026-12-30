@@ -1297,6 +1297,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_convert COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_convert/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_convert PROPERTIES TIMEOUT 300)
+  add_test(NAME inline_ptx_fp8_expand COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp8_expand/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_fp8_expand PROPERTIES TIMEOUT 180)
   add_test(NAME inline_ptx_cache COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_cache/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_cache PROPERTIES TIMEOUT 240)
