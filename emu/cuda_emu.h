@@ -233,6 +233,7 @@ void named_barrier_count(uint32_t id, uint32_t threads);
 void look_again();
 /* A clock that no device has: it goes up at each look at it, and when a lane looks again. Outside API 1. */
 uint64_t clock_cycles();
+uint64_t grid_id();
 void sleep_lane(uint32_t nanoseconds);
 
 /* mbarrier.*.shared.b64, outside API 1. A state is what a GB10 gives: the parity of the phase in bit 63, and below it 2^20 less the arrivals that are missing.

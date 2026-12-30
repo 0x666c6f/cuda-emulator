@@ -38,6 +38,7 @@ CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix prod
 CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
 SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
+CORE.add('emu/ptx_sreg.h')  # special-register reads from inline PTX
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
@@ -51,6 +52,7 @@ SYSTEM |= {'concepts', 'limits', 'tuple'}  # of cuda_tile.h
 CORE |= {'emu/ptx_wmma.h', 'emu/wmma_tile.h'}  # wmma.load, wmma.store and wmma.mma from inline PTX
 SYSTEM.add('time.h')  # clock_t, for clock()
 SYSTEM.add('new')  # std::bad_alloc when storing compiler launch configurations
+SYSTEM.add('atomic')  # std::atomic for monotonic special registers (gridid, globaltimer)
 SYSTEM.update({'pthread.h', 'sched.h', 'semaphore.h'})  # those of libcu++'s threading_support.h, before the emulator gives sched_yield another meaning
 
 

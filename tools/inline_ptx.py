@@ -147,9 +147,23 @@ SPECIAL = {'%%' + name + '.' + d: '::emu::B.' + field + '.' + d
 SPECIAL.update({f'%%{name}.{d}': f'::emu::bulk::here().{field}.{d}' for name, field in [
     ('clusterid', 'index'), ('nclusterid', 'grid'), ('cluster_ctaid', 'block'), ('cluster_nctaid', 'dims')] for d in 'xyz'})
 SPECIAL.update({'%%cluster_ctarank': '::emu::bulk::here().rank', '%%cluster_nctarank': '::emu::bulk::here().size',
-                '%%nwarpid': '48u',  # as on a GB10, whatever the launch. %warpid is a place in the device, which is not here
+                '%%nwarpid': '48u',  # as on a GB10, whatever the launch
+                '%%warpid': '::emu::ptx::sreg::warp_id()',
+                '%%smid': '::emu::ptx::sreg::sm_id()',
+                '%%globaltimer_lo': '::emu::ptx::sreg::global_timer_lo()',
+                '%%globaltimer_hi': '::emu::ptx::sreg::global_timer_hi()',
+                '%%tid.w': '0u', '%%ntid.w': '0u', '%%ctaid.w': '0u', '%%nctaid.w': '0u',
                 '%%clock': '::uint32_t(::emu::clock_cycles())', '%%clock_hi': '::uint32_t(::emu::clock_cycles() >> 32)',
                 '%%dynamic_smem_size': '::uint32_t(::emu::B.sm_size)'})
+SPECIAL.update({f'%%envreg{i}': f'::emu::ptx::sreg::envreg({i}u)' for i in range(32)})
+SPECIAL.update({f'%%pm{i}': f'::emu::ptx::sreg::pm32({i}u)' for i in range(8)})
+SPECIAL64 = {
+    '%%clock64': '::emu::clock_cycles()',
+    '%%gridid': '::emu::ptx::sreg::grid_id()',
+    '%%globaltimer': '::emu::ptx::sreg::global_timer()',
+    '%%current_graph_exec': '::emu::ptx::sreg::current_graph_exec()',
+}
+SPECIAL64.update({f'%%pm{i}_64': f'::emu::ptx::sreg::pm64({i}u)' for i in range(8)})
 LANE = '::emu::ptx::lane_id()'
 SPECIAL['%%laneid'] = LANE
 SPECIAL.update({'%%lanemask_' + name: expr for name, expr in [
@@ -955,9 +969,9 @@ class Program:
                 self.write(x, 'r', '0u' if field == '0' else 'at.' + field)
             self.code.append('}')
             return True
-        if op == 'mov.u64' and args[1:] == ['%%clock64']:
+        if op == 'mov.u64' and len(args) == 2 and args[1] in SPECIAL64:
             self.code.append('::emu::running_lane();')
-            self.write(args[0], 'l', '::emu::clock_cycles()')
+            self.write(args[0], 'l', SPECIAL64[args[1]])
             return True
         if op == 'mov.pred' and args[1:] == ['%%is_explicit_cluster']:
             self.write(args[0], 'p', '::emu::bulk::here().given')
