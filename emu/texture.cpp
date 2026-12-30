@@ -907,7 +907,6 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     if (r.detail == Detail::Level) at = in_256ths(r.level);
     if (r.detail == Detail::Gradient) {
       const Level& l = t.whole;
-      if (cube && l.width > 16384) stop("a gradient read of a cubemap with a side over 16,384 is not there");
       if (r.shape == Shape::D3) at = level_in_volume(l, r);
       else if (cube) at = level_on_cube(l, r);
       else at = level_of({{scaled10(r.dx[0], l.width), scaled10(r.dx[1], l.height), 0}}, {{scaled10(r.dy[0], l.width), scaled10(r.dy[1], l.height), 0}});

@@ -92,9 +92,9 @@ __forceinline__ void check_load(const T* p) {
 }
 }  // namespace emu
 
-// No vector of one, three or more than 16 bytes, and nothing of a file's own.
+// No vector of one, three or more than 16 bytes, nothing of a file's own, and no volatile memory.
 template <class T>
-static inline std::enable_if_t<emu::loadable<std::remove_cv_t<T>>::value, T> __ldg(const T* p) {
+static inline std::enable_if_t<emu::loadable<std::remove_cv_t<T>>::value && !std::is_volatile_v<T>, T> __ldg(const T* p) {
   emu::check_load<T>(p);
   if constexpr (emu::vector_weight<std::remove_cv_t<T>>) {
     std::remove_cv_t<T> value;
