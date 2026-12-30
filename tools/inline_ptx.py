@@ -586,6 +586,34 @@ BIT_OPS = bit_operations()
 LOP3 = {'lop3.b32': None, 'lop3.or.b32': '||', 'lop3.and.b32': '&&'}
 
 
+def global_ldst_forms():
+    """All 171 missing (172 total with ld.global.u32 in LOADS) ptxas sm_121a plain/.volatile global ld/st forms,
+    including Blackwell 256-bit .v4.{b64,u64,s64,f64} loads and stores."""
+    table = {}
+    types = [
+        ('b8', 1, False), ('u8', 1, False), ('s8', 1, True),
+        ('b16', 2, False), ('u16', 2, False), ('s16', 2, True),
+        ('b32', 4, False), ('u32', 4, False), ('s32', 4, True), ('f32', 4, False),
+        ('b64', 8, False), ('u64', 8, False), ('s64', 8, True), ('f64', 8, False),
+        ('b128', 16, False),
+    ]
+    for dirm in ('ld', 'st'):
+        for qual in ('', '.volatile'):
+            volatile = qual == '.volatile'
+            for vec, n in (('', 1), ('.v2', 2), ('.v4', 4)):
+                for t, width, signed in types:
+                    if t == 'b128' and n > 1:
+                        continue
+                    op = f'{dirm}{qual}.global{vec}.{t}'
+                    if op == 'ld.global.u32':
+                        continue  # already handled in LOADS
+                    table[op] = (dirm == 'ld', n, t, width, signed, volatile)
+    return table
+
+
+GLOBAL_LDST = global_ldst_forms()
+
+
 def carry_operations():
     """PTX ISA 9.5 Section 9.7.2 extended-precision carry-chain forms accepted by ptxas for sm_121a (56 forms)."""
     ns = '::emu::ptx::carry::'
@@ -908,6 +936,25 @@ class Program:
         else:
             values = ', '.join(self.read(x, kind) for x in items)
             self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::cache_store<{width}>({ptr}, v); }}')
+
+    def global_ldst(self, args):
+        require(len(args) == 2, 'expected a register or vector and a global address')
+        is_load, n, field, width, signed, volatile = GLOBAL_LDST[self.op]
+        value, address = args if is_load else args[::-1]
+        ptr = self.address(address, 'l')
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        vol = 'true' if volatile else 'false'
+        if is_load:
+            sgn = 'true' if signed else 'false'
+            call = f'::emu::ptx::global_ldst::load<{ty}, {width}, {n}, {sgn}, {vol}>({ptr})'
+            self.result(value, kind, n, call)
+        else:
+            values = ', '.join(self.read(x, kind) for x in items)
+            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::global_ldst::store<{width}, {vol}>({ptr}, v); }}')
 
     def atomic(self, args):
         space, level, compare = ATOM128[self.op]
@@ -1662,6 +1709,8 @@ class Program:
             self.write(args[0], kinds[0], f'{fn}({src})')
         elif op in BIT_OPS:
             self.bit_operation(args)
+        elif op in GLOBAL_LDST:
+            self.global_ldst(args)
         elif op in CARRY_OPS:
             kinds, fn, reads_cc, writes_cc = CARRY_OPS[op]
             require(len(args) == len(kinds), 'wrong carry-chain operand count')
