@@ -755,6 +755,60 @@ inline void cache_store(uint64_t addr, const Reg (&v)[N]) {
   }
 }
 
+namespace displaced_local {
+inline uint8_t* resolve(uint64_t addr, unsigned bytes) {
+  auto* p = static_cast<uint8_t*>(from_local(addr));
+  const auto raw = uintptr_t(p);
+  if (raw % bytes) stop("PTX displaced local access is misaligned");
+  if (bytes - 1 > UINTPTR_MAX - raw || !in_local(p) ||
+      !in_local(reinterpret_cast<const void*>(raw + bytes - 1)))
+    stop("PTX displaced local access extends outside the running lane");
+  return p;
+}
+
+template <bool Volatile, class Dst, class Src>
+inline void transfer(Dst* dst, Src* src, unsigned bytes) {
+  if constexpr (Volatile) {
+    for (unsigned i = 0; i < bytes; ++i) dst[i] = src[i];
+  } else {
+    memcpy(const_cast<uint8_t*>(dst), const_cast<const uint8_t*>(src), bytes);
+  }
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed, bool Volatile>
+inline Vector<Reg, N> load(uint64_t addr) {
+  const volatile uint8_t* p = resolve(addr, Width * N);
+  Vector<Reg, N> out{};
+  using Elem = shared_ldst::Elem<Width>;
+  if constexpr (sizeof(Reg) == Width) {
+    transfer<Volatile>(reinterpret_cast<uint8_t*>(out.v), p, Width * N);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    Elem bytes[N];
+    transfer<Volatile>(reinterpret_cast<uint8_t*>(bytes), p, Width * N);
+    constexpr uint64_t sign = uint64_t(1) << (Width * 8 - 1);
+    for (unsigned i = 0; i < N; ++i) {
+      const uint64_t v = bytes[i];
+      out.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
+    }
+  }
+  return out;
+}
+
+template <unsigned Width, bool Volatile, class Reg, unsigned N>
+inline void store(uint64_t addr, const Reg (&v)[N]) {
+  volatile uint8_t* p = resolve(addr, Width * N);
+  if constexpr (sizeof(Reg) == Width) {
+    transfer<Volatile>(p, reinterpret_cast<const uint8_t*>(v), Width * N);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> bytes[N];
+    for (unsigned i = 0; i < N; ++i) bytes[i] = v[i];
+    transfer<Volatile>(p, reinterpret_cast<const uint8_t*>(bytes), Width * N);
+  }
+}
+}  // namespace displaced_local
+
 // Production callers may still pass the low word of the C++ shared
 // conversion. Inline cvta uses the GB10 dynamic window. Reject an
 // address that resolves differently under the two representations.

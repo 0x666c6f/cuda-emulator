@@ -634,6 +634,11 @@ def shared_ldst_forms():
 
 
 SHARED_LDST = shared_ldst_forms()
+LOCAL_DISPLACED_OPS = {
+    op.replace('.shared.', '.local.'): shape
+    for op, shape in SHARED_LDST.items() if '.shared.' in op
+}
+
 
 
 def carry_operations():
@@ -958,6 +963,34 @@ class Program:
         else:
             values = ', '.join(self.read(x, kind) for x in items)
             self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::cache_store<{width}>({ptr}, v); }}')
+
+    def displaced_local(self, args):
+        require(len(args) == 2, 'expected a register or vector and a local address')
+        load, count, field, width, signed, volatile = LOCAL_DISPLACED_OPS[self.op]
+        value, addr = args if load else args[::-1]
+        literal = r'-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9})'
+        match = re.fullmatch(r'\[\s*(%?\w+)\s*\+\s*(' + literal + r')\s*\]', addr)
+        require(match, 'expected a local address register plus a signed byte literal')
+        base, offset = match.groups()
+        reg = self.regs.get(base)
+        require(reg and reg.kind in ('r', 'l'), 'expected 32- or 64-bit local address register')
+        delta = int(offset, 0)
+        require(-(1 << 31) <= delta < (1 << 31), 'local byte displacement past signed 32 bits')
+        ty = TYPES[reg.kind]
+        ptr = f'{ty}({self.read(base, reg.kind)} + static_cast<{ty}>({delta}))'
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if count == 1 else self.vector(value, count)
+        data = self.regs.get(items[0])
+        require(data and data.kind in allowed, f'expected {field} data register')
+        kind, ty = data.kind, TYPES[data.kind]
+        vol = str(volatile).lower()
+        ns = '::emu::ptx::displaced_local::'
+        if load:
+            sign = str(signed).lower()
+            self.result(value, kind, count, f'{ns}load<{ty}, {width}, {count}, {sign}, {vol}>({ptr})')
+        else:
+            values = ', '.join(self.read(item, kind) for item in items)
+            self.code.append(f'{{ const {ty} v[] = {{{values}}}; {ns}store<{width}, {vol}>({ptr}, v); }}')
 
     def shared_ldst(self, args):
         require(len(args) == 2, 'expected a register or vector and a shared address')
@@ -1719,6 +1752,9 @@ class Program:
 
     def instruction(self, args):
         op = self.op
+        if op in LOCAL_DISPLACED_OPS and any(arg.startswith('[') and '+' in arg for arg in args):
+            self.displaced_local(args)
+            return
         # An explicit barrier update retires local states. An async data
         # operation with implicit byte completion does not overwrite the
         # saved pre-arrival count or the phase named by a local state.
