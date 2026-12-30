@@ -5,6 +5,7 @@ products   the 424 asm statements that a GB10 ran for tests/mma_forms, against i
 rows       the 91 of tests/mma_rows, the same way
 pipeline   tiles by cp.async, ldmatrix, products, movmatrix and stmatrix: 120 kernels against gb10.txt, and what must not match
 races      the pipeline under the race check: clean, and stopped where it waits too late
+loads      ldmatrix with one matrix under the race check: no lane but those of its rows reads, so another may store at the other places
 operands   the kernel of operands.cu, with what few kernels have as operands
 names      which spellings the translator takes, and what it refuses
 
@@ -13,10 +14,13 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+from itertools import product
+import os
 from pathlib import Path
 import random
 import resource
 import runpy
+import struct
 import subprocess
 import sys
 import tempfile
@@ -148,6 +152,34 @@ def races(work):
     print(done.stderr.strip()[:200])
 
 
+# The forms of idle_loads.cu, and how many lanes give a row.
+SINGLE = [('ldmatrix.sync.aligned.m8n8.x1.shared.b16', 8), ('ldmatrix.sync.aligned.m8n8.x1.b16', 8), ('ldmatrix.sync.aligned.m8n8.x1.trans.shared.b16', 8),
+          ('ldmatrix.sync.aligned.m8n16.x1.shared.b8x16.b4x16_p64', 8), ('ldmatrix.sync.aligned.m16n16.x1.trans.shared.b8', 16), ('ldmatrix.sync.aligned.m16n16.x1.trans.b8', 16)]
+
+
+def loads(work):
+    draw, checks = random.Random(3), module('mma_rows', 'check')
+    offsets = [16 * place for place in draw.sample(range(64), 32)]
+    case = struct.pack('<32I', *offsets) + draw.randbytes(512 + 2048)
+    (work / 'case.bin').write_bytes(case)
+    want = b''.join(checks.expected(name, case)[:512] * (2 * (32 - rows)) for name, rows in SINGLE)
+    program = build(work, 'idle_loads', HERE / 'idle_loads.cu', *RACES)
+
+    def start(order, *one):
+        out = work / f'idle_loads.{order[0]}.{"".join(map(str, one))}'
+        done = subprocess.run([program, work / 'case.bin', out, *map(str, one)], env={**os.environ, 'CUDA_EMU_WARP_ORDER': order}, stderr=subprocess.PIPE, text=True, timeout=60)
+        return done, out
+
+    for order in 'ascending', 'descending', 'seeded:17':
+        done, out = start(order)
+        assert done.returncode == 0 and out.read_bytes() == want, (order, done.returncode, done.stderr)
+        for form, (name, rows) in enumerate(SINGLE):
+            for lane, behind in product((0, rows - 1), (0, 1)):
+                done, _ = start(order, form, lane, behind)
+                assert done.returncode == -6 and 'a data race in shared memory' in done.stderr, (name, order, lane, behind, done.returncode, done.stderr)
+    print(f'{len(want) // 512} loads with a store at the place of a lane without a row, in 3 orders: the right registers and no race. At the first or last row each of {4 * len(SINGLE)} stops')
+
+
 def names(work):
     tool = runpy.run_path(str(TOOL))
     products_, rows_ = module('mma_forms', 'forms').names(), module('mma_rows', 'forms').names()
@@ -212,4 +244,4 @@ if __name__ == '__main__':
         # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
         resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
         with tempfile.TemporaryDirectory(prefix='ptx-tensor-') as folder:
-            {'products': products, 'rows': rows, 'pipeline': pipeline, 'races': races, 'operands': operands, 'names': names}[sys.argv[1]](Path(folder))
+            {'products': products, 'rows': rows, 'pipeline': pipeline, 'races': races, 'loads': loads, 'operands': operands, 'names': names}[sys.argv[1]](Path(folder))
