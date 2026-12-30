@@ -1106,6 +1106,10 @@ A row outside the launch's shared memory or not aligned stops, and so do lanes a
 `cp.async.bulk.tensor`, `cp.reduce.async.bulk.tensor` and `tensormap` work from inline PTX, [as a GB10 runs them](PTX_BULK.md#tiles-of-tensors). What `<cuda/ptx>` of CUDA 13.5 names and an `sm_121a` does not have, as `ptxas` 13.5 says for it: `im2col`,
 `tile::scatter4`, `tile::gather4` with a multicast, `cta_group`, `override::global_address` and its like, `multicast::cluster::32b`, and `L2::evict_last` for a prefetch. The translator refuses these. Maps of the packed types `16U4` and `16U6` are open.
 
+## Kernels of whole tiles
+
+CUDA Tile C++: `<cuda_tile.h>` with C++20, [what of it is there and what a GB10 does](TILE_CXX.md). Outside API 1.
+
 ## Warp matrix functions
 
 Include `<mma.h>`, as with CUDA, for [emu/include/mma.h](../emu/include/mma.h): `nvcuda::wmma` with the fragments and the bits of a GB10. Outside API 1.
