@@ -5240,6 +5240,8 @@ CUresult CUDAAPI cuMemMap(CUdeviceptr ptr, size_t size, size_t offset, CUmemGene
   if (offset > hit->second.size || size > hit->second.size - offset) return CUDA_ERROR_INVALID_VALUE;
   if (!s.find_vmm_reservation_locked(base, size)) return CUDA_ERROR_INVALID_VALUE;
   if (s.vmm_mapping_overlaps_locked(base, size)) return CUDA_ERROR_INVALID_VALUE;
+  // GB10 supports mapping complete physical allocations at offset zero.
+  if (offset != 0 || size != hit->second.size) return CUDA_ERROR_NOT_SUPPORTED;
 
   void* mapped = mmap(reinterpret_cast<void*>(base), size, PROT_NONE, MAP_SHARED | MAP_FIXED, hit->second.fd,
                       static_cast<off_t>(offset));
