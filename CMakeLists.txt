@@ -2484,6 +2484,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(drcp_job905_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME range_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/range_steps/check.py")
+    add_test(NAME range_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/range_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(range_steps range_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME dsub_job869_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/dsub_job869_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
