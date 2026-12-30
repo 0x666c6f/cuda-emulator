@@ -133,6 +133,11 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(fp8_e8m0_scalar_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_test(NAME e8m0_scalar_boundaries_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/e8m0_scalar_boundaries_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(e8m0_scalar_boundaries_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_executable(fp8_ue5m3_scalar tests/fp8_ue5m3_scalar/scalar.cpp)
   target_link_libraries(fp8_ue5m3_scalar PRIVATE cuda_emulator::cuda_emulator)
   add_executable(fp8_ue5m3_scalar_specials tests/fp8_ue5m3_scalar/specials.cpp)
