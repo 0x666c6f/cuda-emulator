@@ -1356,6 +1356,9 @@ if(BUILD_TESTING)
     set_tests_properties(inline_ptx_router PROPERTIES TIMEOUT 420)
   endif()
 
+  add_test(NAME inline_ptx_warp_scattered COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_warp/scattered/check.py"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(inline_ptx_warp_scattered PROPERTIES TIMEOUT 300 PROCESSORS 3)
   add_test(NAME inline_ptx_warp COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_warp/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_warp PROPERTIES TIMEOUT 420)
