@@ -2071,6 +2071,13 @@ if(BUILD_TESTING)
   add_abort_test(cache_hint_local "__stwb to an address that is not in global memory" cache_hints)
   add_abort_test(cache_hint_weights "__stwt to read-only weights" cache_hints)
 
+  # A linear filter in volumes with one slice on smaller mipmap levels, also from an installed emulator that was moved.
+  add_executable(texture_mip_sides_replay tests/texture_mip_sides/replay.cpp)
+  target_link_libraries(texture_mip_sides_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_sides COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_sides/check.py" "$<TARGET_FILE:texture_mip_sides_replay>")
+  add_test(NAME texture_mip_sides_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_sides/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_sides PROPERTIES TIMEOUT 120)
+  set_tests_properties(texture_mip_sides_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)
   # Texture objects: every read against the digests of a GB10, and what is not there.
   add_executable(texture_reads tests/texture/emulator.cpp)
   add_executable(texture_aniso tests/texture/emulator.cpp)
@@ -2089,6 +2096,13 @@ if(BUILD_TESTING)
   foreach(program texture_reads texture_aniso texture_copies texture_views texture_view_gradients texture_views_mixed texture_point_aniso texture_refuse)
     target_link_libraries(${program} PRIVATE cuda_emulator::cuda_emulator)
   endforeach()
+  # tex1Dfetch, also from an installed emulator that was moved.
+  add_executable(texture_fetch_replay tests/texture_fetch/replay.cpp)
+  target_link_libraries(texture_fetch_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_fetch COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_fetch/check.py" "$<TARGET_FILE:texture_fetch_replay>")
+  add_test(NAME texture_fetch_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_fetch/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_fetch PROPERTIES TIMEOUT 120)
+  set_tests_properties(texture_fetch_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)
   # The corners of seamless cubemaps, by the words of a GB10.
   add_executable(texture_corner_replay tests/texture_corner/replay.cpp)
   target_link_libraries(texture_corner_replay PRIVATE cuda_emulator::cuda_emulator)
@@ -2232,6 +2246,13 @@ if(BUILD_TESTING)
   # Filtered reads at the longest sides of a GB10, and its refusals one texel over them: a reference without the emulator.
   add_executable(texture_limit_filter tests/texture/limit_filter.cpp)
   target_compile_options(texture_limit_filter PRIVATE -ffp-contract=off)
+  # Several samples on cubemaps, also from an installed emulator that was moved.
+  add_executable(texture_cube_samples_replay tests/texture_cube_samples/replay.cpp)
+  target_link_libraries(texture_cube_samples_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_cube_samples COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_cube_samples/check.py" "$<TARGET_FILE:texture_cube_samples_replay>")
+  add_test(NAME texture_cube_samples_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_cube_samples/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_cube_samples PROPERTIES TIMEOUT 300)
+  set_tests_properties(texture_cube_samples_installed PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
   # Derivatives on cubemaps up to the largest side, also from an installed emulator that was moved.
   add_executable(texture_cube_gradient_replay tests/texture_cube_gradient/replay.cpp)
   target_link_libraries(texture_cube_gradient_replay PRIVATE cuda_emulator::cuda_emulator)
