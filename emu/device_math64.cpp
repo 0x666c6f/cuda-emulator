@@ -502,7 +502,8 @@ double f64_tan(double x) {
 }
 double f64_sinpi(double x) {
   int64_t n;
-  const double y = wave(half_turns(x, n), uint32_t(n));
+  const double r = half_turns(x, n);
+  const double y = wave(r, uint32_t(n));
   return x == to_whole(x) ? mul(x, 0) : y;
 }
 double f64_cospi(double x) {
@@ -715,7 +716,8 @@ double f64_lgamma(double x) {
   if (a == to_whole(a)) return kInf;
   if (high(a) < 0x3C000000) return neg(log_(a));
   int64_t n;
-  const double s = wave(half_turns(a, n), uint32_t(n));
+  const double r = half_turns(a, n);
+  const double s = wave(r, uint32_t(n));
   return sub(log_(div(kPi, mul(a, abs(s)))), y);
 }
 double f64_tgamma(double x) {
@@ -749,7 +751,8 @@ double f64_tgamma(double x) {
   }
   if (h > -3.611328125f) {
     int64_t n;
-    const double s = wave(half_turns(x, n), uint32_t(n)), a = abs(x);
+    const double r = half_turns(x, n);
+    const double s = wave(r, uint32_t(n)), a = abs(x);
     const Parts e = exp_parts(a);
     const uint32_t odd = uint32_t(e.n);
     double g;
