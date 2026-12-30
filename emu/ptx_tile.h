@@ -397,7 +397,7 @@ inline void copy_map(const char* site, uint64_t to, uint32_t from) {
   warp_barrier(site, 0xFFFFFFFFu);
   uint64_t* const target = descriptor(outside(to, true));
   const uint64_t* const source = descriptor(place<Space::cta>(from, 128));
-  if (B.cur->tid.x % 32u == 0) memcpy(target, source, 128);
+  if (lane_number() == 0) memcpy(target, source, 128);
   warp_barrier(site + 1, 0xFFFFFFFFu);
 }
 inline void acquire(uint64_t address) {

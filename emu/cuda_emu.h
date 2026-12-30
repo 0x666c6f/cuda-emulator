@@ -181,6 +181,11 @@ struct Block {
  * use of B runs no initializer, and one that ran at the library's first use would replace a seed set before it. */
 static_assert((Block(), true) && std::is_trivially_destructible<Block>::value, "B must need no code at the start or end of a thread");
 extern thread_local Block B;
+/* The threads of a block, and where one is among them: x first, then y, then z. 32 that follow each other are a warp, and the last one can have fewer. */
+inline bool too_large(dim3 block) { return block.x > 1024u || block.y > 1024u || block.z > 64u || uint64_t(block.x) * block.y * block.z > 1024u; }
+inline uint32_t block_threads() { return B.dims.x * B.dims.y * B.dims.z; }
+inline uint32_t thread_number(const Fiber& f) { return f.tid.x + B.dims.x * (f.tid.y + B.dims.y * f.tid.z); }
+inline uint32_t lane_number() { return thread_number(*B.cur) % 32u; }
 
 /* Where `extern __shared__` arrays of the kernel file live. */
 void shared_region(void* base, size_t capacity);
@@ -390,7 +395,7 @@ template <Way WAY, class T>
 inline T shuffle_part(uint32_t mask, T v, uint32_t operand, uint32_t width) {
   static_assert(sizeof(T) <= 8);
   if (!B.cur || B.cur->state != RUN) stop("a shuffle outside a running lane");
-  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a shuffle does not have the calling lane");
+  if (!(mask >> lane_number() & 1u)) stop("the mask of a shuffle does not have the calling lane");
   if (!width || width > 32u || (width & (width - 1u))) stop("the width of a shuffle is no power of two up to 32");
   uint32_t words[2] = {}, in[4] = {mask, operand, width};
   memcpy(words, &v, sizeof v);
@@ -472,7 +477,7 @@ inline void ldmatrix_x4(uint32_t r[4], const void* p) {
 /* The same with .x2: two matrices, whose rows lanes 0 to 15 give. The address of another lane is not looked at. */
 inline void ldmatrix_x2(uint32_t r[2], const void* p) {
   running_lane();
-  if (B.cur->tid.x % 32u < 16u) check_shared(p, 16, 16, "ldmatrix: a row is outside shared memory or not aligned");
+  if (lane_number() < 16u) check_shared(p, 16, 16, "ldmatrix: a row is outside shared memory or not aligned");
   const uint64_t a = (uint64_t)(uintptr_t)p;
   uint32_t in[2];
   memcpy(in, &a, 8);

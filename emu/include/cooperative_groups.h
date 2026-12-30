@@ -6,15 +6,23 @@
 namespace cooperative_groups {
 namespace details {
 
+inline unsigned thread() {  // its number in the block
+  emu::running_lane();
+  return emu::thread_number(*emu::B.cur);
+}
 inline unsigned lane() {
   emu::running_lane();
-  return threadIdx.x & 31;
+  return emu::lane_number();
 }
 inline unsigned member() { return 1u << lane(); }
 inline unsigned count(unsigned bits) { return __builtin_popcount(bits); }
 inline unsigned rank(unsigned mask) { return count(mask & (member() - 1)); }
 inline unsigned low_bits(unsigned n) { return ~0u >> (32 - n); }
-inline unsigned tile_mask(unsigned n) { return low_bits(n) << (lane() & ~(n - 1)); }
+// The lanes of a tile that there are: the last warp of a block can have fewer.
+inline unsigned tile_mask(unsigned n) {
+  const unsigned left = emu::block_threads() - emu::thread_number(*emu::B.cur) / 32 * 32;
+  return low_bits(n) << (lane() & ~(n - 1)) & low_bits(left < 32 ? left : 32);
+}
 inline unsigned first(unsigned mask) { return mask & -mask; }
 
 // Sparse groups number members in increasing lane order. Strip the first
@@ -138,9 +146,9 @@ class thread_group {
   unsigned members() const { return mask_; }
 
  public:
-  unsigned long long size() const { return mask_ ? details::count(mask_) : blockDim.x; }
+  unsigned long long size() const { return mask_ ? details::count(mask_) : emu::block_threads(); }
   unsigned long long num_threads() const { return size(); }
-  unsigned long long thread_rank() const { return mask_ ? details::rank(mask_) : threadIdx.x; }
+  unsigned long long thread_rank() const { return mask_ ? details::rank(mask_) : details::thread(); }
   unsigned get_type() const { return mask_ ? 1u : 4u; }
   void sync() const {
     if (mask_) __syncwarp(mask_);
@@ -153,9 +161,9 @@ class thread_block : public thread_group {
   friend thread_block this_thread_block();
 
  public:
-  static unsigned size() { return blockDim.x; }
+  static unsigned size() { return emu::block_threads(); }
   static unsigned num_threads() { return size(); }
-  static unsigned thread_rank() { return threadIdx.x; }
+  static unsigned thread_rank() { return details::thread(); }
   static dim3 group_index() { return {blockIdx.x, blockIdx.y, blockIdx.z}; }
   static dim3 thread_index() { return {threadIdx.x, threadIdx.y, threadIdx.z}; }
   static dim3 group_dim() { return blockDim; }
