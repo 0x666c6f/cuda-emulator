@@ -108,13 +108,45 @@ FAULTS = {'the bytes of B not turned': (('ldmatrix.sync.aligned.trans.m8n8.x4.sh
           'and for xor': (('b1.b1.s32.xor.popc', 'b1.b1.s32.and.popc'), {'b1'})}
 
 
+def shared_pipeline_source(work):
+    # Compile both PTX spellings at each planted site, then choose the branch
+    # once for the whole grid. This keeps the CUDA capture source unchanged.
+    import re
+    source = (HERE / 'pipeline.cu').read_text()
+    statement = re.compile(r'asm volatile\("[^"]*".*?\);', re.DOTALL)
+    for fault, ((old, new), _) in enumerate(FAULTS.values(), 1):
+        sites = [match for match in statement.finditer(source) if old in match.group()]
+        assert len(sites) == 1 and sites[0].group().count(old) == 1, (old, len(sites))
+        at = sites[0]
+        normal = at.group()
+        wrong = normal.replace(old, new)
+        choice = f'{{ if (fixture_fault == {fault}) {wrong} else {normal} }}'
+        source = source[:at.start()] + choice + source[at.end():]
+    main = 'int main(int argc, char** argv) {'
+    marker = '  if (argc > 2) one<3, 1, 0, 1>(in, out, file);'
+    assert source.count(marker) == source.count(main) == source.count('typedef uint32_t U;') == 1
+    source = source.replace('typedef uint32_t U;', 'static int fixture_fault = 0;\ntypedef uint32_t U;')
+    source = source.replace(main, main + f'''
+  if (argc == 4) {{
+    fixture_fault = std::atoi(argv[3]);
+    if (std::strcmp(argv[2], "fault") != 0 || fixture_fault < 1 || fixture_fault > {len(FAULTS)}) return 7;
+  }}
+''').replace(marker, '  if (argc == 3) one<3, 1, 0, 1>(in, out, file);')
+    path = work / 'pipeline-all.cu'
+    path.write_text(source)
+    return path
+
+
 def pipeline(work):
     from concurrent.futures import ThreadPoolExecutor
     want = lines(HERE / 'gb10.txt')
 
-    def words(name, change=None, *more):
-        run(build(work, name, HERE / 'pipeline.cu', change=change), work / f'{name}.bin', *more)
-        return (work / f'{name}.bin').read_bytes()
+    program = build(work, 'right', shared_pipeline_source(work))
+
+    def words(name, *args):
+        path = work / f'{name}.bin'
+        run(program, path, *args)
+        return path.read_bytes()
 
     right = words('right')
     same(want, digests(right), len(right))
@@ -123,7 +155,8 @@ def pipeline(work):
     assert digests(early, KERNELS[place:place + 1])[0] != want[place]
     print('a wait for one group too few shows')
     with ThreadPoolExecutor(3) as pool:
-        jobs = {what: pool.submit(words, f'fault{i}', change) for i, (what, (change, _)) in enumerate(FAULTS.items())}
+        jobs = {what: pool.submit(words, f'fault{i}', 'fault', i + 1)
+                for i, what in enumerate(FAULTS)}
     for what, (_, noticed) in FAULTS.items():
         differ = {a.split(' ', 1)[1] for a, b in zip(want, digests(jobs[what].result())) if a != b}
         expected = {k for k in KERNELS if (k.startswith('cg partial') if noticed is None else k.split(', ')[2] in noticed)}
