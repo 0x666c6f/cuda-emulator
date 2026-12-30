@@ -5348,6 +5348,14 @@ CUresult CUDAAPI cuMemGetAccess(unsigned long long* flags, const CUmemLocation* 
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
+  // Outside of a reservation there are no flags. Memory of CUDA succeeds, other memory does not.
+  const uintptr_t addr = static_cast<uintptr_t>(ptr);
+  if (flags && location && addr != 0 && !s.find_vmm_reservation_locked(addr, 1u) &&
+      (valid_device_location_cu(location) || location->type == CU_MEM_LOCATION_TYPE_HOST ||
+       location->type == CU_MEM_LOCATION_TYPE_HOST_NUMA)) {
+    *flags = 0;
+    return s.find_alloc_locked(addr) || s.find_host_reg_locked(addr) ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+  }
   if (!flags || !location || ptr == 0) return CUDA_ERROR_INVALID_VALUE;
   if (!valid_device_location_cu(location)) return CUDA_ERROR_INVALID_DEVICE;
   const VmmMappingRecord* vm = s.find_vmm_mapping_locked(static_cast<uintptr_t>(ptr));
