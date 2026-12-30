@@ -2710,6 +2710,16 @@ if(BUILD_TESTING)
     add_test(NAME rhypot_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/rhypot_edges/check.py")
     set_tests_properties(rhypot_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
+    add_executable(cluster_dsmem_rank_remap_interior_load tests/cluster_dsmem_rank_remap_interior_load/check.cpp)
+    target_link_libraries(cluster_dsmem_rank_remap_interior_load PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_rank_remap_interior_load COMMAND cluster_dsmem_rank_remap_interior_load)
+    add_test(NAME cluster_dsmem_rank_remap_interior_load_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_rank_remap_interior_load/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_rank_remap_interior_load cluster_dsmem_rank_remap_interior_load_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_rank_remap_interior_load_installed PROPERTIES RUN_SERIAL TRUE)
+
     add_executable(cluster_dsmem_range tests/cluster_dsmem_range/check.cpp)
     target_link_libraries(cluster_dsmem_range PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_range COMMAND cluster_dsmem_range)
