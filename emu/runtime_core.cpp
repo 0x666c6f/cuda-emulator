@@ -515,6 +515,7 @@ struct StreamRecord {
   cudaGraphRecaptureCallback_t recapture_rt_cb = nullptr;
   void* recapture_ud = nullptr;
   enum cudaStreamCaptureMode capture_mode = cudaStreamCaptureModeGlobal;
+  const void* capture_thread = nullptr;  // where the capture began
   std::vector<CUgraphNode> capture_deps;
   std::vector<CUgraphEdgeData> capture_edge_data;
 };
@@ -1308,6 +1309,8 @@ static CUresult exec_batch_memop_array_locked(unsigned int count, const CUstream
 
 // Peer copies, prefetches and discards cannot be recorded. On GB10 they end the capture of the stream, before a look at the other arguments.
 static bool capture_refuses(CUstream stream, cudaError_t* rc);
+static cudaError_t check_capture_event_locked(RuntimeState& s, CUevent event);
+static cudaError_t check_capture_event(CUevent event);
 
 static cudaError_t capture_record_memset3d_locked(RuntimeState& s, StreamRecord& sr, const struct cudaPitchedPtr& to, int value,
                                                   const struct cudaExtent& e);
@@ -1973,7 +1976,7 @@ cudaError_t CUDARTAPI cudaStreamWaitEvent(cudaStream_t stream, cudaEvent_t event
   if (eit == s.events.end()) return rt_ret(cudaErrorInvalidResourceHandle);
   auto sit = s.streams.find(stream);
   if (sit != s.streams.end() &&
-      (sit->second.capture_status != cudaStreamCaptureStatusNone || eit->second.captured_graph != nullptr)) {
+      (sit->second.capture_status != cudaStreamCaptureStatusNone || eit->second.captured_id != 0)) {
     return rt_ret(capture_record_event_wait_locked(s, sit->second, event, flags));
   }
   return cudaSuccess;
@@ -2168,6 +2171,8 @@ cudaError_t CUDARTAPI cudaEventRecord(cudaEvent_t event, cudaStream_t stream) {
 
 cudaError_t CUDARTAPI cudaEventSynchronize(cudaEvent_t event) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  const cudaError_t refused = check_capture_event(event);
+  if (refused != cudaSuccess) return rt_ret(refused);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -2177,6 +2182,8 @@ cudaError_t CUDARTAPI cudaEventSynchronize(cudaEvent_t event) {
 
 cudaError_t CUDARTAPI cudaEventQuery(cudaEvent_t event) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  const cudaError_t refused = check_capture_event(event);
+  if (refused != cudaSuccess) return rt_ret(refused);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -3899,7 +3906,7 @@ CUresult CUDAAPI cuStreamWaitEvent(CUstream hStream, CUevent hEvent, unsigned in
   if (eit == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
   auto sit = s.streams.find(hStream);
   if (sit != s.streams.end() &&
-      (sit->second.capture_status != cudaStreamCaptureStatusNone || eit->second.captured_graph != nullptr)) {
+      (sit->second.capture_status != cudaStreamCaptureStatusNone || eit->second.captured_id != 0)) {
     return rt_to_cu(capture_record_event_wait_locked(s, sit->second, hEvent, Flags));
   }
   return CUDA_SUCCESS;
@@ -4120,6 +4127,8 @@ CUresult CUDAAPI cuEventSynchronize(CUevent hEvent) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
+  const cudaError_t refused = check_capture_event_locked(s, hEvent);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!hEvent || s.events.find(hEvent) == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
@@ -4130,6 +4139,8 @@ CUresult CUDAAPI cuEventQuery(CUevent hEvent) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
+  const cudaError_t refused = check_capture_event_locked(s, hEvent);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!hEvent || s.events.find(hEvent) == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
@@ -6424,6 +6435,46 @@ static cudaError_t capture_record_event_record_locked(RuntimeState& s, StreamRec
   return cudaSuccess;
 }
 
+// The stream where the capture of an event began, while it records. The id of the capture stays with the event later.
+static const StreamRecord* capture_of_event_locked(const RuntimeState& s, const EventRecord& ev) {
+  for (const auto& kv : s.streams) {
+    const StreamRecord& sr = kv.second;
+    if (ev.captured_id != 0 && sr.capture_id == ev.captured_id && sr.capture_origin &&
+        sr.capture_status == cudaStreamCaptureStatusActive) {
+      return &sr;
+    }
+  }
+  return nullptr;
+}
+
+// A query of an event, or a wait for it. While a stream records, the program must not wait for the device: nowhere if
+// the mode is global, not in the same thread if it is thread-local.
+static cudaError_t check_capture_event_locked(RuntimeState& s, CUevent event) {
+  const auto it = s.events.find(event);
+  if (it == s.events.end()) return cudaSuccess;
+  const EventRecord& ev = it->second;
+  if (ev.captured_id != 0) {
+    if (!capture_of_event_locked(s, ev)) return cudaErrorInvalidValue;
+    invalidate_capture_id_locked(s, ev.captured_id);
+    return cudaErrorCapturedEvent;
+  }
+  cudaError_t r = cudaSuccess;
+  for (auto& kv : s.streams) {
+    const StreamRecord& sr = kv.second;
+    if (sr.capture_status == cudaStreamCaptureStatusNone || sr.capture_mode == cudaStreamCaptureModeRelaxed) continue;
+    if (sr.capture_mode == cudaStreamCaptureModeThreadLocal && sr.capture_thread != &g_tls) continue;
+    invalidate_capture_id_locked(s, sr.capture_id);
+    r = cudaErrorStreamCaptureUnsupported;
+  }
+  return r;
+}
+
+static cudaError_t check_capture_event(CUevent event) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  return check_capture_event_locked(s, event);
+}
+
 static cudaError_t capture_record_event_wait_locked(RuntimeState& s, StreamRecord& sr, CUevent ev, unsigned int flags) {
   auto eit = s.events.find(ev);
   if (eit == s.events.end()) return cudaErrorInvalidResourceHandle;
@@ -6439,8 +6490,19 @@ static cudaError_t capture_record_event_wait_locked(RuntimeState& s, StreamRecor
     capture_attach_node_locked(sr, nr->handle);
     return cudaSuccess;
   }
-  if (eit->second.captured_graph != nullptr) {
+  const StreamRecord* const origin = capture_of_event_locked(s, eit->second);
+  if (eit->second.captured_id != 0 && !origin) {  // of a capture that has ended or has an error
+    invalidate_capture_id_locked(s, sr.capture_id);
+    return cudaErrorInvalidValue;
+  }
+  if (eit->second.captured_id == 0 && eit->second.recorded) {  // the capture cannot wait for work outside of it
+    invalidate_capture_id_locked(s, sr.capture_id);
+    return cudaErrorStreamCaptureIsolation;
+  }
+  if (origin) {
     if (sr.capture_status == cudaStreamCaptureStatusNone) {
+      sr.capture_mode = origin->capture_mode;
+      sr.capture_thread = origin->capture_thread;
       sr.capture_status = cudaStreamCaptureStatusActive;
       sr.capture_id = eit->second.captured_id;
       sr.capture_graph = eit->second.captured_graph;
@@ -7186,6 +7248,7 @@ cudaError_t CUDARTAPI cudaStreamBeginCaptureToGraph(cudaStream_t stream, cudaGra
   sr.capture_origin = true;
   sr.capture_external_graph = true;
   sr.capture_mode = mode;
+  sr.capture_thread = &g_tls;
   sr.capture_deps.assign(dependencies, dependencies + numDependencies);
   sr.capture_edge_data.resize(numDependencies);
   for (size_t i = 0; i < numDependencies; ++i) {
@@ -7219,14 +7282,36 @@ cudaError_t CUDARTAPI cudaStreamBeginCapture(cudaStream_t stream, enum cudaStrea
   sr.capture_origin = true;
   sr.capture_external_graph = false;
   sr.capture_mode = mode;
+  sr.capture_thread = &g_tls;
   sr.capture_deps.clear();
   sr.capture_edge_data.clear();
   return cudaSuccess;
 }
 
+// Whether the stream where the capture began waits, directly or not, for the last work of all other streams in it.
+static bool capture_joined_locked(const RuntimeState& s, const StreamRecord& origin) {
+  std::map<CUgraphNode, bool> before;
+  std::vector<CUgraphNode> todo = origin.capture_deps;
+  while (!todo.empty()) {
+    const CUgraphNode n = todo.back();
+    todo.pop_back();
+    const auto it = s.graph_nodes.find(n);
+    if (it == s.graph_nodes.end() || !before.emplace(n, true).second) continue;
+    todo.insert(todo.end(), it->second.deps.begin(), it->second.deps.end());
+  }
+  for (const auto& kv : s.streams) {
+    if (kv.second.capture_id != origin.capture_id) continue;
+    for (const CUgraphNode n : kv.second.capture_deps) {
+      if (before.count(n) == 0) return false;
+    }
+  }
+  return true;
+}
+
 cudaError_t CUDARTAPI cudaStreamEndCapture(cudaStream_t stream, cudaGraph_t* pGraph) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!pGraph) return rt_ret(cudaErrorInvalidValue);
+  *pGraph = nullptr;
   std::vector<std::pair<CUhostFn, void*>> pending_destroy;
   cudaError_t ret = cudaSuccess;
   {
@@ -7238,8 +7323,17 @@ cudaError_t CUDARTAPI cudaStreamEndCapture(cudaStream_t stream, cudaGraph_t* pGr
     if (sit == s.streams.end() || sit->second.capture_status == cudaStreamCaptureStatusNone) {
       return rt_ret(cudaErrorIllegalState);  /* GB10 measured: 401 */
     }
-    const bool was_inv = (sit->second.capture_status == cudaStreamCaptureStatusInvalidated);
-    const bool is_origin = sit->second.capture_origin;
+    if (!sit->second.capture_origin) {
+      invalidate_capture_id_locked(s, sit->second.capture_id);
+      return rt_ret(cudaErrorStreamCaptureUnmatched);
+    }
+    if (sit->second.capture_status == cudaStreamCaptureStatusInvalidated) {
+      ret = cudaErrorStreamCaptureInvalidated;
+    } else if (!capture_joined_locked(s, sit->second)) {
+      ret = cudaErrorStreamCaptureUnjoined;
+    } else if (sit->second.capture_mode != cudaStreamCaptureModeRelaxed && sit->second.capture_thread != &g_tls) {
+      ret = cudaErrorStreamCaptureWrongThread;
+    }
     const bool ext_graph = sit->second.capture_external_graph;
     const uint64_t cap_id = sit->second.capture_id;
     const CUgraph g = sit->second.capture_graph;
@@ -7256,23 +7350,15 @@ cudaError_t CUDARTAPI cudaStreamEndCapture(cudaStream_t stream, cudaGraph_t* pGr
     }
     for (auto& kv : s.events) {
       if (kv.second.captured_id == cap_id) {
-        kv.second.captured_id = 0;
         kv.second.captured_graph = nullptr;
         kv.second.captured_deps.clear();
         kv.second.captured_edge_data.clear();
       }
     }
-    if (!is_origin) {
-      if (!ext_graph && g) graph_destroy_locked(s, g, pending_destroy);
-      *pGraph = nullptr;
-      ret = cudaErrorStreamCaptureUnmatched;
-    } else if (was_inv) {
-      if (!ext_graph && g) graph_destroy_locked(s, g, pending_destroy);
-      *pGraph = nullptr;
-      ret = cudaErrorStreamCaptureInvalidated;
-    } else {
+    if (ret == cudaSuccess) {
       *pGraph = g;
-      ret = cudaSuccess;
+    } else if (!ext_graph && g) {
+      graph_destroy_locked(s, g, pending_destroy);
     }
   }
   run_pending_destroys(pending_destroy);
@@ -10666,6 +10752,7 @@ cudaError_t CUDARTAPI cudaStreamBeginRecaptureToGraph(cudaStream_t stream, enum 
   sit->second.recapture_cu_cb = nullptr;
   sit->second.recapture_ud = callbackData ? callbackData->userData : nullptr;
   sit->second.capture_mode = mode;
+  sit->second.capture_thread = &g_tls;
   sit->second.capture_deps.clear();
   sit->second.capture_edge_data.clear();
   return cudaSuccess;
@@ -11573,6 +11660,7 @@ CUresult CUDAAPI cuStreamBeginRecaptureToGraph(CUstream hStream, CUstreamCapture
   sit->second.recapture_rt_cb = nullptr;
   sit->second.recapture_ud = userData;
   sit->second.capture_mode = static_cast<enum cudaStreamCaptureMode>(static_cast<int>(mode));
+  sit->second.capture_thread = &g_tls;
   sit->second.capture_deps.clear();
   sit->second.capture_edge_data.clear();
   return CUDA_SUCCESS;
