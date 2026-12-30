@@ -1,0 +1,342 @@
+{
+ "what": "shuffles over a part of a warp",
+ "gb10": "golden.txt: one GB10, 29 December 2026",
+ "cases_of_a_way": 1024,
+ "blocks": 256,
+ "threads": 32,
+ "words_of_an_operation": 65536,
+ "cases_sha256": {
+  "index": "e4a331ef6687ad56f254884904d8450f2033e19c418b7dedc797b3bfadf7741b",
+  "up": "d13316a0bb36075ea85c6a8ad7ba45f016aa8640e40f4b83abdaf6eabc64202d",
+  "down": "bbc4eb3e40c8476f4740e5ceba08a8999921dc7f92e2cd3f1d90ba1676986ffd",
+  "xor": "9dd9e0acb1a28d029f713910966e95cd57b1071db92751a448f6c3e11cbbf2a3"
+ },
+ "calls": {
+  "index": {
+   "read another lane": 18992,
+   "all": 24759
+  },
+  "up": {
+   "read another lane": 7533,
+   "all": 25600
+  },
+  "down": {
+   "read another lane": 7260,
+   "all": 25708
+  },
+  "xor": {
+   "read another lane": 18978,
+   "all": 24911
+  }
+ },
+ "kinds": {
+  "whole": "one mask of all lanes",
+  "one group": "one group calls, the other lanes do not",
+  "partition": "every lane calls, in groups that each have their own operand",
+  "alone": "every lane for itself, or in pairs",
+  "width": "lanes next to each other, of a width below 32, as groups of their own or under one mask",
+  "past 31": "operands of 32 and more, of which PTX takes the low five bits",
+  "ended": "masks that name lanes that have ended",
+  "ended and idle": "the same, and some lanes do not call"
+ },
+ "build": [
+  "nvcc -std=c++17 -O3 -arch=sm_121 device.cu -o device",
+  "nvcc -std=c++17 -O3 -arch=sm_121 -DWRONG_LANE device.cu -o wrong"
+ ],
+ "run": [
+  "for each way: python3 -IB check.py --cases WAY WAY.bin",
+  "for each op: ./device WAY.bin OP > OP.bin, twice with equal bytes, then python3 -IB check.py --judge OP OP.bin",
+  "the control: ./wrong WAY.bin OP must pass --judge OP FILE --wrong, and not without it"
+ ],
+ "operations": [
+  {
+   "op": 0,
+   "name": "__shfl_sync:u32",
+   "expected_sha256": "587a979dae0f27604a515aa7829af2763f7f2a418f2648a22b06d1409cd46b23",
+   "wrong_lane_sha256": "2a2efd591544299e4de4bed0ec24b65507e4b12199c6d84bd42bc4edee0a6839",
+   "gb10_sha256": "587a979dae0f27604a515aa7829af2763f7f2a418f2648a22b06d1409cd46b23"
+  },
+  {
+   "op": 1,
+   "name": "__shfl_sync:float",
+   "expected_sha256": "587a979dae0f27604a515aa7829af2763f7f2a418f2648a22b06d1409cd46b23",
+   "wrong_lane_sha256": "2a2efd591544299e4de4bed0ec24b65507e4b12199c6d84bd42bc4edee0a6839",
+   "gb10_sha256": "587a979dae0f27604a515aa7829af2763f7f2a418f2648a22b06d1409cd46b23"
+  },
+  {
+   "op": 2,
+   "name": "__shfl_sync:u64",
+   "expected_sha256": "5b12ded7c1d2ec8cd8244828eff2048d01a81af84c56c9ffe07b9c54eacded75",
+   "wrong_lane_sha256": "beadcb323ce1d17ba22460839251040b2b571230af363b6bfe92831d5b5243e2",
+   "gb10_sha256": "5b12ded7c1d2ec8cd8244828eff2048d01a81af84c56c9ffe07b9c54eacded75"
+  },
+  {
+   "op": 3,
+   "name": "__shfl_sync:double",
+   "expected_sha256": "5b12ded7c1d2ec8cd8244828eff2048d01a81af84c56c9ffe07b9c54eacded75",
+   "wrong_lane_sha256": "beadcb323ce1d17ba22460839251040b2b571230af363b6bfe92831d5b5243e2",
+   "gb10_sha256": "5b12ded7c1d2ec8cd8244828eff2048d01a81af84c56c9ffe07b9c54eacded75"
+  },
+  {
+   "op": 4,
+   "name": "__shfl_up_sync:u32",
+   "expected_sha256": "2566dc0dbcfc1a8af69c3decdccde402f4cd4fc03bcf23e0677f534b26e44d5f",
+   "wrong_lane_sha256": "bb86ef88d92bd56093cd4d2711e216c1d0c11f544359b066c2e3ab834ae62a47",
+   "gb10_sha256": "2566dc0dbcfc1a8af69c3decdccde402f4cd4fc03bcf23e0677f534b26e44d5f"
+  },
+  {
+   "op": 5,
+   "name": "__shfl_up_sync:float",
+   "expected_sha256": "2566dc0dbcfc1a8af69c3decdccde402f4cd4fc03bcf23e0677f534b26e44d5f",
+   "wrong_lane_sha256": "bb86ef88d92bd56093cd4d2711e216c1d0c11f544359b066c2e3ab834ae62a47",
+   "gb10_sha256": "2566dc0dbcfc1a8af69c3decdccde402f4cd4fc03bcf23e0677f534b26e44d5f"
+  },
+  {
+   "op": 6,
+   "name": "__shfl_up_sync:u64",
+   "expected_sha256": "c0099c5f26f37f858e80349ad0571031c85a8cf44be1ad4251561f5e0c924b79",
+   "wrong_lane_sha256": "1bf2ce628e722d2eaf193579b0e4820801bd7171bd80b20c598ba2a938683624",
+   "gb10_sha256": "c0099c5f26f37f858e80349ad0571031c85a8cf44be1ad4251561f5e0c924b79"
+  },
+  {
+   "op": 7,
+   "name": "__shfl_up_sync:double",
+   "expected_sha256": "c0099c5f26f37f858e80349ad0571031c85a8cf44be1ad4251561f5e0c924b79",
+   "wrong_lane_sha256": "1bf2ce628e722d2eaf193579b0e4820801bd7171bd80b20c598ba2a938683624",
+   "gb10_sha256": "c0099c5f26f37f858e80349ad0571031c85a8cf44be1ad4251561f5e0c924b79"
+  },
+  {
+   "op": 8,
+   "name": "__shfl_down_sync:u32",
+   "expected_sha256": "f424e84eb70da702035ca53b31281ea01722c9b337f67db259482f9103b12878",
+   "wrong_lane_sha256": "c66056569621eb466b2bff33ec63c66f30f3e4fffd713fd6e412b1c9d7d34a2f",
+   "gb10_sha256": "f424e84eb70da702035ca53b31281ea01722c9b337f67db259482f9103b12878"
+  },
+  {
+   "op": 9,
+   "name": "__shfl_down_sync:float",
+   "expected_sha256": "f424e84eb70da702035ca53b31281ea01722c9b337f67db259482f9103b12878",
+   "wrong_lane_sha256": "c66056569621eb466b2bff33ec63c66f30f3e4fffd713fd6e412b1c9d7d34a2f",
+   "gb10_sha256": "f424e84eb70da702035ca53b31281ea01722c9b337f67db259482f9103b12878"
+  },
+  {
+   "op": 10,
+   "name": "__shfl_down_sync:u64",
+   "expected_sha256": "ee0da29186574379488a820242d93346ad8411383a78d94d4a01d0bc1848ba9c",
+   "wrong_lane_sha256": "28c02d199fb983c1d2ff38d5de3426d199fa68c154702a90bf2d863206bf7511",
+   "gb10_sha256": "ee0da29186574379488a820242d93346ad8411383a78d94d4a01d0bc1848ba9c"
+  },
+  {
+   "op": 11,
+   "name": "__shfl_down_sync:double",
+   "expected_sha256": "ee0da29186574379488a820242d93346ad8411383a78d94d4a01d0bc1848ba9c",
+   "wrong_lane_sha256": "28c02d199fb983c1d2ff38d5de3426d199fa68c154702a90bf2d863206bf7511",
+   "gb10_sha256": "ee0da29186574379488a820242d93346ad8411383a78d94d4a01d0bc1848ba9c"
+  },
+  {
+   "op": 12,
+   "name": "__shfl_xor_sync:u32",
+   "expected_sha256": "63a7349d8f1788252f12f2011dd834962a695b329c1e5f257c4f265505b39b3e",
+   "wrong_lane_sha256": "7b2ddbe160f5f9f0b85db904e385a40697890558671a2b5d32637d2f622196cb",
+   "gb10_sha256": "63a7349d8f1788252f12f2011dd834962a695b329c1e5f257c4f265505b39b3e"
+  },
+  {
+   "op": 13,
+   "name": "__shfl_xor_sync:float",
+   "expected_sha256": "63a7349d8f1788252f12f2011dd834962a695b329c1e5f257c4f265505b39b3e",
+   "wrong_lane_sha256": "7b2ddbe160f5f9f0b85db904e385a40697890558671a2b5d32637d2f622196cb",
+   "gb10_sha256": "63a7349d8f1788252f12f2011dd834962a695b329c1e5f257c4f265505b39b3e"
+  },
+  {
+   "op": 14,
+   "name": "__shfl_xor_sync:u64",
+   "expected_sha256": "7b30919493febc702009174c64e4a498d2da9d583fc1b105f23d2260967ae94a",
+   "wrong_lane_sha256": "5e395b236d1ebc6614d58bba8c7b7490098dd1629686740b2a43e3e81ad8759d",
+   "gb10_sha256": "7b30919493febc702009174c64e4a498d2da9d583fc1b105f23d2260967ae94a"
+  },
+  {
+   "op": 15,
+   "name": "__shfl_xor_sync:double",
+   "expected_sha256": "7b30919493febc702009174c64e4a498d2da9d583fc1b105f23d2260967ae94a",
+   "wrong_lane_sha256": "5e395b236d1ebc6614d58bba8c7b7490098dd1629686740b2a43e3e81ad8759d",
+   "gb10_sha256": "7b30919493febc702009174c64e4a498d2da9d583fc1b105f23d2260967ae94a"
+  }
+ ],
+ "edges": {
+  "gb10": "golden_edges.txt: the same GB10 and day",
+  "cases_of_a_way": 928,
+  "words_of_an_operation": 59392,
+  "cases_sha256": {
+   "index": "1f643c7de8589791a9372eaa34254f63ed076dffd17f1e1f454bcd2363fe53ea",
+   "up": "8ab42f051902dc4e247f0bec06db4eadb8a52b9aa7d467c403293301eb431384",
+   "down": "f65deff8a1b9ba67827ca892416cf4ab6e96da317d7bb5095a2ce9c6d4f94085",
+   "xor": "917db978032c04229d08f343091ca85996ca1e3b70d680195be901ef70487ca3"
+  },
+  "calls": {
+   "index": {
+    "read another lane": 16145,
+    "all": 23457
+   },
+   "up": {
+    "read another lane": 7746,
+    "all": 23554
+   },
+   "down": {
+    "read another lane": 7820,
+    "all": 23515
+   },
+   "xor": {
+    "read another lane": 18541,
+    "all": 23392
+   }
+  },
+  "kinds": {
+   "sweep": "all lanes, each width with each operand from 0 to 63",
+   "edge lanes": "only the first and the last lane of each part, or two lanes on both sides of an edge",
+   "own operands": "random groups at each width, and each lane has an operand of its own",
+   "edge lanes ended": "the same, and lanes at the edges of parts have ended"
+  },
+  "operations": [
+   {
+    "op": 0,
+    "name": "__shfl_sync:u32",
+    "expected_sha256": "6fa2dda298928da2af8e1da8605bde0b391b54cf22c0788e4827d40275970372",
+    "wrong_lane_sha256": "bf6a5921c8862e487f36eefe2ea042f22fc102cae08ef162ef9522daf3c938a8",
+    "gb10_sha256": "6fa2dda298928da2af8e1da8605bde0b391b54cf22c0788e4827d40275970372"
+   },
+   {
+    "op": 1,
+    "name": "__shfl_sync:float",
+    "expected_sha256": "6fa2dda298928da2af8e1da8605bde0b391b54cf22c0788e4827d40275970372",
+    "wrong_lane_sha256": "bf6a5921c8862e487f36eefe2ea042f22fc102cae08ef162ef9522daf3c938a8",
+    "gb10_sha256": "6fa2dda298928da2af8e1da8605bde0b391b54cf22c0788e4827d40275970372"
+   },
+   {
+    "op": 2,
+    "name": "__shfl_sync:u64",
+    "expected_sha256": "019f837b34e838f223d2ce4c807266cc87db8cf0363efeb55eca8677e90dd623",
+    "wrong_lane_sha256": "6fa2c90672b567d986f6c69cb46d46d16f28acf1b35870cc3c278155c071d1bb",
+    "gb10_sha256": "019f837b34e838f223d2ce4c807266cc87db8cf0363efeb55eca8677e90dd623"
+   },
+   {
+    "op": 3,
+    "name": "__shfl_sync:double",
+    "expected_sha256": "019f837b34e838f223d2ce4c807266cc87db8cf0363efeb55eca8677e90dd623",
+    "wrong_lane_sha256": "6fa2c90672b567d986f6c69cb46d46d16f28acf1b35870cc3c278155c071d1bb",
+    "gb10_sha256": "019f837b34e838f223d2ce4c807266cc87db8cf0363efeb55eca8677e90dd623"
+   },
+   {
+    "op": 4,
+    "name": "__shfl_up_sync:u32",
+    "expected_sha256": "d89543ba15a46323f9e502da8d567c073d348a4b90de600b0da251d9cce3c175",
+    "wrong_lane_sha256": "21b45ffeb0377b1fd3ae24df6504c46fe37d4c7d7c0e3590442e8c613b6f80f2",
+    "gb10_sha256": "d89543ba15a46323f9e502da8d567c073d348a4b90de600b0da251d9cce3c175"
+   },
+   {
+    "op": 5,
+    "name": "__shfl_up_sync:float",
+    "expected_sha256": "d89543ba15a46323f9e502da8d567c073d348a4b90de600b0da251d9cce3c175",
+    "wrong_lane_sha256": "21b45ffeb0377b1fd3ae24df6504c46fe37d4c7d7c0e3590442e8c613b6f80f2",
+    "gb10_sha256": "d89543ba15a46323f9e502da8d567c073d348a4b90de600b0da251d9cce3c175"
+   },
+   {
+    "op": 6,
+    "name": "__shfl_up_sync:u64",
+    "expected_sha256": "cf296b9f5aedad6b3f77ca4c99e03cc7b13bd4516fe9a67d0ba45e64ad0e9c43",
+    "wrong_lane_sha256": "448ec86a1e3d2ab3023fb120fab0fef2cc69295e2308f69a7de9b0f9bfaefdd3",
+    "gb10_sha256": "cf296b9f5aedad6b3f77ca4c99e03cc7b13bd4516fe9a67d0ba45e64ad0e9c43"
+   },
+   {
+    "op": 7,
+    "name": "__shfl_up_sync:double",
+    "expected_sha256": "cf296b9f5aedad6b3f77ca4c99e03cc7b13bd4516fe9a67d0ba45e64ad0e9c43",
+    "wrong_lane_sha256": "448ec86a1e3d2ab3023fb120fab0fef2cc69295e2308f69a7de9b0f9bfaefdd3",
+    "gb10_sha256": "cf296b9f5aedad6b3f77ca4c99e03cc7b13bd4516fe9a67d0ba45e64ad0e9c43"
+   },
+   {
+    "op": 8,
+    "name": "__shfl_down_sync:u32",
+    "expected_sha256": "45aaa83aa9814309c36b3028e816e357049ecfb3f1b46cddb1667c191229305c",
+    "wrong_lane_sha256": "0bc6068f6aaa1f82fc8214b891f5af5687e470e197352326c4bffc63b6955d90",
+    "gb10_sha256": "45aaa83aa9814309c36b3028e816e357049ecfb3f1b46cddb1667c191229305c"
+   },
+   {
+    "op": 9,
+    "name": "__shfl_down_sync:float",
+    "expected_sha256": "45aaa83aa9814309c36b3028e816e357049ecfb3f1b46cddb1667c191229305c",
+    "wrong_lane_sha256": "0bc6068f6aaa1f82fc8214b891f5af5687e470e197352326c4bffc63b6955d90",
+    "gb10_sha256": "45aaa83aa9814309c36b3028e816e357049ecfb3f1b46cddb1667c191229305c"
+   },
+   {
+    "op": 10,
+    "name": "__shfl_down_sync:u64",
+    "expected_sha256": "2196e64a17224eec3c9a292615e1fef3c9c5483c2e80622c7f640a551af681de",
+    "wrong_lane_sha256": "efb6630f039f1c1c8c8ae8519c20686491bd3b966575b5385c971bce845452a5",
+    "gb10_sha256": "2196e64a17224eec3c9a292615e1fef3c9c5483c2e80622c7f640a551af681de"
+   },
+   {
+    "op": 11,
+    "name": "__shfl_down_sync:double",
+    "expected_sha256": "2196e64a17224eec3c9a292615e1fef3c9c5483c2e80622c7f640a551af681de",
+    "wrong_lane_sha256": "efb6630f039f1c1c8c8ae8519c20686491bd3b966575b5385c971bce845452a5",
+    "gb10_sha256": "2196e64a17224eec3c9a292615e1fef3c9c5483c2e80622c7f640a551af681de"
+   },
+   {
+    "op": 12,
+    "name": "__shfl_xor_sync:u32",
+    "expected_sha256": "7446f1ce1b0c4cb2f9d91660225bea2d5b48709ddce2809324f812d53a9f0076",
+    "wrong_lane_sha256": "a6124e9a30dfd30aadd7c4a89a33db23bf05abcd6535214d8421be306db2e342",
+    "gb10_sha256": "7446f1ce1b0c4cb2f9d91660225bea2d5b48709ddce2809324f812d53a9f0076"
+   },
+   {
+    "op": 13,
+    "name": "__shfl_xor_sync:float",
+    "expected_sha256": "7446f1ce1b0c4cb2f9d91660225bea2d5b48709ddce2809324f812d53a9f0076",
+    "wrong_lane_sha256": "a6124e9a30dfd30aadd7c4a89a33db23bf05abcd6535214d8421be306db2e342",
+    "gb10_sha256": "7446f1ce1b0c4cb2f9d91660225bea2d5b48709ddce2809324f812d53a9f0076"
+   },
+   {
+    "op": 14,
+    "name": "__shfl_xor_sync:u64",
+    "expected_sha256": "997a3cc8452c16877ad9052ea8e5e2345bb024c5db44f84348d552a162bd3a4a",
+    "wrong_lane_sha256": "585e609f52cb44939d277a8aaa0e21b8ae56cdcfc28a29d65a7ea07a6913aa1d",
+    "gb10_sha256": "997a3cc8452c16877ad9052ea8e5e2345bb024c5db44f84348d552a162bd3a4a"
+   },
+   {
+    "op": 15,
+    "name": "__shfl_xor_sync:double",
+    "expected_sha256": "997a3cc8452c16877ad9052ea8e5e2345bb024c5db44f84348d552a162bd3a4a",
+    "wrong_lane_sha256": "585e609f52cb44939d277a8aaa0e21b8ae56cdcfc28a29d65a7ea07a6913aa1d",
+    "gb10_sha256": "997a3cc8452c16877ad9052ea8e5e2345bb024c5db44f84348d552a162bd3a4a"
+   }
+  ]
+ },
+ "never_capture": {
+  "undefined": {
+   "why": "the result is that of no lane that calls, or CUDA's guide does not allow the call",
+   "calls": [
+    "index: the lane that is read is not in the mask",
+    "down: the same, down",
+    "up: the same, up",
+    "xor: the same, xor",
+    "index: the lane that is read is in another group",
+    "index: the lane that is read has ended",
+    "down: the same, down",
+    "up: the same, up",
+    "xor: the same, xor",
+    "index: the lane that calls is not in its mask",
+    "index: a width of 24"
+   ]
+  },
+  "never ends": {
+   "why": "lanes wait for each other, and a GPU would hang",
+   "calls": [
+    "index: half of the lanes name all, the others all but lane 0",
+    "index: a ring: each lane names itself and the next one"
+   ]
+  }
+ },
+ "not_in_the_guide": [
+  "operands that differ between the lanes of one up, down or xor shuffle: PTX works out each lane by itself. Only in the edges"
+ ]
+}

@@ -19,7 +19,7 @@ CORE = "cuda_emu.cpp"
 # The fault: the file, its text with the replacement, and the cases that are wrong then in every warp order. "loops" and "histograms" stand for some of those.
 FAULTS = {
     "two places are one": (CORE, " && f[j]->barrier == f[i]->barrier) lanes[j]", ") lanes[j]", {"two places"}),
-    "the active lanes do not wait for the others": (CORE, "  if (released || active_groups(f)) return true;", "  released |= active_groups(f);\n  if (released) return true;", {"lanes that come later"}),
+    "the active lanes do not wait for the others": (CORE, "  if (met == Met::on || released || active_groups(f)) {", "  released |= active_groups(f);\n  if (met == Met::on || released) {", {"lanes that come later"}),
     "all lanes are active": (CORE, "mask |= uint32_t(l[i] != nullptr) << i;", "mask |= 1u << i;",
                              {"two places", "lanes that have ended", "lanes at the block barrier", "before a shuffle of the warp", "one lane", "the mask given to a match and a sum", "loops", "histograms"}),
     "the second matrix is the first": (CORE, "for (uint32_t r = 0; r < 2; r++) memcpy(&l[i]->out[r], row[i / 4 + 8 * r]", "for (uint32_t r = 0; r < 2; r++) memcpy(&l[i]->out[r], row[i / 4]",

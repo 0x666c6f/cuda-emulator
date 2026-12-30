@@ -19,30 +19,30 @@ SEEDS = 3
 # The fault: the text of shared_races.cpp with its replacement, and the cases that are wrong then, with each seed.
 FAULTS = {
     "a block fence of the writer counts in other blocks": (
-        "  if (other_blocks) mine.grid = both(mine.grid, now);", "  mine.grid = both(mine.grid, now);",
+        "  if (scope >= 2u) mine.grid = both(mine.grid, now);", "  mine.grid = both(mine.grid, now);",
         ["a block fence of the writer", "all lanes: block fences of the writers"]),
     "a block fence of the reader counts in other blocks": (
-        "const Clock seen = other_blocks ? both(mine.got_block, mine.got_grid) : mine.got_block;", "const Clock seen = both(mine.got_block, mine.got_grid);",
+        "if (scope >= 2u) seen = both(", "seen = both(",
         ["a block fence of the reader", "all lanes: block fences of the readers"]),
     "a barrier passes no fence on": (
-        "  if (!S.all->words_used) return;\n  const auto included", "  return;\n  const auto included",
+        "  if (!S.all->words_used) return;\n  Sum past", "  return;\n  Sum past",
         ["passed on in the block by a barrier", "all lanes: fence, barrier, count", "all lanes: the one that counts has the fence, behind the barrier",
          "a warp barrier passes the fence on", "a warp barrier of some lanes",
          "seen by one lane, cleared by another behind a barrier"]),
     "one read answers for those of later blocks": (
         "!S.all->fenced.count(r->block) && ", "", ["a store behind two reads, one of them not published"]),
     "a fence hides a copy that began before": (
-        "    check_issued(t & ~31u, (t & ~31u) + 32u, 1u << (t % 32u)); // as at a barrier\n", "", ["a cp.async that began before the fence"]),
+        "  check_issued(begin, begin + 32u, lanes); // as at a barrier\n", "", ["a cp.async that began before the fence"]),
     "a flag in shared memory lasts longer than its block": (
         "reinterpret_cast<uintptr_t>(B.sm), B.sm_size)) w = S.all->words.erase(w);", "reinterpret_cast<uintptr_t>(B.sm), 0)) w = S.all->words.erase(w);",
         ["a flag in shared memory is no flag for the next block"]),
     "a flag lasts longer than its launch": ("  all.words.clear();\n", "", ["a race behind a launch with fences"]),
     "an atomic that was seen is not before the lane": (
-        "a.turn <= seen(S.lanes[thread], a.base)", "false",
+        "a.turn <= seen(S.lanes[thread], a.tied ? a.tied : a.base)", "false",
         ["a plain store behind an atomic that was seen", "seen by one lane, cleared by another behind a barrier",
          "forty atomics seen, then all cleared", "a second atomic seen, by a lane that saw the first",
          "the first of two atomics seen, and passed on by fences"]),
-    "who has seen one atomic has seen all": ("a.turn <= seen(S.lanes[thread], a.base)", "seen(S.lanes[thread], a.base)", ["cleared, and only the first of two atomics seen"]),
+    "who has seen one atomic has seen all": ("a.turn <= seen(S.lanes[thread], a.tied ? a.tied : a.base)", "seen(S.lanes[thread], a.tied ? a.tied : a.base)", ["cleared, and only the first of two atomics seen"]),
     "a barrier leaves out what was seen since the last one": (
         "S.lanes[t].recent) see(past.own(), word, turns);", "S.lanes[t].recent) (void)word, (void)turns;",
         ["seen by one lane, cleared by another behind a barrier"]),
@@ -58,7 +58,7 @@ FAULTS = {
     "shared memory is looked at behind a barrier alone": ("b.phase == uint32_t(S.phase)", "b.phase != uint32_t(S.phase)",
         ["a published word of shared memory, and one that is not", "a read and a store in shared memory, behind a barrier"]),
     "a fence is not told what it has seen before it": (
-        "  if (seen) {\n", "  if (false) {\n", None),
+        "  if (seen) learn(", "  if (false) learn(", None),
 }
 
 

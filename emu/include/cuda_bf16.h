@@ -3,14 +3,26 @@
 #ifndef CUDA_EMU_CUDA_BF16_H
 #define CUDA_EMU_CUDA_BF16_H
 
+#ifdef CUDA_EMU_ENABLE_HALF_CLASSES
+#include "../fp16_class.h"
+CUDA_EMU_FP16_CLASSES(__nv_bfloat16, __nv_bfloat162, __half, __nv_bfloat162&&)
+typedef __nv_bfloat16 nv_bfloat16;
+typedef __nv_bfloat162 nv_bfloat162;
+#else
 struct __nv_bfloat16 {
-  unsigned short code;
+  union {
+    unsigned short __x;
+    unsigned short code;
+  };
 };
 struct alignas(4) __nv_bfloat162 {
   __nv_bfloat16 x, y;  // x is the low half of a register
 };
+#endif
 
 #include "../half.h"
+#define CUDA_EMU_HAS_BF16
+#include "../cache_hints.h"
 
 namespace emu {
 namespace half_detail {
@@ -46,8 +58,8 @@ CUDA_EMU_FN(__nv_bfloat162, __lows2bfloat162, (__nv_bfloat162 a, __nv_bfloat162 
 CUDA_EMU_FN(__nv_bfloat162, __highs2bfloat162, (__nv_bfloat162 a, __nv_bfloat162 b), (__nv_bfloat162{a.y, b.y}))
 CUDA_EMU_FN(short, __bfloat16_as_short, (__nv_bfloat16 a), short(a.code))
 CUDA_EMU_FN(unsigned short, __bfloat16_as_ushort, (__nv_bfloat16 a), a.code)
-CUDA_EMU_FN(__nv_bfloat16, __short_as_bfloat16, (short i), (__nv_bfloat16{uint16_t(i)}))
-CUDA_EMU_FN(__nv_bfloat16, __ushort_as_bfloat16, (unsigned short i), (__nv_bfloat16{i}))
+CUDA_EMU_FN(__nv_bfloat16, __short_as_bfloat16, (short i), emu::of_word<__nv_bfloat16>(uint16_t(i)))
+CUDA_EMU_FN(__nv_bfloat16, __ushort_as_bfloat16, (unsigned short i), emu::of_word<__nv_bfloat16>(i))
 
 // Conversions
 CUDA_EMU_FN(__nv_bfloat16, __float2bfloat16_rn, (float v), (narrow<BF16, emu::rounding::F32, rn>(v)))
@@ -81,7 +93,22 @@ CUDA_EMU_INTEGERS(rd)
 #define CUDA_EMU_T2 __nv_bfloat162
 #define CUDA_EMU_F emu::half_detail::BF16
 #include "../fp16_family.h"
+#ifdef CUDA_EMU_ENABLE_HALF_CLASSES
+CUDA_EMU_FP16_MEMBERS(__nv_bfloat16, bfloat16)
+// From one type to the other with one rounding, by an instruction of its own.
+inline __half::__half(__nv_bfloat16 v) : code(emu::half_detail::narrow<emu::half_detail::F16, emu::half_detail::BF16, emu::rounding::rn>(v).code) {}
+inline __nv_bfloat16::__nv_bfloat16(__half v) : code(emu::half_detail::narrow<emu::half_detail::BF16, emu::half_detail::F16, emu::rounding::rn>(v).code) {}
+#endif
 
 #undef CUDA_EMU_FN
+
+#ifdef CUDA_EMU_ATOMICS
+static inline __nv_bfloat16 atomicAdd(__nv_bfloat16* const address, const __nv_bfloat16 val) {
+  return emu::atomics::each<emu::atomics::DEVICE, __nv_bfloat16>("atomicAdd", address, val, [](__nv_bfloat16 a, __nv_bfloat16 b) { return __hadd(a, b); });
+}
+static inline __nv_bfloat162 atomicAdd(__nv_bfloat162* const address, const __nv_bfloat162 val) {
+  return emu::atomics::each<emu::atomics::DEVICE, __nv_bfloat16>("atomicAdd", address, val, [](__nv_bfloat16 a, __nv_bfloat16 b) { return __hadd(a, b); });
+}
+#endif
 
 #endif

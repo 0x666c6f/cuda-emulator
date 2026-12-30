@@ -11,24 +11,25 @@ from pathlib import Path
 NO_LANE = "if (!B.cur || B.cur->state != RUN) stop("
 NO_BLOCK = "Fiber* f = B.cur; if (!f || f->state != RUN) stop("
 MACRO = "if (!emu::B.cur || emu::B.cur->state != emu::RUN) emu::stop("
-MASK = 'if (mask != 0xFFFFFFFFu) emu::stop("a ballot over part of a warp"); '
-SHUFFLE = 'static_assert(sizeof(T) == 4, "32-bit shuffles"); if (mask != 0xFFFFFFFFu) stop("a shuffle over part of a warp"); '
-IN = "uint32_t in[2]; memcpy(in, &v, 4); in[1] = %s; T r; memcpy(&r, warp_op("
+MASK = 'if (mask != 0xFFFFFFFFu) return emu::vote_part<emu::Vote::ballot>(mask, %s); '
+SHUFFLE = 'static_assert(shuffled_type<T>, "shuffles of 32 or 64 bits, FP16 and BF16"); if (sizeof(T) > 4 || mask != 0xFFFFFFFFu || width != 32u) return shuffle_part<%s>(mask, v, %s, width); '
+IN = "uint32_t in[2] = {}; memcpy(in, &v, sizeof v); in[1] = %s; T r; memcpy(static_cast<void*>(&r), warp_op("
 # The file, the head of the function, and how its body begins: nothing in front of the check is of a lane.
 VOTES = (
     ("emu/cuda_emu.h", "inline Lane& warp_op(", NO_LANE),
-    ("emu/cuda_emu.h", "inline T shuffle(", SHUFFLE + IN % "KIND == 1 ? o & 31u : o"),
+    ("emu/cuda_emu.h", "inline T shuffle(", SHUFFLE % ("KIND == 0 ? Way::exclusive : Way::up", "o") + IN % "o"),
     ("emu/cuda_emu.h", "inline T shuffle_index(",
-     SHUFFLE + 'if (width != 32u) stop("a shuffle of another width than the warp"); if (from > 31u) stop("a shuffle reads past the warp"); ' + IN % "from"),
+     SHUFFLE % ("Way::index", "from") + IN % "from"),
+    ("emu/cuda_emu.h", "inline T shuffle_part(", "static_assert(sizeof(T) <= 8); " + NO_LANE),
     ("emu/cuda_emu.h", "inline T shuffle_down(",
      "constexpr bool listed = " + " || ".join(f"std::is_same_v<T, {t}>" for t in
      ("int", "uint32_t", "float", "long", "unsigned long", "long long", "unsigned long long", "double")) + "; "
-     'static_assert(listed || (std::is_class_v<T> && std::is_trivially_copyable_v<T> && (sizeof(T) == 2 || sizeof(T) == 4)), "__shfl_down_sync does not take this type"); '
-     'if (mask != 0xFFFFFFFFu) stop("a down shuffle over part of a warp"); if (width != 32) stop("a down shuffle of another width than the warp"); '
-     'if (o > 31u) stop("a down shuffle by more than 31 lanes"); uint32_t words[2] = {}, in[2]; memcpy(words, &v, sizeof v); '
+     'static_assert(listed || short_class<T>, "__shfl_down_sync does not take this type"); '
+     'if (mask != 0xFFFFFFFFu || width != 32) return shuffle_part<Way::down>(mask, v, o, uint32_t(width)); uint32_t words[2] = {}, in[2]; memcpy(words, &v, sizeof v); '
      "for (uint32_t k = 0; 4u * k < sizeof(T); ++k) { in[0] = words[k]; in[1] = o; memcpy(&words[k], warp_op("),
-    ("emu/cuda_builtins.h", "uint32_t __ballot_sync(uint32_t mask, bool p)", MASK + "const uint32_t in = p; return emu::warp_op("),
-    ("emu/cuda_builtins.h", "uint32_t __ballot_sync(uint32_t mask, int p)", MASK + "const uint32_t in = p != 0; return emu::warp_op("),
+    ("emu/cuda_builtins.h", "uint32_t __ballot_sync(uint32_t mask, bool p)", MASK % "p" + "const uint32_t in = p; return emu::warp_op("),
+    ("emu/cuda_builtins.h", "uint32_t __ballot_sync(uint32_t mask, int p)", MASK % "p != 0" + "const uint32_t in = p != 0; return emu::warp_op("),
+    ("emu/cuda_builtins.h", "inline uint32_t vote_part(", NO_LANE),
     ("emu/cuda_builtins.h", "inline int warp_vote(", NO_LANE),
     ("emu/cuda_builtins.h", "inline uint32_t reduce(", NO_LANE),
     ("emu/cuda_builtins.h", "inline uint32_t match(", NO_LANE),

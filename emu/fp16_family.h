@@ -19,11 +19,11 @@ CUDA_EMU_ONE(htrunc, h2trunc, whole<rz>(a))
 CUDA_EMU_ONE(hceil, h2ceil, whole<ru>(a))
 CUDA_EMU_ONE(hfloor, h2floor, whole<rd>(a))
 CUDA_EMU_ONE(hrint, h2rint, whole<rn>(a))
-CUDA_EMU_ONE(__hneg, __hneg2, quiet(CUDA_EMU_T{uint16_t(a.code ^ 0x8000)}))
-CUDA_EMU_ONE(__habs, __habs2, quiet(CUDA_EMU_T{uint16_t(a.code & 0x7FFF)}))
+CUDA_EMU_ONE(__hneg, __hneg2, quiet(emu::of_word<CUDA_EMU_T>(uint16_t(a.code ^ 0x8000))))
+CUDA_EMU_ONE(__habs, __habs2, quiet(emu::of_word<CUDA_EMU_T>(uint16_t(a.code & 0x7FFF))))
 CUDA_EMU_ONE(hsqrt, h2sqrt, (emu::rounding::sqrt<CUDA_EMU_F, rn>(a)))
 CUDA_EMU_ONE(hrsqrt, h2rsqrt, settled<CUDA_EMU_T>(1.0 / ::sqrt(double(wide(a)))))
-CUDA_EMU_ONE(hrcp, h2rcp, (emu::rounding::div<CUDA_EMU_F, rn>(CUDA_EMU_T{unity<CUDA_EMU_F>}, a)))
+CUDA_EMU_ONE(hrcp, h2rcp, (emu::rounding::div<CUDA_EMU_F, rn>(emu::of_word<CUDA_EMU_T>(unity<CUDA_EMU_F>), a)))
 CUDA_EMU_ONE(hlog, h2log, settled<CUDA_EMU_T>(::log(double(wide(a)))))
 CUDA_EMU_ONE(hlog2, h2log2, settled<CUDA_EMU_T>(::log2(double(wide(a)))))
 CUDA_EMU_ONE(hlog10, h2log10, settled<CUDA_EMU_T>(::log10(double(wide(a)))))
@@ -33,7 +33,7 @@ CUDA_EMU_ONE(hexp10, h2exp10, settled<CUDA_EMU_T>(::pow(10.0, double(wide(a)))))
 CUDA_EMU_ONE(hsin, h2sin, settled<CUDA_EMU_T>(::sin(double(wide(a)))))
 CUDA_EMU_ONE(hcos, h2cos, settled<CUDA_EMU_T>(::cos(double(wide(a)))))
 CUDA_EMU_ONE(htanh, h2tanh, settled<CUDA_EMU_T>(::tanh(double(wide(a)))))
-CUDA_EMU_ONE(htanh_approx, h2tanh_approx, CUDA_EMU_T{CUDA_EMU_F::M == 10 ? emu::tanh_approx_f16(a.code) : emu::tanh_approx_bf16(a.code)})
+CUDA_EMU_ONE(htanh_approx, h2tanh_approx, emu::of_word<CUDA_EMU_T>(CUDA_EMU_F::M == 10 ? emu::tanh_approx_f16(a.code) : emu::tanh_approx_bf16(a.code)))
 CUDA_EMU_TWO(__hdiv, __h2div, (emu::rounding::div<CUDA_EMU_F, rn>(a, b)))
 CUDA_EMU_TWO(__hadd, __hadd2, (emu::rounding::add<CUDA_EMU_F, rn>(a, b)))
 CUDA_EMU_TWO(__hsub, __hsub2, (emu::rounding::sub<CUDA_EMU_F, rn>(a, b)))
@@ -50,7 +50,7 @@ CUDA_EMU_TWO(__hmax_nan, __hmax2_nan, either(a, b, larger(a, b)))
 CUDA_EMU_TWO(__hmin_nan, __hmin2_nan, either(a, b, smaller(a, b)))
 CUDA_EMU_THREE(__hfma, __hfma2, fma(a, b, c))
 CUDA_EMU_THREE(__hfma_sat, __hfma2_sat, unit(fma(a, b, c)))
-CUDA_EMU_THREE(__hfma_relu, __hfma2_relu, __hmax_nan(fma(a, b, c), CUDA_EMU_T{0}))
+CUDA_EMU_THREE(__hfma_relu, __hfma2_relu, __hmax_nan(fma(a, b, c), emu::of_word<CUDA_EMU_T>(0)))
 // a times b plus c as complex numbers, x the real part, with four roundings
 CUDA_EMU_FN(CUDA_EMU_T2, __hcmadd, (CUDA_EMU_T2 a, CUDA_EMU_T2 b, CUDA_EMU_T2 c),
             (CUDA_EMU_T2{fma(__hneg(a.y), b.y, fma(a.x, b.x, c.x)), fma(a.y, b.x, fma(a.x, b.y, c.y))}))
@@ -102,9 +102,13 @@ CUDA_EMU_COMPARE(gt, >)
   static inline bool operator>(const T& a, const T& b) { return gt(a, b); } \
   static inline bool operator<=(const T& a, const T& b) { return le(a, b); } \
   static inline bool operator>=(const T& a, const T& b) { return ge(a, b); }
-CUDA_EMU_OPERATORS(CUDA_EMU_T, , (CUDA_EMU_T{emu::half_detail::unity<CUDA_EMU_F>}), __hdiv, __heq, __hneu, __hlt, __hgt, __hle, __hge)
-CUDA_EMU_OPERATORS(CUDA_EMU_T2, 2, (CUDA_EMU_T2{{emu::half_detail::unity<CUDA_EMU_F>}, {emu::half_detail::unity<CUDA_EMU_F>}}), __h2div, __hbeq2, __hbneu2, __hblt2, __hbgt2, __hble2, __hbge2)
+CUDA_EMU_OPERATORS(CUDA_EMU_T, , (emu::of_word<CUDA_EMU_T>(emu::half_detail::unity<CUDA_EMU_F>)), __hdiv, __heq, __hneu, __hlt, __hgt, __hle, __hge)
+CUDA_EMU_OPERATORS(CUDA_EMU_T2, 2, emu::half_detail::ones<CUDA_EMU_F>(0xFFFFFFFFu), __h2div, __hbeq2, __hbneu2, __hblt2, __hbgt2, __hble2, __hbge2)
 #undef CUDA_EMU_OPERATORS
+#ifdef CUDA_EMU_NVCC  // with nvcc.h, which has the shuffles of all other types
+CUDA_EMU_SHUFFLES(CUDA_EMU_T)
+CUDA_EMU_SHUFFLES(CUDA_EMU_T2)
+#endif
 #undef CUDA_EMU_T
 #undef CUDA_EMU_T2
 #undef CUDA_EMU_F

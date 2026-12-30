@@ -31,7 +31,7 @@ def main():
                 wrong.append(f"{name} of input {i} is {is_:X}, by the rule {want if want == rules.NAN else format(want, 'X')}")
                 break
         if hashlib.sha256(words).hexdigest() != golden.get(name): wrong.append(f"{name}: not the answers of the GPU")
-    if seen != set(golden) or len(seen) != 127: wrong.append(f"not the same functions: {sorted(seen ^ set(golden))}")
+    if seen != set(golden) or len(seen) != 138: wrong.append(f"not the same functions: {sorted(seen ^ set(golden))}")
     print(*wrong, f"{len(seen)} functions: {len(seen) * COUNT:,} answers against the GPU's digests, {len(seen) * len(range(0, COUNT, STEP)):,} against the rules, {len(wrong)} wrong", sep="\n")
     return bool(wrong)
 

@@ -1,4 +1,5 @@
 """Repeat the syntax, byte and abort checks on build headers and a moved installation."""
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
@@ -45,7 +46,7 @@ PATH = {
         'if (reinterpret_cast<uintptr_t>(p) % sizeof(T)) stop("__ldg: misaligned vector weight");',
     " __ldg(const T* p) {":
         'emu::check_load<T>(p); if constexpr (emu::vector_weight<std::remove_cv_t<T>>) { std::remove_cv_t<T> value; '
-        'memcpy(&value, p, sizeof value); return value; } else { return *p; }',
+        'memcpy(static_cast<void*>(&value), p, sizeof value); return value; } else { return *p; }',
 }
 # The rule of a load with one fault each, in numbers alone: how many of the added cases differ, and the first.
 FAULTS = {
@@ -196,8 +197,7 @@ def check(program):
         if vector.endswith("2"):
             added.append((vector, "const4", ALIGN))
     require((len(first), len(added)) == (32, 22), f"{len(first)} refusals and {len(added)} added")
-    for case in first + added:
-        asks(*case)
+    jobs = [*first, *added]
     for control, want in CONTROLS.items():
         passed = 0
         for vector, mode, reason in first + added:
@@ -205,16 +205,29 @@ def check(program):
                 reason = None
             elif control == "no-range":
                 reason = ALIGN if mode in MISALIGNED else None
-            asks(vector, mode, reason, control)
+            jobs.append((vector, mode, reason, control))
             passed += reason is None
         require(passed == want, f"{control}: {passed} pass, not {want}")
+    require(len(jobs) == 4 * 54, f"{len(jobs)} programs")
+    with ThreadPoolExecutor(4) as pool:  # each is a process of its own
+        list(pool.map(lambda job: asks(*job), jobs))
     print("uint2 2 accepted, uint3 2 rejected, 8 endpoints / 96 bytes, 4 shifted, 4 scalar, 32 refusals; "
           "added: 36 loads / 432 bytes, 22 refusals, 6 faults of the rule told apart; no refusal loads, and with a check left out 40, 10 and 54 pass")
 
 
 def installed(cxx, build, config):
-    # Fresh paths, no fallback to another prefix. Leave the consumer for inspection.
+    """In a new folder of the build tree: removed when all is right, and left for inspection when not."""
     work = Path(tempfile.mkdtemp(prefix="ldg-", dir=build))
+    try:
+        moved_package(cxx, build, config, work)
+    except BaseException:
+        print(f"what was built is still in {work}", file=sys.stderr)
+        raise
+    shutil.rmtree(work)
+
+
+def moved_package(cxx, build, config, work):
+    # Fresh paths, no fallback to another prefix.
     stage, moved = work / "stage", work / "moved package"
     src, out = work / "consumer", work / "build"
     src.mkdir()
@@ -240,7 +253,8 @@ def installed(cxx, build, config):
 
 
 if __name__ == "__main__":
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     for key in ("CPATH", "CPLUS_INCLUDE_PATH", "CXXFLAGS"):
         os.environ.pop(key, None)
     model()

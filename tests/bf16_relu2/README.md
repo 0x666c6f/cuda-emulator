@@ -67,11 +67,10 @@ No CMake registration, model weights, CUDA toolkit or GPU are needed.
     `clamp * clamp` (`0x3F80` at `clamp = 1.0`), which is why
     exponent-all-ones inputs are zeroed before the sweep.
 - **Unsupported parts and scope limits**:
-  - The inline PTX that a device kernel would use here
-    (`ex2.approx.ftz.f32`, `rcp.approx.ftz.f32`, `cvt.rn.bf16x2.f32` and
-    `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`) is unsupported in the
-    CPU emulator and stops via `emu/ptx_traps.h`. The direct CPU
-    path substitutes IEEE-754 `exp2f`, `1.0f / (e + 1.0f)` and scalar BF16 RNE
-    packing.
+  - The fast path now calls the [GB10 FP32 helpers](../approx_ftz/README.md)
+    for `ex2.approx.ftz.f32` and `rcp.approx.ftz.f32`. It rounds the BF16
+    store with scalar integer operations. The inline PTX itself still traps.
+    Agreement at the BF16 store does not establish equal intermediate
+    FP32 values or device parity.
   - Omitted: the matrix product itself, other epilogues, execution on GPU
     hardware and timing.

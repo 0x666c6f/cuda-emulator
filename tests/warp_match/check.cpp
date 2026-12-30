@@ -91,12 +91,11 @@ struct Case {
   const char* error;
   void (*kernel)();
 };
-const char kGone[] = "a lane in the mask of a reduction or match does not take part in it", kOther[] = "the lanes in the mask of a reduction or match are at different instructions";
-const char kMask[] = "the lanes of a reduction or match disagree on the mask", kSelf[] = "the mask of a match does not have the calling lane";
+const char kGone[] = "a lane in the mask of a vote, shuffle, reduction or match does not take part in it", kOther[] = "the lanes in the mask of a vote, shuffle, reduction or match are at different instructions";
+const char kMask[] = "the lanes of a vote, shuffle, reduction or match disagree on the mask", kSelf[] = "the mask of a match does not have the calling lane";
 const Case kStops[] = {
     {"a mask of no lane", kSelf, [] { __match_any_sync(0u, 1u); }},
     {"a mask without the caller", kSelf, [] { int p; __match_all_sync(LANE == 9 ? ~(1u << 9) : kAll, 1.0, &p); }},
-    {"a lane that has ended", kGone, [] { if (LANE != 5) __match_any_sync(kAll, 1.0f); }},
     {"a lane at the block barrier", kGone, [] { if (T == 3) __syncthreads(); else __match_any_sync(kAll, 1ll); __syncthreads(); }},
     {"any and all", kOther, [] { int p; if (LANE < 16) __match_any_sync(kAll, 1u); else __match_all_sync(kAll, 1u, &p); }},
     {"32 and 64 bits", kOther, [] { if (LANE < 16) __match_any_sync(kAll, 1u); else __match_any_sync(kAll, 1ull); }},
@@ -105,6 +104,8 @@ const Case kStops[] = {
     {"masks in a circle", kMask, [] { const uint32_t m[] = {3, 6, 5}; if (LANE < 3) __match_any_sync(m[LANE], 1u); }},
 };
 const Case kMeets[] = {
+    {"a lane that has ended", nullptr, [] { if (LANE != 5) same(__match_any_sync(kAll, 1.0f), ~(1u << 5)); }},
+    {"a lane that has ended, all", nullptr, [] { int p = 5; if (LANE != 31) same(__match_all_sync(kAll, 1.0f, &p), ~(1u << 31)), same(uint32_t(p), 1); }},
     {"int and unsigned", nullptr, [] { same(LANE < 16 ? __match_any_sync(kAll, -1) : __match_any_sync(kAll, 0xFFFFFFFFu), kAll); }},
     {"int and float", nullptr, [] { same(LANE < 16 ? __match_any_sync(kAll, 0x3F800000) : __match_any_sync(kAll, 1.0f), kAll); }},
     {"zeros of both signs", nullptr, [] { same(__match_any_sync(kAll, LANE % 2 ? -0.0f : 0.0f), LANE % 2 ? 0xAAAAAAAAu : 0x55555555u); }},

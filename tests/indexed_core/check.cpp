@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
   const char* mode = argc == 2 ? argv[1] : "";
   if (!strcmp(mode, "values")) return values() ? 0 : 1;
   if (!strcmp(mode, "mask")) refuse(0x0000ffffu, 0, 32);
-  if (!strcmp(mode, "width")) refuse(kAll, 0, 16);
-  if (!strcmp(mode, "source")) refuse(kAll, 32, 32);
+  if (!strcmp(mode, "width")) refuse(kAll, 0, 24);
+  if (!strcmp(mode, "caller")) refuse(~(1u << 5), 0, 32);
   return 2;
 }

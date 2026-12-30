@@ -4,6 +4,7 @@
 //   check cases      calls that have to stop, groups that have to meet, and what orders memory
 #define CUDA_EMU_ENABLE_REDUCE_SYNC
 #define CUDA_EMU_ENABLE_ANY_SYNC
+#define CUDA_EMU_ENABLE_ALL_SYNC
 #include "cuda_builtins.h"
 #ifdef CUDA_EMU_SHARED_RACES
 #include "shared_races.h"
@@ -88,13 +89,11 @@ struct Case {
   const char* error;
   void (*kernel)();
 };
-const char kGone[] = "a lane in the mask of a reduction or match does not take part in it", kOther[] = "the lanes in the mask of a reduction or match are at different instructions";
-const char kMask[] = "the lanes of a reduction or match disagree on the mask", kSelf[] = "the mask of a reduction does not have the calling lane";
+const char kGone[] = "a lane in the mask of a vote, shuffle, reduction or match does not take part in it", kOther[] = "the lanes in the mask of a vote, shuffle, reduction or match are at different instructions";
+const char kMask[] = "the lanes of a vote, shuffle, reduction or match disagree on the mask", kSelf[] = "the mask of a reduction does not have the calling lane";
 const Case kStops[] = {
     {"a mask of no lane", kSelf, [] { __reduce_add_sync(0u, 1u); }},
     {"a mask without the caller", kSelf, [] { __reduce_or_sync(LANE == 9 ? ~(1u << 9) : kAll, 1u); }},
-    {"a lane that has ended", kGone, [] { if (LANE != 5) __reduce_add_sync(kAll, 1u); }},
-    {"a lane that has ended, of a part", kGone, [] { if (LANE && LANE < 8) __reduce_min_sync(0xFFu, 1); }},
     {"a lane at the block barrier", kGone, [] { if (T == 3) __syncthreads(); else __reduce_xor_sync(kAll, 1u); __syncthreads(); }},
     {"another operation", kOther, [] { if (LANE < 16) __reduce_add_sync(kAll, 1u); else __reduce_xor_sync(kAll, 1u); }},
     {"the same operation on int", kOther, [] { if (LANE < 16) __reduce_max_sync(kAll, 1u); else __reduce_max_sync(kAll, 1); }},
@@ -102,13 +101,17 @@ const Case kStops[] = {
     {"a shuffle", kOther, [] { if (LANE == 30) __shfl_xor_sync(kAll, 1u, 1); else __reduce_add_sync(kAll, 1u); }},
     {"a vote", kOther, [] { if (LANE == 2) __any_sync(kAll, 1); else __reduce_add_sync(kAll, 1u); }},
     {"a __syncwarp", kOther, [] { if (LANE == 2) __syncwarp(); else __reduce_add_sync(kAll, 1u); }},
-    {"a vote of the lanes outside the mask", "a warp instruction this lane does not take part in", [] { if (LANE < 4) __reduce_add_sync(15u, 1u); else __any_sync(kAll, 1); }},
-    // The upper lanes are complete by their mask, go on and end. The lower ones wait for them.
-    {"other masks", kGone, [] { __reduce_and_sync(LANE < 16 ? kAll : 0xFFFF0000u, 1u); }},
+    {"a __syncwarp of the lanes outside the mask", "__syncwarp named lane did not reach the barrier", [] { if (LANE < 4) __reduce_add_sync(15u, 1u); else __syncwarp(); }},
     {"masks in a circle", kMask, [] { const uint32_t m[] = {3, 6, 5}; if (LANE < 3) __reduce_and_sync(m[LANE], 1u); }},
-    {"one call fewer", kGone, [] { for (uint32_t i = 0; i < (LANE == 7 ? 2u : 3u); i++) __reduce_add_sync(kAll, 1u); }},
 };
 const Case kMeets[] = {
+    {"a lane that has ended", nullptr, [] { if (LANE != 5) same(__reduce_add_sync(kAll, LANE), 491); }},
+    {"a lane that has ended, of a part", nullptr, [] { if (LANE && LANE < 8) same(uint32_t(__reduce_min_sync(0xFFu, int(LANE))), 1); }},
+    {"all but one have ended", nullptr, [] { if (LANE == 31) same(__reduce_max_sync(kAll, 7u), 7); }},
+    // The upper lanes are complete by their mask, go on and end. The lower ones wait for them, and go on without them.
+    {"other masks", nullptr, [] { same(__reduce_or_sync(LANE < 16 ? kAll : 0xFFFF0000u, 1u << LANE), LANE < 16 ? 0xFFFFu : 0xFFFF0000u); }},
+    {"a vote of the lanes outside the mask, which end", nullptr, [] { if (LANE < 4) same(__reduce_add_sync(15u, 1u), 4); else same(uint32_t(__all_sync(kAll, 1)), 1); }},
+    {"one call fewer", nullptr, [] { for (uint32_t i = 0; i < (LANE == 7 ? 2u : 3u); i++) same(__reduce_add_sync(kAll, 1u), i < 2 ? 32 : 31); }},
     {"at two places", nullptr, [] { uint32_t r; if (LANE < 16) r = __reduce_add_sync(kAll, LANE); else r = __reduce_add_sync(kAll, LANE); same(r, 496); }},
     {"two operations of two groups", nullptr, [] { if (LANE < 16) same(__reduce_add_sync(0xFFFFu, LANE), 120); else same(uint32_t(__reduce_max_sync(0xFFFF0000u, int(LANE))), 31); }},
     {"a chain of groups with a lane in common", nullptr, [] {

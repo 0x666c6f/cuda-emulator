@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(job210_portable_occupancy LANGUAGES CXX)
+find_package(cuda_emulator 0.2 CONFIG REQUIRED)
+add_executable(replay replay.cpp)
+target_link_libraries(replay PRIVATE cuda_emulator::sim)
+target_compile_options(replay PRIVATE -Wall -Wextra -Werror -pedantic)

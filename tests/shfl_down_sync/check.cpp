@@ -67,12 +67,7 @@ void k_wide() {
 void k_refuse(const std::string& what) {
   const uint32_t lane = threadIdx.x % 32;
   if (what == "part") __shfl_down_sync(0x7FFFFFFFu, lane, 1);
-  if (what == "half" && lane < 16) __shfl_down_sync(0x0000FFFFu, lane, 1);
-  if (what == "width") __shfl_down_sync(0xFFFFFFFFu, lane, 1, 16);
-  if (what == "far") __shfl_down_sync(0xFFFFFFFFu, lane, 32);
-  if (what == "far33") __shfl_down_sync(0xFFFFFFFFu, lane, 33u);
-  if (what == "negative") __shfl_down_sync(0xFFFFFFFFu, lane, -1);
-  if (what == "disagree") __shfl_down_sync(0xFFFFFFFFu, lane, lane == 7 ? 2 : 1);
+  if (what == "width") __shfl_down_sync(0xFFFFFFFFu, lane, 1, 24);
   if (what == "absent" && lane != 5) __shfl_down_sync(0xFFFFFFFFu, lane, 1);
   if (what == "mixed") lane < 16 ? __shfl_down_sync(0xFFFFFFFFu, lane, 1) : __shfl_up_sync(0xFFFFFFFFu, lane, 1);
 }

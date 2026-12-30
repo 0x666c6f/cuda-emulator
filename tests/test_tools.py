@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
-import check_core, proof_manifest as pm  # noqa: E402
+import check_core, proof_manifest as pm, removed_tests  # noqa: E402
 
 
 class Core(unittest.TestCase):
@@ -33,7 +33,9 @@ class Core(unittest.TestCase):
         include = prefix / 'include/cuda-emulator'
         licenses = prefix / 'share/licenses/cuda-emulator'
         licenses.mkdir(parents=True)
-        for header in (self.root / 'emu').rglob('*.h'):
+        for header in (self.root / 'emu').rglob('*'):
+            if not (header.is_file() and (header.suffix == '.h' or header.name in ('target', 'ptx'))):
+                continue
             dest = include / header.relative_to(self.root / 'emu')
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(header, dest)
@@ -56,7 +58,7 @@ class Core(unittest.TestCase):
         self.assertIn('emu/tensor_sum.h is missing', result.stdout)
 
     def test_includes_of_a_consumer(self):
-        for line in ('#include "common.cuh"', '#include "../adapters/consumer/cuda_emu.h"', '#include <cuda.h>', '#  include <consumer_cuda.h> // x'):
+        for line in ('#include "common.cuh"', '#include "../adapters/consumer/cuda_emu.h"', '#include <cublas_v2.h>', '#  include <consumer_cuda.h> // x'):
             with self.subTest(line):
                 before = (self.root / 'emu/cuda_emu.h').read_text()
                 (self.root / 'emu/cuda_emu.h').write_text(line + '\n' + before)
@@ -756,6 +758,71 @@ class Manifest(unittest.TestCase):
         for b, why in ((b'{"a": 1, "a": 2}', 'a field twice'), (b'{"a": NaN}', 'the number NaN'), (b'{', 'is no JSON')):
             with self.assertRaisesRegex(pm.Wrong, why):
                 pm.load(b, 'it')
+
+
+class RemovedTests(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name)
+        self.git('init', '-q')
+        self.write({'CMakeLists.txt': 'add_test(NAME one COMMAND x)\n# add_test(NAME note COMMAND x)\nadd_test(NAME p_${part} COMMAND x)\n', 'tests/one/a.cpp': 'x', 'tests/two/a.cpp': 'x',
+                    'tests/two/tests.cmake': 'fixture_tests(NAMES two)\nadd_test(NAME two COMMAND x)\n', 'tests/removed.txt': '# none\n'})
+
+    def git(self, *args):
+        subprocess.run(['git', '-C', self.root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', *args], check=True, capture_output=True)
+
+    def write(self, files):
+        for name, text in files.items():
+            p = self.root / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.unlink() if text is None else p.write_text(text)
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'x')
+
+    def test_this_tree(self):
+        try: removed_tests.git(ROOT, 'rev-parse', '--verify', 'HEAD^1')
+        except removed_tests.Wrong:
+            if os.environ.get('GITHUB_ACTIONS'): raise
+            self.skipTest('no commit before this one')
+        self.assertEqual(removed_tests.removed(ROOT), [])
+
+    def test_nothing_gone(self):
+        self.write({'tests/three/a.cpp': 'x', 'tests/one/a.cpp': 'y'})
+        self.assertEqual(removed_tests.removed(self.root), [])
+
+    def test_moved_to_its_folder(self):
+        self.write({'CMakeLists.txt': 'add_test(NAME p_${part} COMMAND x)\n', 'tests/one/tests.cmake': 'add_test(NAME one COMMAND x)\n'})
+        self.assertEqual(removed_tests.removed(self.root), [])
+
+    def test_gone(self):
+        for files, gone in (({'tests/two/a.cpp': None, 'tests/two/tests.cmake': None}, ['tests/two', 'two']), ({'tests/two/tests.cmake': 'add_test(NAME other COMMAND x)\n'}, ['two']),
+                            ({'CMakeLists.txt': 'add_test(NAME one COMMAND x)\n'}, ['p_${part}']), ({'CMakeLists.txt': '# add_test(NAME one COMMAND x)\nadd_test(NAME p_${part} COMMAND x)\n'}, ['one'])):
+            with self.subTest(gone):
+                self.write(files)
+                self.assertEqual([w.split(' is gone')[0] for w in removed_tests.removed(self.root)], gone)
+                self.git('reset', '-q', '--hard', 'HEAD^1')
+
+    def test_gone_with_a_reason(self):
+        self.write({'tests/two/a.cpp': None, 'tests/two/tests.cmake': None, 'tests/removed.txt': 'tests/two: replaced by one\ntwo: the same\n'})
+        self.assertEqual(removed_tests.removed(self.root), [])
+
+    def test_the_list(self):
+        self.write({'tests/removed.txt': 'one: still there\n'})
+        self.assertEqual(removed_tests.removed(self.root), ['tests/removed.txt has one, which is there'])
+        self.write({'tests/removed.txt': 'one\n'})
+        self.assertIn('not', removed_tests.removed(self.root)[0])
+
+    def test_a_merge_is_compared_with_main(self):
+        self.git('checkout', '-q', '-b', 'pr')
+        self.write({'tests/three/a.cpp': 'x'})
+        self.git('checkout', '-q', '-')
+        self.write({'tests/four/a.cpp': 'x'})
+        self.git('merge', '-q', '--no-ff', '-m', 'x', 'pr')
+        self.assertEqual(removed_tests.removed(self.root), [])
+        self.git('rm', '-q', '-r', 'tests/four')
+        self.git('commit', '-q', '--amend', '-m', 'x')
+        self.assertEqual(removed_tests.removed(self.root), ['tests/four is gone: put it into tests/removed.txt with a reason'])
 
 
 if __name__ == '__main__':

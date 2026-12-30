@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "api.h"
+#include "approx_ftz.h"
 #include "cuda_builtins.h"
 
 namespace {
@@ -93,14 +94,13 @@ struct ClampP {
   }
 };
 
-// clamp * tanh(x / clamp) for x > 0. Inline PTX ex2.approx.ftz.f32 and
-// rcp.approx.ftz.f32 are unsupported in the standalone emulator (emu/ptx_traps.h).
+// The fast path uses the GB10 integer .approx.ftz.f32 functions.
 __device__ __forceinline__ float clamp_tanh_cpu(float x, const ClampP& c) {
   x = fmaxf(x, 0.0f);
   if (x >= c.from) {
-    const float e = exp2f(__fmul_rn(x, c.ex));
+    const float e = emu::ex2_approx_ftz(__fmul_rn(x, c.ex));
     const float den = __fadd_rn(e, 1.0f);
-    const float q = isinf(den) ? 0.0f : (1.0f / den);
+    const float q = emu::rcp_approx_ftz(den);
     return __fmaf_rn(q, c.two, c.s);
   }
   const float z = __fmul_rn(x, x);

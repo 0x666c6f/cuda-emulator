@@ -1,5 +1,5 @@
 """python3 -IB verify.py CXX      what the two switches change, and what they leave alone. No toolkit required."""
-import pathlib, re, subprocess, sys, tempfile
+import pathlib, re, shutil, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 CORE = HERE.parents[1] / "emu"
 FLOAT4, NOINLINE = "-DCUDA_EMU_MAKE_FLOAT4", "-DCUDA_EMU_NOINLINE"
@@ -26,7 +26,7 @@ def verify(cxx, tmp):
     own = '#include "cuda_builtins.h"\nstatic inline float4 make_float4(float x, float y, float z, float w) { return {x, y, z, w}; }\n#define __noinline__ __attribute__((noinline))\n__noinline__ float4 f() { return make_float4(1, 2, 3, 4); }\n'
     compiles(None, own); compiles("redefinition of .*make_float4", own, FLOAT4)
     # the emulator's own headers compile behind the macro, and a header of the C++ library in front of it
-    rest = "".join(f'#include "{p.name}"\n' for p in sorted(CORE.glob("*.h")) if p.name not in ("cuda_emu.h", "cuda_builtins.h", "ptx_traps.h", "fp16_family.h")) + '#include "ptx_traps.h"\n'
+    rest = "".join(f'#include "{p.name}"\n' for p in sorted(CORE.glob("*.h")) if p.name not in ("cuda_emu.h", "cuda_builtins.h", "ptx_traps.h", "fp16_family.h", "nvcc.h", "cccl.h")) + '#include "ptx_traps.h"\n'
     compiles(None, '#include "cuda_builtins.h"\n' + rest, NOINLINE); compiles(None, "#include <string>\n#include <regex>\n" + qualifier, NOINLINE)
     # what CUDA_SCOPE.md warns of. A C++ library that has no such attribute left would let this compile: then the warning can go
     trap = '#include "cuda_builtins.h"\n__attribute__((__noinline__)) int f() { return 1; }\n'
@@ -41,10 +41,7 @@ def verify(cxx, tmp):
     apart = ("behind_static", "in_front", "of_a_template", "Holder::member")
     if missing := [n for n in ("kept_apart", *apart) if n not in symbols(CORE)]: sys.exit(f"inlined all the same: {missing}")
     # an empty macro, for which nothing else would fail
-    fault = tmp / "emu"; fault.mkdir()
-    for p in CORE.iterdir():
-        if p.is_file(): (fault / p.name).write_text(p.read_text())
-    (fault / "include").mkdir(); [(fault / "include" / p.name).write_text(p.read_text()) for p in (CORE / "include").iterdir()]
+    fault = tmp / "emu"; shutil.copytree(CORE, fault)
     header = (fault / "cuda_builtins.h").read_text(); line = "#define __noinline__ __attribute__((noinline))\n"
     if header.count(line) != 1: sys.exit("the definition is not where it was")
     (fault / "cuda_builtins.h").write_text(header.replace(line, "#define __noinline__\n"))
