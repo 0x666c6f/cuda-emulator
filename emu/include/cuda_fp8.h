@@ -5,6 +5,8 @@
 #include "../small_float.h"
 #include "cuda_bf16.h"
 
+#include <type_traits>
+
 using __nv_fp8_storage_t = uint8_t;
 using __nv_fp8x2_storage_t = uint16_t;
 using __nv_fp8x4_storage_t = uint32_t;
@@ -106,6 +108,10 @@ inline uint8_t e8m0(uint64_t x, __nv_saturation_t sat, cudaRoundMode mode) {
   const uint64_t frac = x & (unit - 1);
   const unsigned top = sat == __NV_NOSAT ? 255 : 254;
   if (field == max_exp) return frac ? 255 : top;
+  // CUDA documents round-up as the defensive fallback for an unknown mode.
+  using RoundBits = std::make_unsigned_t<std::underlying_type_t<cudaRoundMode>>;
+  if (bits<RoundBits>(mode) > cudaRoundMinInf)
+    mode = cudaRoundPosInf;
   const bool up = mode == cudaRoundPosInf, nearest = mode == cudaRoundNearest;
   if (E == 8 && !field) return up ? frac > unit / 2 : nearest && frac >= 3 * (unit / 4);
   const int base = int(field) - int(max_exp / 2) + 127;
