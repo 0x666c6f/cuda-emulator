@@ -1330,6 +1330,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_control COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_control/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_control PROPERTIES TIMEOUT 420)
+  add_test(NAME inline_ptx_fp8_dual_scale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp8_dual_scale/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_fp8_dual_scale PROPERTIES TIMEOUT 240)
   # Experimental tools only. No instrumentation is linked into the library.
   set(ptx_trace_source "${CMAKE_CURRENT_SOURCE_DIR}/tools/ptx_trace")
   set(ptx_trace_binary "${CMAKE_CURRENT_BINARY_DIR}/ptx_trace")

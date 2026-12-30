@@ -585,6 +585,13 @@ MB_WAIT = {f'mbarrier.{name}{parity}{order}{space}.b64': (name == 'try_wait', bo
 MB_OPS = set(MB_ARRIVE) | set(MB_WAIT) | MB_INIT | MB_INVAL | MB_COPY | {'mbarrier.pending_count.b64'}
 
 
+# FP8 pairs expand with an independent UE8M0 scale in each lane.
+for _fmt, _fraction in (('e4m3', 3), ('e5m2', 2)):
+    for _policy in ('', '.relu', '.satfinite', '.relu.satfinite'):
+        _name = f'cvt.rn{_policy}.scaled::n2::ue8m0.bf16x2.{_fmt}x2'
+        _flags = ', '.join(str(mod in _policy).lower() for mod in ('.relu', '.satfinite'))
+        SCALAR[_name] = ('rhh', f'::emu::ptx::expand_scaled_fp8<{_fraction}, {_flags}>')
+
 def bit_operations():
     """Exact operand widths. No implicit promotions across a PTX register."""
     table = {}
