@@ -1,0 +1,17 @@
+# Relocated Installed float2 to FP16x2 Halfway-Ties Check
+
+Verifies `float2` to packed FP16x2 (`__float22half2_rn` and `__floats2half2_rn`)
+round-to-nearest-even across 16 asymmetric pairs of opposite-parity halfway ties
+at the normal-to-subnormal boundary, subnormal ties, normal/carry-out ties,
+overflow-to-infinity ties, and signed zeros from a relocated
+`find_package(cuda_emulator CONFIG REQUIRED)` installation, in both default and
+`CUDA_EMU_ENABLE_VECTORS` builds (keeping the BF16 fixture separate).
+
+`check.cpp` compares exact 4-byte storage, 32-bit packed words, and low/high
+16-bit lane words against `golden.json`, which records a CPU-first toolkit host
+reference captured from local CUDA 13.5.1 (13.5.79) host `cuda_fp16.h`
+(`evidence_kind: toolkit_host_reference`), distinct from GB10 hardware captures.
+
+Two negative controls mutate the disposable relocated `half.h` (flushing
+subnormal FP16 lanes to signed zero in `__floats2half2_rn`, and swapping
+low/high lanes) and verify both faults are detected.
