@@ -18,6 +18,8 @@ struct alignas(4) __nv_bfloat162 {
 #endif
 
 #include "../half.h"
+#define CUDA_EMU_HAS_BF16
+#include "../cache_hints.h"
 
 namespace emu {
 namespace half_detail {

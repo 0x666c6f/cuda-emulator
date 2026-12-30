@@ -38,7 +38,7 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 
 | Part | Supported | Limits |
 |---|---|---|
-| Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, at most 1,024 threads, with y and z 1. At most 101,376 bytes of shared memory. See [the size of a launch](#the-size-of-a-launch). |
+| Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks of up to 1,024 threads in [any shape](#the-shape-of-a-block). At most 101,376 bytes of shared memory. See [the size of a launch](#the-size-of-a-launch). |
 | Blocks | One after the other, in configurable order. Opt-in [clusters](#clusters-and-distributed-shared-memory). | By default blocks never overlap in time, and a kernel whose blocks wait for each other does not end. For that there are [blocks side by side](#blocks-side-by-side). |
 | Threads | Fibers on one host thread. The default warp order is drawn anew at block barriers; opt-in fixed, seeded and interleaved orders are available. | A wrong order can be found, but one run does not show that there is no race. See [adversarial scheduling](#adversarial-scheduling-and-byte-comparison) and the [shared/registered-global race check](#opt-in-race-check-for-shared-memory). |
 | Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
@@ -132,7 +132,7 @@ Outside API 1.
 | Reads | `tex1Dfetch`; `tex1D`, `tex2D`, `tex3D`, `texCubemap`, `tex1DLayered`, `tex2DLayered`, `texCubemapLayered`, each also with `Lod` and `Grad`; `tex2Dgather`. Also the forms that return through a pointer, and those with `isResident`, which is always true. |
 | Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32. |
 | Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the three calls that give the descriptions back; [resource views](../tests/texture/README.md#resource-views) with the 24 uncompressed formats |
-| Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; seamless cubemaps |
+| Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; `seamlessCubemap`, for cubemaps only |
 
 In a `cudaMemcpy3D` with an array on one side, `srcPos.x` or `dstPos.x` of the memory counts texels, as on a GB10. The comment in
 `cuda_runtime_api.h` says bytes. Layers of a 1D array in device memory need `cudaMemcpyDeviceToDevice` as `kind` to lie one pitch apart, as a
@@ -161,10 +161,11 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
 - **`maxAnisotropy`** may have any value, and is cut to 16. From 2 on it makes the step between two mipmap levels steeper, unless
   `disableTrilinearOptimization` is set. `tex2DGrad`, `tex2DLayeredGrad` and the derivatives of cubemaps then take up to 16 samples in each
   level, along the longer side of the footprint, and add them all before they round. They need normalized coordinates and texels of four channels that are floating point, normalized
-  or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. See [what was measured](../tests/texture/README.md#maxanisotropy).
+  or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. From 2 on, a read without a filter also
+  has the arithmetic of one, except of a volume or of whole numbers. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
 Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
-except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, derivatives on a cubemap with a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
+except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, `tex2Dgather` of anything but a 2D array or the first level of a 2D mipmapped one, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
@@ -371,11 +372,35 @@ Define `CUDA_EMU_ATOMICS` before including `cuda_builtins.h` for all of these, o
 
 See the [tests](../tests/atomics/README.md) [those of the wider and narrower types](../tests/atomics_wide/README.md) and [of 128 bits](../tests/atomics_128/README.md).
 
+### `__nv_atomic` functions
+
+CUDA's newer atomics have an order and a scope as arguments, and nvcc knows them without a header. CUB takes them where it finds `__CUDACC_DEVICE_ATOMIC_BUILTINS__`, though its own headers do not compile here yet for other reasons. `CUDA_EMU_ATOMICS` adds that macro and all of these, and so does `nvcc.h`:
+
+| Function | Types |
+|---|---|
+| `__nv_atomic_load`, `_store`, `_exchange`, `_compare_exchange` | any type of 1, 2, 4, 8 or 16 bytes that is copied bit by bit |
+| the same four with `_n` | whole numbers of 8 to 128 bits, and `bool` |
+| `__nv_atomic_fetch_add`, `_sub`, `_min`, `_max` | whole numbers of 8 to 128 bits, `float`, `double` |
+| `__nv_atomic_fetch_and`, `_or`, `_xor` | whole numbers of 8 to 128 bits, and enums |
+| the same seven without `fetch_`, such as `__nv_atomic_add` | the same, without a result |
+| `__nv_atomic_thread_fence` | |
+
+- **Values:** they are held to a GB10. `add` on `float` and `double` is that of `atomicAdd`, with its two ways to add. Of `sub`, `min` and `max` on them nvcc makes a loop with the instructions of the lane, which keep subnormal numbers in both memories.
+- **Scopes** hold under the race check: `__NV_THREAD_SCOPE_THREAD` and `_BLOCK` between the lanes of a block, `_CLUSTER` between the blocks of one cluster, `_DEVICE` and `_SYSTEM` between all. Another block's atomic on the word, with nothing that orders the two, is then a race.
+- **Orders** are those of [release and acquire](#release-and-acquire-in-the-race-check). `__NV_ATOMIC_CONSUME` is an acquire, and `__NV_ATOMIC_SEQ_CST` a fence in front of an access that acquires, or releases if it is a store. A `compare_exchange` has its two orders together, also where it fails. nvcc 13.5 does all of that.
+- **`expected`** is written each time, also where the exchange succeeds, as by nvcc 13.5. So another lane that reads it at that time is a race.
+- **What stops:** the calls that stop for the functions above, one in local memory, and an order that the function does not have. nvcc refuses such an order, and one that is no literal, when it compiles. Here a variable is taken.
+- **Less than nvcc:** `add`, `sub`, `min`, `max` and the logic on a `bool` or a pointer do not compile here. nvcc takes them, though its guide has no word on it.
+- **A loop** that waits for a word by `__nv_atomic_load` does not let other lanes go on, as with a `volatile` load.
+
+See the [tests](../tests/nv_atomics/README.md).
+
 ## Loads and stores with a cache hint
 
 Define `CUDA_EMU_ENABLE_CACHE_HINTS` before `cuda_builtins.h` for `__ldca`, `__ldcg`, `__ldcs`, `__ldcv`, `__ldlu`, `__stcg`, `__stcs`, `__stwb` and `__stwt`, outside API 1. They take CUDA's integers, `float`, `double`, FP16, BF16, and vectors of two or four of them up to
 16 bytes. For all of the vectors define `CUDA_EMU_ENABLE_VECTORS` too. There is no cache here, so a hint changes nothing. An address outside global memory or not aligned to the size stops, and so does a store to the registered weights. In the race check they are plain accesses.
-On a GB10 all nine and `__ldg` gave the bytes of a plain copy for each of CUDA's 34 types, also of NaNs ([test](../tests/cache_hints/kernel.h)). `__ldg` takes the same types.
+As in CUDA there is one function for each type and no template, so a class that turns into a pointer, `{p}` and a pointer to a derived type convert, and `__ldcg<int>(p)` does not compile. A pointer to `volatile` memory is refused, by a store also one to `const`, and a template that asks (`decltype`, `std::void_t`) gets that answer. `__ldg` refuses `volatile` memory in the same way, but stays a template.
+On a GB10 all nine and `__ldg` gave the bytes of a plain copy for each of CUDA's 34 types, also of NaNs ([test](../tests/cache_hints/kernel.h)). `__ldg` takes the same types. A vector store leaves the bytes on both sides of it alone, also as on a GB10 ([test](../tests/cache_hints/guards/kernel.cu)).
 
 ## From an address back to a pointer
 
@@ -491,24 +516,30 @@ header these names are the host's C library, which gives other last bits than a 
 | Whole numbers | `floorf`, `ceilf`, `truncf`, `rintf`, `nearbyintf`, `roundf`; to `long` and `long long`: `lroundf`, `llroundf`, `lrintf`, `llrintf` |
 | Bessel | `j0f`, `j1f`, `jnf`, `y0f`, `y1f`, `ynf`, `cyl_bessel_i0f`, `cyl_bessel_i1f` |
 | Two or more operands | `powf`, `powif`, `normf`, `rnormf`, `atan2f`, `fmodf`, `remainderf`, `remquof`, `hypotf`, `rhypotf`, `norm3df`, `rnorm3df`, `norm4df`, `rnorm4df`, `fmaf`, `fdimf`, `fmaxf`, `fminf` |
+| Least and greatest | `min` and `max` for CUDA's 16 pairs of types each, `umin`, `umax`, `llmin`, `llmax`, `ullmin`, `ullmax`: [tests](../tests/min_max/README.md) |
 | Two results | `sincosf`, `sincospif`, `frexpf`, `modff` |
 | Parts of a number | `fabsf`, `abs(float)`, `ilogbf`, `ldexpf`, `scalbnf`, `scalblnf`, `copysignf`, `nextafterf` |
 
-`sin(float)`, `std::sin(float)` and the other overloads are the same functions. For a `double` or a whole number they go to the C library as before, and where that has
-none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on, but for `normf`, `rnormf`, `j0`, `j1`, `jn`, `y0`, `y1`, `yn`,
+`sin(float)`, `std::sin(float)` and the other overloads are the same functions. For a `double` or a whole number they go to the C library as before, but for `logb(double)`
+and `ilogb(double)`, which give a GB10's answers for 0, infinities and NaNs too: [tests](../tests/logb_double/README.md). Where the C library has
+none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on, but for `min`, `max` and the six beside them, `normf`, `rnormf`, `j0`, `j1`, `jn`, `y0`, `y1`, `yn`,
 `cyl_bessel_i0` and `cyl_bessel_i1`, which are functions and overloads for `float`. The last two do not compile for a `double`.
 
 A function of one operand has a GB10's bits for all 2^32 inputs. The others have them for 2^32 sets of operands, chosen near each other, near 1, at the edges of the
 format and at random. Both hold with subnormals kept and, with `CUDA_EMU_FTZ`, as under `nvcc -ftz=true`. See the [tests](../tests/fast_math/README.md).
+`nextafter`, `copysign`, `fdim`, `fmax` and `fmin` of a `double` have the steps of CUDA's own, NaNs included, not the C library's: [tests](../tests/pairs_double/README.md).
 The answers are those of CUDA 13.0. CUDA 13.5 has the same but for `expm1f` and `erff`, which it computes in another way,
 and for `j0f`, `y0f`, `jnf`, `ynf`, `cyl_bessel_i0f` and `cyl_bessel_i1f`. Those of 13.5 are there as `emu::device_math::Device<false>::j0<13050>(x)`, `expm1<13050>(x)`, `erf<13050>(x)` and so on, `true` for `-ftz=true`.
 `-use_fast_math`, `-prec-sqrt=false` and `-prec-div=false` make other sequences, which are not here.
+`modf` and `frexp` of a `double` have the steps of CUDA's own, not the C library's: [tests](../tests/parts_double/README.md).
 `abs(float)` and `std::abs(float)` are `fabsf`. For whole numbers, a `double`, `std::complex` and a program's own classes `abs` stays what it was, and it is no macro, so members of that name stay too. For
 this `include/bits/std_abs.h` stands in front of libstdc++'s header. A namespace with a `using std::abs;` from before `device_math.h` keeps the host's there, until it has that line again. A plain `/`, `+`, `*` or the sign in `-x` is not changed by the header, and `-fabsf(x)` or `-abs(x)` of a NaN is 7FFFFFFF on a GB10 and FFFFFFFF here.
 `jnf`, `ynf`, `powif`, `normf` and `rnormf` were compared for 2^23 and 2^24 cases, orders up to 2,000 and vectors of up to 70 components, and the others that give or take a whole number for
 all 2^32 inputs: [tests](../tests/device_math/README.md). `jnf(n, 0)` for n of 2 or more is NaN, as in CUDA 13.0; 13.5 gives 0. nvcc declares no `powif` with libstdc++, so a program does.
 A result past 64 bits is undefined for CUDA. `lroundf` and its like give there what a GB10 does: the nearest end of the range, and -2^63 for a NaN.
+`trunc`, `floor`, `ceil`, `rint`, `nearbyint`, `round`, `lrint`, `llrint`, `lround` and `llround` of a `double` do so too, without the C library: [tests](../tests/whole_double/README.md).
 The host has to round to nearest.
+`ldexp`, `scalbn` and `scalbln` of a `double` have the sequence of CUDA's own, not the C library's: [tests](../tests/scalbn_double/README.md).
 
 ## Opt-in vector constructors
 
@@ -535,7 +566,7 @@ g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
 
 **What still needs a change of the source:**
 
-- Launches with `<<<...>>>`, and inline PTX.
+- Launches with `<<<...>>>`, and inline PTX. Those of CUB and Thrust [need no change](CCCL.md).
 - `half(1.5f)`: write `__float2half(1.5f)`.
 - A member named `threadIdx`, as this is a macro. `gridDim`, `blockDim` and `blockIdx` are none here, so `config.gridDim = 4` compiles.
 
@@ -698,6 +729,16 @@ Define `CUDA_EMU_SHFL_DOWN_SYNC` before the first include of any emulator header
 
 Lane i receives the value of lane i + delta, or keeps its own where that is past the last lane of [its part](#shuffles-of-a-part-of-a-warp). It takes `int`, `unsigned` and `float`,
 the integers of 64 bits and `double`, which go as two words, and structs of 16 or 32 bits such as `half`. See the [tests](../tests/shfl_down_sync/README.md).
+
+## The shape of a block
+
+A block has up to 1,024 threads: up to 1,024 in x and in y, and 64 in z. Threads are numbered x first, then y, then z, and 32 that follow each other are a warp. The last warp can have fewer lanes.
+
+- **Votes, reductions, matches and `__syncwarp()`** of such a warp are those of the lanes it has, as on a GB10
+- **A shuffle from a lane that the warp does not have** gives 0, as a GB10 does. CUDA leaves it open. From a lane that has ended it still stops
+- **`mma.sync`, `ldmatrix` and the like** need all 32 lanes, and stop in a warp with fewer
+
+See the [tests](../tests/block_shapes/README.md).
 
 ## The size of a launch
 
@@ -895,7 +936,7 @@ the source of another lane's `cp.async`: it is the one for a copy in flight, or 
 | `cp.async`, as a store where it is issued and one where the thread waits for it or has a barrier track it, in every build type | An ordered plain store between the two, which the wait overwrites |
 | A read of the destination of a `cp.async` between its issue and its wait, by any lane of the block, whatever barriers are around it. An atomic is such a read too, whether or not it changes the word. The launch stops before the next plain store to one of these bytes, which is the wait's at the latest. An atomic update does not stop it. A data race found by then is reported instead | What the kernel does between the read and that store |
 | A store by any lane of the block to the source of a `cp.async` before the wait, in registered global memory. It stops before the store, except where the store runs before the issue and no barrier orders the two: that stops at the copying lane's next barrier or wait | The same where the source is unregistered or is in shared memory |
-| The compiler's atomics of up to 64 bits in every order, also those of libcu++, with same-object atomic pairs exempted, and C++ fences | A file with an atomic of 128 bits does not link |
+| The compiler's atomics of up to 64 bits in every order, also those of libcu++, and the `__nv_atomic` functions with their scopes, with same-object atomic pairs exempted, and C++ fences | A file with an atomic of 128 bits does not link |
 
 A read in flight finds what is in the emulator's memory, as without the check: the pattern 0xA5, or what a plain store or an atomic
 update has put there since the issue. A plain store here is also a `memcpy` or `memset`, the issue of another `cp.async`, or the store

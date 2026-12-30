@@ -14,7 +14,11 @@ See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and
 
 Include `ptx_traps.h` **after** the host and emulator headers and **before** the code that uses
 inline PTX. It can be in a test harness that includes unchanged device code. Without the switch,
-`asm` and `asm volatile` still stop at use, now showing the statement. With the switch, the header
+all combinations of `asm`, `__asm` or `__asm__` with no qualifier, `volatile`, `__volatile`
+or `__volatile__` stop at use, showing the statement before evaluating its operands.
+The keyword aliases are for GNU inline syntax. A variable qualifier such as `volatile int x`
+is unaffected. Other assembly syntax (for instance `asm goto`) is outside the subset.
+With the switch, the header
 inserts a marker that fails C++ compilation if the pass is skipped. Use GNU C++17 and Python 3.
 Here is the complete CPU replay from the source tree.
 
@@ -73,11 +77,12 @@ after the marker, checks each whole PTX template, and leaves each C++ operand fo
 It binds output lvalues and snapshots input register bits once, executes instructions in order,
 then writes outputs. A repeated placeholder reads the same register. Volatile outputs are consumed
 even if dead, and a `"memory"` clobber adds compiler barriers. The supported syntax includes
-adjacent strings, braced `.reg` locals, numbered `%0` operands, `h/r/l/f/d/q` registers,
+adjacent strings, braced `.reg` locals (also typed ones such as `.u8` and `.s32`, and predicates),
+`@p` and `@!p` before one instruction, numbered `%0` operands, `h/r/l/f/d/q` registers,
 `=` and `+` outputs, and `"n"` immediate waits. Addresses use 64-bit generic pointers and
 32-bit shared addresses from `__cvta_generic_to_shared`. No C++ expression is evaluated by Python.
 
-Unknown instructions, unimplemented modifiers, invalid register flow, predicates, labels and
+Unknown instructions, unimplemented modifiers, invalid register flow, unset predicates, labels and
 unsupported operand shapes stop the **entire statement** before any operand is evaluated.
 `--strict` rejects such a unit at translation, including unreachable code. A malformed C++
 interface, unsupported constraint or missing marker is a translation error. The compiler checks
@@ -127,7 +132,9 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `cp.async.ca.shared.global` | Queue 4, 8 or 16 bytes, optionally zero the suffix in the same group | M43–46, M65–70, every source length |
 | `cp.async.cg.shared.global` | Queue 16 bytes with optional source size | M39–42 and M61–64 |
 | `cp.async.cg.shared.global.L2::cache_hint` | Same with checked policy | M47–54, both full and partial |
-| `cp.async.commit_group`, `cp.async.wait_group` | `copies_commit`, `copies_wait<N>` with immediate 0–7 | M39–54 and M61–70, two groups, waits 1 and 0 |
+| `cp.async.commit_group`, `cp.async.wait_group` | `copies_commit`, `copies_wait<N>` with an immediate, 63 for a larger one as in ptxas | M39–54 and M61–70, two groups, waits 1 and 0 |
+| `atom` and `red` with an order or a scope, `ld` and `st` plain, `.volatile`, `.mmio` or with an order, all at generic addresses | [All 2,242 names](../tests/ptx_generic/README.md) that `ptxas` takes for an `sm_121a`: one word of any type, 128 bits too | All of them on 256 pairs of numbers in both memories |
+| `membar.cta`, `membar.gl`, `membar.sys` | `fence` | In `cuda::atomic`, no numbers |
 | `ldmatrix.sync.aligned.m8n8.x2.shared.b16`, `ldmatrix.sync.aligned.m8n8.x4.shared.b16` | `ldmatrix_x2`, `ldmatrix_x4` with 16 and 32 supplying lanes | M55–56 and M57–60, permuted rows |
 | `prefetch.global.L2` | Host prefetch, no architectural result | Issued in M and production, no latency or residency claim |
 | `griddepcontrol.wait`, `griddepcontrol.launch_dependents` | Compiler barriers within a serial `run_grid` launch | Issued in M and production. No overlapping grids or detection of missing dependencies |
@@ -224,6 +231,16 @@ See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address for
 `inline_ptx_gb10` compares three input and six output SHA-256 digests in
 [gb10.json](../tests/inline_ptx/gb10.json). It then swaps the inputs of the FP16 pack in the
 preprocessed source, recompiles and requires only the scalar output digest to change.
+[The spelling probe](../tests/inline_ptx/aliases.cu) tests all 12 combinations on
+every 16-bit input. Each statement converts a different permutation of the inputs
+and increments two distinct counters, once in the output expression and once in
+the input. On a GB10, CUDA 13.5.79 with `-std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a`
+and each of `-Xptxas=-O0` and `-Xptxas=-O3` produced identical `aliases.out`.
+The 65,536 rows each have 12 zero extensions and two evaluation counts.
+[The check](../tests/inline_ptx/check.py) pins the source and result digests.
+It also requires 24 named stops on an unknown opcode before the input can run.
+The spelling variants add no CUDA instructions to the coverage total.
+
 `inline_ptx_fail_closed` exercises the default traps, malformed templates, strict mode,
 out-of-bounds copies, invalid policies, local registers and ignored row addresses.
 Scalar inputs sweep all upper halfwords of a float crossed with eight low-word boundaries,

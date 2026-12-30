@@ -879,8 +879,9 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     return read_texture(object, bare);
   }
   if (r.shape == Shape::Gather) {
-    if (t.levels.size() > 1 || one_line) stop("tex2Dgather of anything but a 2D array is not there");
-    const Level& l = t.levels[0];
+    if (one_line) stop("tex2Dgather of anything but a 2D array is not there");
+    if (moved && t.levels.size() > 1) stop("a texture offset in tex2Dgather of several mipmap levels is not there");
+    const Level& l = t.levels[0]; // of the view if there is one: neither the bias nor the limits count
     const Axis x = place(r.at[0], l.width, mode_of(t, 0), normalized(t), true, l.digits, r.offset[0]);
     const Axis y = place(r.at[1], l.height, mode_of(t, 1), normalized(t), true, l.digits, r.offset[1]);
     const int order[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
@@ -900,13 +901,13 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     return out;
   }
   uint32_t level = 0, next = 0; // and the share of the next one
-  bool filter = linear;         // one of the filters is on: the texel goes through the blend, also alone
+  // One of the filters is on: the texel goes through the blend, also alone. So it does with maxAnisotropy over 1, but not in a volume.
+  bool filter = linear || (t.desc.maxAnisotropy > 1 && r.shape != Shape::D3 && !whole_number(t));
   if (t.resource.resType == cudaResourceTypeMipmappedArray) {
     int32_t at = 0;
     if (r.detail == Detail::Level) at = in_256ths(r.level);
     if (r.detail == Detail::Gradient) {
       const Level& l = t.whole;
-      if (cube && l.width > 16384) stop("a gradient read of a cubemap with a side over 16,384 is not there");
       if (r.shape == Shape::D3) at = level_in_volume(l, r);
       else if (cube) at = level_on_cube(l, r);
       else at = level_of({{scaled10(r.dx[0], l.width), scaled10(r.dx[1], l.height), 0}}, {{scaled10(r.dy[0], l.width), scaled10(r.dy[1], l.height), 0}});
@@ -1145,6 +1146,7 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
   const bool sign = f.f == cudaChannelFormatKindSigned;
   bool as_number = number, as_sign = sign;
   t->whole = t->levels[0];
+  if (d->seamlessCubemap && !(t->flags & cudaArrayCubemap)) return fail(cudaErrorInvalidValue); // also of plain memory
   if (view && resource->resType != cudaResourceTypeLinear && resource->resType != cudaResourceTypePitch2D) { // CUDA does not look at a view of plain memory
     const cudaError_t e = narrow(t.get(), *view, &as_number, &as_sign);
     if (e) return fail(e);

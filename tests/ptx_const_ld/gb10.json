@@ -1,0 +1,17 @@
+{
+  "family": "PTX-CONST-LD-01",
+  "target": "sm_121a",
+  "hardware": "NVIDIA GB10 (Spark A)",
+  "gpuq_job": 1190,
+  "runs": 2,
+  "runs_identical": true,
+  "threads": 32,
+  "slots_per_thread": 40,
+  "slot_bytes": 16,
+  "total_bytes": 20480,
+  "sha256": "842bad33cca214d582cc0064cf767d66f28d850934bcd9d4b2a334e3a98aeb8e",
+  "accepted_forms": 39,
+  "rejected_forms": 21,
+  "broadcast_slots": 1,
+  "note": "Non-aliased 16-byte Rec128 per-form raw output (zero hash folding) across all 39 ptxas sm_121a ld.const[.{v2,v4}].* forms + 1 uniform broadcast slot. 21 invalid forms fail closed (6 >128-bit ld.const vector forms + 15 illegal st.const.* store forms)."
+}

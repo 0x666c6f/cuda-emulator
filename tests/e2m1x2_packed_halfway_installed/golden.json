@@ -1,0 +1,14 @@
+{
+  "reference": "CUDA 13.5.1 (13.5.79) host cuda_fp4.h",
+  "evidence_kind": "toolkit_host_reference",
+  "line_count": 512,
+  "output_sha256": "f882066c52223ec4c7b095efd671b8b389dfd90a38d8943f14897dcc800f7daa",
+  "functions": [
+    "__nv_cvt_float2_to_fp4x2",
+    "__nv_cvt_double2_to_fp4x2",
+    "__nv_cvt_halfraw2_to_fp4x2",
+    "__nv_cvt_bfloat16raw2_to_fp4x2",
+    "__nv_cvt_fp4x2_to_halfraw2",
+    "__nv_cvt_fp4x2_to_bf162raw"
+  ]
+}

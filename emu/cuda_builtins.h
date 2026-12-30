@@ -31,7 +31,7 @@
     if (!emu::B.cur || emu::B.cur->state != emu::RUN)                      \
       emu::stop("__syncthreads_or outside a running block");               \
     pending |= (p != 0);                                                   \
-    if (++arrived == blockDim.x) {                                         \
+    if (++arrived == emu::block_threads()) {                               \
       result = pending;                                                    \
       pending = 0;                                                         \
       arrived = 0;                                                         \
@@ -51,7 +51,7 @@
     if (!emu::B.cur || emu::B.cur->state != emu::RUN)                      \
       emu::stop(name " outside a running block");                          \
     pending += (p != 0);                                                   \
-    if (++arrived == blockDim.x) {                                         \
+    if (++arrived == emu::block_threads()) {                               \
       result = (published);                                                \
       arrived = pending = 0;                                               \
     }                                                                      \
@@ -63,7 +63,7 @@
 #define __syncthreads_count(predicate) CUDA_EMU_BLOCK_VOTE("__syncthreads_count", (predicate), pending)
 #endif
 #ifdef CUDA_EMU_ENABLE_SYNCTHREADS_AND
-#define __syncthreads_and(predicate) CUDA_EMU_BLOCK_VOTE("__syncthreads_and", (predicate), pending == int(blockDim.x))
+#define __syncthreads_and(predicate) CUDA_EMU_BLOCK_VOTE("__syncthreads_and", (predicate), pending == int(emu::block_threads()))
 #endif
 #ifdef CUDA_EMU_ENABLE_SYNCTHREADS_NAMES
 // The old names in sm_20_intrinsics.h, which take a bool. Macros too, so that each place in the source stays one of its own.
@@ -89,7 +89,7 @@ namespace emu {
 template <Vote OP>
 inline uint32_t vote_part(uint32_t mask, uint32_t yes) {
   if (!B.cur || B.cur->state != RUN) stop("a vote outside a running lane");
-  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a vote does not have the calling lane");
+  if (!(mask >> lane_number() & 1u)) stop("the mask of a vote does not have the calling lane");
   const uint32_t in[2] = {mask, yes};
   return warp_op(vote_part_warp<OP>, in, 2).out[0];
 }
@@ -155,7 +155,7 @@ template <bool ALL, class T>
 inline uint32_t match(uint32_t mask, T value) {
   if (!B.cur || B.cur->state != RUN) stop("a match outside a running lane");
   static_assert(sizeof(T) == 4 || sizeof(T) == 8, "a match takes 32 or 64 bits");
-  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a match does not have the calling lane");
+  if (!(mask >> lane_number() & 1u)) stop("the mask of a match does not have the calling lane");
   uint32_t in[1 + sizeof(T) / 4] = {mask};
   memcpy(in + 1, &value, sizeof value);
   return warp_op(match_warp<ALL, sizeof(T) / 4>, in, 1 + sizeof(T) / 4).out[0];
@@ -206,39 +206,8 @@ static inline void __nv_memcpy_async_shared_global_16(void* dst, const void* src
 static inline void* __nv_associate_access_property(const void* ptr, unsigned long long) { return const_cast<void*>(ptr); }
 #endif
 #ifdef CUDA_EMU_ENABLE_CACHE_HINTS
-namespace emu {
-/* A device has these in global memory alone, at a multiple of the size. There is no cache here, so the hint changes nothing. */
-template <class T>
-__forceinline__ void hinted_access(const T* p, const char* wrong, const char* memory, const char* weight) {
-  if (!B.cur || B.cur->state != RUN || !p || uintptr_t(p) % sizeof(T)) stop(wrong);
-  if (in_shared(p) || in_local(p)) stop(memory);
-  if (weight && B.weight_bytes && (uintptr_t(p) - uintptr_t(B.weights) < B.weight_bytes || uintptr_t(B.weights) - uintptr_t(p) < sizeof(T))) stop(weight);
-}
-}  // namespace emu
-#define CUDA_EMU_LOAD(name)                                                                                                                     \
-  template <class T>                                                                                                                            \
-  static inline std::enable_if_t<emu::loadable<T>::value, T> name(const T* ptr) {                                                                 \
-    emu::hinted_access(ptr, #name " needs a running lane and an aligned address", #name " of an address that is not in global memory", nullptr); \
-    return *ptr;                                                                                                                                \
-  }
-#define CUDA_EMU_STORE(name)                                                                                                                    \
-  template <class T>                                                                                                                            \
-  static inline std::enable_if_t<emu::loadable<T>::value> name(T* ptr, std::common_type_t<T> value) {                                             \
-    emu::hinted_access(ptr, #name " needs a running lane and an aligned address", #name " to an address that is not in global memory",          \
-                       #name " to read-only weights");                                                                                          \
-    *ptr = value;                                                                                                                               \
-  }
-CUDA_EMU_LOAD(__ldca)
-CUDA_EMU_LOAD(__ldcg)
-CUDA_EMU_LOAD(__ldcs)
-CUDA_EMU_LOAD(__ldcv)
-CUDA_EMU_LOAD(__ldlu)
-CUDA_EMU_STORE(__stcg)
-CUDA_EMU_STORE(__stcs)
-CUDA_EMU_STORE(__stwb)
-CUDA_EMU_STORE(__stwt)
-#undef CUDA_EMU_LOAD
-#undef CUDA_EMU_STORE
+#define CUDA_EMU_CACHE_HINTS
+#include "cache_hints.h"
 #endif
 #ifdef CUDA_EMU_ENABLE_REDUCE_SYNC
 namespace emu {
@@ -246,7 +215,7 @@ namespace emu {
 template <Reduce OP>
 inline uint32_t reduce(uint32_t mask, uint32_t value) {
   if (!B.cur || B.cur->state != RUN) stop("a reduction outside a running lane");
-  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a reduction does not have the calling lane");
+  if (!(mask >> lane_number() & 1u)) stop("the mask of a reduction does not have the calling lane");
   const uint32_t in[2] = {mask, value};
   return warp_op(reduce_warp<OP>, in, 2).out[0];
 }
@@ -426,6 +395,7 @@ static inline unsigned long long atomicAdd(unsigned long long* word, unsigned lo
 // All atomic functions of CUDA's headers on integers, float and double, with the conversions of their arguments. The switches above then add nothing.
 #ifdef CUDA_EMU_ATOMICS
 #include "atomics.h"
+#include "nv_atomics.h"
 #endif
 
 #ifdef CUDA_EMU_THREADFENCE
