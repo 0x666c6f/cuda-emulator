@@ -538,6 +538,8 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(surface_3d_trap_z_low_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
+  include(tests/cooperative_groups/tile_unsigned_wide_exclusive_add_double_carry/replay.cmake)
+
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
