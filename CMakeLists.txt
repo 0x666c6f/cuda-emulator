@@ -2995,6 +2995,16 @@ if(BUILD_TESTING)
     add_test(NAME remainder_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/remainder_edges/check.py")
     set_tests_properties(remainder_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
+    add_executable(cluster_dsmem_rank_remap_yz_load tests/cluster_dsmem_rank_remap_yz_load/check.cpp)
+    target_link_libraries(cluster_dsmem_rank_remap_yz_load PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_rank_remap_yz_load COMMAND cluster_dsmem_rank_remap_yz_load)
+    add_test(NAME cluster_dsmem_rank_remap_yz_load_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_rank_remap_yz_load/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_rank_remap_yz_load cluster_dsmem_rank_remap_yz_load_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_rank_remap_yz_load_installed PROPERTIES RUN_SERIAL TRUE)
+
     add_executable(cluster_dsmem_1x3x2_zpeer tests/cluster_dsmem_1x3x2_zpeer/check.cpp)
     target_link_libraries(cluster_dsmem_1x3x2_zpeer PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_1x3x2_zpeer COMMAND cluster_dsmem_1x3x2_zpeer
