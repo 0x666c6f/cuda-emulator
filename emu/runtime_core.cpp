@@ -1283,6 +1283,7 @@ static RuntimeState& state() {
 }
 
 static cudaError_t check_capture_sync_locked(RuntimeState& s, CUstream stream);
+static cudaError_t check_default_stream_locked(RuntimeState& s, CUstream stream);
 static cudaError_t check_capture_global_sync_locked(RuntimeState& s);
 static StreamRecord* active_capture_stream_locked(RuntimeState& s, CUstream stream, cudaError_t* out_err);
 static cudaError_t capture_record_memcpy1d_locked(RuntimeState& s, StreamRecord& sr, void* dst, const void* src,
@@ -1971,6 +1972,8 @@ cudaError_t CUDARTAPI cudaStreamWaitEvent(cudaStream_t stream, cudaEvent_t event
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   auto eit = event ? s.events.find(event) : s.events.end();
   if (eit == s.events.end()) return rt_ret(cudaErrorInvalidResourceHandle);
+  const cudaError_t implicit = check_default_stream_locked(s, stream);
+  if (implicit != cudaSuccess) return rt_ret(implicit);
   auto sit = s.streams.find(stream);
   if (sit != s.streams.end() &&
       (sit->second.capture_status != cudaStreamCaptureStatusNone || eit->second.captured_graph != nullptr)) {
@@ -2058,6 +2061,8 @@ cudaError_t CUDARTAPI cudaStreamAddCallback(cudaStream_t stream, cudaStreamCallb
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
     (void)s.ensure_rt_ctx_locked();
+    const cudaError_t implicit = check_default_stream_locked(s, stream);
+    if (implicit != cudaSuccess) return rt_ret(implicit);
     if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   }
   CallbackGuard guard;
@@ -3897,6 +3902,8 @@ CUresult CUDAAPI cuStreamWaitEvent(CUstream hStream, CUevent hEvent, unsigned in
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   auto eit = hEvent ? s.events.find(hEvent) : s.events.end();
   if (eit == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
+  const cudaError_t implicit = check_default_stream_locked(s, hStream);
+  if (implicit != cudaSuccess) return rt_to_cu(implicit);
   auto sit = s.streams.find(hStream);
   if (sit != s.streams.end() &&
       (sit->second.capture_status != cudaStreamCaptureStatusNone || eit->second.captured_graph != nullptr)) {
@@ -3978,6 +3985,8 @@ CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback
     ContextRecord* ctx = nullptr;
     CUresult err = CUDA_SUCCESS;
     if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+    const cudaError_t implicit = check_default_stream_locked(s, hStream);
+    if (implicit != cudaSuccess) return rt_to_cu(implicit);
     if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   }
   CallbackGuard guard;
@@ -5943,7 +5952,22 @@ static cudaError_t check_capture_global_sync_locked(RuntimeState& s) {
   return cudaSuccess;
 }
 
+// The default stream waits for all streams that are not CU_STREAM_NON_BLOCKING. While such a stream records, no call can
+// use the default stream, and one that tries ends the recording. The error stays until cuStreamEndCapture.
+static cudaError_t check_default_stream_locked(RuntimeState& s, CUstream stream) {
+  if (stream != nullptr && stream != CU_STREAM_LEGACY) return cudaSuccess;
+  cudaError_t r = cudaSuccess;
+  for (auto& kv : s.streams) {
+    if (kv.second.capture_status == cudaStreamCaptureStatusNone || (kv.second.flags & CU_STREAM_NON_BLOCKING) != 0) continue;
+    invalidate_capture_id_locked(s, kv.second.capture_id);
+    r = cudaErrorStreamCaptureImplicit;
+  }
+  return r;
+}
+
 static cudaError_t check_capture_sync_locked(RuntimeState& s, CUstream stream) {
+  const cudaError_t implicit = check_default_stream_locked(s, stream);
+  if (implicit != cudaSuccess) return implicit;
   auto it = s.streams.find(stream);
   if (it != s.streams.end()) {
     if (it->second.capture_status == cudaStreamCaptureStatusActive) {
@@ -5958,7 +5982,8 @@ static cudaError_t check_capture_sync_locked(RuntimeState& s, CUstream stream) {
 }
 
 static StreamRecord* active_capture_stream_locked(RuntimeState& s, CUstream stream, cudaError_t* out_err) {
-  *out_err = cudaSuccess;
+  *out_err = check_default_stream_locked(s, stream);
+  if (*out_err != cudaSuccess) return nullptr;
   auto it = s.streams.find(stream);
   if (it == s.streams.end()) return nullptr;
   if (it->second.capture_status == cudaStreamCaptureStatusActive) return &it->second;
