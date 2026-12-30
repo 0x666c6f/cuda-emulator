@@ -523,6 +523,7 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(surface_3d_trap_z_high_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   include(tests/cooperative_groups/collectives/replay.cmake)
+  include(tests/cooperative_groups/sparse_signed_wide_exclusive_xor/replay.cmake)
   include(tests/cooperative_groups/tile_unsigned_wide_inclusive_min_tie/replay.cmake)
   include(tests/cooperative_groups/grid_query/replay.cmake)
 
