@@ -2274,6 +2274,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(installed_device_runtime_version PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME whole_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_edges/check.py")
+    add_test(NAME whole_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(whole_edges whole_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME norm3d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm3d_edges/check.py")
     set_tests_properties(norm3d_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
