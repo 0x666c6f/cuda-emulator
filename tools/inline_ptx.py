@@ -585,6 +585,13 @@ MB_WAIT = {f'mbarrier.{name}{parity}{order}{space}.b64': (name == 'try_wait', bo
 MB_OPS = set(MB_ARRIVE) | set(MB_WAIT) | MB_INIT | MB_INVAL | MB_COPY | {'mbarrier.pending_count.b64'}
 
 
+# The scale register has one UE8M0 byte per output byte.
+for _source, _args in (('f32', 'hffh'), ('bf16x2', 'hrh')):
+    for _relu, _flag in (('', 'false'), ('.relu', 'true')):
+        _op = f'cvt.rn.satfinite{_relu}.scaled::n2::ue8m0.s2f6x2.{_source}'
+        SCALAR[_op] = (_args, f'::emu::ptx::scaled_s2f6<{_flag}>')
+
+
 def bit_operations():
     """Exact operand widths. No implicit promotions across a PTX register."""
     table = {}

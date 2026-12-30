@@ -17,6 +17,7 @@
 #include "ptx_carry.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
+#include "ptx_cvt_s2f6_scaled.h"
 
 #ifdef CUDA_EMU_ATOMICS
 #include "atomics.h"
