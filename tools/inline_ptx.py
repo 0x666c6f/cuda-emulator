@@ -445,6 +445,15 @@ def generic_forms():
                 yield f'{"ld" if op == "load" else "st"}{how}.{t}', (op, of, f'::emu::ptx::generic::Order::{order}, ::emu::ptx::generic::Scope::{scope}')
 
 
+# PTX ISA packed saturating integer arithmetic accepted on sm_121a.
+for _packed_op, _width in (('add', 8), ('add', 16), ('sub', 8)):
+    for _signedness in ('s', 'u'):
+        _packed_name = f'{_packed_op}.sat.{_signedness}{_width}x{32 // _width}'
+        SCALAR[_packed_name] = (
+            'rrr', f'::emu::ptx::packed_integer_saturate<{_width}, '
+                   f'{str(_signedness == "s").lower()}, {str(_packed_op == "sub").lower()}>')
+
+
 GENERIC = {name: how for name, how in generic_forms() if name not in ATOM128 and name not in FLOAT_ADDS}
 LOCAL['.b128'] = 'q'
 

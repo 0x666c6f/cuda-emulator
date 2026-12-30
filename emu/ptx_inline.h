@@ -18,6 +18,7 @@
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
 #include "ue8m0x2.h"
+#include "ptx_packed_integer.h"
 
 #ifdef CUDA_EMU_ATOMICS
 #include "atomics.h"
