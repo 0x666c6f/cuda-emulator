@@ -20,11 +20,9 @@ FLAGS = [CXX, '-std=c++17', '-O' + OPT, '-U_FORTIFY_SOURCE', '-fno-extern-tls-in
          '-fno-strict-aliasing', '-ffp-contract=off', '-DCUDA_EMU_CORE_TYPES_ONLY',
          '-pthread', '-Wall', '-Wextra', '-Werror']
 
-# Must remain refused: Lane 5 EMU-PTX-SHARED-SIZES-01 reserved regs + out-of-range/wrong-width sregs.
+# Must remain refused: a name that PTX does not have, and out-of-range or wrong-width sregs.
 REFUSED_SREGS = [
-    ('mov.u32', '%%nsmid', '"=r"(x)'),
-    ('mov.u32', '%%total_smem_size', '"=r"(x)'),
-    ('mov.u32', '%%aggr_smem_size', '"=r"(x)'),
+    ('mov.u32', '%%unknown_sreg', '"=r"(x)'),
     ('mov.u32', '%%envreg32', '"=r"(x)'),
     ('mov.u32', '%%pm8', '"=r"(x)'),
     ('mov.u64', '%%pm8_64', '"=l"(x)'),
