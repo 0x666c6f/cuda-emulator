@@ -1306,6 +1306,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_int_carry COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_int_carry/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_int_carry PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_mbarrier_late COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/late/check.py"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(inline_ptx_mbarrier_late PROPERTIES TIMEOUT 300 PROCESSORS 3)
   add_test(NAME inline_ptx_bits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_bits/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_bits PROPERTIES TIMEOUT 420)
@@ -1404,6 +1407,9 @@ if(BUILD_TESTING)
     set_tests_properties(inline_ptx_router PROPERTIES TIMEOUT 420)
   endif()
 
+  add_test(NAME inline_ptx_warp_scattered COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_warp/scattered/check.py"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(inline_ptx_warp_scattered PROPERTIES TIMEOUT 300 PROCESSORS 3)
   add_test(NAME inline_ptx_warp COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_warp/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_warp PROPERTIES TIMEOUT 420)
