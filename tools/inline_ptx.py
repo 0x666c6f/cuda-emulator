@@ -657,6 +657,17 @@ def shared_ldst_forms():
 SHARED_LDST = shared_ldst_forms()
 
 
+# The entry parameter address is a 64-bit state-space register, not a symbol
+# or an argument slot in a called device function.
+ENTRY_PARAM_LD = {
+    f'ld{qual}.{space}.{op[10:]}': (count, field)
+    for op, (_, count, field, _, _, _) in SHARED_LDST.items()
+    if op.startswith('ld.shared.')
+    for qual in ('', '.weak')
+    for space in ('param', 'param::entry')
+}
+
+
 def carry_operations():
     """PTX ISA 9.5 Section 9.7.2 extended-precision carry-chain forms accepted by ptxas for sm_121a (56 forms)."""
     ns = '::emu::ptx::carry::'
@@ -964,7 +975,8 @@ class Program:
         load = self.op.startswith('ld.')
         value, address = args if load else args[::-1]
         ptr = self.address(address, 'l')
-        n, field = CACHE[self.op]
+        entry = self.op in ENTRY_PARAM_LD
+        n, field = ENTRY_PARAM_LD[self.op] if entry else CACHE[self.op]
         width = int(field[1:]) // 8
         allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
         items = [value] if n == 1 else self.vector(value, n)
@@ -974,7 +986,10 @@ class Program:
         if load:
             weights = 'true' if '.nc.' in self.op else 'false'
             sign = 'true' if field.startswith('s') else 'false'
-            call = f'::emu::ptx::cache_load<{ty}, {width}, {n}, {weights}, {sign}>({ptr})'
+            if entry:
+                call = f'::emu::ptx::entry_param_load<{ty}, {width}, {n}, {sign}>({ptr})'
+            else:
+                call = f'::emu::ptx::cache_load<{ty}, {width}, {n}, {weights}, {sign}>({ptr})'
             self.result(value, kind, n, call)
         else:
             values = ', '.join(self.read(x, kind) for x in items)
@@ -1792,7 +1807,7 @@ class Program:
             self.atomic(args)
         elif op == 'mov.b128':
             self.move128(args)
-        elif op in CACHE:
+        elif op in CACHE or op in ENTRY_PARAM_LD:
             self.cache(args)
         elif op in CONST_LD:
             self.const_ld(args)

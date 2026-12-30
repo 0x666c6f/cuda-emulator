@@ -605,11 +605,11 @@ class Region {
     if (!has(s)) stop(invalid);
     return s == Space::global ? addr : base + (addr - start);
   }
-  static uint64_t generic(Space s, uint64_t addr, const char* invalid) {
+  static uint64_t generic(Space s, uint64_t addr, const char* invalid, unsigned bytes = 1) {
     for (auto* r = list; r; r = r->next) {
       if (r->lane != B.cur || !r->has(s)) continue;
       const uint64_t delta = addr - (s == Space::global ? r->start : r->base);
-      if (delta < r->size) return r->start + delta;
+      if (r->size >= bytes && delta <= r->size - bytes) return r->start + delta;
     }
     stop(invalid);
   }
@@ -724,21 +724,41 @@ inline Vector<T, N> load(uint64_t addr) {
 template <unsigned Width>
 using Narrow = std::conditional_t<Width == 1, uint8_t, std::conditional_t<Width == 2, uint16_t, uint32_t>>;
 
-template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
-inline Vector<Reg, N> cache_load(uint64_t addr) {
+template <class Reg, unsigned Width, unsigned N, bool Signed>
+inline Vector<Reg, N> read_memory_elements(const void* ptr) {
+  Vector<Reg, N> result;
   if constexpr (Width == sizeof(Reg)) {
-    return load<Reg, N, Weights>(addr);
+    memcpy(result.v, ptr, Width * N);
   } else {
     static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
-    const auto src = load<Narrow<Width>, N, Weights>(addr);
-    Vector<Reg, N> result;
+    Narrow<Width> src[N];
+    memcpy(src, ptr, Width * N);
     for (unsigned i = 0; i < N; ++i) {
-      const uint64_t v = src.v[i];
+      const uint64_t v = src[i];
       constexpr uint64_t sign = uint64_t(1) << (8 * Width - 1);
       result.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
     }
-    return result;
   }
+  return result;
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
+inline Vector<Reg, N> cache_load(uint64_t addr) {
+  constexpr unsigned bytes = Width * N;
+  global_address<false>(addr, bytes);
+  const void* ptr = reinterpret_cast<const void*>(addr);
+  if constexpr (Weights) check_weight(ptr, bytes);
+  return read_memory_elements<Reg, Width, N, Signed>(ptr);
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed>
+inline Vector<Reg, N> entry_param_load(uint64_t offset) {
+  running_lane();
+  constexpr unsigned bytes = Width * N;
+  if (offset % bytes != 0) stop("ld.param: misaligned address");
+  const auto addr = Region::generic(Space::parameter, offset,
+                                    "ld.param: address outside an entry parameter binding", bytes);
+  return read_memory_elements<Reg, Width, N, Signed>(reinterpret_cast<const void*>(addr));
 }
 
 template <unsigned Width, class Reg, unsigned N>
