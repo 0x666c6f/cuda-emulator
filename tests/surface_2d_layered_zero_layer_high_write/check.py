@@ -107,7 +107,7 @@ def main() -> int:
     clamp_sha = hashlib.sha256(struct.pack("<18I", *clamp_words)).hexdigest()
     print(
         f"PASS: 2D layered Zero-mode high-layer writes (layer=3,4, x=4 B, y=0) matched GB10 job 1276 "
-        f"bit-exact (dropped c6b5a493; final valid layer=2 -> 5b92c34e; 17/17 neighbors & both 16B "
+        f"bit-exact (dropped c6b5a493; final valid layer=2 -> 5b92c34e; 17/17 neighbors & both 64B "
         f"guards intact, 18/18 words SHA-256 {valid_sha[:16]}); Clamp control distinct (c6b5a493, "
         f"SHA-256 {clamp_sha[:16]}); suffix-guard caught (rc=4)"
     )

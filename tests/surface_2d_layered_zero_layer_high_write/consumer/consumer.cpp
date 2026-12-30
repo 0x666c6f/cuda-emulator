@@ -23,7 +23,8 @@ constexpr int kHighLayer1 = kLayers;                // 3 (first out-of-range lay
 constexpr int kHighLayer2 = kLayers + 1;            // 4 (one layer farther)
 constexpr uint32_t kValidWriteVal = 0x5B92C34Eu;
 constexpr uint32_t kOobWriteVal = 0xC6B5A493u;
-constexpr int kGuardBytes = 16;
+constexpr int kGuardBytes = 64;  // The two rejected writes would be at bytes 76 and 100 of the payload, that is 4 and 28 of the suffix
+static_assert(((kHighLayer2 * kHeight + kValidY) * kWidth + kValidX + 1) * kStep <= kCells * kStep + kGuardBytes);
 constexpr uint8_t kPrefixByte = 0x6Eu;
 constexpr uint8_t kSuffixByte = 0xE6u;
 
@@ -34,7 +35,7 @@ static constexpr uint32_t seed_word(int x, int y, int layer) {
 struct GuardedSurface2DLayered {
   alignas(16) std::array<uint8_t, kGuardBytes> prefix{};
   alignas(16) std::array<uint32_t, kCells> payload{};
-  alignas(16) std::array<uint8_t, kGuardBytes> suffix{};
+  std::array<uint8_t, kGuardBytes> suffix{};  // Without a gap after the payload
 
   GuardedSurface2DLayered() {
     prefix.fill(kPrefixByte);
