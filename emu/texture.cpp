@@ -166,6 +166,11 @@ int64_t on_line(double x, uint32_t n, cudaTextureAddressMode mode, int digits) {
   if (mode == cudaAddressModeWrap || mode == cudaAddressModeMirror) v = isinf(x) ? 0 : fmod(v, 2.0);
   return int64_t(floor(ldexp(std::min(std::max(v, -16.0), 16.0), digits))) * n;
 }
+/* A coordinate in texels, in units of 2^-digits. */
+int64_t in_units(double x, int digits) {
+  const double v = x != x || fabs(x) < 0x1p-126 ? 0 : std::min(std::max(x, -0x1p20), 0x1p20);
+  return int64_t(floor(ldexp(v, digits)));
+}
 /* Without a filter only the whole part of x counts. An offset moves the texels of this level, before the address mode. */
 Axis place(double x, uint32_t n, cudaTextureAddressMode mode, bool normalized, bool linear, int digits, int32_t offset) {
   const auto axis_of = [offset](Place p, uint32_t n, cudaTextureAddressMode mode) { return emu::axis_of({p.i + offset, p.k}, n, mode); };
@@ -668,7 +673,7 @@ namespace several {
 /* What a GB10 was compared for. All else stops. */
 bool there(const Texture& t, const TextureRead& r) {
   const bool cube = r.shape == Shape::Cube || r.shape == Shape::LayeredCube;
-  if ((!cube && r.shape != Shape::D2 && r.shape != Shape::Layered2) || t.line || !t.desc.normalizedCoords) return false;
+  if ((!cube && r.shape != Shape::D2 && r.shape != Shape::Layered2) || t.line || (!t.desc.normalizedCoords && (cube || t.view.format))) return false;
   for (int i = 0; i < (cube ? 3 : 0); i++)
     if (t.desc.addressMode[i] != cudaAddressModeClamp) return false;
   if (t.format.channels != 4 || whole_number(t) || (t.desc.sRGB && !srgb(t, 0))) return false;
@@ -791,9 +796,10 @@ Footprint footprint_on_cube(const Level& l, const TextureRead& r, unsigned most)
  * a cube stays at the edges of its face, or with a seamless filter goes on over the next face. */
 void groups_of(const Texture& t, const TextureRead& r, std::vector<Group>* out) {
   const Level &l = t.levels[0], &whole = t.whole;
-  const bool cube = r.shape == Shape::Cube || r.shape == Shape::LayeredCube;
+  const bool cube = r.shape == Shape::Cube || r.shape == Shape::LayeredCube, shares = normalized(t);
+  const uint32_t wide = shares ? whole.width : 1, high = shares ? whole.height : 1; // that the derivatives are shares of
   const Footprint f = cube ? footprint_on_cube(whole, r, t.desc.maxAnisotropy)
-                           : footprint_of({{scaled10(r.dx[0], whole.width), scaled10(r.dx[1], whole.height), 0}}, {{scaled10(r.dy[0], whole.width), scaled10(r.dy[1], whole.height), 0}}, t.desc.maxAnisotropy);
+                           : footprint_of({{scaled10(r.dx[0], wide), scaled10(r.dx[1], high), 0}}, {{scaled10(r.dy[0], wide), scaled10(r.dy[1], high), 0}}, t.desc.maxAnisotropy);
   const int32_t at = std::min(std::max(biased(t.desc, f.level) - t.skipped, 0), int32_t(t.levels.size() - 1) * 256);
   const bool between = t.desc.mipmapFilterMode == cudaFilterModeLinear, linear = t.desc.filterMode == cudaFilterModeLinear;
   const uint32_t next = between ? uint32_t(at) & 255u : 0;
@@ -804,7 +810,7 @@ void groups_of(const Texture& t, const TextureRead& r, std::vector<Group>* out) 
     const Row row = i ? row_of(f.ratio ? f.ratio + int32_t(next) - 256 : 0, f.to, next, 0) : row_of(f.ratio, f.to, 256 - next, next);
     const uint32_t side[2] = {of.width, of.height};
     int64_t middle[2];
-    for (int d = 0; d < 2; d++) middle[d] = cube ? along_side(d ? c.t : c.s, of) : on_line(r.at[d], side[d], mode_of(t, d), of.digits);
+    for (int d = 0; d < 2; d++) middle[d] = cube ? along_side(d ? c.t : c.s, of) : !shares ? in_units(r.at[d], of.digits) : on_line(r.at[d], side[d], mode_of(t, d), of.digits);
     for (int n = 0; n < row.count; n++) {
       Place on[2];
       for (int d = 0; d < 2; d++) {

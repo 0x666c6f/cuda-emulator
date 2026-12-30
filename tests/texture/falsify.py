@@ -49,6 +49,8 @@ FAULTS = [
 ANISO_FAULTS = [
     ('maxAnisotropy only counts for derivatives', 'if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization)', 'if (true)'),
     ('disableTrilinearOptimization is not looked at', 'd.maxAnisotropy < 2 || d.disableTrilinearOptimization', 'd.maxAnisotropy < 2'),
+    ('derivatives in texels are shares of a side', 'wide = shares ? whole.width : 1, high = shares ? whole.height : 1;', 'wide = whole.width, high = whole.height;'),
+    ('places in texels are shares of a side for several samples', ': !shares ? in_units(r.at[d], of.digits) : on_line(', ': on_line('),
     ('a value over 16 is refused', 'if (!object || !resource || !d ||', 'if (!object || !resource || !d || d->maxAnisotropy > 16 ||'),
     ('a value over 16 is none', 'if (d.maxAnisotropy < 2 ||', 'if (d.maxAnisotropy < 2 || d.maxAnisotropy > 16 ||'),
     ('a value of 2^31 is negative', 'if (d.maxAnisotropy < 2 ||', 'if (int(d.maxAnisotropy) < 2 ||'),
