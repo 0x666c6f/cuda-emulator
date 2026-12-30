@@ -1383,10 +1383,8 @@ static bool fd_inode_key(int fd, std::pair<uint64_t, uint64_t>* key_out) {
 static cudaError_t do_alloc_locked(RuntimeState& s, void** out, size_t size, AllocKind kind, unsigned int flags, CUcontext ctx,
                                    CUmemoryPool pool = nullptr) {
   if (!out) return cudaErrorInvalidValue;
-  if (size == 0) {
-    *out = nullptr;
-    return cudaSuccess;
-  }
+  *out = nullptr;  // also after a failure, as on GB10
+  if (size == 0) return cudaSuccess;
   if (size > kDeviceTotalMem) return cudaErrorMemoryAllocation;
   bool use_shareable_mmap = false;
   if (pool) {
@@ -2184,7 +2182,8 @@ cudaError_t CUDARTAPI cudaFree(void* devPtr) {
 cudaError_t CUDARTAPI cudaHostAlloc(void** pHost, size_t size, unsigned int flags) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   const unsigned int valid_mask = cudaHostAllocPortable | cudaHostAllocMapped | cudaHostAllocWriteCombined;
-  if ((flags & ~valid_mask) != 0) return rt_ret(cudaErrorInvalidValue);
+  if (pHost) *pHost = nullptr;
+  if (size != 0 && (flags & ~valid_mask) != 0) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -2205,7 +2204,8 @@ cudaError_t CUDARTAPI cudaFreeHost(void* ptr) {
 
 cudaError_t CUDARTAPI cudaMallocManaged(void** devPtr, size_t size, unsigned int flags) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (flags != cudaMemAttachGlobal && flags != cudaMemAttachHost) return rt_ret(cudaErrorInvalidValue);
+  if (devPtr) *devPtr = nullptr;
+  if (size != 0 && flags != cudaMemAttachGlobal && flags != cudaMemAttachHost) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -2220,21 +2220,24 @@ cudaError_t CUDARTAPI cudaMallocPitch(void** devPtr, size_t* pitch, size_t width
     *pitch = 0u;
     return cudaSuccess;
   }
+  /* GB10 counts the bytes modulo 2^64, refuses 0 of them, and gives the pitch back in any case. */
   const size_t p = align_up(width, kPitchAlignment);
-  if (p < width || height > (SIZE_MAX / p)) return rt_ret(cudaErrorMemoryAllocation);
+  *devPtr = nullptr;
+  *pitch = p;
+  if (p * height == 0) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   const cudaError_t err = do_alloc_locked(s, devPtr, p * height, AllocKind::Device, 0u, g_tls.ctx_stack.back());
-  if (err != cudaSuccess) return rt_ret(err);
-  *pitch = p;
-  return cudaSuccess;
+  return rt_ret(err);
 }
 
 cudaError_t CUDARTAPI cudaMalloc3D(struct cudaPitchedPtr* pitchedDevPtr, struct cudaExtent extent) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!pitchedDevPtr) return rt_ret(cudaErrorInvalidValue);
-  if (extent.width == 0 || extent.height == 0 || extent.depth == 0) {
+  /* GB10 counts rows and bytes modulo 2^64. No rows are an empty allocation, and no bytes an error. */
+  const size_t rows = extent.height * extent.depth;
+  if (extent.width == 0 || rows == 0) {
     pitchedDevPtr->ptr = nullptr;
     pitchedDevPtr->pitch = 0;
     pitchedDevPtr->xsize = extent.width;
@@ -2242,17 +2245,16 @@ cudaError_t CUDARTAPI cudaMalloc3D(struct cudaPitchedPtr* pitchedDevPtr, struct 
     return cudaSuccess;
   }
   const size_t p = align_up(extent.width, kPitchAlignment);
-  if (p < extent.width || extent.height > (SIZE_MAX / p) || extent.depth > (SIZE_MAX / (p * extent.height))) {
-    return rt_ret(cudaErrorMemoryAllocation);
-  }
+  pitchedDevPtr->ptr = nullptr;
+  pitchedDevPtr->pitch = p;
+  if (p * rows == 0) return rt_ret(cudaErrorInvalidValue);
   void* ptr = nullptr;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  const cudaError_t err = do_alloc_locked(s, &ptr, p * extent.height * extent.depth, AllocKind::Device, 0u, g_tls.ctx_stack.back());
+  const cudaError_t err = do_alloc_locked(s, &ptr, p * rows, AllocKind::Device, 0u, g_tls.ctx_stack.back());
   if (err != cudaSuccess) return rt_ret(err);
   pitchedDevPtr->ptr = ptr;
-  pitchedDevPtr->pitch = p;
   pitchedDevPtr->xsize = extent.width;
   pitchedDevPtr->ysize = extent.height;
   return cudaSuccess;
@@ -3121,6 +3123,7 @@ CUresult CUDAAPI cuMemGetInfo_v2(size_t* free_bytes, size_t* total_bytes) {
 }
 
 CUresult CUDAAPI cuMemAlloc_v2(CUdeviceptr* dptr, size_t bytesize) {
+  if (dptr) *dptr = 0;  // also when the call fails, as on GB10
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
@@ -3135,21 +3138,23 @@ CUresult CUDAAPI cuMemAlloc_v2(CUdeviceptr* dptr, size_t bytesize) {
 }
 
 CUresult CUDAAPI cuMemAllocPitch_v2(CUdeviceptr* dptr, size_t* pPitch, size_t WidthInBytes, size_t Height, unsigned int ElementSizeBytes) {
+  if (dptr) *dptr = 0;  // also when the call fails, as on GB10
+  if (pPitch) *pPitch = 0u;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  if (pPitch) *pPitch = 0u;
   if (!dptr || !pPitch || WidthInBytes == 0 || Height == 0) return CUDA_ERROR_INVALID_VALUE;
   if (ElementSizeBytes != 4u && ElementSizeBytes != 8u && ElementSizeBytes != 16u) return CUDA_ERROR_INVALID_VALUE;
   const size_t pitch = align_up(WidthInBytes, kPitchAlignment);
-  if (pitch < WidthInBytes || Height > (SIZE_MAX / pitch)) return CUDA_ERROR_OUT_OF_MEMORY;
+  /* GB10 counts the bytes modulo 2^64, refuses 0 of them, and gives the pitch back in any case. */
+  *pPitch = pitch;
+  if (pitch * Height == 0) return CUDA_ERROR_INVALID_VALUE;
   void* p = nullptr;
   const cudaError_t r = do_alloc_locked(s, &p, pitch * Height, AllocKind::Device, 0u, g_tls.ctx_stack.back());
   if (r != cudaSuccess) return rt_to_cu(r);
   *dptr = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(p));
-  *pPitch = pitch;
   return CUDA_SUCCESS;
 }
 
@@ -3187,13 +3192,14 @@ CUresult CUDAAPI cuMemGetAddressRange_v2(CUdeviceptr* pbase, size_t* psize, CUde
 }
 
 CUresult CUDAAPI cuMemHostAlloc(void** pp, size_t bytesize, unsigned int Flags) {
+  if (pp) *pp = nullptr;  // also when the call fails, as on GB10
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   const unsigned int valid_mask = CU_MEMHOSTALLOC_PORTABLE | CU_MEMHOSTALLOC_DEVICEMAP | CU_MEMHOSTALLOC_WRITECOMBINED;
-  if (!pp || bytesize == 0 || (Flags & ~valid_mask) != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (!pp || (Flags & ~valid_mask) != 0) return CUDA_ERROR_INVALID_VALUE;
   return rt_to_cu(do_alloc_locked(s, pp, bytesize, AllocKind::HostPinned, Flags, g_tls.ctx_stack.back()));
 }
 
@@ -3281,6 +3287,7 @@ CUresult CUDAAPI cuMemHostUnregister(void* p) {
 }
 
 CUresult CUDAAPI cuMemAllocManaged(CUdeviceptr* dptr, size_t bytesize, unsigned int flags) {
+  if (dptr) *dptr = 0;  // also when the call fails, as on GB10
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
@@ -3304,7 +3311,8 @@ CUresult CUDAAPI cuMemAllocAsync(CUdeviceptr* dptr, size_t bytesize, CUstream hS
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   (void)s.ensure_default_pool_locked();
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
-  if (!dptr || bytesize == 0) return CUDA_ERROR_INVALID_VALUE;
+  if (!dptr) return CUDA_ERROR_INVALID_VALUE;
+  *dptr = 0;
   void* p = nullptr;
   cudaError_t cerr = cudaSuccess;
   if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) {
@@ -5136,7 +5144,8 @@ CUresult CUDAAPI cuMemAllocFromPoolAsync(CUdeviceptr* dptr, size_t bytesize, CUm
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
-  if (!dptr || bytesize == 0 || !pool) return CUDA_ERROR_INVALID_VALUE;
+  if (dptr) *dptr = 0;
+  if (!dptr || !pool) return CUDA_ERROR_INVALID_VALUE;
   auto it = s.mempools.find(pool);
   if (it == s.mempools.end() || it->second.is_imported) return CUDA_ERROR_INVALID_VALUE;
   void* p = nullptr;
