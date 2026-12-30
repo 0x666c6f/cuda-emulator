@@ -900,7 +900,8 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     return out;
   }
   uint32_t level = 0, next = 0; // and the share of the next one
-  bool filter = linear;         // one of the filters is on: the texel goes through the blend, also alone
+  // One of the filters is on: the texel goes through the blend, also alone. So it does with maxAnisotropy over 1, but not in a volume.
+  bool filter = linear || (t.desc.maxAnisotropy > 1 && r.shape != Shape::D3 && !whole_number(t));
   if (t.resource.resType == cudaResourceTypeMipmappedArray) {
     int32_t at = 0;
     if (r.detail == Detail::Level) at = in_256ths(r.level);
@@ -1145,6 +1146,7 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
   const bool sign = f.f == cudaChannelFormatKindSigned;
   bool as_number = number, as_sign = sign;
   t->whole = t->levels[0];
+  if (d->seamlessCubemap && !(t->flags & cudaArrayCubemap)) return fail(cudaErrorInvalidValue); // also of plain memory
   if (view && resource->resType != cudaResourceTypeLinear && resource->resType != cudaResourceTypePitch2D) { // CUDA does not look at a view of plain memory
     const cudaError_t e = narrow(t.get(), *view, &as_number, &as_sign);
     if (e) return fail(e);
