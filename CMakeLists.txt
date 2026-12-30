@@ -2582,6 +2582,18 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt")
     set_tests_properties(cluster_geometry_reject PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_executable(cluster_preferred_fallback tests/cluster_preferred_fallback/check.cpp)
+    target_link_libraries(cluster_preferred_fallback PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_preferred_fallback COMMAND cluster_preferred_fallback
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/preferred.json")
+    add_test(NAME cluster_preferred_fallback_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_preferred_fallback/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster/preferred.json"
+      "$<CONFIG>")
+    set_tests_properties(cluster_preferred_fallback cluster_preferred_fallback_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME logb_double COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/logb_double/check.py")
     add_test(NAME logb_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/logb_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
