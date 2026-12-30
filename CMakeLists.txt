@@ -2183,6 +2183,11 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_test(NAME double2uint_job958_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/double2uint_job958_installed/run.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(double2uint_job958_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_test(NAME drcp_job905_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/drcp_job905_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
