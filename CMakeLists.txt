@@ -2858,6 +2858,16 @@ if(BUILD_TESTING)
     set_tests_properties(cluster_geometry_reject cluster_geometry_reject_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_executable(cluster_dsmem_rank_remap_write_vector_stride tests/cluster_dsmem_rank_remap_write_vector_stride/check.cpp)
+    target_link_libraries(cluster_dsmem_rank_remap_write_vector_stride PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_rank_remap_write_vector_stride COMMAND cluster_dsmem_rank_remap_write_vector_stride)
+    add_test(NAME cluster_dsmem_rank_remap_write_vector_stride_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_rank_remap_write_vector_stride/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_rank_remap_write_vector_stride cluster_dsmem_rank_remap_write_vector_stride_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_rank_remap_write_vector_stride_installed PROPERTIES RUN_SERIAL TRUE)
+
     add_executable(cluster_launch_attribute_order tests/cluster_launch_attribute_order/check.cpp)
     target_link_libraries(cluster_launch_attribute_order PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_launch_attribute_order COMMAND cluster_launch_attribute_order)
