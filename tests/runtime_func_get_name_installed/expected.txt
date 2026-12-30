@@ -1,0 +1,3 @@
+alpha status=0 name=k_alpha guards=1
+beta status=0 name=k_beta guards=1
+library_setup_and_unload=0 distinct_kernels=1
