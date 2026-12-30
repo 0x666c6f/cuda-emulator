@@ -477,6 +477,11 @@ if(BUILD_TESTING)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
 
+  add_test(NAME surface_2d_layered_clamp_x_high_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_2d_layered_clamp_x_high/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_2d_layered_clamp_x_high_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
   add_test(NAME surface_3d_trap_y_low_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_3d_trap_y_low/check.py"
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
