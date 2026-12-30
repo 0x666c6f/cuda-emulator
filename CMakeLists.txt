@@ -2655,6 +2655,16 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_range/installed.py"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
 
+    add_executable(cluster_dsmem_dynamic_write_dataflow tests/cluster_dsmem_dynamic_write_dataflow/check.cpp)
+    target_link_libraries(cluster_dsmem_dynamic_write_dataflow PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_dynamic_write_dataflow COMMAND cluster_dsmem_dynamic_write_dataflow)
+    add_test(NAME cluster_dsmem_dynamic_write_dataflow_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_dynamic_write_dataflow/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_dynamic_write_dataflow cluster_dsmem_dynamic_write_dataflow_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_dynamic_write_dataflow_installed PROPERTIES RUN_SERIAL TRUE)
+
     add_executable(cluster_async_peer tests/cluster_async_peer/check.cpp)
     target_link_libraries(cluster_async_peer PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_async_peer COMMAND cluster_async_peer)
