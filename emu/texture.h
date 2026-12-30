@@ -22,6 +22,9 @@ struct TextureRead {
   int32_t layer = 0; // the texel of Fetch, the component of Gather too
   float level = 0;
   float dx[3] = {0, 0, 0}, dy[3] = {0, 0, 0};
+  /* What only PTX has, and tests/texture_modes holds to a GB10: an offset in texels, -8 to 7, and with `whole` the coordinates `texel` in place of `at`. */
+  int32_t offset[3] = {0, 0, 0}, texel[3] = {0, 0, 0};
+  bool whole = false;
 };
 struct Texel {
   uint32_t word[4];
