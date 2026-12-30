@@ -2,6 +2,7 @@
 // What stops, and what the race check says about mbarriers and the copies they track. Synthetic, on the CPU: no claim about a device's order or time.
 #define CUDA_EMU_ENABLE_ADDRESS_SPACES
 #define CUDA_EMU_ENABLE_CLOCK
+#define CUDA_EMU_ENABLE_CLUSTER
 #define CUDA_EMU_ENABLE_ACTIVEMASK
 #define CUDA_EMU_ATOMICS
 #include "cuda_builtins.h"
@@ -142,6 +143,38 @@ int main() {
       emu::run_grid(2, 32, 2048, [] { if (!T) { *(volatile uint32_t*)&flag[blockIdx.x] = 1; while (!*(volatile uint32_t*)&flag[1 - blockIdx.x]) __nanosleep(10); } });
     });
   }
+  // A lane that waits, and a barrier of the cluster that other warps are at. What it waits for comes behind that barrier, in its own block or in the next one.
+  for (const char* order : {"legacy", "ascending", "descending", "seeded:3", "interleaved:4"})
+    for (uint32_t blocks : {1u, 2u, 5u}) {
+      setenv("CUDA_EMU_WARP_ORDER", order, 1);
+      const auto cluster = [&](const char* name, const char* error, void (*kernel)(), uint64_t limit = 1000000) {
+        one(std::string(name) + ", " + order + ", " + std::to_string(blocks) + " blocks", error, [&] {
+          if (blocks > 1) emu::blocks_together(blocks, [] { emu::shared_region(smem, sizeof smem); }, limit);
+          emu::run_grid(blocks, 64, dim3(blocks), 2048, kernel);
+        });
+      };
+      cluster("a flag that nobody sets, and the cluster's barrier", blocks > 1 ? "no block of the launch ended within the limit of turns" : kStuck, [] {
+        __cluster_barrier_arrive();
+        if (A) while (FLAG[0] != 1) __nanosleep(1);
+        __cluster_barrier_wait();
+      }, 20000);
+      cluster("a flag of the other warp behind the cluster's barrier", nullptr, [] {
+        __cluster_barrier_arrive();
+        if (T < 32) { if (A) while (FLAG[0] != 1) __nanosleep(1); __cluster_barrier_wait(); }
+        else { __cluster_barrier_wait(); if (B_) atomicExch((unsigned*)FLAG, 1u); }
+      });
+      cluster("the same flag in the next block", nullptr, [] {
+        __cluster_barrier_arrive();
+        if (T < 32) { if (A) while (FLAG[0] != 1) __nanosleep(1); __cluster_barrier_wait(); }
+        else { __cluster_barrier_wait(); if (B_) atomicExch((unsigned*)__cluster_map_shared_rank((void*)FLAG, (__clusterRelativeBlockRank() + 1) % __clusterSizeInBlocks()), 1u); }
+      });
+      cluster("an mbarrier behind the cluster's barrier", nullptr, [] {
+        start(1);
+        __cluster_barrier_arrive();
+        if (T < 32) { if (A) until(BAR, 0), want(BUF[0] == 7); __cluster_barrier_wait(); }
+        else { __cluster_barrier_wait(); if (B_) BUF[0] = 7, __mbarrier_arrive(BAR); }
+      });
+    }
   setenv("CUDA_EMU_WARP_ORDER", "descending", 1);
   one("a barrier made invalid while a lane may still wait", kShared, RUN2(start(1); if (A) __mbarrier_arrive(BAR), until(BAR, 0), __mbarrier_inval(BAR); if (B_) __mbarrier_test_wait_parity(BAR, 1)));
   return told();

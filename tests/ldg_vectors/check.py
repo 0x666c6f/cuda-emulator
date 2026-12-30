@@ -46,7 +46,7 @@ PATH = {
         'if (reinterpret_cast<uintptr_t>(p) % sizeof(T)) stop("__ldg: misaligned vector weight");',
     " __ldg(const T* p) {":
         'emu::check_load<T>(p); if constexpr (emu::vector_weight<std::remove_cv_t<T>>) { std::remove_cv_t<T> value; '
-        'memcpy(&value, p, sizeof value); return value; } else { return *p; }',
+        'memcpy(static_cast<void*>(&value), p, sizeof value); return value; } else { return *p; }',
 }
 # The rule of a load with one fault each, in numbers alone: how many of the added cases differ, and the first.
 FAULTS = {
@@ -243,7 +243,8 @@ def installed(cxx, build, config):
 
 
 if __name__ == "__main__":
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     for key in ("CPATH", "CPLUS_INCLUDE_PATH", "CXXFLAGS"):
         os.environ.pop(key, None)
     model()

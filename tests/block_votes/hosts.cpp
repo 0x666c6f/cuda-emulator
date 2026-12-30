@@ -9,7 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <atomic>
+#include <condition_variable>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -30,23 +31,31 @@ alignas(128) thread_local uint8_t region[4096];  // no shared memory, only the b
 
 /* ---- turns ------------------------------------------------------------------------------------------------------------------------------- */
 
-std::atomic<uint32_t> turn{0};
+std::mutex lock;
+std::condition_variable changed;
+uint32_t turn = 0;
 // Of the thread whose turn it is.
 bool inside[2], gone[2];
 uint32_t turns, met;
 void wait_for_turn(uint32_t host) {
-  while (turn.load(std::memory_order_acquire) != host) std::this_thread::yield();
+  std::unique_lock<std::mutex> held(lock);
+  changed.wait(held, [&] { return turn == host; });
+}
+void give_turn(uint32_t host) {
+  std::lock_guard<std::mutex> held(lock);
+  turn = host;
+  changed.notify_all();
 }
 void hand_over(uint32_t host) {
   ++turns;
   met += inside[1 - host];
   if (gone[1 - host]) return;
-  turn.store(1 - host, std::memory_order_release);
+  give_turn(1 - host);
   wait_for_turn(host);
 }
 void leave(uint32_t host) {
   gone[host] = true;
-  turn.store(1 - host, std::memory_order_release);
+  give_turn(1 - host);
 }
 
 /* ---- the votes ----------------------------------------------------------------------------------------------------------------------------- */

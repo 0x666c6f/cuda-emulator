@@ -1,0 +1,11 @@
+Cuda compilation tools, release 13.5, V13.5.79 (sm_121a)
+case	result	checked diagnostic fragment
+coalesced parent	accepted
+typed tile	accepted
+size-erased tile	accepted
+pointer label	accepted
+block parent	rejected	no instance of overloaded function
+generic parent	rejected	no instance of overloaded function
+floating label	rejected	integral or pointer type
+multi-warp binary	rejected	Binary partition is available
+multi-warp labeled	rejected	Labeled partition is available

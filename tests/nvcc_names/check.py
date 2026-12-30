@@ -40,7 +40,8 @@ def absent(cxx, declared, tmp, first=("-include", "nvcc.h"), core=CORE):
     return set().union(*(p[0] for p in parts)), set().union(*(p[1] for p in parts)), [o for p in parts for o in p[2]]
 
 
-def declared(): return [tuple(l.split(" | ")) for l in (HERE / "declarations.txt").read_text().splitlines()]
+def listed(name): return [tuple(l.split(" | ")) for l in (HERE / name).read_text().splitlines()]
+def declared(): return listed("declarations.txt") + listed("elsewhere.txt")  # the second: those whose answers other tests hold to a GB10
 
 
 def write(cxx, census, tmp):
@@ -55,7 +56,7 @@ def write(cxx, census, tmp):
         wrong, _, o = absent(cxx, [(*r, kind) for r in rows], tmp); other += o
         keep += [(*r, kind) for r in rows if (*r, kind) not in wrong]; rows = [r for r in rows if (*r, kind) in wrong]
     if other: sys.exit(f"INCONCLUSIVE, nothing written: {other[:3]}")
-    (HERE / "declarations.txt").write_text("".join(" | ".join(r) + "\n" for r in sorted(keep))); print(f"{len(keep)} declarations there, {len(rows)} not")
+    (HERE / "declarations.txt").write_text("".join(" | ".join(r) + "\n" for r in sorted(set(keep) - set(listed("elsewhere.txt"))))); print(f"{len(keep)} declarations there, {len(rows)} not")
 
 
 def compiles(cxx, tmp, core=CORE, first=("-include", "nvcc.h"), more=""):
@@ -127,15 +128,15 @@ def values(cxx, library, tmp):
             p = subprocess.run([cxx, *FLAGS, "-DCUDA_EMU_SHFL_DOWN_SYNC", *on, "-I", CORE, "-I", CORE / "include", "-include", "cuda_builtins.h", "-x", "c++", "-"], input=own % more, env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
             if p.returncode == 0 or "__shfl_down_sync does not take this type" not in p.stderr: sys.exit(f"a caller's class with a copy constructor was not refused {on}")
     print("the same with the classes of FP16 and BF16")
-    text = (CORE / "nvcc.h").read_text()
-    faults = {"the second word of 64 bits stays": ("words[k] = shuffle_word(words[k]);", "if (k == 0) words[k] = shuffle_word(words[k]);", "__shfl_xor_sync(double)"),
-              "an up shuffle is a down shuffle": ("emu::shuffle<1>(mask, w, delta)", "emu::shuffle_down(mask, w, delta, width)", "__shfl_up_sync(half2)"),
-              "the lane is off by one": ("emu::shuffle_index(mask, w, uint32_t(lane))", "emu::shuffle_index(mask, w, uint32_t(lane ^ 1))", "__shfl_sync(int)")}
+    word = "words[k] = warp_op(shuffle_part_warp<WAY>, in, 4).out[0];"
+    faults = {"the second word of 64 bits stays": ("cuda_emu.h", word, "if (k == 0) " + word, "__shfl_xor_sync(double)"),
+              "an up shuffle is a down shuffle": ("nvcc.h", "emu::shuffle<1>(mask, v, delta, uint32_t(width))", "emu::shuffle_down(mask, v, delta, width)", "__shfl_up_sync(half2)"),
+              "the lane is off by one": ("nvcc.h", "emu::shuffle_index(mask, v, uint32_t(lane), ", "emu::shuffle_index(mask, v, uint32_t(lane ^ 1), ", "__shfl_sync(int)")}
 
     def seeded(item):
-        i, (old, new, name) = item
+        i, (file, old, new, name) = item; text = (CORE / file).read_text()
         if text.count(old) != 1: sys.exit(f"{old} is not there once")
-        tree = tmp / f"fault{i}"; shutil.copytree(CORE, tree); (tree / "nvcc.h").write_text(text.replace(old, new)); return name in run(tree, f"seeded{i}")
+        tree = tmp / f"fault{i}"; shutil.copytree(CORE, tree); (tree / file).write_text(text.replace(old, new)); return name in run(tree, f"seeded{i}")
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool: found = list(pool.map(seeded, enumerate(faults.values())))
     if not all(found): sys.exit(f"faults not found: {[f for f, ok in zip(faults, found) if not ok]}")
     print(f"{len(faults)} seeded faults are found")

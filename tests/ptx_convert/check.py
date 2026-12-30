@@ -19,7 +19,7 @@ ROOT = HERE.parents[1]
 GOLD = json.loads((HERE / 'gb10.json').read_text())
 TOOL = ROOT / 'tools' / 'inline_ptx.py'
 FLAGS = ['-std=c++17', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-ffp-contract=off',
-         '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
+         '-DCUDA_EMU_CORE_TYPES_ONLY', '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
 
 
 def need(ok, message):
@@ -129,7 +129,8 @@ def main():
     need(extra in ([], ['--full']), 'optional --full checks every input in the last gap')
     flags = [cxx, *FLAGS, '-O' + opt]
     library = Path(lib).resolve()
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-convert-') as tmp:
         work = Path(tmp)
         offsets, width, columns = runpy.run_path(str(HERE / 'generate.py'))['generate'](work)

@@ -122,7 +122,7 @@ void judge_two_files() {
 
 bool in_default;
 uint32_t evaluated[2], uncounted[2];
-void ballot(uint32_t mask, uint32_t (&n)[2]) { (void)(in_default ? default_ballot_over(mask, n) : ballot_over(mask, n)); }
+uint32_t ballot(uint32_t mask, uint32_t (&n)[2]) { return uint32_t(in_default ? default_ballot_over(mask, n) : ballot_over(mask, n)); }
 
 // The lane that calls, or none, as it is before a call that must not begin an exchange.
 bool saved = false;
@@ -146,11 +146,19 @@ void at_abort(int) {
 constexpr uint32_t kLane = 37;  // lane 5 of the second warp
 uint32_t bad_mask;
 void with_bad_mask() {
-  if (T == kLane) refused_ballot(bad_mask);
+  if (T == kLane) bad_mask ? (void)ballot(bad_mask, uncounted) : refused_ballot(bad_mask);
   else ballot(kAll, uncounted);
 }
-void one_lane_ends() {
-  if (T != kLane) ballot(kAll, uncounted);
+uint32_t given[64];
+void a_lane_left_out() {
+  if (T != kLane) given[T] = ballot(kAll, uncounted);
+  else if (bad_mask) given[T] = ballot(bad_mask, uncounted);
+}
+void judge_left_out() {
+  launch(a_lane_left_out);
+  uint32_t unlike = 0;
+  for (uint32_t t = 0; t < 64; ++t) unlike += given[t] != (t < 32 ? kAll : t == kLane ? bad_mask : ~(1u << kLane % 32));
+  fprintf(stderr, "64 words, %u unlike\n", unlike);
 }
 void one_lane_at_the_block_barrier() {
   if (T == kLane) __syncthreads();
@@ -222,14 +230,18 @@ int main() {
   const char* const lane = "block 0.0.0, thread 37, warp 1, lane 5";
   for (const bool each : {false, true}) {
     in_default = each;
-    const char* const part = "a ballot over part of a warp";
+    const char *const part = "the mask of a vote does not have the calling lane", *const other = "the lanes in the mask of a vote, shuffle, reduction or match are at different instructions";
     // With the full mask: tests/vote_lane.
-    stops("no lane in the mask, on the host", [] { refused_ballot(0); }, part, "block 0.0.0, thread 0, warp 0, lane 0", false);
-    for (const uint32_t mask : {0u, 0x7FFFFFFFu, 0x0000FFFFu, 1u << kLane % 32}) {
+    stops("no lane in the mask, on the host", [] { refused_ballot(0); }, "a vote outside a running lane", "block 0.0.0, thread 0, warp 0, lane 0", false);
+    for (const uint32_t mask : {0u, 0x7FFFFFFFu, 0x0000FFFFu}) {
       bad_mask = mask;
-      stops("a part of the mask", [] { launch(with_bad_mask); }, part, lane, false);
+      stops("a part of the mask", [] { launch(with_bad_mask); }, mask ? other : part, lane, mask != 0);
     }
-    stops("a lane that has ended", [] { launch(one_lane_ends); }, "a warp instruction this lane does not take part in", lane, true);
+    // The others name it too, and go on without it when it has ended.
+    for (const uint32_t mask : {0u, 1u << kLane % 32}) {
+      bad_mask = mask;
+      expect(mask ? "a lane that votes alone" : "a lane that has ended", "ascending", judge_left_out, "64 words, 0 unlike\n", 0);
+    }
     stops("a lane at the block barrier", [] { launch(one_lane_at_the_block_barrier); }, "a warp instruction this lane does not take part in", lane, true);
     stops("a lane at __any_sync", [] { launch(one_lane_at_any); }, "the lanes of a warp are at different instructions", lane, true);
     stops("a lane at __syncwarp", [] { launch(one_lane_at_syncwarp); }, "__syncwarp named lanes wait at different instructions", lane, true);

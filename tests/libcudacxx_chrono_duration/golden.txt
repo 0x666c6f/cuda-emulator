@@ -1,0 +1,8 @@
+# SHA-256 digests of little-endian uint64_t outputs (32 cases = 256 bytes, 4 groups x 8 cases)
+# Verified against CUDA 13.5 <cuda/std/chrono> compile signatures (nvcc 13.5 -arch=sm_121a)
+TOTAL 32 bb5440bb5489f41fc2bedc73e966a3d6f8190b55e5bd8e46de31bd71148bd417
+construction_and_limits 8 55fa31225f308ade7c64c4e88f3e290991a1d8fd0fc50c70859956b141611fc3
+positive_and_negative_cast 8 a564ac5f306c5e10858c47ed7dd6460d32b8be6f7305f12806f7fc230cecaf1c
+rational_and_rounding 8 9c66241ee4e637f9da9e1a3461902e6a8e0c3fdd73e60efcae02a05bd04f5ce8
+mixed_period_arithmetic 8 3f269afed26eef1ce4894f86f8bc742ad0e6d44d692785a7bb24e560dc5bfe54
+WRONG_RATIO 32 0c5545333b88383780ac6b7bd3e1a43458150f72e694f167cf7816e8c7ac8f02

@@ -17,7 +17,7 @@ ROOT = HERE.parents[1]
 GOLD = json.loads((HERE / 'gb10.json').read_text())
 TOOL = ROOT / 'tools' / 'inline_ptx.py'
 FLAGS = ['-std=c++17', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-ffp-contract=off',
-         '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
+         '-DCUDA_EMU_CORE_TYPES_ONLY', '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
 
 
 def need(ok, message):
@@ -59,7 +59,7 @@ def build(work, flags, library, name):
     if name == 'groups':
         rows = json.loads(report.read_text())
         allow = runpy.run_path(str(TOOL))['WARP']
-        need(len(allow) == 26 and set(rows['lowered']) == allow and not rows['refused'], rows)
+        need(len(allow) == 27 and set(rows['lowered']) == allow and not rows['refused'], rows)
     run(work, *flags, translated, library, '-o', exe)
 
 
@@ -104,7 +104,8 @@ def faults(work):
 def main():
     cxx, lib, opt = sys.argv[1:]
     flags = [cxx, *FLAGS, '-O' + opt]
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-warp-') as tmp:
         work = Path(tmp)
         for file, digest in GOLD['source'].items():
