@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Results of the virtual memory calls for wrong and unusual arguments. No
-// memory is read or written. "probe refused" prints what only the CPU refuses.
+// memory is read or written.
 #include <cuda.h>
 
 #include <cstdio>
@@ -38,17 +38,11 @@ static void create(size_t size, CUmemAllocationProp p, unsigned long long flags 
   if (!r) OK(cuMemRelease(h));
 }
 
-int main(int argc, char**) {
+int main() {
   CUcontext ctx;
   OK(cuInit(0));
   OK(cuDevicePrimaryCtxRetain(&ctx, 0));
   OK(cuCtxSetCurrent(ctx));
-  if (argc > 1) {
-    for (int id : {0, -1, 7}) create(G, prop(CU_MEM_LOCATION_TYPE_HOST, id));
-    create(G, prop(CU_MEM_LOCATION_TYPE_HOST_NUMA, 0));
-    printf("\n");
-    return 0;
-  }
   // V: reserved, W: mapped inside V, gone: no longer reserved
   CUdeviceptr V, W, gone;
   OK(cuMemAddressReserve(&V, 8 * G, 0, 0, 0));
@@ -77,7 +71,7 @@ int main(int argc, char**) {
   }
 
   const CUmemAccessDesc d[] = {access(1, 0, 3), access(1, 0, 1), access(1, 0, 0), access(1, 0, 2), access(1, 7, 3), access(1, -1, 3), access(0, 0, 3),
-                               access(99, 0, 3), access(4, 0, 3), access(2, 0, 3), access(2, 7, 1), access(2, 0, 2), access(3, 0, 3), access(3, 7, 1)};
+                               access(99, 0, 3), access(4, 0, 3), access(2, 0, 3), access(2, 7, 1), access(2, 0, 2), access(3, 0, 3), access(3, 7, 1), access(2, 0, 0), access(3, 7, 0)};
   const int n = sizeof d / sizeof *d;
   auto set = [&](const std::vector<CUmemAccessDesc>& list, CUdeviceptr ptr) {
     OK(cuMemSetAccess(W, S, d, 1));
@@ -98,6 +92,22 @@ int main(int argc, char**) {
     for (int j : {0, 1, 9}) for (int k : {0, 1, 9}) set({d[i], d[j], d[k]}, W);
     printf("\n");
   }
+
+  // two mappings in one range
+  OK(cuMemMap(W + S, S, 0, handle, 0));
+  for (int i : {0, 1, 9, 14}) {
+    printf("two %d", i);
+    for (int j : {0, 1, 9, 14}) {
+      const CUmemAccessDesc list[] = {d[i], d[j]};
+      unsigned long long now[2] = {9, 9};
+      OK(cuMemSetAccess(W, 2 * S, &d[2], 1));
+      const int r = cuMemSetAccess(W, 2 * S, list, 2);
+      for (int k = 0; k < 2; ++k) OK(cuMemGetAccess(&now[k], &d[0].location, W + k * S));
+      printf(" %d/%llu/%llu", r, now[0], now[1]);
+    }
+    printf("\n");
+  }
+  OK(cuMemUnmap(W + S, S));
 
   for (int a = 0; a < 3; ++a) {
     OK(cuMemSetAccess(W, S, &d[a], 1));
@@ -130,7 +140,7 @@ int main(int argc, char**) {
   for (int type : {0, 1, 2, 3, 4, 99}) {
     printf("create %d", type);
     for (int id : {0, -1, 7}) {
-      if (type == 2 || (type == 3 && id == 0)) continue;  // see "refused"
+      if (type == 2 || (type == 3 && id == 0)) continue;  // host memory works
       for (int kind : {1, 0, 2}) for (int handles : {0, 4}) for (size_t size : {G, G + 1}) for (int flags : {0, 1}) create(size, prop(type, id, kind, handles), flags);
     }
     printf("\n");

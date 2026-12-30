@@ -5237,7 +5237,6 @@ CUresult CUDAAPI cuMemCreate(CUmemGenericAllocationHandle* handle, size_t size, 
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!handle || !prop || size == 0 || (size % kVmmGranularity) != 0 || flags != 0) return CUDA_ERROR_INVALID_VALUE;
-  // Allocations in host memory work on a GB10. The emulator refuses them.
   const CUmemLocation& loc = prop->location;
   if (loc.type != CU_MEM_LOCATION_TYPE_DEVICE && !host_location_cu(loc)) return CUDA_ERROR_INVALID_VALUE;
   if (loc.type == CU_MEM_LOCATION_TYPE_HOST_NUMA && loc.id != 0) return CUDA_ERROR_INVALID_VALUE;
@@ -5350,6 +5349,7 @@ CUresult CUDAAPI cuMemSetAccess(CUdeviceptr ptr, size_t size, const CUmemAccessD
         desc[i].flags != CU_MEM_ACCESS_FLAGS_PROT_READWRITE) {
       return CUDA_ERROR_INVALID_VALUE;
     }
+    if (host && desc[i].flags == CU_MEM_ACCESS_FLAGS_PROT_NONE) continue;  // the host has none already
     host_seen = host_seen || host;
     if (host_seen) continue;
     applied = true;
@@ -5365,7 +5365,11 @@ CUresult CUDAAPI cuMemSetAccess(CUdeviceptr ptr, size_t size, const CUmemAccessD
     touched.push_back(vm);
     cur = vm->base + vm->size;
   }
-  if (!applied) return CUDA_ERROR_NOT_SUPPORTED;
+  if (host_seen) {  // the mappings get the list one after the other, and it ends at the first one
+    touched.resize(1);
+    size = std::min(size, touched[0]->base + touched[0]->size - base);
+  }
+  if (!applied) return host_seen ? CUDA_ERROR_NOT_SUPPORTED : CUDA_SUCCESS;
   if (mprotect(reinterpret_cast<void*>(base), size, access_flags_to_prot(desired)) != 0) {
     return CUDA_ERROR_OPERATING_SYSTEM;
   }

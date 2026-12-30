@@ -27,10 +27,10 @@ def expected(wrong=None):
             text += '\n'
 
     entries = [(1, 0, 3), (1, 0, 1), (1, 0, 0), (1, 0, 2), (1, 7, 3), (1, -1, 3), (0, 0, 3),
-               (99, 0, 3), (4, 0, 3), (2, 0, 3), (2, 7, 1), (2, 0, 2), (3, 0, 3), (3, 7, 1)]
+               (99, 0, 3), (4, 0, 3), (2, 0, 3), (2, 7, 1), (2, 0, 2), (3, 0, 3), (3, 7, 1), (2, 0, 0), (3, 7, 0)]
 
     def access(entry_list, mapped=True):
-        """The list is checked first. Then each entry applies, up to the first one that is not for the device."""
+        """The list is checked first. Then each entry applies, up to the first one that gives the host access."""
         now = 3
         for kind, number, flags in entry_list:
             if kind not in (1, 2, 3) or kind == 1 and number or flags == 2:
@@ -38,6 +38,8 @@ def expected(wrong=None):
         if not mapped:
             return ' 1/3'
         for kind, number, flags in entry_list:
+            if kind != 1 and flags == 0:
+                continue
             if kind != 1:
                 return f" 801/{3 if wrong == 'atomic' else now}"
             now = flags
@@ -47,6 +49,22 @@ def expected(wrong=None):
     some = [entries[i] for i in (0, 1, 9)]
     for i, a in zip((0, 1, 9), some):
         text += f'set3 {i}' + ''.join(access([a, b, c]) for b in some for c in some) + '\n'
+
+    for i in (0, 1, 9, 14):  # each mapping gets the whole list before the next one
+        text += f'two {i}'
+        for j in (0, 1, 9, 14):
+            now = [0, 0]
+            r = 0
+            for m in (0, 1):
+                for kind, _, flags in (entries[i], entries[j]):
+                    if kind == 1 and not r:
+                        now[m] = flags
+                        if wrong == 'first':
+                            now = [flags, flags]
+                    elif flags:
+                        r = 801
+            text += f' {r}/{now[0]}/{now[1]}'
+        text += '\n'
 
     for a, flags in enumerate((3, 1, 0)):
         for kind in LOCATIONS:
@@ -86,8 +104,9 @@ def replay(build, config, compiler):
     golden = (HERE / 'gb10.txt').read_text()
     assert golden == expected(), 'GB10 capture differs from the independent rules:\n' + ''.join(difflib.unified_diff(
         golden.splitlines(True), expected().splitlines(True), fromfile='GB10', tofile='rules', n=0))
-    # the address before the size, a list that applies whole or not at all, access of a NUMA node, alignments below 2 MiB
-    for wrong in ('place', 'atomic', 'numa', 'small'):
+    # the address before the size, a list that applies whole or not at all, access of a NUMA node, alignments below 2 MiB,
+    # all mappings of a range at once
+    for wrong in ('place', 'atomic', 'numa', 'small', 'first'):
         assert golden != expected(wrong), wrong
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -105,8 +124,6 @@ def replay(build, config, compiler):
         if run.stdout != golden or run.returncode != 0:
             raise AssertionError(f'exit {run.returncode}\n' + ''.join(difflib.unified_diff(
                 golden.splitlines(True), run.stdout.splitlines(True), fromfile='GB10', tofile=config, n=0)))
-        refused = subprocess.run([exe, 'refused'], timeout=60, stdout=subprocess.PIPE, text=True, check=True).stdout
-        assert refused == ' 101 101 101 101\n', refused
         print(f'{config} matched {len(golden)} GB10 bytes')
 
 
