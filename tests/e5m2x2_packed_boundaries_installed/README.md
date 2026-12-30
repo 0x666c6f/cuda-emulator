@@ -1,0 +1,26 @@
+# Relocated Packed E5M2x2 Free-Conversion Lane-Order, Rounding, and Saturation Boundaries
+
+Verifies all six packed E5M2x2 free conversion functions in `cuda_fp8.h` from
+a relocated `find_package(cuda_emulator CONFIG REQUIRED)` installation:
+
+- `__nv_cvt_float2_to_fp8x2(..., __NV_E5M2)`
+- `__nv_cvt_double2_to_fp8x2(..., __NV_E5M2)`
+- `__nv_cvt_halfraw2_to_fp8x2(..., __NV_E5M2)`
+- `__nv_cvt_bfloat16raw2_to_fp8x2(..., __NV_E5M2)`
+- `__nv_cvt_fp8x2_to_halfraw2(..., __NV_E5M2)`
+- `__nv_cvt_fp8x2_to_bf162raw(..., __NV_E5M2)`
+
+Uses asymmetric lane pairs across `__NV_NOSAT`/`__NV_SATFINITE` covering signed
+zeros, subnormal/normal tie-to-even midpoints (`2^-17`, `7*2^-17`, `1.125`,
+`1.375`, `1.875`), the `61440.0` MAXNORM/infinity saturation cliff (`57344.0`,
+`61440.0 - 1 ULP`, `61440.0`, `61440.0 + 1 ULP`, `65536.0`, `±MAX`, `±Inf`),
+signed NaNs (including `double2` sign and bit 50 preservation), and all 256
+widening codes paired asymmetrically plus explicit special pairs.
+
+`golden.json` records a CPU-first toolkit host reference captured from local
+CUDA 13.5.1 (13.5.79) host `cuda_fp8.h` (`evidence_kind: toolkit_host_reference`),
+distinct from GB10 hardware captures.
+
+Four negative controls mutate the disposable relocated `cuda_fp8.h` and verify
+that narrowing lane swap, widening lane swap, wrong saturation mode, and wrong
+rounding mode (`cudaRoundNearest` -> `cudaRoundZero`) are each detected.

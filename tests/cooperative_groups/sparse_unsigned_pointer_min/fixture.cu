@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+#include <cooperative_groups.h>
+#include <cooperative_groups/reduce.h>
+#ifdef __CUDACC__
+#include <cuda_runtime.h>
+#endif
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+
+namespace cg = cooperative_groups;
+using Word = std::uint32_t;
+constexpr unsigned blocks = 4;
+constexpr unsigned lanes = 32;
+struct Record {
+  Word before;
+  Word value;
+  Word alternate;
+  Word after;
+};
+static_assert(sizeof(Record) == 16);
+struct SignedMinimum {
+  __device__ Word operator()(Word a, Word b) const {
+    // Flipping the sign bit orders two's-complement words as signed integers.
+    return (a ^ 0x80000000u) < (b ^ 0x80000000u) ? a : b;
+  }
+};
+
+__global__ void store(Record* destinations, bool signed_order) {
+  constexpr Word masks[] = {0x81008021u, 0x40001002u, 0x20000000u, 0x101u};
+  const unsigned block = blockIdx.x;
+  const unsigned lane = threadIdx.x;
+  const Word mask = masks[block];
+  if (!(mask & (Word{1} << lane))) return;
+#ifdef __CUDACC__
+  __syncwarp(mask);
+#endif
+  const auto group = cg::coalesced_threads();
+  constexpr Word inputs[][5] = {
+    {0xfffffff9u, 4, 0xfffffff9u, 0, 9},
+    {0x80000000u, 0x7fffffffu, 0xffffffffu},
+    {0xffffffe9u},
+    {0xffffffffu, 0xfffffffeu},
+  };
+  const Word value = inputs[block][group.thread_rank()];
+  Word* destination = &destinations[block].value;
+#ifdef __CUDACC__
+  if (signed_order)
+    cg::reduce_store_async(group, destination, value, SignedMinimum{});
+  else
+    cg::reduce_store_async(group, destination, value, cg::less<Word>{});
+#else
+  // CPU reference for a single store of the group's minimum.
+  const Word minimum = signed_order
+      ? cg::reduce(group, value, SignedMinimum{})
+      : cg::reduce(group, value, cg::less<Word>{});
+  if (group.thread_rank() == 0) *destination = minimum;
+#endif
+  group.sync();
+}
+
+#ifdef __CUDACC__
+static void check(cudaError_t status) {
+  if (status != cudaSuccess) {
+    std::fprintf(stderr, "%s\n", cudaGetErrorString(status));
+    std::exit(1);
+  }
+}
+#endif
+
+int main(int argc, char**) {
+  if (argc > 2) return 2;
+  Record observed[] = {{0x53170000u, 11, 0x64280000u, 0xbcda0000u},
+                       {0x53170001u, 12, 0x64280001u, 0xbcda0001u},
+                       {0x53170002u, 13, 0x64280002u, 0xbcda0002u},
+                       {0x53170003u, 14, 0x64280003u, 0xbcda0003u}};
+#ifdef __CUDACC__
+  Record* destinations;
+  check(cudaMalloc(&destinations, sizeof observed));
+  check(cudaMemcpy(destinations, observed, sizeof observed, cudaMemcpyHostToDevice));
+  store<<<blocks, lanes>>>(destinations, argc == 2);
+  check(cudaGetLastError());
+  check(cudaMemcpy(observed, destinations, sizeof observed, cudaMemcpyDeviceToHost));
+  check(cudaFree(destinations));
+#else
+  alignas(128) static unsigned char region[8192];
+  emu::shared_region(region, sizeof region);
+  emu::run_grid(blocks, lanes, 0, [&] { store(observed, argc == 2); });
+#endif
+  return std::fwrite(observed, 1, sizeof observed, stdout) == sizeof observed && !std::fflush(stdout) ? 0 : 1;
+}

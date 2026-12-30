@@ -202,7 +202,8 @@ if __name__ == '__main__':
     parser.add_argument('--debug', action='store_true')
     parser.add_argument('--package', type=Path)
     args = parser.parse_args()
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(temp) / 'warp'
         inc = args.package / 'include/cuda-emulator' if args.package else ROOT / 'emu'

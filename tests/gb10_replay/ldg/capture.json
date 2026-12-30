@@ -1,0 +1,312 @@
+{
+ "source": "6b70aa950109d6264a88dca5b86df6fc6d310c0d12244ccd3c50caa86f4e8f02",
+ "threads": 1024,
+ "records": [
+  {
+   "number": 0,
+   "record": "char",
+   "declaration": "char __ldg(const char *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 1,
+   "sha256": "f3832cbced93e9489b2e7dbccc0d7e98d890742f090f1bc779caa97eafa07aca"
+  },
+  {
+   "number": 1,
+   "record": "char2",
+   "declaration": "char2 __ldg(const char2 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 2,
+   "bytes": 2,
+   "sha256": "8c633610d2046caffb58ee985a410bbc76be1f61d487c3ffe0d7a3205e10f467"
+  },
+  {
+   "number": 2,
+   "record": "char4",
+   "declaration": "char4 __ldg(const char4 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 4,
+   "bytes": 4,
+   "sha256": "76d1f5e0870e8bc5c914e804f13a633cd8dfa8fc4443f9b35d669ed8d05c621f"
+  },
+  {
+   "number": 3,
+   "record": "double",
+   "declaration": "double __ldg(const double *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 8,
+   "sha256": "b85eb9fd8d73dfa3a1746d09b3d93bff209a3d90f4ee8e66f92e0f9e82c6f1b3"
+  },
+  {
+   "number": 4,
+   "record": "double2",
+   "declaration": "double2 __ldg(const double2 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 2,
+   "bytes": 16,
+   "sha256": "65c2952af1642bf7d91c784fd74120d9432b1bddf7fa964904ec5ed62cb313e2"
+  },
+  {
+   "number": 5,
+   "record": "float",
+   "declaration": "float __ldg(const float *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 4,
+   "sha256": "245811f47f2867d98e1a318fec08cd56184714dca23b3f5de2c0735e36e5eb78"
+  },
+  {
+   "number": 6,
+   "record": "float2",
+   "declaration": "float2 __ldg(const float2 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 2,
+   "bytes": 8,
+   "sha256": "ac3e7df9a974aab10c99dc130ef7213132245a100cb875e28ec9ff566ac9218f"
+  },
+  {
+   "number": 7,
+   "record": "float4",
+   "declaration": "float4 __ldg(const float4 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 4,
+   "bytes": 16,
+   "sha256": "bf82c1a431167084a1b0efe1b9ba04da25d2808e04cb41b719caec0d7ea24ac2"
+  },
+  {
+   "number": 8,
+   "record": "half",
+   "declaration": "half __ldg(const half *const)",
+   "header": "cuda_fp16.h",
+   "components": 1,
+   "bytes": 2,
+   "sha256": "dd41660c48796c261d60f4de455203dd81a784fee6dd49a85846b05b570fd910"
+  },
+  {
+   "number": 9,
+   "record": "half2",
+   "declaration": "half2 __ldg(const half2 *const)",
+   "header": "cuda_fp16.h",
+   "components": 2,
+   "bytes": 4,
+   "sha256": "1db2065a1e2534ca4fc029a670f92d4e32418f11f44e223ec1c7dc566989ef19"
+  },
+  {
+   "number": 10,
+   "record": "int",
+   "declaration": "int __ldg(const int *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 4,
+   "sha256": "245811f47f2867d98e1a318fec08cd56184714dca23b3f5de2c0735e36e5eb78"
+  },
+  {
+   "number": 11,
+   "record": "int2",
+   "declaration": "int2 __ldg(const int2 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 2,
+   "bytes": 8,
+   "sha256": "ac3e7df9a974aab10c99dc130ef7213132245a100cb875e28ec9ff566ac9218f"
+  },
+  {
+   "number": 12,
+   "record": "int4",
+   "declaration": "int4 __ldg(const int4 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 4,
+   "bytes": 16,
+   "sha256": "bf82c1a431167084a1b0efe1b9ba04da25d2808e04cb41b719caec0d7ea24ac2"
+  },
+  {
+   "number": 13,
+   "record": "long",
+   "declaration": "long __ldg(const long *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 8,
+   "sha256": "b85eb9fd8d73dfa3a1746d09b3d93bff209a3d90f4ee8e66f92e0f9e82c6f1b3"
+  },
+  {
+   "number": 14,
+   "record": "longlong",
+   "declaration": "long long __ldg(const long long *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 8,
+   "sha256": "b85eb9fd8d73dfa3a1746d09b3d93bff209a3d90f4ee8e66f92e0f9e82c6f1b3"
+  },
+  {
+   "number": 15,
+   "record": "longlong2",
+   "declaration": "longlong2 __ldg(const longlong2 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 2,
+   "bytes": 16,
+   "sha256": "65c2952af1642bf7d91c784fd74120d9432b1bddf7fa964904ec5ed62cb313e2"
+  },
+  {
+   "number": 16,
+   "record": "bf16",
+   "declaration": "__nv_bfloat16 __ldg(const __nv_bfloat16 *const)",
+   "header": "cuda_bf16.h",
+   "components": 1,
+   "bytes": 2,
+   "sha256": "dd41660c48796c261d60f4de455203dd81a784fee6dd49a85846b05b570fd910"
+  },
+  {
+   "number": 17,
+   "record": "bf162",
+   "declaration": "__nv_bfloat162 __ldg(const __nv_bfloat162 *const)",
+   "header": "cuda_bf16.h",
+   "components": 2,
+   "bytes": 4,
+   "sha256": "1db2065a1e2534ca4fc029a670f92d4e32418f11f44e223ec1c7dc566989ef19"
+  },
+  {
+   "number": 18,
+   "record": "short",
+   "declaration": "short __ldg(const short *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 2,
+   "sha256": "dd41660c48796c261d60f4de455203dd81a784fee6dd49a85846b05b570fd910"
+  },
+  {
+   "number": 19,
+   "record": "short2",
+   "declaration": "short2 __ldg(const short2 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 2,
+   "bytes": 4,
+   "sha256": "1db2065a1e2534ca4fc029a670f92d4e32418f11f44e223ec1c7dc566989ef19"
+  },
+  {
+   "number": 20,
+   "record": "short4",
+   "declaration": "short4 __ldg(const short4 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 4,
+   "bytes": 8,
+   "sha256": "442819a3e333f8c0c66bb81e45434b688652b0e962002093638d620f8667870d"
+  },
+  {
+   "number": 21,
+   "record": "schar",
+   "declaration": "signed char __ldg(const signed char *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 1,
+   "sha256": "f3832cbced93e9489b2e7dbccc0d7e98d890742f090f1bc779caa97eafa07aca"
+  },
+  {
+   "number": 22,
+   "record": "uchar",
+   "declaration": "unsigned char __ldg(const unsigned char *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 1,
+   "sha256": "f3832cbced93e9489b2e7dbccc0d7e98d890742f090f1bc779caa97eafa07aca"
+  },
+  {
+   "number": 23,
+   "record": "uchar2",
+   "declaration": "uchar2 __ldg(const uchar2 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 2,
+   "bytes": 2,
+   "sha256": "8c633610d2046caffb58ee985a410bbc76be1f61d487c3ffe0d7a3205e10f467"
+  },
+  {
+   "number": 24,
+   "record": "uchar4",
+   "declaration": "uchar4 __ldg(const uchar4 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 4,
+   "bytes": 4,
+   "sha256": "76d1f5e0870e8bc5c914e804f13a633cd8dfa8fc4443f9b35d669ed8d05c621f"
+  },
+  {
+   "number": 25,
+   "record": "uint",
+   "declaration": "unsigned int __ldg(const unsigned int *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 4,
+   "sha256": "245811f47f2867d98e1a318fec08cd56184714dca23b3f5de2c0735e36e5eb78"
+  },
+  {
+   "number": 26,
+   "record": "uint2",
+   "declaration": "uint2 __ldg(const uint2 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 2,
+   "bytes": 8,
+   "sha256": "ac3e7df9a974aab10c99dc130ef7213132245a100cb875e28ec9ff566ac9218f"
+  },
+  {
+   "number": 27,
+   "record": "uint4",
+   "declaration": "uint4 __ldg(const uint4 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 4,
+   "bytes": 16,
+   "sha256": "bf82c1a431167084a1b0efe1b9ba04da25d2808e04cb41b719caec0d7ea24ac2"
+  },
+  {
+   "number": 28,
+   "record": "ulong",
+   "declaration": "unsigned long __ldg(const unsigned long *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 8,
+   "sha256": "b85eb9fd8d73dfa3a1746d09b3d93bff209a3d90f4ee8e66f92e0f9e82c6f1b3"
+  },
+  {
+   "number": 29,
+   "record": "ulonglong",
+   "declaration": "unsigned long long __ldg(const unsigned long long *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 8,
+   "sha256": "b85eb9fd8d73dfa3a1746d09b3d93bff209a3d90f4ee8e66f92e0f9e82c6f1b3"
+  },
+  {
+   "number": 30,
+   "record": "ulonglong2",
+   "declaration": "ulonglong2 __ldg(const ulonglong2 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 2,
+   "bytes": 16,
+   "sha256": "65c2952af1642bf7d91c784fd74120d9432b1bddf7fa964904ec5ed62cb313e2"
+  },
+  {
+   "number": 31,
+   "record": "ushort",
+   "declaration": "unsigned short __ldg(const unsigned short *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 1,
+   "bytes": 2,
+   "sha256": "dd41660c48796c261d60f4de455203dd81a784fee6dd49a85846b05b570fd910"
+  },
+  {
+   "number": 32,
+   "record": "ushort2",
+   "declaration": "ushort2 __ldg(const ushort2 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 2,
+   "bytes": 4,
+   "sha256": "1db2065a1e2534ca4fc029a670f92d4e32418f11f44e223ec1c7dc566989ef19"
+  },
+  {
+   "number": 33,
+   "record": "ushort4",
+   "declaration": "ushort4 __ldg(const ushort4 *)",
+   "header": "sm_32_intrinsics.h",
+   "components": 4,
+   "bytes": 8,
+   "sha256": "442819a3e333f8c0c66bb81e45434b688652b0e962002093638d620f8667870d"
+  }
+ ]
+}

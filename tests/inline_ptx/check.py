@@ -16,7 +16,7 @@ ROOT = HERE.parents[1]
 PASS = [sys.executable, '-IB', ROOT / 'tools' / 'inline_ptx.py']
 GOLD = json.loads((HERE / 'gb10.json').read_text())
 FLAGS = ['-std=c++17', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-ffp-contract=off',
-         '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
+         '-DCUDA_EMU_CORE_TYPES_ONLY', '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
 APPROX = ('ex2', 'rcp', 'rsqrt')
 
 
@@ -138,6 +138,23 @@ def controls(options, work):
     for mode in ('plain', 'volatile', 'gnu'):
         for program in (plain, app):
             rejects(work, [program, mode], 'unimplemented.' + mode, -signal.SIGABRT)
+    # The GNU aliases must stop in both modes before the input is evaluated.
+    for index in range(12):
+        name = f'alias{index}'
+        rejects(work, [plain, name], f'unsupported.keyword{index};', -signal.SIGABRT)
+        rejects(work, [app, name], f'unsupported PTX unsupported.keyword{index}: unsupported opcode', -signal.SIGABRT)
+    source = HERE / 'aliases.cu'
+    need(sha(source) == 'be62947186bf0a3b379ca196d4479ccdb9dd92a291730800a46da2bd57b39362',
+         'alias input changed, revalidate on GB10')
+    alias_app, = compile_all(work, prepare(options, work, source))
+    ops = json.loads((work / 'aliases.json').read_text())
+    need(ops['lowered'] == {'cvt.u32.u16': 12} and not ops['refused'], ops)
+    run(work, alias_app)
+    observed = work / 'aliases.out'
+    need(observed.stat().st_size == 3670016 and
+         sha(observed) == 'b0daa227d92667b9fc6073fbfa54ed80216663aa86f3320105460811158055a7',
+         'asm spelling or operand evaluation differed from GB10')
+    print('12 GNU combinations match 917504 GB10 words and stop before evaluating unsupported operands')
     for mode in ('ok', 'warp'):
         run(work, app, mode)
     bad = {
@@ -179,7 +196,8 @@ def main():
     mode.add_argument('--fixture', type=Path)
     options = parser.parse_args()
     options.optimization = '-O' + options.optimization
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-') as folder:
         runner = controls if options.controls else tiny if options.tiny else replay
         runner(options, Path(folder))

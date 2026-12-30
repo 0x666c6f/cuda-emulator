@@ -1,0 +1,9 @@
+words 32: 160 words, c06e4546590b8465, first 618d761a last 07072b1b
+words 1024: 4096 words, 050d977ddf8819bd, first 71afd7d5 last 6e8f8353
+bytes: 672 words, 86d81ed0e7fcfe70, first 0499c3fb last c14888ed
+bytes, the most: 512 words, 80626537226ff57c, first f45a4074 last 1d7ba075
+floats: 768 words, f3a2a38a914401e9, first 00000000 last 0013fc3c
+double: 384 words, 526ab4a3eb7c2f3b, first 0032dc93 last 009b8e91
+int16_t: 384 words, 6723511db03208a5, first ffff93e0 last ffff9178
+unsigned long long: 768 words, 6fd36230890d0869, first 1a54070b last 8d085dd5
+both: 960 words, c6d45a0caeec6931, first bad3fb56 last d2159066

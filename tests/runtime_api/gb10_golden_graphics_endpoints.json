@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "device": "NVIDIA GB10",
+    "arch": "sm_121a",
+    "compiler": "nvcc 13.5",
+    "source": "tests/runtime_api/gb10_parity_graphics_endpoints.cu"
+  },
+  "graphics": {
+    "preinit": [3, 3, 3, 3, 3, 3, 3],
+    "rt_codes": [400, 400, 400, 1, 1, 1, 1, 400, 1, 1, 1, 1, 400, 400, 400, 400],
+    "rt_outputs": [1, 1, 1, 400, 400],
+    "rt_capture": [1, 1, 400, 1, 0],
+    "rt_callback": [800, 800, 800, 800, 800, 800, 800],
+    "cu_codes": [400, 400, 400, 1, 1, 1, 400, 1, 1, 1, 400, 400, 400, 400],
+    "cu_outputs": [1, 1, 1, 400, 400],
+    "cu_proc13000": [1, 1, 1, 1, 1, 1, 1]
+  },
+  "logical_endpoint_layout": {
+    "sizes": [4, 64, 24]
+  }
+}

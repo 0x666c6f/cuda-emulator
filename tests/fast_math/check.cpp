@@ -2,8 +2,11 @@
 // fast_math sample                 each function in turn: its name, and the 2^20 answers for the sample
 // fast_math every FUNCTION PART    the 2^28 answers of a function for the inputs from PART * 2^28 on
 // fast_math host                   as sample, with the C library's functions in their place: check.py has to refuse it
+// fast_math other                  as sample, for ACCURATE_13_5: the names of the header, which are 13.0's
+// fast_math at FUNCTION WORD...    the answer for each word, and for ACCURATE_13_5 behind it that of the header's name
 // With device.cu (see README.md) the answers are the GPU's.
 #include <math.h>
+#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,6 +75,35 @@ static float host(int f, float x, float y) {
   return __builtin_nanf("");  // the others have one right answer, or are not there
 }
 #include "device_math.h"
+#elif defined(ACCURATE_13_5)
+static float host(int f, float x, float) { return f ? erff(x) : expm1f(x); }
+#include "device_math.h"
+static float other(int f, float x) { return f ? erff(x) : expm1f(x); }
+#undef expm1f
+#undef erff
+#define expm1f emu::device_math::Functions::expm1<13050>
+#define erff emu::device_math::Functions::erf<13050>
+#elif defined(BESSEL)
+static float host(int f, float x, float) {
+  if (f > 3 && !(x >= 0)) return __builtin_nanf("");  // the C++ library's are for these
+  const auto v = f == 0 ? j0f(x) : f == 1 ? j1f(x) : f == 2 ? y0f(x) : f == 3 ? y1f(x) : x > 100.0f ? __builtin_inff() : f == 4 ? std::cyl_bessel_if(0.0f, x) : std::cyl_bessel_if(1.0f, x);
+  return v;
+}
+#include "device_math.h"
+#if BESSEL == 13050  // the header's names are the functions of 13.0; those of 13.5 have none yet
+#undef j0f
+#undef j1f
+#undef y0f
+#undef y1f
+#undef cyl_bessel_i0f
+#undef cyl_bessel_i1f
+#define j0f emu::device_math::Functions::j0<BESSEL>
+#define j1f emu::device_math::Functions::j1<BESSEL>
+#define y0f emu::device_math::Functions::y0<BESSEL>
+#define y1f emu::device_math::Functions::y1<BESSEL>
+#define cyl_bessel_i0f emu::device_math::Functions::cyl_bessel_i0<BESSEL>
+#define cyl_bessel_i1f emu::device_math::Functions::cyl_bessel_i1<BESSEL>
+#endif
 #else
 static float host(int f, float x, float y) {
   const float v[] = {sinf(x), cosf(x), tanf(x), sinf(x), cosf(x), expf(x), exp10f(x), logf(x), log2f(x), log10f(x), tanhf(x), powf(x, y)};
@@ -116,6 +148,18 @@ float (*const kPower[])(float, int) = {ldexpf, scalbnf};
 float (*const kPowerLong)(float, long) = scalblnf;
 void (*const kBoth[])(float, float*, float*) = {sincosf, sincospif};
 static_assert(std::is_same<decltype(pow(1.0f, 1.0f)), float>::value && std::is_same<decltype(std::pow(1.0f, 1.0)), double>::value, "pow(float, float) and pow(float, double)");
+#elif defined(BESSEL)
+#define X(name, e) name,
+float (*const kTypes[])(float) = {FUNCTIONS(X)};
+#undef X
+// The overloads: CUDA's for float, the C library's for double. The names stay free for variables.
+static_assert(std::is_same<decltype(j0(1.0f)), float>::value && std::is_same<decltype(y1(1.0f)), float>::value && std::is_same<decltype(cyl_bessel_i0(1.0f)), float>::value, "j0(float)");
+static_assert(std::is_same<decltype(j0(1.0)), double>::value && std::is_same<decltype(y1(1.0)), double>::value, "j0(double)");
+struct Box { float x0, y0, x1, y1; };
+#elif defined(ACCURATE_13_5)
+float (*const kTypes[])(float) = {expm1f, erff};
+static_assert(std::is_same<decltype(emu::device_math::Device<true>::erf<13050>(1.0f)), float>::value && std::is_same<decltype(erf(1.0f)), float>::value && std::is_same<decltype(erf(1.0)), double>::value, "the names behind the macro");
+static_assert(std::is_same<decltype(emu::device_math::Device<true>::expm1<13050>(1.0f)), float>::value && std::is_same<decltype(expm1(1.0f)), float>::value && std::is_same<decltype(expm1(1.0)), double>::value, "the names behind the macro");
 #elif defined(ACCURATE)
 #define X(name, e) name,
 float (*const kTypes[])(float) = {FUNCTIONS(X)};
@@ -141,8 +185,28 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
+  if (argc > 3 && !strcmp(argv[1], "at")) {
+    const int f = atoi(argv[2]);
+    if (f < 0 || f >= kFunctions) return 2;
+    for (int i = 3; i < argc; ++i) {
+      const uint32_t x = uint32_t(strtoul(argv[i], nullptr, 16));
+      uint32_t out[256];
+      answers(out, x, 256, f, true);
+#if defined(ACCURATE_13_5) && !defined(WITH_DEVICE)
+      printf("%08X %08X\n", out[0], emu::bits<uint32_t>(other(f, emu::bits<float>(x))));
+#else
+      printf("%08X\n", out[0]);
+#endif
+    }
+    return 0;
+  }
   const bool library = argc == 2 && !strcmp(argv[1], "host");
-  if (!library && (argc != 2 || strcmp(argv[1], "sample"))) return 2;
+#if defined(ACCURATE_13_5) && !defined(WITH_DEVICE)
+  const bool others = argc == 2 && !strcmp(argv[1], "other");
+#else
+  const bool others = false;
+#endif
+  if (!library && !others && (argc != 2 || strcmp(argv[1], "sample"))) return 2;
 #if defined(SEVERAL) && !defined(WITH_DEVICE)
   if (!extremes()) return 1;
 #endif
@@ -155,6 +219,11 @@ int main(int argc, char** argv) {
         out[i] = emu::bits<uint32_t>(emu::result(host(f, emu::bits<float>(in.x), emu::bits<float>(in.y))));
       }
     } else
+#ifdef ACCURATE_13_5
+    if (others) {
+      for (uint32_t i = 0; i < kSample; ++i) out[i] = emu::bits<uint32_t>(other(f, emu::bits<float>(sample(i, f).x)));
+    } else
+#endif
 #endif
       answers(out.data(), 0, kSample, f, false);
     puts(kNames[f]);

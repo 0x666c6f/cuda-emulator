@@ -1,0 +1,12 @@
+A.outer push 0
+A.inner push 0
+B.initial pop 52 91,92,93 94,95,96 97 legacy
+B.frame push 0
+B.top pop 0 7,2,3 32,1,1 107 per-thread
+B.empty pop 52 91,92,93 94,95,96 97 legacy
+A.top pop 0 5,2,3 32,1,1 105 per-thread
+A.next pop 0 4,2,3 32,1,1 104 default
+A.empty pop 52 91,92,93 94,95,96 97 legacy
+A.zero-grid push 0
+A.zero-grid pop 0 0,2,3 32,1,1 108 default
+A.final pop 52 91,92,93 94,95,96 97 legacy

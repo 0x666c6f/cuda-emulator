@@ -8,12 +8,13 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <string>
 
 inline int wrong = 0, cases = 0;
 
-// `error`: the words behind "cuda_emu: " that the process must stop with, or null if it must run to its end.
+// `error`: the words behind "cuda_emu: " that the process must stop with, or null if it must run to its end. Behind a * they can be anywhere in the message.
 inline void one(const std::string& name, const char* error, const std::function<void()>& run) {
   cases++;
   int ends[2];
@@ -37,7 +38,8 @@ inline void one(const std::string& name, const char* error, const std::function<
   close(ends[0]);
   int status = 0;
   if (waitpid(child, &status, 0) != child) exit(2);
-  const bool ok = error ? WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT && text.rfind("cuda_emu: " + std::string(error), 0) == 0
+  const bool ok = error ? WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT && text.rfind("cuda_emu: ", 0) == 0 &&
+                              (*error == '*' ? text.find(error + 1) != text.npos : text.compare(10, strlen(error), error) == 0)
                         : WIFEXITED(status) && !WEXITSTATUS(status) && text.empty();
   if (ok) return;
   wrong++;

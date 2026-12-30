@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+cmake_minimum_required(VERSION 3.16)
+project(fmad_installed_replay LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+include(CTest)
+
+if(BUILD_TESTING)
+  foreach(format half bf16)
+    foreach(arm nominal split)
+      set(target "fmad_${format}_${arm}")
+      add_executable(${target} general/capture.cpp)
+      target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../half")
+      target_link_libraries(${target} PRIVATE cuda_emulator::cuda_emulator)
+      if(format STREQUAL "bf16")
+        target_compile_definitions(${target} PRIVATE TEST_BF16)
+      endif()
+      if(arm STREQUAL "split")
+        target_compile_definitions(${target} PRIVATE INJECT_SPLIT)
+      endif()
+    endforeach()
+    add_test(NAME fmad_explicit_${format} COMMAND Python3::Interpreter -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/general/check_installed.py" "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+      "${format}" "$<TARGET_FILE:fmad_${format}_nominal>" "$<TARGET_FILE:fmad_${format}_split>")
+    set_tests_properties(fmad_explicit_${format} PROPERTIES TIMEOUT 90)
+  endforeach()
+  add_subdirectory(boundary)
+endif()

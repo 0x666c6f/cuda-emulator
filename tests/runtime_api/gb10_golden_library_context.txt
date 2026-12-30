@@ -1,0 +1,8 @@
+no_context_after_load 1 0 201
+same_module_kernel_function_global 0 1 0 0
+unload_library_module 800
+data_first_second_first_again_second_after_destroy 42 42 61 42
+second_retains_module_function_global_stale_first 1 1 1 400
+smem_before_override_second_new_third_device 49152 73728 81920 81920
+primary_reset 0 0 1 0 400 0 42
+unload_without_current_context 0 0 0 0

@@ -250,6 +250,8 @@ inline uint32_t rsqrt(uint32_t x) {
   const uint32_t v = odd || f ? cut(value(kRsq[odd * 64 + (f >> 17)], f & 0x1FFFFu)) : kOne;
   return v - (uint32_t((e - odd) / 2) << 23);
 }
+// The same for headers behind device_math.h, which makes rsqrt a macro.
+inline uint32_t inverse_root(uint32_t x) { return rsqrt(x); }
 
 // Below 2^-8 the input comes back, from 8 on 1. Between them each power of two has its own number of segments and drops the last bits of the input.
 inline uint32_t tanh(uint32_t x) {

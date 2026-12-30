@@ -1,0 +1,7 @@
+# Frozen independent reference digests for CUDA 13.5 <cuda/std/span> (32 extent, subspan & cv cases)
+extents_and_construction 8 95ccf73167add46406cd64dc061bc79d4ae07fa3ebbbadc7ba20a5ce9e4739f0
+subspan_static 8 01d11264bc1086b89d2c0bbee6e8ea0bce07b31606e7602adebaeeaa57a9b958
+subspan_dynamic 8 11be945e3461f7e80c13146a5e6e4cc043ef00274ec07ebc44da53767a8879fd
+cv_and_bytes 8 056f22e20a54abe2588d461e4ef82ef30512df6e978177d5c29afd015cf3f7c1
+TOTAL 32 ed66319c66d3b07d3566438e8587998f3a6cdcdcb92ce634032298f686da6dce
+WRONG_OFFSET 32 5c6659c93253896a8f9029eef8d2e0bb34a19c2521f10e03d746b00cc3d3c087

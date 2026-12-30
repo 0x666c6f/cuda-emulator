@@ -186,7 +186,8 @@ void test_symbols_entry_points_and_peer() {
   CHECK(cudaMemcpyFromSymbolAsync(sub_out, g_const_sym, sizeof(sub_out), 4 * sizeof(uint32_t), cudaMemcpyDeviceToHost, nullptr) == cudaSuccess);
   CHECK(memcmp(sub_in, sub_out, sizeof(sub_in)) == 0);
   /* Out-of-bounds offset fails closed */
-  CHECK(cudaMemcpyToSymbol(g_const_sym, sub_in, sizeof(sub_in), sizeof(g_const_sym)) == cudaErrorInvalidSymbol);
+  /* GB10 (sm_121a) returns cudaErrorInvalidValue (1) for out-of-bounds offset on a valid symbol. */
+  CHECK(cudaMemcpyToSymbol(g_const_sym, sub_in, sizeof(sub_in), sizeof(g_const_sym)) == cudaErrorInvalidValue);
 
   /* Driver entry-point lookup */
   void* fn = nullptr;
@@ -224,8 +225,9 @@ void test_symbols_entry_points_and_peer() {
   p3.extent = make_cudaExtent(32, 4, 1);
   CHECK(cudaMemcpy3DPeer(&p3) == cudaSuccess);
   CHECK(cudaMemcpy3DPeerAsync(&p3, nullptr) == cudaSuccess);
+  /* A side that is both an array and memory is refused. tests/texture has the copies with arrays. */
   p3.srcArray = reinterpret_cast<cudaArray_t>(0x1234);
-  CHECK(cudaMemcpy3DPeer(&p3) == cudaErrorNotSupported);
+  CHECK(cudaMemcpy3DPeer(&p3) == cudaErrorInvalidValue);
 
   CHECK(cudaFree(d1) == cudaSuccess);
   CHECK(cudaFree(d2) == cudaSuccess);

@@ -1,0 +1,128 @@
+"""CUDA Tile C++ on the emulator against a GB10. README.md says what each part holds.
+
+check.py real|whole|casts|shapes|types|stops|faults|refused CXX OPT LIBRARY
+check.py digests FOLDER    the lines of gb10.txt from what tiles wrote there"""
+import hashlib
+import os
+import resource
+import signal
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+PARTS = ['real', 'whole', 'casts', 'shapes']
+# char has no sign on the host of a GB10, and types.txt says so.
+FLAGS = ['-std=c++20', '-funsigned-char', '-DCUDA_EMU_ENABLE_HALF_CLASSES', '-U_FORTIFY_SOURCE', '-fno-strict-aliasing', '-ffp-contract=off', '-pthread', f'-I{ROOT / "emu"}', f'-I{ROOT / "emu/include"}']
+
+
+def run(*cmd, **more):
+    return subprocess.run([str(c) for c in cmd], timeout=400, **more)
+
+
+def build(work, name, change=None, part=None):
+    cxx, opt, library = sys.argv[2:]
+    text = (HERE / name).read_text()
+    if change:
+        assert change[0] in text, change
+        text = text.replace(*change)
+    work.mkdir(exist_ok=True)
+    (work / 'program.cpp').write_text(text)
+    run(cxx, *FLAGS, *([f'-DPART={PARTS.index(part)}'] if part else []), f'-O{opt}', work / 'program.cpp', Path(library).resolve(), '-ldl', '-o', work / 'program', check=True)
+    return work / 'program'
+
+
+def digests(part, data):
+    """One line for each group of a file: a name and a length in 64 bytes, then the bytes."""
+    out, at = [], 0
+    while at < len(data):
+        name, length = data[at:at + 64].rstrip(b'\0').decode().rsplit(' ', 1)
+        at += 64 + int(length)
+        out.append(f'{hashlib.sha256(data[at - int(length):at]).hexdigest()[:16]} {part} {name}')
+    return out
+
+
+def recorded(part):
+    return [x for x in (HERE / 'gb10.txt').read_text().splitlines() if x.split()[1] == part]
+
+
+def wrong(program, part, order='ascending'):
+    out = program.parent / 'out'
+    run(program, part, out, env={**os.environ, 'CUDA_EMU_BLOCK_ORDER': order}, check=True)
+    data, want = out.read_bytes(), recorded(part)
+    got = digests(part, data)
+    assert [x.split(' ', 1)[1] for x in got] == [x.split(' ', 1)[1] for x in want]
+    return [a.split(' ', 2)[2] for a, b in zip(want, got) if a != b], len(want), len(data) - 64 * len(want)
+
+
+def replay(work, part):
+    program = build(work, 'tiles.cu', part=part)
+    for order in ('ascending', 'descending', 'seeded:3'):
+        bad, groups, size = wrong(program, part, order)
+        assert not bad, (order, bad)
+        print(f'{order}: {groups} groups, {size} bytes, as on a GB10')
+
+
+def types(work, _):
+    got = run(build(work, 'types.cu'), stdout=subprocess.PIPE, text=True, check=True).stdout
+    assert got == (HERE / 'types.txt').read_text()
+    print(f'{len(got.splitlines())} lines, as with the header of CUDA 13.5')
+
+
+STOPS = {0: None, 1: 'not wholly in its tensor: use load_masked', 2: 'not wholly in its tensor: use store_masked', 3: 'divided by a whole number 0', 4: 'divided by a whole number 0', 5: 'shifted by its width', 6: 'shifted by its width',
+         7: 'not aligned to its elements', 8: 'null address', 9: 'a part that the tile does not have', 10: 'not wholly in its tensor'}
+
+
+def stops(work, _):
+    program = build(work, 'stops.cpp')
+    for number, words in STOPS.items():
+        done = run(program, number, capture_output=True, text=True)
+        assert 'done' in done.stdout if words is None else done.returncode == -signal.SIGABRT and words in done.stderr, (number, done)
+    print(f'{len(STOPS) - 1} cases stop, and one does not')
+
+
+FAULTS = {  # a change of the source, and the groups that must show it
+    'the other rounding': ('real', ('ct::round_toward_negative_t>(name + "/rd"', 'ct::round_toward_positive_t>(name + "/rd"'), {'f32/rd/add', 'f64/rd/mul', 'f16/rd/div', 'bf16/rd/fma'}),
+    'subnormal numbers kept': ('real', ('using Z = ct::round_subnormals_to_zero_t;', 'using Z = ct::preserve_subnormals_t;'), {'f32/ftz_rn/mul', 'f32/ftz_ru/div'}),
+    'a NaN that is not passed on': ('real', ('F_(LargerNan, ct::max(a, b, ct::propagate_nan_t{}))', 'F_(LargerNan, ct::max(a, b, ct::suppress_nan_t{}))'), {'f32/max_nan', 'f64/max_nan'}),
+    'the quotient rounded the other way': ('whole', ('F_(Down, ct::floordiv(a, b))', 'F_(Down, ct::ceildiv(a, b))'), {'int8_t/floordiv', 'int64_t/floordiv'}),
+    'eight bits at once': ('casts', ('F_(Cast, ct::element_cast<T>(a));', 'F_(Cast, ct::element_cast<T>(ct::element_cast<int>(a)));'), {'float to int64_t', 'double to float'}),
+    'another dimension': ('shapes', ('ct::cat<1>(x, x + 1)', 'ct::cat<1>(x + 1, x)'), {'shapes'}),
+}
+
+
+def faults(work, _):
+    def shows(item):
+        i, (part, change, groups) = item
+        bad = set(wrong(build(work / str(i), 'tiles.cu', change, part), part)[0])
+        return bad, groups <= bad
+    with ThreadPoolExecutor(3) as pool:
+        for what, (bad, right) in zip(FAULTS, pool.map(shows, enumerate(FAULTS.values()))):
+            assert right, (what, bad)
+            print(f'{what}: shows in {len(bad)} groups')
+
+
+REFUSED = ['ct::tile<float, ct::shape<3>> t;', 'ct::tile<int, ct::shape<4>> a{}; ct::tile<float, ct::shape<4>> b = a + ct::tile<int, ct::shape<8>>{};', 'ct::tile<__half, ct::shape<4>> a{}; ct::tile<__nv_bfloat16, ct::shape<4>> b{}; auto c = a + b;',
+           'ct::tile<int, ct::shape<4>> a{}; auto b = a + 1u;', 'ct::tile<double, ct::shape<4>> a{}; ct::tile<float, ct::shape<4>> b = a;', 'ct::tile<float, ct::shape<4>> a{}; auto b = a % a;', 'ct::tile<float, ct::shape<4>> a{}; auto b = ct::sum<0>(a);',
+           'ct::tile<double, ct::shape<4>> a{}; auto b = ct::add(a, a, ct::round_ties_to_even_t{}, ct::round_subnormals_to_zero_t{});']
+
+
+def refused(work, _):
+    """What CUDA's header does not take either, and sums of floating point numbers, whose order is up to the compiler."""
+    for i, body in enumerate(['ct::tile<int, ct::shape<4>> a{}; auto b = a + 1;', *REFUSED]):
+        (work / 'one.cpp').write_text(f'#include <cuda_builtins.h>\n#include <cuda_tile.h>\nnamespace ct = cuda::tiles;\nvoid f() {{ {body} }}\n')
+        done = run(sys.argv[2], *FLAGS, '-fsyntax-only', work / 'one.cpp', capture_output=True, text=True)
+        assert bool(done.returncode) == bool(i), (body, done.stderr[:500])
+    print(f'{len(REFUSED)} uses do not compile')
+
+
+if __name__ == '__main__':
+    if sys.argv[1] == 'digests':
+        print('\n'.join(x for part in PARTS for x in digests(part, (Path(sys.argv[2]) / part).read_bytes())))
+    else:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        with tempfile.TemporaryDirectory(prefix='tile-cxx-') as folder:
+            {'types': types, 'stops': stops, 'faults': faults, 'refused': refused}.get(sys.argv[1], replay)(Path(folder), sys.argv[1])
