@@ -2982,6 +2982,11 @@ if(BUILD_TESTING)
     set_tests_properties(ldexp_edges ldexp_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME gamma_poles COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/gamma_poles/check.py")
+    add_test(NAME gamma_poles_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/gamma_poles/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(gamma_poles gamma_poles_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME log2_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/log2_edges/check.py")
     add_test(NAME log2_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/log2_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(log2_edges log2_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
