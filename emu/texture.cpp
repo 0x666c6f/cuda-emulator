@@ -879,8 +879,9 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     return read_texture(object, bare);
   }
   if (r.shape == Shape::Gather) {
-    if (t.levels.size() > 1 || one_line) stop("tex2Dgather of anything but a 2D array is not there");
-    const Level& l = t.levels[0];
+    if (one_line) stop("tex2Dgather of anything but a 2D array is not there");
+    if (moved && t.levels.size() > 1) stop("a texture offset in tex2Dgather of several mipmap levels is not there");
+    const Level& l = t.levels[0]; // of the view if there is one: neither the bias nor the limits count
     const Axis x = place(r.at[0], l.width, mode_of(t, 0), normalized(t), true, l.digits, r.offset[0]);
     const Axis y = place(r.at[1], l.height, mode_of(t, 1), normalized(t), true, l.digits, r.offset[1]);
     const int order[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
