@@ -462,6 +462,16 @@ def conversions():
 
 
 SCALAR.update(conversions())
+
+# FP64 narrowing uses a bit register for the two short destinations.
+for _dest, _fraction in (('f16', 10), ('bf16', 7)):
+    for _suffix, _mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        for _policy in (('', '.sat') if _dest == 'f16' else ('',)):
+            _op = f'cvt.{_suffix}{_policy}.{_dest}.f64'
+            _saturate = 'true' if _policy else 'false'
+            _fn = f'::emu::ptx::narrow_double<{_fraction}, ::emu::rounding::{_mode}, {_saturate}>'
+            SCALAR[_op] = ('hd', _fn)
+
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}
