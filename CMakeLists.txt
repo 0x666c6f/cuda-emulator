@@ -2560,6 +2560,18 @@ if(BUILD_TESTING)
       "$<CONFIG>")
     set_tests_properties(cluster_mode_installed PROPERTIES LABELS standalone_fixture TIMEOUT 150 RUN_SERIAL TRUE)
 
+    add_executable(cluster_mode_job170 tests/cluster_mode_job170_installed/check.cpp)
+    target_link_libraries(cluster_mode_job170 PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_mode_job170 COMMAND cluster_mode_job170
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt")
+    add_test(NAME cluster_mode_job170_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_mode_job170_installed/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt"
+      "$<CONFIG>")
+    set_tests_properties(cluster_mode_job170 cluster_mode_job170_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME whole_double COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_double/check.py")
     add_test(NAME whole_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
