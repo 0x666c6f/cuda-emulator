@@ -132,7 +132,7 @@ Outside API 1.
 | Reads | `tex1Dfetch`; `tex1D`, `tex2D`, `tex3D`, `texCubemap`, `tex1DLayered`, `tex2DLayered`, `texCubemapLayered`, each also with `Lod` and `Grad`; `tex2Dgather`. Also the forms that return through a pointer, and those with `isResident`, which is always true. |
 | Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32. |
 | Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the three calls that give the descriptions back; [resource views](../tests/texture/README.md#resource-views) with the 24 uncompressed formats |
-| Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; seamless cubemaps |
+| Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; `seamlessCubemap`, for cubemaps only |
 
 In a `cudaMemcpy3D` with an array on one side, `srcPos.x` or `dstPos.x` of the memory counts texels, as on a GB10. The comment in
 `cuda_runtime_api.h` says bytes. Layers of a 1D array in device memory need `cudaMemcpyDeviceToDevice` as `kind` to lie one pitch apart, as a
@@ -161,7 +161,8 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
 - **`maxAnisotropy`** may have any value, and is cut to 16. From 2 on it makes the step between two mipmap levels steeper, unless
   `disableTrilinearOptimization` is set. `tex2DGrad`, `tex2DLayeredGrad` and the derivatives of cubemaps then take up to 16 samples in each
   level, along the longer side of the footprint, and add them all before they round. They need normalized coordinates and texels of four channels that are floating point, normalized
-  or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. See [what was measured](../tests/texture/README.md#maxanisotropy).
+  or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. From 2 on, a read without a filter also
+  has the arithmetic of one, except of a volume or of whole numbers. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
 Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
 except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, derivatives on a cubemap with a side over 16,384, `tex2Dgather` of anything but a 2D array, and a function whose dimensions are not the array's, which CUDA leaves
