@@ -471,6 +471,15 @@ def conversions():
 
 
 SCALAR.update(conversions())
+# Scalar FP16/BF16 to signed or unsigned 16-bit integers.
+for source, bfloat in (('f16', 'false'), ('bf16', 'true')):
+    for dest, ctype in (('s16', '::int16_t'), ('u16', '::uint16_t')):
+        for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+            op = f'cvt.{ptx}.{dest}.{source}'
+            fn = f'::emu::ptx::short_to_int16<{ctype}, {bfloat}, ::emu::rounding::{mode}>'
+            SCALAR[op] = ('hh', fn)
+
+
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}

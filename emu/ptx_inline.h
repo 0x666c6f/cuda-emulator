@@ -170,6 +170,14 @@ inline typename F::Value integral_value(typename F::Value x) {
   return rounding::from<F, int64_t, rounding::rn>(i);
 }
 
+// Both 16-bit formats widen exactly to FP32. Integer rounding clips to the
+// destination range even without a .sat qualifier, and NaNs become zero.
+template <class Dest, bool Bfloat, rounding::Mode Mode>
+inline uint16_t short_to_int16(uint16_t word) {
+  const float value = Bfloat ? bits<float>(uint32_t(word) << 16) : float_of_half(word);
+  return bits<uint16_t>(rounding::integer<rounding::F32, Dest, Mode>(value));
+}
+
 template <class T>
 using Layout = std::conditional_t<sizeof(T) == 4, rounding::F32, rounding::F64>;
 
