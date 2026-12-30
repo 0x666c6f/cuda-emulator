@@ -616,6 +616,15 @@ def integer_conversions():
                 yield op, (dk + sk, fn)
 
 
+# Byte and short integers use the low bits of the 16-bit inline register.
+for dest, reg, dtype in (('f32', 'f', 'float'), ('f64', 'd', 'double')):
+    for source, stype in (('s8', '::int8_t'), ('u8', '::uint8_t'),
+                          ('s16', '::int16_t'), ('u16', '::uint16_t')):
+        for suffix, sat in (('', 'false'), ('.sat', 'true')):
+            op = f'cvt.rn{suffix}.{dest}.{source}'
+            SCALAR[op] = (reg + 'h', f'::emu::ptx::narrow_int_to_float<{dtype}, {stype}, {sat}>')
+
+
 SCALAR.update(integer_conversions())
 
 
