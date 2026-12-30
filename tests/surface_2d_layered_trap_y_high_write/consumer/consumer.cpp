@@ -21,7 +21,8 @@ constexpr int kLastLegalY = kHeight - 1;            // 1
 constexpr int kHighOobY = kHeight;                  // 2 (one-past-height Y)
 constexpr int kValidLayer = 2;                      // 0 <= 2 < 3
 constexpr uint32_t kWriteVal = 0x5A3C7E19u;
-constexpr int kGuardBytes = 16;
+constexpr int kGuardBytes = 64;  // OOB write at (x=1, y=2, layer=2) would land at byte 76 (suffix byte 4)
+static_assert(((kValidLayer * kHeight + kHighOobY) * kWidth + kValidCol + 1) * kStep <= kCells * kStep + kGuardBytes);
 constexpr uint8_t kPrefixByte = 0x7Du;
 constexpr uint8_t kSuffixByte = 0xD7u;
 
@@ -32,7 +33,7 @@ static constexpr uint32_t seed_word(int x, int y, int layer) {
 struct GuardedSurface2DLayered {
   alignas(16) std::array<uint8_t, kGuardBytes> prefix{};
   alignas(16) std::array<uint32_t, kCells> payload{};
-  alignas(16) std::array<uint8_t, kGuardBytes> suffix{};
+  std::array<uint8_t, kGuardBytes> suffix{};  // Without a gap after the payload
 
   GuardedSurface2DLayered() {
     prefix.fill(kPrefixByte);

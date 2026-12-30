@@ -110,7 +110,7 @@ def main() -> int:
         f"write baseline (0x5a3c7e19, 18/18 words SHA-256 {UPDATED_SHA[:16]}), isolated Trap write "
         f"refusal (GB10 cudaErrorIllegalAddress 700/rc=70 <-> emulator SIGABRT), distinct Clamp "
         f"(0x5a3c7e19) & Zero (dropped write, 18/18 seed words SHA-256 {SEED_SHA[:16]}) controls, "
-        f"untouched 16B guards, and 1/1 suffix-guard control caught (rc=4)"
+        f"untouched 64B guards, and 1/1 suffix-guard control caught (rc=4)"
     )
     return 0
 

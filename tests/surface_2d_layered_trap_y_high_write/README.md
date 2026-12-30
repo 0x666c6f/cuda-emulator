@@ -4,7 +4,7 @@ Standalone installed-consumer fixture (`surface_2d_layered_trap_y_high_write_ins
 
 ## What Is Verified
 
-1. **Bit-exact valid write baseline vs GB10:** `surf2DLayeredwrite(0x5A3C7E19, surf, x = 4 B, y = 1, layer = 2, cudaBoundaryModeTrap)` updates only cell `(1, 1, 2)` to `0x5a3c7e19`, matching GB10 on all 18/18 backing words (`72/72` B, `SHA-256 3159b882d38320ec`) with 17/17 neighbors and both 16-byte prefix (`0x7D`) and suffix (`0xD7`) guards intact.
+1. **Bit-exact valid write baseline vs GB10:** `surf2DLayeredwrite(0x5A3C7E19, surf, x = 4 B, y = 1, layer = 2, cudaBoundaryModeTrap)` updates only cell `(1, 1, 2)` to `0x5a3c7e19`, matching GB10 on all 18/18 backing words (`72/72` B, `SHA-256 3159b882d38320ec`) with 17/17 neighbors and both 64-byte prefix (`0x7D`) and suffix (`0xD7`) guards intact.
 2. **Isolated one-past-height Y trap write:** `trap_write` at `(x = 4 B, y = 2, layer = 2, cudaBoundaryModeTrap)` aborts with `SIGABRT` (`surface boundary trap`), matching GB10 `cudaErrorIllegalAddress (700, rc = 70)`.
 3. **Guard and write substitution controls:**
    - `corrupt_suffix_guard`: flips 1 bit in `suffix[0]`; caught with exit code `4`.
