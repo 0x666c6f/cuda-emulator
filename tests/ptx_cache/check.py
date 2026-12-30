@@ -16,7 +16,7 @@ ROOT = HERE.parents[1]
 GOLD = json.loads((HERE / 'gb10.json').read_text())
 TOOL = [sys.executable, '-IB', ROOT / 'tools' / 'inline_ptx.py']
 FLAGS = ['-std=c++17', '-fno-strict-aliasing', '-U_FORTIFY_SOURCE', '-fno-extern-tls-init', '-ffp-contract=off',
-         '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
+         '-DCUDA_EMU_CORE_TYPES_ONLY', '-pthread', '-I', ROOT / 'emu', '-I', ROOT / 'emu/include']
 GEN = runpy.run_path(str(HERE / 'generate.py'))
 CASES = list(GEN['variants']())
 
@@ -108,7 +108,8 @@ def main():
     cxx, lib, opt = sys.argv[1:]
     flags = [cxx, *FLAGS, '-O' + opt]
     library = Path(lib).resolve()
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory(prefix='inline-ptx-cache-') as tmp:
         work = Path(tmp)
         GEN['generate'](work)

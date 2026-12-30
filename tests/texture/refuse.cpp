@@ -32,12 +32,28 @@ int main(int argc, char** argv) {
   if (what == "shape") tex3D<float>(object(array({4, 4, 0}, 0, f)), 1, 1, 1);
   if (what == "layers") tex2D<float>(object(array({4, 4, 3}, cudaArrayLayered, f)), 1, 1);
   if (what == "cube") tex2DLayered<float>(object(array({4, 4, 6}, cudaArrayCubemap, f)), 1, 1, 0);
-  if (what == "wide") object(array({16385, 0, 0}, 0, f));
-  if (what == "view") {
+  if (what == "view_wide") { // the array counts, not the first level of the view
     cudaResourceDesc r = {};
-    r.res.array.array = array({4, 4, 0}, 0, f);
-    cudaTextureObject_t o;
-    cudaCreateTextureObject(&o, &r, &t, reinterpret_cast<const cudaResourceViewDesc*>(&r));
+    r.resType = cudaResourceTypeMipmappedArray, t.maxAnisotropy = 4, t.normalizedCoords = 1, t.maxMipmapLevelClamp = 9;
+    const cudaChannelFormatDesc four = cudaCreateChannelDesc(32, 32, 32, 32, cudaChannelFormatKindFloat);
+    cudaResourceViewDesc v = {};
+    v.format = cudaResViewFormatFloat4, v.height = 1, v.firstMipmapLevel = v.lastMipmapLevel = 1;
+    for (const int width : {8192, 8194}) { // the first one is there
+      if (cudaMallocMipmappedArray(&r.res.mipmap.mipmap, &four, {size_t(width), 1, 0}, 2)) return 3;
+      cudaTextureObject_t o;
+      v.width = width;
+      if (cudaCreateTextureObject(&o, &r, &t, &v)) return 4;
+      tex2DGrad<float4>(o, 0.5f, 0.5f, {0.1f, 0}, {0, 0.1f});
+      if (width == 8192) fputs("read\n", stderr);
+    }
+  }
+  if (what == "view_layers" || what == "view_blocks") {
+    cudaResourceDesc r = {};
+    r.resType = cudaResourceTypeArray, r.res.array.array = array({4, 4, 3}, cudaArrayLayered, f);
+    cudaResourceViewDesc v = {};
+    v.format = what == "view_blocks" ? cudaResViewFormatUnsignedBlockCompressed1 : cudaResViewFormatFloat1, v.width = v.height = 4, v.depth = 3, v.lastLayer = 3;
+    cudaTextureObject_t o = 0;
+    return cudaCreateTextureObject(&o, &r, &t, &v) ? 5 : 6;
   }
   if (what == "aniso_cube") {
     t.maxAnisotropy = 2, t.normalizedCoords = 1;
@@ -98,6 +114,9 @@ int main(int argc, char** argv) {
   WANT(cudaGetTextureObjectResourceDesc(&r, o) == cudaSuccess && r.resType == cudaResourceTypeArray && r.res.array.array == a);
   t.addressMode[1] = cudaAddressModeBorder;
   WANT(cudaGetTextureObjectTextureDesc(&t, o) == cudaSuccess && t.addressMode[1] == cudaAddressModeWrap);
+  cudaResourceViewDesc v;
+  WANT(cudaGetTextureObjectResourceViewDesc(&v, o) == cudaSuccess && v.format == cudaResViewFormatNone && v.width == 0 && v.lastLayer == 0); // CUDA leaves v unset
+  WANT(cudaGetTextureObjectResourceViewDesc(&v, o + 99) == cudaErrorInvalidValue);
   WANT(tex2D<float>(o, 2.5f, 1.5f) == 1 && tex2D<float1>(o, 4.0f, 2.0f).x == 6);
   WANT(cudaDestroyTextureObject(o) == cudaSuccess);
   WANT(cudaGetTextureObjectTextureDesc(&t, o) == cudaErrorInvalidValue && emu::rt::take_last_error() == cudaErrorInvalidValue);

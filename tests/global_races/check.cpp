@@ -67,8 +67,9 @@ const Case cases[] = {
       if (!T) atomicAdd(g, 1u);
       if (T == 1) sink = __atomic_load_n((uint8_t*)g + 1, __ATOMIC_RELAXED);
     }},
-    {"nonrelaxed atomic refusal", "only relaxed atomics", 1, [] {
-      if (!T) sink = __atomic_load_n(g, __ATOMIC_ACQUIRE);
+    {"acquire of nothing released", "data race in global memory", 1, [] {
+      if (!T) g[1] = 4, __atomic_store_n(g, 1u, __ATOMIC_RELAXED);
+      if (T == 1) sink = __atomic_load_n(g, __ATOMIC_ACQUIRE), sink = g[1];
     }},
     {"masked transitive ordering", nullptr, 1, [] {
       if (T >= 32) return;

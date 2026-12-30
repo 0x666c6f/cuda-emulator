@@ -50,6 +50,8 @@ const Kind kFlat[] = {{"grad1dflat", G1D, 64, 0, 0, 1, 0, true}, {"grad2dflat", 
                       {"grad1dtexels", G1D, 64, 0, 0, 1, 0}, {"grad2dtexels", G2D, 64, 64, 0, 1, 0}, {"grad2dlayeredtexels", G2DL, 64, 64, 3, 1, kLayers},
                       {"grad1dlinear", G1D, 64, 0, 0, 1, 0}, {"grad2dpitch", G2D, 64, 64, 0, 1, 0, true}, {"grad2dpitchtexels", G2D, 64, 64, 0, 1, 0}};
 constexpr int kFlatLinear = 10; // and pitched memory after it
+// Reads with several samples that the emulator has: in planes and on cubes, with normalized coordinates.
+static bool served(const Kind& k) { return k.flags & cudaArrayCubemap || ((k.op == G2D || k.op == G2DL) && (k.normalized || k.levels > 1)); }
 static bool is_normalized(const Kind& k) { return k.normalized || k.levels > 1 || k.flags & kCube; }
 static int side(int n, int l) { return n >> l ? n >> l : 1; }
 
@@ -178,7 +180,7 @@ static std::vector<Query> queries(const Kind& k, int n) {
 }
 
 static int number = 0;
-// One mode of one resource with every value. `several`: with a value over 1 it takes several samples, and the emulator must reject it.
+// One mode of one resource with every value. `several`: with a value over 1 it takes several samples, which the emulator has only for some.
 static void group(const char* set, const Resource& r, const Mode& m, bool several) {
   const std::vector<Query> q = queries(r.k, 512);
   for (const unsigned value : kValues) {
@@ -194,7 +196,7 @@ static void group(const char* set, const Resource& r, const Mode& m, bool severa
     cudaTextureDesc back;
     ok(cudaGetTextureObjectTextureDesc(&back, object), "cudaGetTextureObjectTextureDesc");
     printf("taken %u ", back.maxAnisotropy);
-    if (several && kEmulator && value > 1) printf("%s\n", rejected(object, r.k.op, q[0]) ? "rejected" : "accepted");
+    if (several && kEmulator && value > 1 && !served(r.k)) printf("%s\n", rejected(object, r.k.op, q[0]) ? "rejected" : "accepted");
     else printf("%016llx\n", digest(read(object, r.k.op, q)));
     ok(cudaDestroyTextureObject(object), "cudaDestroyTextureObject");
   }
@@ -208,7 +210,6 @@ static void pattern(int filter) {
     one.x = 0.5f, one.y = 32.5f / 64, one.dx[0] = length / 64.0f, one.dy[1] = 1 / 64.0f;
     q.push_back(one);
   }
-  std::vector<std::vector<char>> refused(sizeof kValues / sizeof *kValues, std::vector<char>(q.size()));
   std::vector<std::vector<float>> weights(sizeof kValues / sizeof *kValues, std::vector<float>(q.size() * 64));
   for (int column = 0; column < 64; column += 4) {
     const Resource r(k, 0, column);
@@ -217,11 +218,6 @@ static void pattern(int filter) {
       t.normalizedCoords = 1;
       cudaTextureObject_t object = 0;
       ok(cudaCreateTextureObject(&object, &r.desc, &t, 0), "cudaCreateTextureObject");
-      if (kEmulator && kValues[v] > 1) {
-        for (size_t i = 0; i < q.size() && !column; i++) refused[v][i] = rejected(object, G2D, q[i]);
-        ok(cudaDestroyTextureObject(object), "cudaDestroyTextureObject");
-        continue;
-      }
       const std::vector<float> got = read(object, G2D, q);
       for (size_t i = 0; i < q.size(); i++)
         for (int c = 0; c < 4; c++) weights[v][i * 64 + column + c] = got[4 * i + c];
@@ -231,10 +227,6 @@ static void pattern(int filter) {
   for (size_t i = 0; i < q.size(); i++)
     for (size_t v = 0; v < weights.size(); v++) {
       printf("%d weights/%s/%d %u ", number++, filter ? "linear" : "point", (int)i + 1, kValues[v]);
-      if (kEmulator && kValues[v] > 1) {
-        printf("%s\n", refused[v][i] ? "rejected" : "accepted");
-        continue;
-      }
       const char* between = "";
       for (int c = 0; c < 64; c++) {
         const float w = weights[v][i * 64 + c] * 16384;

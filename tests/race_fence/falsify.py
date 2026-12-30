@@ -25,7 +25,7 @@ FAULTS = {
         "if (scope >= 2u) seen = both(", "seen = both(",
         ["a block fence of the reader", "all lanes: block fences of the readers"]),
     "a barrier passes no fence on": (
-        "  if (!S.all->words_used) return;\n  const auto included", "  return;\n  const auto included",
+        "  if (!S.all->words_used) return;\n  Sum past", "  return;\n  Sum past",
         ["passed on in the block by a barrier", "all lanes: fence, barrier, count", "all lanes: the one that counts has the fence, behind the barrier",
          "a warp barrier passes the fence on", "a warp barrier of some lanes",
          "seen by one lane, cleared by another behind a barrier"]),
@@ -38,11 +38,11 @@ FAULTS = {
         ["a flag in shared memory is no flag for the next block"]),
     "a flag lasts longer than its launch": ("  all.words.clear();\n", "", ["a race behind a launch with fences"]),
     "an atomic that was seen is not before the lane": (
-        "a.turn <= seen(S.lanes[thread], a.base)", "false",
+        "a.turn <= seen(S.lanes[thread], a.tied ? a.tied : a.base)", "false",
         ["a plain store behind an atomic that was seen", "seen by one lane, cleared by another behind a barrier",
          "forty atomics seen, then all cleared", "a second atomic seen, by a lane that saw the first",
          "the first of two atomics seen, and passed on by fences"]),
-    "who has seen one atomic has seen all": ("a.turn <= seen(S.lanes[thread], a.base)", "seen(S.lanes[thread], a.base)", ["cleared, and only the first of two atomics seen"]),
+    "who has seen one atomic has seen all": ("a.turn <= seen(S.lanes[thread], a.tied ? a.tied : a.base)", "seen(S.lanes[thread], a.tied ? a.tied : a.base)", ["cleared, and only the first of two atomics seen"]),
     "a barrier leaves out what was seen since the last one": (
         "S.lanes[t].recent) see(past.own(), word, turns);", "S.lanes[t].recent) (void)word, (void)turns;",
         ["seen by one lane, cleared by another behind a barrier"]),

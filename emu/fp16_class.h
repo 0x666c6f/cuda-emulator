@@ -57,6 +57,7 @@ struct __nv_bfloat16;
   };                                                                        \
   struct alignas(4) T2 {                                                    \
     T x, y; /* x is the low half of a register */                           \
+    using cuda_emu_pair = T2; /* for emu::pair_class */                     \
     T2() = default;                                                         \
     T2(const T2& v) : x(v.x), y(v.y) {}                                     \
     T2(MOVED v) : x(v.x), y(v.y) {}                                         \

@@ -1,0 +1,2 @@
+# One GB10 (sm_121a), nvcc and CUDA 13.5: the SHA-256 of what operands.cu writes
+a93c3b03e8ee84cdce66a13eb6395e33cff033f9941424540e2e47d1811d3757

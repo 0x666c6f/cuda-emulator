@@ -59,7 +59,7 @@ namespace details {
 template <class G>
 inline constexpr bool supports_op = std::is_same_v<G, coalesced_group>;
 template <unsigned N, class P>
-inline constexpr bool supports_op<thread_block_tile<N, P>> = true;
+inline constexpr bool supports_op<thread_block_tile<N, P>> = (N <= 32);
 
 // CUDA compares types without cv/ref qualifiers. Its tile reduction
 // returns a local accumulator, while coalesced reductions and both scans
@@ -80,7 +80,7 @@ constexpr bool value_result() {
 
 template <class G, class T, class F>
 T prefix(const G& group, T value, F& op) {
-  static_assert(supports_op<G>, "group scan requires a tile or a coalesced group");
+  static_assert(supports_op<G>, "group scan requires a single-warp tile or a coalesced group");
   for (unsigned stride = 1; stride < group.size(); stride *= 2) {
     T earlier = group.shfl_up(value, stride);
     if (group.thread_rank() >= stride) value = op(value, earlier);

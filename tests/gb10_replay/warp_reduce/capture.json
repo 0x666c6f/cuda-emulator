@@ -1,0 +1,69 @@
+{
+ "source": "9b10f32b87149ca70eacda8794d902053ea73c095435da6314ebfaf049af44e6",
+ "warps": 1024,
+ "masks": {
+  "full": 171,
+  "halves": 86,
+  "even and odd": 86,
+  "quarters": 86,
+  "pairs": 85,
+  "each lane alone": 85,
+  "all but one": 85,
+  "one lane, the others absent": 85,
+  "one group, the others absent": 85,
+  "groups at random": 85,
+  "some groups, some absent": 85
+ },
+ "words": {
+  "random": 147,
+  "edges": 147,
+  "small, of both signs": 146,
+  "one lane decides": 438,
+  "one for all": 146
+ },
+ "absent lane": "eeeeeeee, as it was",
+ "records": [
+  {
+   "number": 0,
+   "record": "and_u32",
+   "declaration": "unsigned __reduce_and_sync(unsigned, unsigned)",
+   "header": "crt/sm_80_rt.h",
+   "sha256": "e4ddbcd8513160e4e67b363b3abda7bbbb031b58d1c3e22b3050798a37e414bf"
+  },
+  {
+   "number": 1,
+   "record": "or_u32",
+   "declaration": "unsigned __reduce_or_sync(unsigned, unsigned)",
+   "header": "crt/sm_80_rt.h",
+   "sha256": "db6330adeff714ec7c08294b772a3c61424b60b6792c8022c6fb27d5937209b7"
+  },
+  {
+   "number": 2,
+   "record": "min_u32",
+   "declaration": "unsigned __reduce_min_sync(unsigned, unsigned)",
+   "header": "crt/sm_80_rt.h",
+   "sha256": "a89530967bba65b0a05be45da7d2df3e26b6e0b7d6da17582cb06fe29ae36ecb"
+  },
+  {
+   "number": 3,
+   "record": "max_u32",
+   "declaration": "unsigned __reduce_max_sync(unsigned, unsigned)",
+   "header": "crt/sm_80_rt.h",
+   "sha256": "ebabfb347f0c6c6ec402d21e5de21fc6f4e6d554fe18f5c0ee0dc7c7c2d3b4d6"
+  },
+  {
+   "number": 4,
+   "record": "min_s32",
+   "declaration": "int __reduce_min_sync(unsigned, int)",
+   "header": "crt/sm_80_rt.h",
+   "sha256": "1f9a79ea29bfe0a1fb982f20d5c8fbcd480e56e280e70f4f79fce6b20fa81a4a"
+  },
+  {
+   "number": 5,
+   "record": "max_s32",
+   "declaration": "int __reduce_max_sync(unsigned, int)",
+   "header": "crt/sm_80_rt.h",
+   "sha256": "958dc6977b1811c0069f29d99e712ed13dae0f5d7f046409fab84853a2f80078"
+  }
+ ]
+}

@@ -1,0 +1,51 @@
+{
+  "device": "NVIDIA GB10",
+  "files": {
+    "first": {
+      "arrivals.in": {
+        "bytes": 16777216,
+        "sha256": "4f8df75292659d2858067b41a37c0e64bc3c54e692709bfb1a308ad893f3f828"
+      },
+      "arrivals.out": {
+        "bytes": 46137344,
+        "sha256": "42ef6960b079433bf51e2bb7749440f04a1349da11336ce544d0bfbf18d3b045"
+      },
+      "tiles.in": {
+        "bytes": 393216,
+        "sha256": "5b078930144b1da886c64e9acf958bd0d6cb4a05571b075b086d51b19a9ee324"
+      },
+      "tiles.out": {
+        "bytes": 393216,
+        "sha256": "76221fda1a159da379fbb93262409828f208dec88783422d6e851ad64f077ba8"
+      }
+    },
+    "second": {
+      "arrivals.in": {
+        "bytes": 16777216,
+        "sha256": "59035c60242c6574e7deea415c8c7c35ee1763cce72f30d0d244c9214c4bda5d"
+      },
+      "arrivals.out": {
+        "bytes": 46137344,
+        "sha256": "9ecff3fcc54d7ce84e5f3bc0b1f3f5aa431e4b2dd045771f05d516126fedcced"
+      },
+      "tiles.in": {
+        "bytes": 393216,
+        "sha256": "759464ddc27139ceea0ea076e7e311b80d6aa660ee3f882a94fa8833fdb9b3bd"
+      },
+      "tiles.out": {
+        "bytes": 393216,
+        "sha256": "410e73d0f8a68d614f30264cc789eb9880bde7677a1b40f5d7a54bcc112931db"
+      }
+    }
+  },
+  "modes": {
+    "cta": "9c4e8c7d7fde48bac3ea4b57463ae8462cf6fc96c1ec1c8cde01d275214141e0",
+    "generic": "3803bfde39cf700dd5fa1d2e49178b5fa9622bf945cddba4d2f9bb221fc61cae",
+    "ordered_cta": "4500d3e1bd9271e6dfdac95bba5d5370105146c52fd08496d8aa2dcbb1fb63ef",
+    "ordered_generic": "830db1d9f68a6bcb73e2686f05e0d78f654b9aa779032b1faffa8501c12d6a72",
+    "ordered_shared": "2b586d91031a865f8137d11eb9588b81fe49b7cd1f353f6799966863a7c925d8",
+    "shared": "789ce00ec5602a4c4154650a79086ed7a7cd50034bb2f0915a286d1e81376979"
+  },
+  "rows": 1048576,
+  "target": "sm_121a"
+}

@@ -24,19 +24,24 @@
 
 #define CUDA_EMU_ATOMICS
 #define CUDA_EMU_ENABLE_ACTIVEMASK
+#define CUDA_EMU_ENABLE_ADDRESS_SPACES
 #define CUDA_EMU_ENABLE_ALL_SYNC
 #define CUDA_EMU_ENABLE_ANY_SYNC
 #define CUDA_EMU_ENABLE_BALLOT_INT
+#define CUDA_EMU_ENABLE_CACHE_HINTS
 #define CUDA_EMU_ENABLE_CLUSTER
 #define CUDA_EMU_ENABLE_CLZ
 #define CUDA_EMU_ENABLE_DDIV_RN
 #define CUDA_EMU_ENABLE_DOUBLE_RN
 #define CUDA_EMU_ENABLE_DSUB_RN
 #define CUDA_EMU_ENABLE_MATCH_SYNC
+#define CUDA_EMU_ENABLE_NAMED_BARRIERS
 #define CUDA_EMU_ENABLE_REDUCE_SYNC
 #define CUDA_EMU_ENABLE_SYNCTHREADS_AND
 #define CUDA_EMU_ENABLE_SYNCTHREADS_COUNT
+#define CUDA_EMU_ENABLE_SYNCTHREADS_NAMES
 #define CUDA_EMU_ENABLE_SYNCTHREADS_OR
+#define CUDA_EMU_ENABLE_UNI_SYNC
 #define CUDA_EMU_ENABLE_VECTORS
 #define CUDA_EMU_FLOAT_BITS
 #define CUDA_EMU_INT_AS_FLOAT
@@ -67,31 +72,11 @@
 // A value of 64 bits goes in two shuffles, as on a device. Those for FP16 and BF16 come with cuda_fp16.h and cuda_bf16.h, from fp16_family.h.
 #undef __shfl_xor_sync
 #undef __shfl_up_sync
-namespace emu {
-template <class T, class F>
-inline T shuffle_words(T v, int width, F shuffle_word) {
-  static_assert(sizeof(T) <= 8, "shuffles of up to 64 bits");
-  if (width != 32) stop("a shuffle of another width than the warp");
-  uint32_t words[2] = {};
-  memcpy(words, &v, sizeof v);
-  for (uint32_t k = 0; 4u * k < sizeof(T); ++k) words[k] = shuffle_word(words[k]);
-  memcpy(&v, words, sizeof v);
-  return v;
-}
-}  // namespace emu
-#define CUDA_EMU_SHUFFLES(T)                                                                                      \
-  static inline T __shfl_sync(uint32_t mask, T v, int lane, int width = 32) {                                     \
-    return emu::shuffle_words(v, width, [=](uint32_t w) { return emu::shuffle_index(mask, w, uint32_t(lane)); }); \
-  }                                                                                                               \
-  static inline T __shfl_xor_sync(uint32_t mask, T v, int lanes, int width = 32) {                                \
-    return emu::shuffle_words(v, width, [=](uint32_t w) { return emu::shuffle<0>(mask, w, uint32_t(lanes)); });   \
-  }                                                                                                               \
-  static inline T __shfl_up_sync(uint32_t mask, T v, uint32_t delta, int width = 32) {                            \
-    return emu::shuffle_words(v, width, [=](uint32_t w) { return emu::shuffle<1>(mask, w, delta); });             \
-  }                                                                                                               \
-  static inline T __shfl_down_sync(uint32_t mask, T v, uint32_t delta, int width = 32) {                          \
-    return emu::shuffle_down(mask, v, delta, width);                                                              \
-  }
+#define CUDA_EMU_SHUFFLES(T)                                                                                                                               \
+  static inline T __shfl_sync(uint32_t mask, T v, int lane, int width = 32) { return emu::shuffle_index(mask, v, uint32_t(lane), uint32_t(width)); }       \
+  static inline T __shfl_xor_sync(uint32_t mask, T v, int lanes, int width = 32) { return emu::shuffle<0>(mask, v, uint32_t(lanes), uint32_t(width)); }     \
+  static inline T __shfl_up_sync(uint32_t mask, T v, uint32_t delta, int width = 32) { return emu::shuffle<1>(mask, v, delta, uint32_t(width)); }           \
+  static inline T __shfl_down_sync(uint32_t mask, T v, uint32_t delta, int width = 32) { return emu::shuffle_down(mask, v, delta, width); }
 CUDA_EMU_SHUFFLES(int)
 CUDA_EMU_SHUFFLES(unsigned int)
 CUDA_EMU_SHUFFLES(long)
