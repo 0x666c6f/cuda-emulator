@@ -20,6 +20,17 @@ asymmetrically.
 CUDA 13.5.1 (13.5.79) host `cuda_fp6.h` (`evidence_kind: toolkit_host_reference`),
 distinct from GB10 hardware captures.
 
+The exact E2M3 subnormal-to-normal midpoint `0.9375` is paired with
+`-0.9375` in both lane orders, for double, float, half, and BF16. With the
+positive input in the low lane, nearest-even gives `0x2808`, toward zero
+gives `0x2707`, upward gives `0x2708`, and downward gives `0x2807`.
+
+The host digest includes those 32 packed words. They match the 64
+little-endian bytes from `normal-transition.cu` built with CUDA 13.5.1
+`nvcc -std=c++17 -arch=sm_121a` and run on GB10. The capture SHA-256 is
+`963d23ffd409e29315e71752eec9816bd37ea9de2be49051b30c41d049e793c7`. Reversing directed rounding exchanges the upward and downward
+results for both lane orders.
+
 Four negative controls mutate the disposable relocated headers and verify that
 narrowing lane swap, widening lane swap, swapped directed rounding modes
 (`cudaRoundMinInf`/`cudaRoundPosInf`), and broken tie-to-even rounding are each
