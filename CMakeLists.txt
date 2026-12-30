@@ -2761,6 +2761,13 @@ if(BUILD_TESTING)
     target_link_libraries(cluster_fence PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_fence COMMAND cluster_fence
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence/gb10.txt")
+    add_test(NAME cluster_fence_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence/gb10.txt"
+      "$<CONFIG>")
+    set_tests_properties(cluster_fence_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
     set_tests_properties(layout_prefix vision_norms batch_router e4m3_pack mxfp8_group_reduce cluster_dsmem_range cluster_peer_mapping cluster_fence
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
