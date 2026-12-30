@@ -491,6 +491,10 @@ if(BUILD_TESTING)
   target_link_libraries(surface_vector_replay PRIVATE -pthread)
   add_test(NAME surface_vectors_gb10 COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface/check.py" "$<TARGET_FILE:surface_vector_replay>" --vectors)
+  add_test(NAME surface_cubemap_layered_trap_z_low_write_uint4_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_cubemap_layered_trap_z_low_write_uint4/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_cubemap_layered_trap_z_low_write_uint4_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   add_test(NAME surface_array_interop_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_array_interop/check.py" "${CMAKE_CURRENT_BINARY_DIR}")
   add_test(NAME surface_array_flags_installed COMMAND python3 -IB
