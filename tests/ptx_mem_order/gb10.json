@@ -1,0 +1,9 @@
+{
+  "device": "NVIDIA GB10 (sm_121a)",
+  "toolkit": "CUDA 13.5",
+  "gpuq_job": 1045,
+  "opcodes": 396,
+  "threads": 256,
+  "bytes": 2048,
+  "sha256": "34360953335f06b8500936e1852becf96e891961422ee5d71b9850c3a3673cdd"
+}

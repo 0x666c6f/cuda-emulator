@@ -586,6 +586,28 @@ BIT_OPS = bit_operations()
 LOP3 = {'lop3.b32': None, 'lop3.or.b32': '||', 'lop3.and.b32': '&&'}
 
 
+def mem_order_forms():
+    """All 396 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 memory-ordered ld/st forms."""
+    table = {}
+    types = [
+        ('b16', 'h', '::uint16_t'), ('u16', 'h', '::uint16_t'), ('s16', 'h', '::uint16_t'),
+        ('b32', 'r', '::uint32_t'), ('u32', 'r', '::uint32_t'), ('s32', 'r', '::uint32_t'), ('f32', 'f', '::uint32_t'),
+        ('b64', 'l', '::uint64_t'), ('u64', 'l', '::uint64_t'), ('s64', 'l', '::uint64_t'), ('f64', 'd', '::uint64_t'),
+    ]
+    for dirm, sems in [('ld', [('relaxed', '::emu::ptx::memorder::Order::Relaxed'), ('acquire', '::emu::ptx::memorder::Order::Acquire')]),
+                       ('st', [('relaxed', '::emu::ptx::memorder::Order::Relaxed'), ('release', '::emu::ptx::memorder::Order::Release')])]:
+        for sem, order in sems:
+            for scope in ('cta', 'gpu', 'sys'):
+                for sp in ('global', 'shared', 'shared::cta'):
+                    shared = sp != 'global'
+                    for t, k, raw in types:
+                        table[f'{dirm}.{sem}.{scope}.{sp}.{t}'] = (dirm == 'ld', k, raw, shared, order)
+    return table
+
+
+MEM_ORDER = mem_order_forms()
+
+
 def carry_operations():
     """PTX ISA 9.5 Section 9.7.2 extended-precision carry-chain forms accepted by ptxas for sm_121a (56 forms)."""
     ns = '::emu::ptx::carry::'
@@ -1662,6 +1684,20 @@ class Program:
             self.write(args[0], kinds[0], f'{fn}({src})')
         elif op in BIT_OPS:
             self.bit_operation(args)
+        elif op in MEM_ORDER:
+            is_load, vk, raw, shared, order = MEM_ORDER[op]
+            require(len(args) == 2, 'expected two operands for memory-ordered ld/st')
+            addr_tok = args[1] if is_load else args[0]
+            require(addr_tok.startswith('[') and addr_tok.endswith(']'), 'expected bracketed address')
+            inner = addr_tok[1:-1].strip()
+            ak = self.regs[inner].kind if inner in self.regs else ''
+            require(ak in (('r', 'l') if shared else ('l',)), 'invalid address register kind')
+            addr_expr = self.read(inner, ak)
+            ns = '::emu::ptx::memorder::'
+            if is_load:
+                self.write(args[0], vk, f'{ns}load<{TYPES[vk]}, {raw}, {str(shared).lower()}, {order}>({addr_expr})')
+            else:
+                self.code.append(f'{ns}store<{TYPES[vk]}, {raw}, {str(shared).lower()}, {order}>({addr_expr}, {self.read(args[1], vk)});')
         elif op in CARRY_OPS:
             kinds, fn, reads_cc, writes_cc = CARRY_OPS[op]
             require(len(args) == len(kinds), 'wrong carry-chain operand count')
