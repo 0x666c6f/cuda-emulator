@@ -24,3 +24,16 @@ Four negative controls mutate the disposable relocated headers and verify that
 narrowing lane swap, widening lane swap, swapped directed rounding modes
 (`cudaRoundMinInf`/`cudaRoundPosInf`), and broken tie-to-even rounding are each
 detected.
+
+The signed-zero probe pairs the smallest positive E2M3 midpoint, `0.0625`,
+with both signs of zero in both lane orders. It checks the raw packed words
+for double, float, half, and BF16 across all four rounding modes. Nearest-even
+gives `0x0020` and `0x2000` with negative zero and `0x0000` in both orders
+with positive zero. Round-up changes only the midpoint lane to `0x01`.
+The lane-swap control reverses the float words, and the sign-loss control
+clears only the sign bits of the negative-zero inputs.
+
+Compile `zero-tie.cu` with CUDA 13.5.1 `nvcc -std=c++17 -arch=sm_121a` and
+run it on GB10 to regenerate `zero-tie-gb10.hex`. The unchanged probe built as
+standard C++ against CUDA 13.5.1 produced the same 128 little-endian bytes.
+Their SHA-256 is `511c6402b6b13c0d87c2b4d8d1d7fe77a8a09849fbdc0cd5ce188e4cbf45e44e`.
