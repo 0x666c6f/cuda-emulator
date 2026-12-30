@@ -1420,6 +1420,7 @@ class Program:
             n = self.word(args[2]) if len(args) == 3 else '1u'
             call = f'::emu::ptx::bulk::arrive{which}({self.spot(args[1], space)}, {"1u, " + n if m["expect"] else n + ", 0u"}, {str(what == "arrive_drop").lower()})'
             if m['part']:
+                require(not re.search(r'\.relaxed\.|cluster', op), '.noComplete takes no .relaxed, .cluster or .shared::cluster')
                 call = f'::emu::ptx::bulk::arrive_part{which}({self.spot(args[1], space)}, {n}, {str(what == "arrive_drop").lower()})'
             if args[0] == '_':
                 self.code.append(call + ';')
