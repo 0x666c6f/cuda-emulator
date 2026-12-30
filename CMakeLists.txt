@@ -1267,6 +1267,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_atomic_add COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_atomic_add/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_atomic_add PROPERTIES TIMEOUT 420)
+  add_test(NAME inline_ptx_atom_f64 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_atom_f64/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_atom_f64 PROPERTIES TIMEOUT 240)
   add_abort_test(plain_ptx "an instruction the emulator does not have")
   add_test(NAME inline_ptx_address COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_address/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")

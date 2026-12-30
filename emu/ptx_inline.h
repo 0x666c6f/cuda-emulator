@@ -1128,4 +1128,6 @@ inline void wait() {
 }
 
 }  // namespace emu::ptx
+
+#include "ptx_atom_f64.h"
 #endif

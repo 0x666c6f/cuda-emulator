@@ -393,6 +393,28 @@ def atomic_forms():
 
 
 ATOM128 = dict(atomic_forms())
+
+
+def atom_f64_forms():
+    """All 114 unowned ptxas sm_121a-accepted .global/.shared/.shared::cta atom/red .add.f64 forms
+    (75 atom + 39 red across plain and {relaxed,acquire,release,acq_rel}.{cta,gpu,sys} in both orders)."""
+    table = {}
+    orders = [('relaxed', 'Relaxed'), ('acquire', 'Acquire'), ('release', 'Release'), ('acq_rel', 'AcqRel')]
+    for dirm in ('atom', 'red'):
+        is_red = dirm == 'red'
+        for sp in ('global', 'shared', 'shared::cta'):
+            shared = sp != 'global'
+            table[f'{dirm}.{sp}.add.f64'] = (is_red, shared, 'Plain')
+            for sem, ord_name in orders:
+                if is_red and sem in ('acquire', 'acq_rel'):
+                    continue
+                for sc in ('cta', 'gpu', 'sys'):
+                    table[f'{dirm}.{sem}.{sc}.{sp}.add.f64'] = (is_red, shared, ord_name)
+                    table[f'{dirm}.add.{sem}.{sc}.{sp}.f64'] = (is_red, shared, ord_name)
+    return table
+
+
+ATOM_F64 = atom_f64_forms()
 TYPES['q'] = '::emu::ptx::Register128'
 LOCAL['.b128'] = 'q'
 
@@ -989,6 +1011,21 @@ class Program:
         values = ', '.join(self.read(x, 'q') for x in args[2:])
         fn = f'::emu::ptx::update128<::emu::ptx::AtomicSpace::{space}, {level}, {str(compare).lower()}>'
         self.write(args[0], 'q', f'{fn}("{self.op}", {ptr}, {values})')
+
+    def atom_f64(self, args):
+        is_red, shared, ord_name = ATOM_F64[self.op]
+        require(len(args) == (2 if is_red else 3), 'wrong f64 atomic operand count')
+        ns = '::emu::ptx::atom_f64::'
+        sh = 'true' if shared else 'false'
+        addr_kind = 'r' if shared else 'l'
+        if is_red:
+            ptr = self.address(args[0], addr_kind)
+            val = self.read(args[1], 'd')
+            self.code.append(f'{ns}red_add<{sh}, {ns}Order::{ord_name}>({ptr}, {val});')
+        else:
+            ptr = self.address(args[1], addr_kind)
+            val = self.read(args[2], 'd')
+            self.write(args[0], 'd', f'{ns}atom_add<{sh}, {ns}Order::{ord_name}>({ptr}, {val})')
 
     def add_components(self, args):
         space, level, n, field, kind, noftz = FLOAT_ADDS[self.op]
@@ -1755,6 +1792,8 @@ class Program:
             self.add_components(args)
         elif op in ATOM128:
             self.atomic(args)
+        elif op in ATOM_F64:
+            self.atom_f64(args)
         elif op == 'mov.b128':
             self.move128(args)
         elif op in CACHE:
