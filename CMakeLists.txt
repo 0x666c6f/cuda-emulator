@@ -2814,6 +2814,16 @@ if(BUILD_TESTING)
       "$<CONFIG>")
     set_tests_properties(cluster_mode_installed PROPERTIES LABELS standalone_fixture TIMEOUT 150 RUN_SERIAL TRUE)
 
+    add_executable(cluster_dsmem_rank_remap_write64_wrong_hop tests/cluster_dsmem_rank_remap_write64_wrong_hop/check.cpp)
+    target_link_libraries(cluster_dsmem_rank_remap_write64_wrong_hop PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_rank_remap_write64_wrong_hop COMMAND cluster_dsmem_rank_remap_write64_wrong_hop)
+    add_test(NAME cluster_dsmem_rank_remap_write64_wrong_hop_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_rank_remap_write64_wrong_hop/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_rank_remap_write64_wrong_hop cluster_dsmem_rank_remap_write64_wrong_hop_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_rank_remap_write64_wrong_hop_installed PROPERTIES RUN_SERIAL TRUE)
+
     add_executable(cluster_mode_job170 tests/cluster_mode_job170_installed/check.cpp)
     target_link_libraries(cluster_mode_job170 PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_mode_job170 COMMAND cluster_mode_job170
