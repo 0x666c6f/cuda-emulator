@@ -1858,6 +1858,13 @@ if(BUILD_TESTING)
     target_link_libraries(${program} PRIVATE cuda_emulator::cuda_emulator)
   endforeach()
   add_test(NAME texture_bounds COMMAND texture_bounds)
+  # A level bias and limits of the levels in every kind of read, also from an installed emulator that was moved.
+  add_executable(texture_aniso_level_replay tests/texture_aniso_level/replay.cpp)
+  target_link_libraries(texture_aniso_level_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_level_limits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_aniso_level/check.py" "$<TARGET_FILE:texture_aniso_level_replay>")
+  add_test(NAME texture_level_limits_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_aniso_level/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_level_limits PROPERTIES TIMEOUT 300)
+  set_tests_properties(texture_level_limits_installed PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
   set_tests_properties(texture_mixed texture_cube texture_mixed_cube texture_zero_weight texture_bounds PROPERTIES TIMEOUT 300)
   # The rules by themselves, with emu/texture.cpp inside, and with faults that must be noticed. They also have tex1DGrad, which the emulator rejects.
   add_executable(texture_aniso_level tests/texture/aniso_level.cpp)

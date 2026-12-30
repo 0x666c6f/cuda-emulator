@@ -55,7 +55,7 @@ ANISO_FAULTS = [
     ('the object gives back the value that it uses', '*texture = t->desc;', '*texture = t->desc, texture->maxAnisotropy = std::min(texture->maxAnisotropy, 16u);'),
     ('4 is of the class of 2', 'd.maxAnisotropy < 4 ? 0', 'd.maxAnisotropy < 5 ? 0'),
     ('8 is of the class of 4', 'd.maxAnisotropy < 8 ? 1', 'd.maxAnisotropy < 9 ? 1'),
-    ('the bias is cut before the start of the step is taken off', 'in_256ths(bias - start[kind]) + first[kind]', 'in_256ths(bias)'),
+    ('the bias is cut before the start of the step is taken off', 'capped(bias - start[kind]) + first[kind]', 'capped(bias)'),
     ('a step begins at a seventh', '1.0f / 6', '1.0f / 7'),
     ('a point filter between levels has no start of a step', 'if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization)', 'if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization || d.mipmapFilterMode != cudaFilterModeLinear)'),
     ('a bias that is NaN is 0', 'd.mipmapLevelBias != d.mipmapLevelBias ? 16', 'd.mipmapLevelBias != d.mipmapLevelBias ? 0'),
@@ -94,6 +94,14 @@ MIXED_VIEW_FAULTS = [
     ('a long line without a filter is not blended', 'r.shape != Shape::D3 && !whole_number(t))', 'r.shape != Shape::D3 && !whole_number(t) && t.levels[0].width <= 16384)'),
     ('a texture with a view may be seamless', 'if (d->seamlessCubemap && ', 'if (d->seamlessCubemap && !view && '),
     ('derivatives count in texels of the view', '&whole = t.whole;', '&whole = t.levels[0];'),
+]
+LEVEL_FAULTS = [
+    ('a bias has no end', 'in_256ths(std::min(std::max(v, -15.0f), 15.0f))', 'in_256ths(v)'),
+    ('a bias ends at 16', '15.0f), 15.0f)', '16.0f), 16.0f)'),
+    ('a lowest or highest level that is NaN is 0', 'in_256ths(v != v ? 16 : v)', 'in_256ths(v)'),
+    ('the highest level counts before the lowest', 'std::max(std::min(level, limit(d.maxMipmapLevelClamp)), limit(d.minMipmapLevelClamp))', 'std::min(std::max(level, limit(d.minMipmapLevelClamp)), limit(d.maxMipmapLevelClamp))'),
+    ('several samples have no lowest and highest level', 'limited(t.desc, biased(t.desc, f.level) - t.skipped)', '(biased(t.desc, f.level) - t.skipped)'),
+    ('a row goes on after the next face', 'if (p->i >= 2 * n - 1) *p = {2 * n - 1, 0};', ''),
 ]
 COPY_FAULTS = [
     ('x of the memory counts bytes', 'o.y * s->pitch + o.x * unit;\n    // CUDA', 'o.y * s->pitch + o.x;\n    // CUDA'),
@@ -165,18 +173,18 @@ def build(out, texture, objects):
 
 
 def main():
-    names = ('golden', 'aniso', 'copies', 'aniso_mixed', 'aniso_mixed_cube', 'zero_weight', 'side_limits', 'long_filter', 'views', 'point_aniso', 'views_mixed')
+    names = ('golden', 'aniso', 'copies', 'aniso_mixed', 'aniso_mixed_cube', 'zero_weight', 'side_limits', 'long_filter', 'views', 'point_aniso', 'views_mixed', '../texture_aniso_level/gb10')
     golden = [[line.split(' ')[-1] for line in (Path(__file__).parent / f'{name}.txt').read_text().splitlines()] for name in names]
     golden.insert(9, VIEW_GRADIENTS)
     source = (ROOT / 'emu/texture.cpp').read_text()
-    sets = (FAULTS, ANISO_FAULTS, COPY_FAULTS, MIXED_FAULTS, CUBE_FAULTS, ZERO_FAULTS, LIMIT_FAULTS, LONG_FAULTS, VIEW_FAULTS, VIEW_GRADIENT_FAULTS, POINT_FAULTS, MIXED_VIEW_FAULTS)
+    sets = (FAULTS, ANISO_FAULTS, COPY_FAULTS, MIXED_FAULTS, CUBE_FAULTS, ZERO_FAULTS, LIMIT_FAULTS, LONG_FAULTS, VIEW_FAULTS, VIEW_GRADIENT_FAULTS, POINT_FAULTS, MIXED_VIEW_FAULTS, LEVEL_FAULTS)
     all_faults = [(which, *fault) for which, faults in enumerate(sets) for fault in faults]
-    programs = ('reads', 'aniso', 'copies', 'mixed', 'mixed_cube', 'zero', 'limits', 'long', 'views', 'view_gradients', 'point', 'views_mixed')
+    programs = ('reads', 'aniso', 'copies', 'mixed', 'mixed_cube', 'zero', 'limits', 'long', 'views', 'view_gradients', 'point', 'views_mixed', 'level')
     defines = {'aniso': ['-DTEXTURE_ANISO'], 'copies': ['-DTEXTURE_COPIES'], 'mixed': ['-DTEXTURE_MIXED'], 'mixed_cube': ['-DTEXTURE_MIXED_CUBE'], 'zero': ['-DTEXTURE_ZERO'],
                'limits': ['-DTEXTURE_LIMITS'], 'long': ['-DTEXTURE_LONG_FILTER'], 'views': ['-DTEXTURE_VIEWS'], 'view_gradients': ['-DTEXTURE_VIEW_GRADIENTS'], 'point': ['-DTEXTURE_POINT_ANISO'], 'views_mixed': ['-DTEXTURE_VIEWS_MIXED']}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        parts = [(name, 'tests/texture/emulator.cpp') for name in programs] + [('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp'), ('runtime', 'emu/runtime_core.cpp')]
+        parts = [(name, 'tests/texture_aniso_level/replay.cpp' if name == 'level' else 'tests/texture/emulator.cpp') for name in programs] + [('core', 'emu/cuda_emu.cpp'), ('api', 'emu/api.cpp'), ('runtime', 'emu/runtime_core.cpp')]
         for name, path in parts:
             subprocess.run(['g++', *FLAGS, f'-I{ROOT}/emu', f'-I{ROOT}/emu/include', *defines.get(name, []), '-c', str(ROOT / path), '-o', str(d / f'{name}.o')], check=True)
 
@@ -194,6 +202,8 @@ def main():
             rejected = {n for n, line in enumerate(lines) if line.endswith(' rejected')}
             if which == 2:
                 rejected = {n for n, line in enumerate(lines) if line.split(' ')[1] in OTHER_KIND}
+            if programs[which] == 'level':
+                lines = [f'{n} {line}' for n, line in enumerate(lines)]  # its lines have no numbers
             wrong = len(differing(lines, golden[which], {0: 0, 1: 2, 8: 2}.get(which, 1)) - rejected)
             return f'{name}: {wrong} cases', (wrong == 0) == (k < 0)
 
