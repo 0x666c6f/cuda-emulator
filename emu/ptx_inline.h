@@ -3,6 +3,7 @@
 #ifndef CUDA_EMULATOR_PTX_INLINE_H
 #define CUDA_EMULATOR_PTX_INLINE_H
 
+#include "ptx_fp_self.h"
 #include "add_bf16x2.h"
 #include "e2m1x2.h"
 #include "e4m3x2.h"

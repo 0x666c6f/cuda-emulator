@@ -462,6 +462,7 @@ def conversions():
 
 
 SCALAR.update(conversions())
+
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}
@@ -635,6 +636,20 @@ def carry_operations():
 
 
 CARRY_OPS = carry_operations()
+
+
+# Same-format floating conversions without integer rounding. Bare FP32
+# and FP64 are absent: their NaN bits vary with ptxas optimization.
+for op, reg, dtype, uint, fraction, flush, sat in (
+    ('f16.f16', 'h', '::uint16_t', '::uint16_t', 10, 'false', 'false'),
+    ('sat.f16.f16', 'h', '::uint16_t', '::uint16_t', 10, 'false', 'true'),
+    ('bf16.bf16', 'h', '::uint16_t', '::uint16_t', 7, 'false', 'false'),
+    ('ftz.f32.f32', 'f', 'float', '::uint32_t', 23, 'true', 'false'),
+    ('sat.f32.f32', 'f', 'float', '::uint32_t', 23, 'false', 'true'),
+    ('ftz.sat.f32.f32', 'f', 'float', '::uint32_t', 23, 'true', 'true'),
+    ('sat.f64.f64', 'd', 'double', '::uint64_t', 52, 'false', 'true'),
+):
+    SCALAR[f'cvt.{op}'] = (reg * 2, f'::emu::ptx::fp_self_convert<{dtype}, {uint}, {fraction}, {flush}, {sat}>')
 
 
 class Program:
