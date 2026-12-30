@@ -595,6 +595,15 @@ MB_WAIT = {f'mbarrier.{name}{parity}{order}{space}.b64': (name == 'try_wait', bo
 MB_OPS = set(MB_ARRIVE) | set(MB_WAIT) | MB_INIT | MB_INVAL | MB_COPY | {'mbarrier.pending_count.b64'}
 
 
+# FP32 to signed and unsigned 8-bit integers, including input FTZ.
+for dest, ctype in (('s8', '::int8_t'), ('u8', '::uint8_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        for suffix, ftz in (('', 'false'), ('.ftz', 'true')):
+            op = f'cvt.{ptx}{suffix}.{dest}.f32'
+            fn = f'::emu::ptx::float_to_byte<{ctype}, ::emu::rounding::{mode}, {ftz}>'
+            SCALAR[op] = ('hf', fn)
+
+
 def bit_operations():
     """Exact operand widths. No implicit promotions across a PTX register."""
     table = {}

@@ -189,6 +189,13 @@ inline float narrow_ftz(double x) {
   return bits<float>(sign | (carry ? 0x00800000u : 0u));
 }
 
+// Clip to a byte before extending to the 16-bit inline PTX register.
+template <class Dest, rounding::Mode Mode, bool Flush>
+inline uint16_t float_to_byte(float value) {
+  if constexpr (Flush) value = flush_float(value);
+  return uint16_t(rounding::integer<rounding::F32, Dest, Mode>(value));
+}
+
 template <class Dest, class Source, rounding::Mode Mode, bool Flush>
 inline Dest convert_value(Source x) {
   if constexpr (std::is_integral_v<Dest>) return rounding::integer<Layout<Source>, Dest, Mode>(x);
