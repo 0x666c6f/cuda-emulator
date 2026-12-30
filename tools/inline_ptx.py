@@ -421,6 +421,13 @@ for suffix, kind, generic in [('.u64', 'l', True), ('.shared::cluster.u32', 'r',
 POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
             'createpolicy.fractional.L2::evict_last.b64': 'evict_last'}
 # Full-CTA barrier, optionally with a voting predicate.
+SCALAR.update({
+    'cvt.rn.satfinite.relu.e4m3x2.f32': ('hff', '::emu::ptx::fp32_to_fp8_pair<false, true>'),
+    'cvt.rn.satfinite.e5m2x2.f32': ('hff', '::emu::ptx::fp32_to_fp8_pair<true, false>'),
+    'cvt.rn.satfinite.relu.e5m2x2.f32': ('hff', '::emu::ptx::fp32_to_fp8_pair<true, true>'),
+})
+
+
 BARRIER = {}
 for family in ('bar', 'bar.cta', 'barrier', 'barrier.cta'):
     for align in (('', '.aligned') if family.startswith('barrier') else ('',)):
