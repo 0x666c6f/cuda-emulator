@@ -586,6 +586,32 @@ BIT_OPS = bit_operations()
 LOP3 = {'lop3.b32': None, 'lop3.or.b32': '||', 'lop3.and.b32': '&&'}
 
 
+def carry_operations():
+    """PTX ISA 9.5 Section 9.7.2 extended-precision carry-chain forms accepted by ptxas for sm_121a (56 forms)."""
+    ns = '::emu::ptx::carry::'
+    table = {}
+    t32_64 = [('u32', 'r', 'false'), ('s32', 'r', 'true'), ('u64', 'l', 'false'), ('s64', 'l', 'true')]
+    t_all = [('u16', 'h', 'false'), ('s16', 'h', 'true')] + t32_64
+    for t, k, s in t32_64:
+        table[f'add.cc.{t}'] = (k * 3, f'{ns}add_cc', False, True)
+        table[f'addc.cc.{t}'] = (k * 3, f'{ns}addc<true>', True, True)
+        table[f'sub.cc.{t}'] = (k * 3, f'{ns}sub_cc', False, True)
+        table[f'subc.cc.{t}'] = (k * 3, f'{ns}subc<true>', True, True)
+        table[f'mad.lo.cc.{t}'] = (k * 4, f'{ns}mad_lo_cc', False, True)
+        table[f'mad.hi.cc.{t}'] = (k * 4, f'{ns}mad_hi_cc<{s}>', False, True)
+        table[f'madc.lo.cc.{t}'] = (k * 4, f'{ns}madc_lo<true>', True, True)
+        table[f'madc.hi.cc.{t}'] = (k * 4, f'{ns}madc_hi<{s}, true>', True, True)
+    for t, k, s in t_all:
+        table[f'addc.{t}'] = (k * 3, f'{ns}addc<false>', True, False)
+        table[f'subc.{t}'] = (k * 3, f'{ns}subc<false>', True, False)
+        table[f'madc.lo.{t}'] = (k * 4, f'{ns}madc_lo<false>', True, False)
+        table[f'madc.hi.{t}'] = (k * 4, f'{ns}madc_hi<{s}, false>', True, False)
+    return table
+
+
+CARRY_OPS = carry_operations()
+
+
 class Program:
     def __init__(self, asm):
         self.asm = asm
@@ -595,6 +621,8 @@ class Program:
         self.shared_inputs = set()
         self.tokens = {}
         self.opcodes = []
+        self.has_cc = False
+        self.cc_declared = False
         self.op = asm.template
         # A local declaration must not shadow a name in a C++ expression.
         self.prefix = 'cuda_emu_ptx_'
@@ -1509,6 +1537,18 @@ class Program:
             self.write(args[0], kinds[0], f'{fn}({src})')
         elif op in BIT_OPS:
             self.bit_operation(args)
+        elif op in CARRY_OPS:
+            kinds, fn, reads_cc, writes_cc = CARRY_OPS[op]
+            require(len(args) == len(kinds), 'wrong carry-chain operand count')
+            require(not reads_cc or self.has_cc, 'carry-flag consumer without prior .cc producer in same asm')
+            cc = self.prefix + 'cc'
+            if not self.cc_declared:
+                self.code.append(f'::uint32_t {cc} = 0u;')
+                self.cc_declared = True
+            src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            self.write(args[0], kinds[0], f'{fn}({src}, {cc})')
+            if writes_cc:
+                self.has_cc = True
         elif op in LOP3:
             self.truth(args)
         elif op in FLOAT_ADDS:
