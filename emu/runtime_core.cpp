@@ -2102,6 +2102,8 @@ cudaError_t CUDARTAPI cudaEventRecordWithFlags(cudaEvent_t event, cudaStream_t s
     return rt_ret(capture_record_event_record_locked(s, *cap, event, flags));
   }
   if (cerr != cudaSuccess) return rt_ret(cerr);
+  /* GB10 (sm_121a): cudaEventRecordExternal is only permitted during active stream capture. */
+  if (flags == cudaEventRecordExternal) return rt_ret(cudaErrorIllegalState);
   it->second.captured_id = 0;
   it->second.captured_graph = nullptr;
   it->second.captured_deps.clear();
@@ -4071,6 +4073,8 @@ CUresult CUDAAPI cuEventRecordWithFlags(CUevent hEvent, CUstream hStream, unsign
     return rt_to_cu(capture_record_event_record_locked(s, *cap, hEvent, flags));
   }
   if (cerr != cudaSuccess) return rt_to_cu(cerr);
+  /* GB10 (sm_121a): CU_EVENT_RECORD_EXTERNAL is only permitted during active stream capture. */
+  if (flags == CU_EVENT_RECORD_EXTERNAL) return CUDA_ERROR_ILLEGAL_STATE;
   it->second.captured_id = 0;
   it->second.captured_graph = nullptr;
   it->second.captured_deps.clear();

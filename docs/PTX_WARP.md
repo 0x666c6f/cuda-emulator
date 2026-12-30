@@ -36,6 +36,23 @@ the segment base for the up limit changes 162,368 predicates. A second pair
 of controls recompiles PTX with `uni` replaced by `any` and `xor` by `or`.
 It changes 44,935 votes and 53,520 reductions, with identical inputs.
 
+## Scattered lanes with a segment and a bound
+
+[Another sweep](../tests/ptx_warp/scattered/check.py) has the four shuffles over scattered
+groups of a warp, 384 cases each, with a segment mask and a bound: masks with and without
+holes, bounds at the end and inside of a segment, idle lanes that are still there, and noise
+in all bits that do not count. All 39,894 lanes have the word and the predicate of a GB10,
+and the 9,258 idle ones write nothing. A wrong segment, with which every lane still reads
+one that takes part, gives the same 16,823 wrong lanes on both. Of four planted faults one,
+a predicate that is always true on a partial mask, passes the two programs above.
+
+The race check, the orders of the lanes and the faults are of the CPU alone. To ask a GPU:
+
+```sh
+cd tests/ptx_warp/scattered && nvcc -x cu -std=c++17 -O3 -arch=sm_121 kernel.cu -o shuffles
+python3 -IB cases.py cases.bin && ./shuffles cases.bin > out.bin && python3 -IB check.py --judge out.bin
+```
+
 ## Supported execution
 
 In [the group test](../tests/ptx_warp/groups.cu) 61,440 of 65,536 lanes use
