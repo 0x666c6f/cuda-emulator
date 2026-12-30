@@ -428,6 +428,11 @@ if(BUILD_TESTING)
   set(cg_invoke_header_dir "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
   include(tests/cooperative_groups/invoke/replay.cmake)
 
+  add_test(NAME surface_3d_trap_z_low_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_3d_trap_z_low/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_3d_trap_z_low_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
   add_executable(quickstart examples/quickstart/main.cpp)
   target_link_libraries(quickstart PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME quickstart COMMAND quickstart)
