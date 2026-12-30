@@ -2854,6 +2854,16 @@ if(BUILD_TESTING)
     set_tests_properties(cluster_launch_attribute_order cluster_launch_attribute_order_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_executable(cluster_dsmem_rank_remap_read8_offsets tests/cluster_dsmem_rank_remap_read8_offsets/check.cpp)
+    target_link_libraries(cluster_dsmem_rank_remap_read8_offsets PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_rank_remap_read8_offsets COMMAND cluster_dsmem_rank_remap_read8_offsets)
+    add_test(NAME cluster_dsmem_rank_remap_read8_offsets_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_rank_remap_read8_offsets/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_rank_remap_read8_offsets cluster_dsmem_rank_remap_read8_offsets_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_rank_remap_read8_offsets_installed PROPERTIES RUN_SERIAL TRUE)
+
     add_executable(cluster_launch_preferred_policy_order tests/cluster_launch_preferred_policy_order/check.cpp)
     target_link_libraries(cluster_launch_preferred_policy_order PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_launch_preferred_policy_order COMMAND cluster_launch_preferred_policy_order)
