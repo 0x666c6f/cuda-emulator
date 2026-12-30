@@ -1,17 +1,9 @@
-# PTX ISA 9.5 Memory-Ordered Loads & Stores (`sm_121a`)
+# `PTX-MEM-ORDER-01`: PTX ISA 9.5 `sm_121a` Memory-Ordered Load/Store Parity
 
-Bit-exact GB10 vs CPU emulator replay for all **396** `ptxas sm_121a`-accepted executable forms in PTX ISA 9.5 Section 9.7.8:
+Verifies all **396** `ptxas --gpu-name sm_121a`-accepted PTX ISA 9.5 Section 9.7.8 memory-ordered load/store forms (`ld.{relaxed,acquire}.{cta,gpu,sys}.{global,shared,shared::cta}.*` and `st.{relaxed,release}.{cta,gpu,sys}.{global,shared,shared::cta}.*`) in `emu/ptx_mem_order.h` and `tools/inline_ptx.py`.
 
-- **198** loads: `ld.{relaxed,acquire}.{cta,gpu,sys}.{global,shared,shared::cta}.{b16,u16,s16,b32,u32,s32,f32,b64,u64,s64,f64}`
-- **198** stores: `st.{relaxed,release}.{cta,gpu,sys}.{global,shared,shared::cta}.{b16,u16,s16,b32,u32,s32,f32,b64,u64,s64,f64}`
-- **198** invalid orderings (`ld.release.*`, `st.acquire.*`) rejected fail-closed at translation; null global pointers, shared-in-global accesses, and misaligned accesses trap fail-closed at runtime.
-
-## Reproducing the GB10 digest
-
-Captured on NVIDIA GB10 (`sm_121a`, CUDA 13.5, `gpuq` gate 1045, two consecutive identical runs, 2,048 bytes across 256 threads, SHA-256 `34360953335f06b8500936e1852becf96e891961422ee5d71b9850c3a3673cdd`):
-
-```sh
-nvcc -O3 -std=c++17 -gencode arch=compute_121a,code=sm_121a replay.cu -o replay
-./replay out.bin
-sha256sum out.bin
-```
+## Per-Form Provenance (`per_form_map.json`)
+- **396 accepted** (`ptxas --gpu-name sm_121a`), **198 rejected** (`ld.release.*`, `st.acquire.*`, fail-closed at translation).
+- **Per-form GB10 oracle (`gb10_golden.bin`, `gpuq` gate 1069, 2 consecutive runs):** **52,224 bytes** (32 threads x 204 dedicated non-aliased `uint64_t` slots: 198 per-form pair slots + 6 cross-lane release/acquire handoff slots, zero hash folding), bit-identical SHA-256 `abe3a2f49f22b7563b466a093448e829cfe65575988e1d426aae3471b149b0a3`.
+- **Scope/ordering honesty:** `per_form_map.json` explicitly separates CTA-verified release/acquire handoff (66 `.cta` forms) from single-GPU scope limits on `.gpu`/`.sys` (132 forms: value + CTA handoff verified; cross-CTA/host scope not falsifiable by a single-CTA kernel) and `.relaxed` value-only (198 forms).
+- **Controls:** 3 block schedules (`forward`, `reverse`, `interleaved`), 198/198 invalid orderings rejected, 2 runtime traps (`--null-global`, `--misaligned`), and 6 planted negative controls.
