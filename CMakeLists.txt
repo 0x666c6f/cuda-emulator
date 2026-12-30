@@ -719,6 +719,16 @@ if(BUILD_TESTING)
   target_link_libraries(router_ties PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME router_ties COMMAND router_ties)
 
+  add_executable(gb10_device_queries tests/device_queries/probe.cpp)
+  target_link_libraries(gb10_device_queries PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME gb10_device_queries COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_queries/check.py" "$<TARGET_FILE:gb10_device_queries>")
+  foreach(part replay faults) # the same answers under CUDA's own names
+    add_test(NAME device_names_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_names/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(device_names_${part} PROPERTIES TIMEOUT 300)
+  endforeach()
+
   add_executable(launch_ex tests/launch_ex/check.cpp)
   target_link_libraries(launch_ex PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME launch_ex_values COMMAND launch_ex values)
