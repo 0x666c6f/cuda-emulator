@@ -79,7 +79,7 @@ Whole numbers wrap around. `inc` gives 0 if what is there is not less than the o
 | `16U6_ALIGN16B`, `.b6x16_p32` | 12 bytes | These, then 4 bytes that keep what they had | The same |
 | `16U6_ALIGN16B`, `.b6p2x16` | 12 bytes | 16 bytes, of which the lower 6 bits count | The same, out of shared memory |
 
-  The barrier hears of the bytes in global memory: 64 or 96 for a row of 128 elements with padding. PTX leaves the padding open. The types with padding take no swizzle, `128B` and `128B_ATOM_32B`, and out of shared memory `128B_ATOM_64B` too. No
+  In C++ the names of the first column follow `CU_TENSOR_MAP_DATA_TYPE_`. The barrier hears of the bytes in global memory: 64 or 96 for a row of 128 elements with padding. PTX leaves the padding open. The types with padding take no swizzle, `128B` and `128B_ATOM_32B`, and out of shared memory `128B_ATOM_64B` too. No
   packed type has reductions.
 - **Out of shared memory** what is outside of the tensor is not written. Without an interleave dimension 0 ends with the 16 bytes that its last element is in, so up to 15 bytes behind a row are written too.
 - **Reductions** take the type of the map: whole numbers of 32 bits have all operations (`inc` and `dec` only `UINT32`), `UINT64` has all but these two, `INT64` has `min` and `max`, FP16 and BF16 have `add`, `min` and `max`, and FP32, TF32 and FP64
