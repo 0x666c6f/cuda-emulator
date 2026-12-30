@@ -345,6 +345,15 @@ PLAIN = {'trap': '::emu::stop("the kernel ran trap")', 'exit': '::emu::bulk::exi
             for scope, call in (('cta', 'fence(false)'), ('cluster', 'bulk::cluster_fence()'), ('gpu', 'fence()'), ('sys', 'fence()'))},
          **dict.fromkeys(('fence.acquire.sync_restrict::shared::cluster.cluster', 'fence.release.sync_restrict::shared::cta.cluster'), '::emu::bulk::cluster_fence()'),
          'fence.alias.sync_restrict::read.release.sys': '::emu::fence()'}
+SCALAR['cvt.rn.bf16x2.ue8m0x2'] = ('rh', '::emu::cvt_rn_bf16x2_ue8m0x2')
+for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
+    for mode in ('rz', 'rp'):
+        for sat in ('', '.satfinite'):
+            opcode = f'cvt.{mode}{sat}.ue8m0x2.{source}'
+            helper = (f'::emu::ptx::ue8m0_scale<{str(mode == "rp").lower()}, {str(bool(sat)).lower()}>'
+                      if source == 'f32' else '::emu::' + opcode.replace('.', '_'))
+            SCALAR[opcode] = (signature, helper)
+
 PREFETCH = {'prefetch.global.' + x for x in ('L1', 'L2', 'L1::32B.valid_addr', 'L2::evict_last', 'L2::evict_normal')}
 # The fields of a tensor map: a dimension first where there are several (n), and the new value as a register of 32 or 64 bits or as an immediate
 MAP_FIELDS = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr',
@@ -534,6 +543,7 @@ def integer_conversions():
 
 
 SCALAR.update(integer_conversions())
+
 
 
 def shared_conversion(expr):
