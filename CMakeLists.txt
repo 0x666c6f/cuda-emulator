@@ -2706,4 +2706,10 @@ if(BUILD_TESTING)
       target_compile_definitions(${target} PRIVATE CUDA_EMU_CORE_TYPES_ONLY)
     endif()
   endforeach()
+
+  # A test of the installed package installs into a temporary folder of its own and compiles a file or two there, so it runs beside others.
+  # RUN_SERIAL would leave all other processors idle meanwhile, for more than 60 tests in a row.
+  get_property(tests DIRECTORY PROPERTY TESTS)
+  list(FILTER tests INCLUDE REGEX "_installed$|^cluster_nvcc_replay$")
+  set_tests_properties(${tests} PROPERTIES RUN_SERIAL FALSE)
 endif()
