@@ -14,7 +14,7 @@ CORE = set("""
     emu/include/cuda_awbarrier.h emu/include/cuda_awbarrier_primitives.h emu/include/cuda_pipeline.h emu/include/cuda_pipeline_primitives.h
     emu/device_names.h emu/gb10_device.h emu/last_error.h
     emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
-    emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
+    emu/api.cpp emu/api.h emu/arith.h emu/atomics.h emu/nv_atomics.h emu/cuda_builtins.h emu/cuda_emu.cpp emu/cuda_emu.h emu/fdiv_rn.h emu/fsub_rn.h
     emu/cache_hints.h emu/fp16_class.h emu/fp16_raw.h
     emu/device_math.h
     emu/include/vector_functions.h emu/include/vector_types.h

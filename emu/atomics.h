@@ -14,7 +14,7 @@ enum Scope { BLOCK, DEVICE, SYSTEM };
 
 /* Where a device takes no atomic, or the test's launch has no memory. */
 template <class T>
-void check(const char* name, const T* word) {
+void check(const char* name, const T* word, bool reads = false) {
   const auto refuse = [name](const char* why) {
     char text[96];
     snprintf(text, sizeof text, "%s %s", name, why);
@@ -27,7 +27,7 @@ void check(const char* name, const T* word) {
   const auto offset = address - reinterpret_cast<uintptr_t>(b.sm);
   if (offset < b.sm_cap && offset + sizeof(T) > b.sm_size) refuse("outside launch shared memory");
   const auto weights = reinterpret_cast<uintptr_t>(b.weights);
-  if (b.weight_bytes && (address - weights < b.weight_bytes || weights - address < sizeof(T))) refuse("to read-only weights");
+  if (!reads && b.weight_bytes && (address - weights < b.weight_bytes || weights - address < sizeof(T))) refuse("to read-only weights");
 }
 
 /* `next` gives the new value from the old one. Lanes take turns and there is none in here, so the exchange fails only if another host thread writes the word. */
