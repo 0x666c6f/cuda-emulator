@@ -553,6 +553,11 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(surface_2d_layered_clamp_y_low_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
+  add_test(NAME surface_2d_layered_clamp_x_low_read_uint4_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_2d_layered_clamp_x_low_read_uint4/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_2d_layered_clamp_x_low_read_uint4_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
   add_test(NAME surface_3d_trap_x_misaligned_inbounds_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_3d_trap_x_misaligned_inbounds/check.py"
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
