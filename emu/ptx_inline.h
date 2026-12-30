@@ -121,6 +121,24 @@ inline uint16_t ue8m0_scale(float hi, float lo) {
   return ue8m0_detail::pack(bits<uint32_t>(hi), bits<uint32_t>(lo), Up, Sat);
 }
 
+// A wider PTX register supplies binary16 in its low halfword.
+template <class Dest, bool Sat>
+inline Dest widen_fp16_register(uint16_t source) {
+  const uint16_t magnitude = source & 0x7fffu;
+  if constexpr (Sat) {
+    if ((source & 0x8000u) || magnitude > 0x7c00u) return Dest(0);
+    if (magnitude >= 0x3c00u) return Dest(1);
+  }
+  if constexpr (std::is_same_v<Dest, double>) {
+    if (magnitude > 0x7c00u) {
+      const auto sign = uint64_t(source >> 15) << 63;
+      const auto payload = uint64_t(source & 0x3ffu) << 42;
+      return bits<double>(sign | 0x7ff8000000000000ull | payload);
+    }
+  }
+  return static_cast<Dest>(float_of_half(source));
+}
+
 inline uint16_t e4m3_pair(float hi, float lo) {
   return cvt_rn_satfinite_e4m3x2_f32(bits<uint32_t>(hi), bits<uint32_t>(lo));
 }

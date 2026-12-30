@@ -366,6 +366,15 @@ for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
                       if source == 'f32' else '::emu::' + opcode.replace('.', '_'))
             SCALAR[opcode] = (signature, helper)
 
+# FP16 encoded in the low word of a 32- or 64-bit bit register.
+WIDE_HALF_WIDEN = {
+    f'cvt{mode}.{dest}.f16': (kind, f'::emu::ptx::widen_fp16_register<{ty}, {str(mode.endswith(".sat")).lower()}>')
+    for dest, kind, ty, modes in (('f32', 'f', 'float', ('', '.sat', '.ftz', '.ftz.sat')),
+                                  ('f64', 'd', 'double', ('', '.sat')))
+    for mode in modes
+}
+
+
 PREFETCH = {'prefetch.global.' + x for x in ('L1', 'L2', 'L1::32B.valid_addr', 'L2::evict_last', 'L2::evict_normal')}
 # The fields of a tensor map: a dimension first where there are several (n), and the new value as a register of 32 or 64 bits or as an immediate
 MAP_FIELDS = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr',
@@ -1878,7 +1887,12 @@ class Program:
                                            'mbarrier.expect_tx.', 'mbarrier.complete_tx.'))
                             or op in MB_COPY):
             self.tokens.clear()
-        if op in SCALAR:
+        wide_half = self.regs.get(args[1]) if op in WIDE_HALF_WIDEN and len(args) == 2 else None
+        if wide_half and wide_half.kind in ('r', 'l'):
+            kind, fn = WIDE_HALF_WIDEN[op]
+            value = self.read(args[1], wide_half.kind)
+            self.write(args[0], kind, f'{fn}(::uint16_t({value}))')
+        elif op in SCALAR:
             kinds, fn = SCALAR[op]
             require(len(args) == len(kinds), 'wrong scalar operand count')
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
@@ -1995,7 +2009,7 @@ class Program:
         fields = rest.split(None, 1)
         self.op = SPELLINGS.get(fields[0], fields[0])
         truth = self.read(guard[2], 'p')
-        require(self.op in SCALAR or self.op in BIT_OPS or self.op.startswith('mov.'), 'a predicate before this instruction is not supported')
+        require(self.op in SCALAR or self.op in WIDE_HALF_WIDEN or self.op in BIT_OPS or self.op.startswith('mov.'), 'a predicate before this instruction is not supported')
         self.opcodes.append(self.op)
         before = {name: (reg.readable, reg.written) for name, reg in self.regs.items()}
         self.code.append(f'if ({guard[1]}{truth}) {{')
