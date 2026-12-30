@@ -163,6 +163,11 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(ue5m3_scalar_boundaries_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_test(NAME fp16x2_cross_tu_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp16x2_cross_tu_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(fp16x2_cross_tu_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_executable(e2m1x2_values tests/e2m1x2/check.cpp)
   target_link_libraries(e2m1x2_values PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME e2m1x2_values COMMAND e2m1x2_values)
