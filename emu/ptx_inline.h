@@ -173,6 +173,29 @@ inline typename F::Value integral_value(typename F::Value x) {
 template <class T>
 using Layout = std::conditional_t<sizeof(T) == 4, rounding::F32, rounding::F64>;
 
+template <bool Bfloat>
+struct IntegralShortLayout {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = Bfloat ? 7 : 10;
+  static constexpr int E = Bfloat ? 8 : 5;
+  static constexpr uint16_t kNan = 0x7fff;
+};
+
+template <bool Bfloat, rounding::Mode Mode, bool Saturate>
+inline uint16_t round_short_integral(uint16_t word) {
+  using Format = IntegralShortLayout<Bfloat>;
+  const uint16_t rounded = integral_value<Format, Mode>(word);
+  if constexpr (Saturate) {
+    constexpr uint16_t infinity = ((1 << Format::E) - 1) << Format::M;
+    constexpr uint16_t unity = ((1 << (Format::E - 1)) - 1) << Format::M;
+    // Saturation maps negative values, negative zero and NaNs to +0.
+    if (rounded > infinity) return 0;
+    return rounded < unity ? rounded : unity;
+  }
+  return rounded;
+}
+
 // With FTZ, GB10 rounds to 24 significant bits at the source exponent
 // before discarding a result below 2^-126. The FP64 spacing just below
 // that point is 2^-179. A 24-bit normal at exponent -127 has spacing

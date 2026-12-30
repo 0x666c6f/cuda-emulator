@@ -206,6 +206,16 @@ for op in ('min', 'max'):
 
 # The three original FTZ bindings remain in SCALAR. Only the precise
 # grammar listed here can dispatch. In particular .2pi requires .ftz.
+# Round FP16 or BF16 to an integer value within the original format.
+for kind, bf in (('f16', 'false'), ('bf16', 'true')):
+    modifiers = (('', 'false'), ('.sat', 'true')) if kind == 'f16' else (('', 'false'),)
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        for suffix, sat in modifiers:
+            op = f'cvt.{ptx}{suffix}.{kind}.{kind}'
+            fn = f'::emu::ptx::round_short_integral<{bf}, ::emu::rounding::{mode}, {sat}>'
+            SCALAR[op] = ('hh', fn)
+
+
 def approximate_ops():
     prefix = '::emu::ptx::approx::'
     ops = {
