@@ -17,4 +17,4 @@ An installed and moved emulator read with `tex2Dgather` before, but only the sec
 
 The words of each case lie between two guards of 1,024 words, which must stay as they were. [installed.py](installed.py) does the same with the moved package.
 
-CUDA also takes `cudaArrayTextureGather` for mipmapped arrays, and then gathers from the first level only. The emulator does not have that yet and stops with its name.
+Mipmapped arrays are in [texture_mip_gather](../texture_mip_gather/README.md).
