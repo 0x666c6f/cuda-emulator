@@ -33,7 +33,9 @@ class Core(unittest.TestCase):
         include = prefix / 'include/cuda-emulator'
         licenses = prefix / 'share/licenses/cuda-emulator'
         licenses.mkdir(parents=True)
-        for header in (self.root / 'emu').rglob('*.h'):
+        for header in (self.root / 'emu').rglob('*'):
+            if not (header.is_file() and (header.suffix == '.h' or header.name in ('target', 'ptx'))):
+                continue
             dest = include / header.relative_to(self.root / 'emu')
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(header, dest)

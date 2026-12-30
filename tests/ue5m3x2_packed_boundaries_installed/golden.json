@@ -1,0 +1,14 @@
+{
+  "reference": "CUDA 13.5.1 (13.5.79) host cuda_fp8.h",
+  "evidence_kind": "toolkit_host_reference",
+  "line_count": 680,
+  "output_sha256": "4cf7492ece4138d35ebe4210762069904d0ec2eac5acea4f4d615232a7ab000b",
+  "functions": [
+    "__nv_cvt_float2_to_ue5m3x2",
+    "__nv_cvt_double2_to_ue5m3x2",
+    "__nv_cvt_half2raw_to_ue5m3x2",
+    "__nv_cvt_bfloat162raw_to_ue5m3x2",
+    "__nv_cvt_ue5m3x2_to_halfraw2",
+    "__nv_cvt_ue5m3x2_to_bf162raw"
+  ]
+}

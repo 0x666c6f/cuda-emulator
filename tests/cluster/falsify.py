@@ -15,7 +15,7 @@ EMU = HERE.parents[1] / "emu"
 FLAGS = "-std=c++17 -O1 -w -fno-strict-aliasing -U_FORTIFY_SOURCE -fno-extern-tls-init -ffp-contract=off -pthread".split()
 CHECKED = ("-DCUDA_EMU_SHARED_RACES -fsanitize=thread --param=tsan-distinguish-volatile=1 -fno-builtin-memcpy -fno-builtin-memmove "
            "-fno-builtin-memset -fno-lto").split()
-CORE, RACES, LAUNCH = "cuda_emu.cpp", "shared_races.cpp", "launch_ex.h"
+CORE, RACES, LAUNCH, NAMES = "cuda_emu.cpp", "shared_races.cpp", "launch_ex.h", "cluster.h"
 MODE = '        stop("cudaLaunchAttributePortableClusterSizeMode,'
 # The fault, the file, its text and the replacement, and the test that finds it. For `launches` also how many launches have another result then.
 FAULTS = [
@@ -28,7 +28,7 @@ FAULTS = [
     ("a wait does not wait", CORE, "if (mine.generation == c.generation) return Met::waits;", "", "replay"),
     ("the barrier waits for threads that have ended", CORE, "  --c.live;\n", "", "replay"),
     ("a thread that ends takes its arrival along twice", CORE, "if (mine.open && mine.generation == c.generation) --c.arrived;", "if (mine.open) --c.arrived;", "replay"),
-    ("one arrival counts for the block", CORE, "size * threads);\n  };", "threads);\n  };", "replay"),
+    ("one arrival counts for the block", CORE, "cluster_begin(c, each * threads);", "cluster_begin(c, threads);", "replay"),
     ("a cluster that does not divide the grid", CORE, 'if (grid.x % per.x || ', 'if (', "check"),
     ("nine blocks are portable", CORE, "non_portable ? kLargestCluster : kPortableCluster", "kLargestCluster", "check"),
     ("a wait without an arrival", CORE, "if (!arrivals[B.cur->tid.x / 32u].open) stop(", "if (false) stop(", "check"),
@@ -40,6 +40,14 @@ FAULTS = [
     ("a kernel cannot have a larger cluster", CORE, "return all.kernels.count(kernel) != 0;", "return false;", "launches", 12),
     ("every kernel can", CORE, "return all.kernels.count(kernel) != 0;", "return !all.kernels.empty();", "check"),
     ("a kernel keeps the larger cluster", CORE, "  else all.kernels.erase(kernel);\n", "", "check"),
+    ("a rank is that of the next block", NAMES, "return emu::cluster_place().rank; }", "return (emu::cluster_place().rank + 1) % emu::cluster_place().size; }", "preferred"),
+    ("a preferred cluster of 13 blocks fits", CORE, "<= kLargestCluster) most = preferred;", "<= kPreferredCluster) most = preferred;", "preferred"),
+    ("a preferred cluster has to be portable", CORE, "<= kLargestCluster) most = preferred;", "<= kPortableCluster) most = preferred;", "preferred"),
+    ("a preferred cluster may have another z", CORE, " || preferred.z != per.z", "", "preferred"),
+    ("a preferred cluster does not divide the grid in y", CORE, "if (grid.x % preferred.x || grid.y % preferred.y)", "if (grid.x % preferred.x)", "preferred"),
+    ("the parts with regular clusters are not followed", CORE, "if (regular && !preferred(at))", "if (false)", "preferred"),
+    ("regular clusters are where the first part has them", CORE, "c.index = {at.x * n.x + i % n.x,", "c.index = {i % n.x,", "preferred"),
+    ("a preferred cluster of more than 32 blocks", CORE, "preferred.x * preferred.y * preferred.z > kPreferredCluster)", "false)", "check"),
     ("the barrier orders no memory", RACES, "if (found != S.all->barriers.end()) learn(", "if (false) learn(", "races"),
     ("a relaxed arrival orders memory", CORE, "races_cluster_arrive(w, releasing, lanes & ~releasing,", "races_cluster_arrive(w, lanes, 0,", "races"),
     ("no fence helps a relaxed arrival", RACES, "if (relaxed & (1u << (t % 32u))) sum.take", "if (false) sum.take", "races"),
@@ -62,7 +70,7 @@ def build(work, emu, name, header=False):
         if not objects[-1].exists():
             subprocess.run(["g++", *FLAGS, "-I", EMU, "-I", EMU / "include", "-c", emu / part, "-o", objects[-1]], check=True, timeout=300)
     subprocess.run(["g++", *FLAGS, *objects, "-o", emu / name], check=True, timeout=300)
-    script = {"replay": "check.py", "launches": "launches.py"}.get(name)
+    script = {"replay": "check.py", "launches": "launches.py", "preferred": "preferred.py"}.get(name)
     command = [sys.executable, "-IB", HERE / script, emu / name] if script else [emu / name]
     try:
         return subprocess.run(command, capture_output=True, text=True, timeout=120)
@@ -85,7 +93,7 @@ def judged(work, i, name, file, old, new, test, lines=None):
 def main():
     with tempfile.TemporaryDirectory(prefix="cluster-faults-") as temp, ThreadPoolExecutor(6) as pool:
         work = Path(temp)
-        tests = ("replay", "check", "races", "launches")
+        tests = ("replay", "check", "races", "launches", "preferred")
         list(pool.map(lambda test: compiled(EMU, test, work / f"{test}.o"), tests))
         clean = work / "clean"
         shutil.copytree(EMU, clean)

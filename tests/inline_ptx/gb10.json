@@ -1,0 +1,38 @@
+{
+  "production": {
+    "files": {
+      "include/sparkplug_cuda.h": "ac6ec91d2b887ee69f797f466069d254bc1da47886f20b90f378dffd802b575e",
+      "kernels/common.cuh": "22fdd146aa135dee962c2cdfe379cacf20c04d55fdba7059667ba1324fa003f0",
+      "kernels/fp8.cuh": "d5ae07cabb52604fea31370b0d279ffa985028f9a2599ec0121cd69588bf1f3a",
+      "kernels/k03_linear.cu": "9fe46de06bb98958a6da7ad9b9bd0121fa6a4b6c53b450e9d55afb9a8dbbd50a",
+      "kernels/k03_linear.cuh": "b3883b421774d56895ffa6b07f4bae4e98afae70841450fc930a4cc00bf009ef",
+      "kernels/k04_fp8.cu": "30690a65307768351c9e35cd87c04ce84f6033ff9facd66b32eb57f8a376ff42",
+      "kernels/k05_router.cu": "ae81ca015cea98ce4dcc8daea60fa83da571d5a174f061c7f4e94d4e439d5925",
+      "kernels/spk_l2hint.cuh": "4a27605c20cb81b43ee5a03ca976e5394c8f9d37631fd6d00c53e0de7b038e35",
+      "shim/rt_internal.h": "1bebef28480dd95813df0f0f900f471cf3b083b4939f3288a0be85ab7a514c02"
+    },
+    "kernels.inc": "4cc06eb116fd762ca5e73fe28fc680e8149075ca1ab34261bdee6365fdf06a5b",
+    "revision": "36832d679773cdb85e6f9bcddbc2922b0dd5898e"
+  },
+  "sha256": {
+    "ex2": "ea8242dd0033e37397ce5352e3b47a24735795cf1bf9cdb4c8d261ae59f252a8",
+    "matrix.in": "14cf0272d5cfb6cf11264e2c0e2fcb371bb32179cd46af378ff1d1d2c6bca7cf",
+    "matrix.out": "0ba59be5de58381fa7444fad070cdda344edb24eb39a5f45183f5194db2fef44",
+    "memory.in": "ed567354ca0afdcf8ec41cf1e2ba2e1117aa64b72f06d42e183a2400658d9e96",
+    "memory.out": "68bbcca83375ce7efd249512632b3d783742b81ffa8cf2cbe921f47d194ae7be",
+    "production.in": "b5b964d9428c322eb4736d1f06c477290661079c044a54d27c4801f514c61705",
+    "production.out": "3e29645c39c726a8edd0ac23217dfb1a8abff4a7846a62574efd66d3f0cb8fb1",
+    "rcp": "48b4b039975ee8bb8df78251fc898a41393cc3bc6e5c55b9856d08fc2b214aa1",
+    "rsqrt": "66b97cd68adf3763b59d2e359bb70090cca2f99766dbffa7731757713a553d83",
+    "scalar.in": "a8d61cc8da1144278c166f1f68a83c1e8bba305983e5290b09486b596c87d223",
+    "scalar.out": "186bea0aaa6d659dca77f2764f05782f979c3e7a1dc7d88085c6d44305bc5bfb",
+    "tiny.in": "947cf428467ad518232f7c61739f48495048a1f36ace3e2d275a18c1182088e2",
+    "tiny.out": "3c0166c842d7ee20068bb7f0e1a56a693d0bf8ebed6652b2d454227d29793f02"
+  },
+  "source": {
+    "production.cu": "851284c8d91b76d6ebf754fdcdee1fc4c2ec2720915e6616e5c567dccf20b27c",
+    "replay.cu": "dcadb9b6527faec74e76eeba4b591c736449b60db74066a1ea114c2b6c21ec5c",
+    "tiny.cu": "11c67bf5bd82cdec5dc3cb9153d9e4afd6767c297fb29278d8f7c577bf7a3b59"
+  },
+  "target": "NVIDIA GB10, sm_121a, CUDA 13.5"
+}

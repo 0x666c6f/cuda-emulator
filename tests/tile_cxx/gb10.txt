@@ -1,0 +1,608 @@
+364afc7a4ab5ef71 real f32/+
+474e9d72363b2619 real f32/-
+e2337756ae11a499 real f32/*
+09480baf3cbb7fb4 real f32//
+7362005fa46a0db8 real f32/fma
+364afc7a4ab5ef71 real f32/rn/add
+474e9d72363b2619 real f32/rn/sub
+e2337756ae11a499 real f32/rn/mul
+09480baf3cbb7fb4 real f32/rn/div
+7362005fa46a0db8 real f32/rn/fma
+52c222b122facac1 real f32/rz/add
+104bd45e2282f2ad real f32/rz/sub
+12344691cbad1140 real f32/rz/mul
+2244217badde29ce real f32/rz/div
+0d091533ebd9beec real f32/rz/fma
+c763e082cd487718 real f32/rd/add
+2e1f882b76ee94ce real f32/rd/sub
+011b37e93fd29525 real f32/rd/mul
+7027b7952c724426 real f32/rd/div
+fb6cd3a1d12f3893 real f32/rd/fma
+b95d5f7c9224cef3 real f32/ru/add
+cfa5145461a45a3e real f32/ru/sub
+3e3a98d217956cbe real f32/ru/mul
+5cbb08936944c026 real f32/ru/div
+e8bcc8421ef6a858 real f32/ru/fma
+14d4511f6ef1f9d3 real f32/ftz_rn/add
+d786d2ef51d99c6e real f32/ftz_rn/sub
+508a7c59d4e2528c real f32/ftz_rn/mul
+b2943b290223a9dd real f32/ftz_rn/div
+71b901a1117f2998 real f32/ftz_rn/fma
+ec978a14bed352f4 real f32/ftz_rz/add
+2f21642cba71004e real f32/ftz_rz/sub
+975836310cfdd210 real f32/ftz_rz/mul
+8cb85b2e95824606 real f32/ftz_rz/div
+055091e32733003b real f32/ftz_rz/fma
+5e7d23ba127cc751 real f32/ftz_rd/add
+cefb49649a56c592 real f32/ftz_rd/sub
+c203d38044ee4f99 real f32/ftz_rd/mul
+ef05e2ed0d0ec853 real f32/ftz_rd/div
+2d3a2213980beb86 real f32/ftz_rd/fma
+64b9d54212f7196f real f32/ftz_ru/add
+437565c12ceb3adc real f32/ftz_ru/sub
+54ca0805f12b28de real f32/ftz_ru/mul
+f49566697498c7a0 real f32/ftz_ru/div
+24c13114fa56c0c2 real f32/ftz_ru/fma
+a972d53c2c3b2467 real f32/max_ftz
+3f1888a07c38e407 real f32/min_nan_ftz
+5a37d3b20c607f46 real f32/max
+a1e6a45dfe7298b8 real f32/min
+fd8d20f2330894f1 real f32/max_nan
+b5c2f9bdfc21a70c real f32/min_nan
+f5b7cda93b79c63e real f32/neg
+e5f6997b9eba5ffb real f32/abs
+8f8305ea974e8a6e real f32/isnan
+4db0b17fe41d89a6 real f32/isinf
+5b2e925a4d2e25f3 real f32/numbers
+f145ed389327a933 real f32/<
+81efbdb01db10210 real f32/<=
+7881149e0c3d7dab real f32/>
+26d99ff43af1e3a1 real f32/>=
+4cbed0ce575b9b4e real f32/==
+f33f3229a8d2f5b9 real f32/!=
+30fa430caebb0d4b real f64/+
+f084352b66b47fdb real f64/-
+260e92d80d14f43e real f64/*
+eb73170283857fb7 real f64//
+4d3f3fb8965875df real f64/fma
+30fa430caebb0d4b real f64/rn/add
+f084352b66b47fdb real f64/rn/sub
+260e92d80d14f43e real f64/rn/mul
+eb73170283857fb7 real f64/rn/div
+4d3f3fb8965875df real f64/rn/fma
+e6720a73084530a4 real f64/rz/add
+38a09884717fbca1 real f64/rz/sub
+0289318000c5b4a6 real f64/rz/mul
+2338f191813e9680 real f64/rz/div
+9b359e5cb05749f8 real f64/rz/fma
+cf03f32d07d25f0e real f64/rd/add
+bc16577b65276ab4 real f64/rd/sub
+0803a2dec976dc6b real f64/rd/mul
+1b3b0e88e91cd896 real f64/rd/div
+31e9a9f6c5b05931 real f64/rd/fma
+499e8bbfc43af18f real f64/ru/add
+5233152b270f3337 real f64/ru/sub
+57d25b325c0a5515 real f64/ru/mul
+b90933a8f1f03089 real f64/ru/div
+e5446cfea0302467 real f64/ru/fma
+9f4734dcc78f2458 real f64/max
+b32062e0695bdd34 real f64/min
+8a6db850092c13a2 real f64/max_nan
+3e2bd44003a52324 real f64/min_nan
+845243e3b248825c real f64/neg
+7d079470d0a6cd8b real f64/abs
+8f8305ea974e8a6e real f64/isnan
+4db0b17fe41d89a6 real f64/isinf
+901807f238fb1957 real f64/numbers
+bc409359b05959cc real f64/<
+84fa7037113763fb real f64/<=
+07a917c01dae7e9d real f64/>
+e457e84e9c92fceb real f64/>=
+4cbed0ce575b9b4e real f64/==
+f33f3229a8d2f5b9 real f64/!=
+d6aaba8557754f45 real f16/+
+b8e38d5ad88dabc6 real f16/-
+70b5aceb926119a7 real f16/*
+59e99383788891f8 real f16//
+4be00087781107b5 real f16/fma
+d6aaba8557754f45 real f16/rn/add
+b8e38d5ad88dabc6 real f16/rn/sub
+70b5aceb926119a7 real f16/rn/mul
+59e99383788891f8 real f16/rn/div
+4be00087781107b5 real f16/rn/fma
+37de5b1a021c198a real f16/rz/add
+3efdbbbcfaeffabf real f16/rz/sub
+6ae913ee81900ee8 real f16/rz/mul
+e29c4c378e4a6d25 real f16/rz/div
+3d42fbaf14084520 real f16/rz/fma
+da0e3976efeeb5ee real f16/rd/add
+f6d5dad232466f95 real f16/rd/sub
+81b18bb1339b7b6c real f16/rd/mul
+6a3720f3440981e3 real f16/rd/div
+634c06a10e46159a real f16/rd/fma
+6f3a2ad0ba2c0e63 real f16/ru/add
+051a6afc6a2bee0a real f16/ru/sub
+def5c0cb9a8d2d9b real f16/ru/mul
+f6840aeee5b6b7e6 real f16/ru/div
+d7a231538f4cb1ec real f16/ru/fma
+47731a3071f7140d real f16/max
+d7a72ba33c33457a real f16/min
+65eaf37d9c3aad4b real f16/max_nan
+65cc60dd10a582fe real f16/min_nan
+21ac1b9ea4efa407 real f16/neg
+762aad158cff436a real f16/abs
+80c578862b8cca83 real f16/isnan
+4db0b17fe41d89a6 real f16/isinf
+9936bf1bbec2f3b0 real f16/numbers
+01c7ff8a40d25667 real f16/<
+a1bc120b9a70bb75 real f16/<=
+078987245fa5ca73 real f16/>
+a793cbce50430021 real f16/>=
+4cbed0ce575b9b4e real f16/==
+f33f3229a8d2f5b9 real f16/!=
+b89c21b9dfba0eb2 real bf16/+
+c58fc2399927c31a real bf16/-
+49c4b8804e77cc72 real bf16/*
+898630c80758a5c1 real bf16//
+1f43738f999e118b real bf16/fma
+b89c21b9dfba0eb2 real bf16/rn/add
+c58fc2399927c31a real bf16/rn/sub
+49c4b8804e77cc72 real bf16/rn/mul
+898630c80758a5c1 real bf16/rn/div
+1f43738f999e118b real bf16/rn/fma
+1641dc04bf3cb0ff real bf16/rz/add
+6e84a06638eb22f9 real bf16/rz/sub
+f30b3600c7f8eb99 real bf16/rz/mul
+9e7b9cb06c09a4b3 real bf16/rz/div
+55ef4b9644437f04 real bf16/rz/fma
+b3d8854a3f002078 real bf16/rd/add
+99e3f8ec692bbfe9 real bf16/rd/sub
+1d7bd0228dc1eb6f real bf16/rd/mul
+279570b003e098f1 real bf16/rd/div
+8bd4ad4e33fbcc6f real bf16/rd/fma
+8f675931f9642bc1 real bf16/ru/add
+6450e655585ed75e real bf16/ru/sub
+0362dbab0efe7e7e real bf16/ru/mul
+b82584197ff5f420 real bf16/ru/div
+2b6a290a47b0846c real bf16/ru/fma
+69240ad8f00e4ab9 real bf16/max
+5227afae6396b899 real bf16/min
+32864897bba56b06 real bf16/max_nan
+6bd5c37e95236951 real bf16/min_nan
+6826bcc46f5680d1 real bf16/neg
+4924fcecfa1b4783 real bf16/abs
+dc7ee54174bb84fa real bf16/isnan
+4db0b17fe41d89a6 real bf16/isinf
+f407c511d846b01a real bf16/numbers
+b9ef44bc69f31f8e real bf16/<
+e877a223b4b6b26b real bf16/<=
+61011394e7ced029 real bf16/>
+c918979de31c4415 real bf16/>=
+4cbed0ce575b9b4e real bf16/==
+f33f3229a8d2f5b9 real bf16/!=
+b2ec25c71005185a whole int8_t/+
+71b1842967593c40 whole int8_t/-
+ed1e87e90837b885 whole int8_t/*
+4989eecb002c1ca4 whole int8_t//
+8487a91d36c3b6de whole int8_t/%
+930ea7eb5f1af880 whole int8_t/ceildiv
+b0417afdbd6907e7 whole int8_t/floordiv
+c1db6778baa6ce10 whole int8_t/mulhi
+69668c8ceb66cd15 whole int8_t/max
+5d3968c754a64702 whole int8_t/min
+21ce141e8e384810 whole int8_t/&
+56898c3e61ec579b whole int8_t/|
+ac7c2cb4f62cfa8a whole int8_t/^
+82408de22f84c031 whole int8_t/~
+896f28c313ca1f71 whole int8_t/<<
+0de699bf6bb1472b whole int8_t/>>
+b70cf3980f95fc5c whole int8_t/neg
+8eac3fbebb60bda9 whole int8_t/promoted
+87f6d23f313702c8 whole int8_t/abs
+ed1acaaea38fd375 whole int8_t/<
+8fc4bc5c962890df whole int8_t/<=
+4701f97d42950c59 whole int8_t/>
+f9386e5ee6a22681 whole int8_t/>=
+f9b608c8cea48a95 whole int8_t/==
+17498b99ba616e2f whole int8_t/!=
+40ff4222f6e48105 whole int8_t/&&
+df332421bcd29df8 whole int8_t/||
+a5972b376e276342 whole int8_t/!
+e7e43974e6dcb40d whole int8_t/select
+b3c12e9539f89e01 whole uint8_t/+
+6ec20ea677268517 whole uint8_t/-
+11b894564fe8bdba whole uint8_t/*
+a170c477477d5fbc whole uint8_t//
+477b3e5c566b10df whole uint8_t/%
+8fda1d79f1ce4692 whole uint8_t/ceildiv
+a170c477477d5fbc whole uint8_t/floordiv
+41061a818666a8ee whole uint8_t/mulhi
+d3e6bc9122c1f7e4 whole uint8_t/max
+2a13423adf608c8f whole uint8_t/min
+985c1500787fad64 whole uint8_t/&
+3446b83239c844a9 whole uint8_t/|
+4d2a30390155f30b whole uint8_t/^
+168b365a54964e56 whole uint8_t/~
+827bb6ba24ac00e6 whole uint8_t/<<
+bd19b9c4d6b4a7da whole uint8_t/>>
+4dab4f60b918dbf4 whole uint8_t/neg
+d900ca952401e4c3 whole uint8_t/promoted
+53d61c79149d9dd4 whole uint8_t/<
+c8e1a419f77e885e whole uint8_t/<=
+e4b524487ac031f1 whole uint8_t/>
+1ed453a652c19c77 whole uint8_t/>=
+e09024a824704acc whole uint8_t/==
+da13939c75040a09 whole uint8_t/!=
+db106cac85fb29ed whole uint8_t/&&
+df332421bcd29df8 whole uint8_t/||
+7c4d0164a3d5aaec whole uint8_t/!
+2e529f499fcc4d96 whole uint8_t/select
+3275042ec776fdda whole int16_t/+
+641054880ab63824 whole int16_t/-
+e4c91ce2f9143216 whole int16_t/*
+c964b843b92b1b6e whole int16_t//
+1979657681a06856 whole int16_t/%
+9c053d5bda90162a whole int16_t/ceildiv
+3a1df62009e90c12 whole int16_t/floordiv
+56756500433470b7 whole int16_t/mulhi
+044d831eb51bed07 whole int16_t/max
+c49b44cb0527345a whole int16_t/min
+d2e290d960bb1f44 whole int16_t/&
+ff0d1fadeace6dfa whole int16_t/|
+7482db73294a70cd whole int16_t/^
+bf8c1990cae65ba1 whole int16_t/~
+37e836d7e7b94c0c whole int16_t/<<
+7accaf36ccbb986e whole int16_t/>>
+77b8ea838fee71c9 whole int16_t/neg
+28e5bfd6dbc6d6d8 whole int16_t/promoted
+cfa945e7463bc2c3 whole int16_t/abs
+a9899fb3a06ee45c whole int16_t/<
+d9e4d43e4d127c41 whole int16_t/<=
+17539fbeee7b6b07 whole int16_t/>
+943e4c950a92541a whole int16_t/>=
+9530a3bbf6d0e82d whole int16_t/==
+9e028a8775f52e8c whole int16_t/!=
+2824a378f9f47796 whole int16_t/&&
+df332421bcd29df8 whole int16_t/||
+4ef5a7fffd9230a6 whole int16_t/!
+55bb289fa70565be whole int16_t/select
+17c8ffa72faef808 whole uint16_t/+
+a5e8e80f70ac97d8 whole uint16_t/-
+1e26bfaa0e935446 whole uint16_t/*
+1ec48dae1f7519c6 whole uint16_t//
+3e7036aa4c904a8b whole uint16_t/%
+6a2ec629778486b3 whole uint16_t/ceildiv
+1ec48dae1f7519c6 whole uint16_t/floordiv
+4bc17271bdbd4ddd whole uint16_t/mulhi
+e5fc6aa003c8aaea whole uint16_t/max
+3ef482a5420b4f0f whole uint16_t/min
+325b0c0ac5152318 whole uint16_t/&
+9db66202f3dead21 whole uint16_t/|
+abd86648e23b1de2 whole uint16_t/^
+29a9a90b33d4c447 whole uint16_t/~
+25fbc6c9c9c15f45 whole uint16_t/<<
+4051d57533463319 whole uint16_t/>>
+26a102a5f2117b28 whole uint16_t/neg
+d429ead1751cf0a3 whole uint16_t/promoted
+a75e3277514748a7 whole uint16_t/<
+b230e80e35dd649f whole uint16_t/<=
+a560037ce87d2ce2 whole uint16_t/>
+0ac6d05e31637129 whole uint16_t/>=
+f3163c377db5650c whole uint16_t/==
+cbab68691f7d2d48 whole uint16_t/!=
+ce7f714dc1cc41cc whole uint16_t/&&
+df332421bcd29df8 whole uint16_t/||
+de0c064a7a6156dd whole uint16_t/!
+8432658ec5b57296 whole uint16_t/select
+59e533f8bb17371a whole int32_t/+
+f37738d6a6422b1c whole int32_t/-
+7fe62d4d02271d21 whole int32_t/*
+418cddc1c8c8293d whole int32_t//
+54933258b5b22250 whole int32_t/%
+47122bf0309d5eef whole int32_t/ceildiv
+9d59f8863211b040 whole int32_t/floordiv
+d03f894e1bf9f6b7 whole int32_t/mulhi
+82d4ba1e80c3501f whole int32_t/max
+65e2f515ccf42d7d whole int32_t/min
+54c5f7c1f628a08f whole int32_t/&
+380645be34264eab whole int32_t/|
+4e5fe4c720235060 whole int32_t/^
+98a2bf0f49171b4e whole int32_t/~
+e3bd10b29403c1be whole int32_t/<<
+566c652331fc2f6c whole int32_t/>>
+ad7ce6b5b61a12e2 whole int32_t/neg
+421f5a5b91e09499 whole int32_t/promoted
+160eccc719db5591 whole int32_t/abs
+5cb1fbdf3b77d061 whole int32_t/<
+f00056c0f69c737a whole int32_t/<=
+4e01ca8d3995bd1d whole int32_t/>
+9203040ae75ff951 whole int32_t/>=
+d1db805aa7c47088 whole int32_t/==
+b0f15f756f6445e8 whole int32_t/!=
+49a887ab70e6af7c whole int32_t/&&
+df332421bcd29df8 whole int32_t/||
+585208819686c472 whole int32_t/!
+601b49f6dddafe81 whole int32_t/select
+af1fe2867c835513 whole uint32_t/+
+76cf0810d858d3ea whole uint32_t/-
+68b6f0b8e042f690 whole uint32_t/*
+58063c4e3a3c6db7 whole uint32_t//
+1d6d49c1d375db39 whole uint32_t/%
+e63ffe15055d37ca whole uint32_t/ceildiv
+58063c4e3a3c6db7 whole uint32_t/floordiv
+94be4aa212a7ed7d whole uint32_t/mulhi
+fd74c92da6cfc7cf whole uint32_t/max
+90086521f55b7397 whole uint32_t/min
+ce9abcc84c2517f1 whole uint32_t/&
+a6d4ae9fd58894ed whole uint32_t/|
+a667c3f1a1aa3b39 whole uint32_t/^
+fa809f695d99a002 whole uint32_t/~
+c785ccbb0dc07719 whole uint32_t/<<
+58ead21920525f5c whole uint32_t/>>
+4d10b807cfbeb66b whole uint32_t/neg
+732b7a2f2837bec3 whole uint32_t/promoted
+9ef98da5577d45ff whole uint32_t/<
+9de6f29b0059bc28 whole uint32_t/<=
+ffd99db9c1b6d84f whole uint32_t/>
+f598969d7a1edf5c whole uint32_t/>=
+e111f6ec86e2b3dc whole uint32_t/==
+6a571db971e24010 whole uint32_t/!=
+e3a03fb35350f8ca whole uint32_t/&&
+df332421bcd29df8 whole uint32_t/||
+f021565dc1661f20 whole uint32_t/!
+cf01b5315676e7b2 whole uint32_t/select
+749c896645e8161b whole int64_t/+
+2cdfce83cc18f4a8 whole int64_t/-
+ba17e27b40359194 whole int64_t/*
+0f936c9a6f475bc9 whole int64_t//
+5966e1f529c2635b whole int64_t/%
+bcd8b351f91ed080 whole int64_t/ceildiv
+65d8a2eea712f342 whole int64_t/floordiv
+8eab625b31db225e whole int64_t/mulhi
+714b35131c69e267 whole int64_t/max
+ed1bc8062ce694ca whole int64_t/min
+aaa6d90bfd76a904 whole int64_t/&
+5e9f36e3cdb5a51c whole int64_t/|
+bd3eb3de1a742efc whole int64_t/^
+990eded06a970187 whole int64_t/~
+c1db8f0ac0d0ee2e whole int64_t/<<
+47fec77cb00c339e whole int64_t/>>
+4c22177ebb821c8e whole int64_t/neg
+4320adb6f4f2f85f whole int64_t/promoted
+41f221725cd85ed7 whole int64_t/abs
+fd7fbd68deb2c0cb whole int64_t/<
+8f9d2ed788430f4b whole int64_t/<=
+946bd0ff95400311 whole int64_t/>
+a64a233a62b3535a whole int64_t/>=
+576217ba897bd046 whole int64_t/==
+dd736ff126870238 whole int64_t/!=
+119d13e2c82baec2 whole int64_t/&&
+f83c613e4ca2c3d9 whole int64_t/||
+12e3a80be5c4784e whole int64_t/!
+63d15771378fc6f2 whole int64_t/select
+7dde2960f01a0c90 whole uint64_t/+
+d812286745ad2496 whole uint64_t/-
+3a10d7ea65f1b92e whole uint64_t/*
+1ed2ee49690d36ef whole uint64_t//
+f658f5a7927afbae whole uint64_t/%
+9fead6eaffc82fe7 whole uint64_t/ceildiv
+1ed2ee49690d36ef whole uint64_t/floordiv
+7555b1f7c81fdea8 whole uint64_t/mulhi
+83c8fa725c915f4e whole uint64_t/max
+21c8f511fe9c1912 whole uint64_t/min
+51ead03b6353411f whole uint64_t/&
+e017c81eac6e23a1 whole uint64_t/|
+c70e884fd126080f whole uint64_t/^
+d9095c45bd91aa63 whole uint64_t/~
+d6cd5a717efac423 whole uint64_t/<<
+0bd4527f9d484b69 whole uint64_t/>>
+91937316e09801aa whole uint64_t/neg
+5e2a84a945b70b16 whole uint64_t/promoted
+111fc32115b13841 whole uint64_t/<
+2ee31ef36ad068c4 whole uint64_t/<=
+8bed059112041062 whole uint64_t/>
+583fa9e747ace61d whole uint64_t/>=
+8cbb093e035621d9 whole uint64_t/==
+9f5ebdce3d2dd685 whole uint64_t/!=
+cb32ae421d16c3e5 whole uint64_t/&&
+df332421bcd29df8 whole uint64_t/||
+831a4edb8988c329 whole uint64_t/!
+e198c4b1be74dfbb whole uint64_t/select
+b6ac47c32b0ec1e4 casts int8_t to int8_t
+b6ac47c32b0ec1e4 casts int8_t to uint8_t
+6a0eba4ecff06290 casts int8_t to int16_t
+6a0eba4ecff06290 casts int8_t to uint16_t
+6fc013f0a16a1fde casts int8_t to int32_t
+6fc013f0a16a1fde casts int8_t to uint32_t
+2512f4a215a2468f casts int8_t to int64_t
+2512f4a215a2468f casts int8_t to uint64_t
+9d4410e4c4214882 casts int8_t to __half
+4b90a5dc568aa4e4 casts int8_t to __nv_bfloat16
+1e2cc1e0a59997dc casts int8_t to float
+0992c8eee3caa67f casts int8_t to double
+cb3a64a52acb864b casts int8_t to bool
+b6ac47c32b0ec1e4 casts uint8_t to int8_t
+b6ac47c32b0ec1e4 casts uint8_t to uint8_t
+932eb91effca1af7 casts uint8_t to int16_t
+932eb91effca1af7 casts uint8_t to uint16_t
+f1caacd774735d53 casts uint8_t to int32_t
+f1caacd774735d53 casts uint8_t to uint32_t
+2fbb4ef553bccf33 casts uint8_t to int64_t
+2fbb4ef553bccf33 casts uint8_t to uint64_t
+54c74c5a64dee330 casts uint8_t to __half
+449206527fe698f0 casts uint8_t to __nv_bfloat16
+19dce80bcfec550c casts uint8_t to float
+9c294b384a07a17a casts uint8_t to double
+cb3a64a52acb864b casts uint8_t to bool
+dc6640fd173dce81 casts int16_t to int8_t
+dc6640fd173dce81 casts int16_t to uint8_t
+2fefc0436f7b97e8 casts int16_t to int16_t
+2fefc0436f7b97e8 casts int16_t to uint16_t
+d6aa86296d409310 casts int16_t to int32_t
+d6aa86296d409310 casts int16_t to uint32_t
+29318612eacee18a casts int16_t to int64_t
+29318612eacee18a casts int16_t to uint64_t
+4f3b5ad91e197e98 casts int16_t to __half
+983fbc0b54c50f36 casts int16_t to __nv_bfloat16
+99f2e87ebf8199a0 casts int16_t to float
+84879c8fd6bc488c casts int16_t to double
+e8800f375193957e casts int16_t to bool
+dc6640fd173dce81 casts uint16_t to int8_t
+dc6640fd173dce81 casts uint16_t to uint8_t
+2fefc0436f7b97e8 casts uint16_t to int16_t
+2fefc0436f7b97e8 casts uint16_t to uint16_t
+e248b701e9955a06 casts uint16_t to int32_t
+e248b701e9955a06 casts uint16_t to uint32_t
+6db693b8caccc8ab casts uint16_t to int64_t
+6db693b8caccc8ab casts uint16_t to uint64_t
+6360636fb653b49a casts uint16_t to __half
+285a38b517238151 casts uint16_t to __nv_bfloat16
+271d68c6000da99c casts uint16_t to float
+e9cab78908b7723c casts uint16_t to double
+e8800f375193957e casts uint16_t to bool
+57ee87b850d76f6b casts int32_t to int8_t
+57ee87b850d76f6b casts int32_t to uint8_t
+79be42aab15df3a4 casts int32_t to int16_t
+79be42aab15df3a4 casts int32_t to uint16_t
+f15a026df148c47d casts int32_t to int32_t
+f15a026df148c47d casts int32_t to uint32_t
+e1ae3014cb96d8a7 casts int32_t to int64_t
+e1ae3014cb96d8a7 casts int32_t to uint64_t
+075c165b4167eba7 casts int32_t to __half
+129e2d6cd08c091d casts int32_t to __nv_bfloat16
+b6674ef33ecd36f4 casts int32_t to float
+c115295cf5fa16ff casts int32_t to double
+d862a0e3c8daf08a casts int32_t to bool
+57ee87b850d76f6b casts uint32_t to int8_t
+57ee87b850d76f6b casts uint32_t to uint8_t
+79be42aab15df3a4 casts uint32_t to int16_t
+79be42aab15df3a4 casts uint32_t to uint16_t
+f15a026df148c47d casts uint32_t to int32_t
+f15a026df148c47d casts uint32_t to uint32_t
+e6d791d7bffb6856 casts uint32_t to int64_t
+e6d791d7bffb6856 casts uint32_t to uint64_t
+b0997cc39a3496d6 casts uint32_t to __half
+885e2706c318066b casts uint32_t to __nv_bfloat16
+3e93dc16326673d3 casts uint32_t to float
+b024d4c266c307f9 casts uint32_t to double
+d862a0e3c8daf08a casts uint32_t to bool
+e7aac8a1a549ec55 casts int64_t to int8_t
+e7aac8a1a549ec55 casts int64_t to uint8_t
+7e25818c4a38e22e casts int64_t to int16_t
+7e25818c4a38e22e casts int64_t to uint16_t
+44b46dea34dc8da7 casts int64_t to int32_t
+44b46dea34dc8da7 casts int64_t to uint32_t
+b0598e043964a6c7 casts int64_t to int64_t
+b0598e043964a6c7 casts int64_t to uint64_t
+dfc971f35b8fbeb4 casts int64_t to __half
+27ada1257894d2ab casts int64_t to __nv_bfloat16
+b144496d9eeef385 casts int64_t to float
+a59f4723a185bb9f casts int64_t to double
+41ef177731c271cf casts int64_t to bool
+e7aac8a1a549ec55 casts uint64_t to int8_t
+e7aac8a1a549ec55 casts uint64_t to uint8_t
+7e25818c4a38e22e casts uint64_t to int16_t
+7e25818c4a38e22e casts uint64_t to uint16_t
+44b46dea34dc8da7 casts uint64_t to int32_t
+44b46dea34dc8da7 casts uint64_t to uint32_t
+b0598e043964a6c7 casts uint64_t to int64_t
+b0598e043964a6c7 casts uint64_t to uint64_t
+189644b07f8a7319 casts uint64_t to __half
+968ba1051388cfae casts uint64_t to __nv_bfloat16
+e921f250066dff81 casts uint64_t to float
+2b37aab07e6a9e4d casts uint64_t to double
+41ef177731c271cf casts uint64_t to bool
+7daae5d5c6544899 casts __half to int8_t
+f51d1d676ec94b87 casts __half to uint8_t
+7a6eede1df66f290 casts __half to int16_t
+b7e6ccc163626a61 casts __half to uint16_t
+ccf0511a01fef6bb casts __half to int32_t
+245c9de75b386fcf casts __half to uint32_t
+910a9c7e956a1624 casts __half to int64_t
+8f19d120aef28ccf casts __half to uint64_t
+5970ea0d5c45975d casts __half to __half
+6a3af273a9c8f5c0 casts __half to __nv_bfloat16
+207f58ebb601866b casts __half to float
+15697f708a490c13 casts __half to double
+5e3cc01e4b0990d1 casts __half to bool
+a2140e52d5f6740d casts __nv_bfloat16 to int8_t
+757c1be94e381f95 casts __nv_bfloat16 to uint8_t
+dfe30925ee298e97 casts __nv_bfloat16 to int16_t
+9cd1e321d2d6e039 casts __nv_bfloat16 to uint16_t
+dd14578253292893 casts __nv_bfloat16 to int32_t
+7acba1b3b352f5b4 casts __nv_bfloat16 to uint32_t
+43d5e6695ff4513d casts __nv_bfloat16 to int64_t
+8016be06e41f8fb0 casts __nv_bfloat16 to uint64_t
+d1dc34ca21919ec4 casts __nv_bfloat16 to __half
+7b35d086a14c56ee casts __nv_bfloat16 to __nv_bfloat16
+2660b044a0feafae casts __nv_bfloat16 to float
+71911ad44ce8169b casts __nv_bfloat16 to double
+5e3cc01e4b0990d1 casts __nv_bfloat16 to bool
+7848d20967496d20 casts float to int8_t
+1e033a0d7104c5fc casts float to uint8_t
+7a462f2bbb7b6f14 casts float to int16_t
+4e065c51656127cb casts float to uint16_t
+3d5f6160bae089b5 casts float to int32_t
+9f1c5b5b9e3807f4 casts float to uint32_t
+507ee3833c01a2f7 casts float to int64_t
+d5f6c9356afa1439 casts float to uint64_t
+bbbeeca3d60f670f casts float to __half
+8524add1fb9d8600 casts float to __nv_bfloat16
+30729f78c6b19b95 casts float to float
+052a15f641067929 casts float to double
+956664425ecf4188 casts float to bool
+22e4785ef9857133 casts float to __half rz
+ee2b1a8636a3e5d9 casts float to __nv_bfloat16 rz
+488dff786a1bb9f6 casts double to int8_t
+73f1cda7f892457e casts double to uint8_t
+fa54163eb2c4dc06 casts double to int16_t
+7f90434feb27fca0 casts double to uint16_t
+2b86bf4362cc28be casts double to int32_t
+d57616e73ff26d44 casts double to uint32_t
+9e0c585b97564771 casts double to int64_t
+fbc09435caa1c710 casts double to uint64_t
+08a6224e1c0c05cf casts double to __half
+cd1f474b0f3fb2f6 casts double to __nv_bfloat16
+d76db1cc550ed3be casts double to float
+191f94a8ef6ef311 casts double to double
+956664425ecf4188 casts double to bool
+bf0b575513348e1e casts double to float rz
+8bceaf22d90d5c2a casts double to float rd
+35e213afbb579f2a casts double to float ru
+935427c8d649c9be casts double to __half rz
+c34495ab62d12317 casts double to __nv_bfloat16 rz
+abf1165977c8b67d casts bool to 1i0
+abf1165977c8b67d casts bool to 1i0
+b1aa89a5d77a158e casts bool to 2i0
+b1aa89a5d77a158e casts bool to 2i0
+bfb795d993849ad4 casts bool to 4i0
+bfb795d993849ad4 casts bool to 4i0
+9844683f30b42683 casts bool to 8i0
+9844683f30b42683 casts bool to 8i0
+0ef4f9afff70ab29 casts bool to 2f10
+2a340b41b0f59157 casts bool to 2f7
+54715cc6a145c51d casts bool to 4f23
+093965ba473615bd casts bool to 8f52
+f180ee300050b3c0 shapes shapes
+7d353e3ab90a70d9 shapes bid
+007227ca8ad4d188 shapes padding f32 0
+8d8cb5b2248e7250 shapes padding f32 1
+fbcedfd87bcd9e1e shapes padding f32 2
+fa4e7d8b72f5b339 shapes padding f32 3
+2d760102f7297f41 shapes padding f32 4
+6a9043470242a0e2 shapes padding f64 0
+37b68f8ba928dd67 shapes padding f64 1
+f76fcb6cd30de491 shapes padding f64 2
+bc5c47e34202ea66 shapes padding f64 3
+c087b0235c139d0c shapes padding f64 4
+0881d994bbe89f07 shapes padding f16 0
+ce304ca5e848ef09 shapes padding f16 1
+078daec34fd2c9db shapes padding f16 2
+dac300e92fbd11a8 shapes padding f16 3
+d926ed1ec86f5a0f shapes padding f16 4
+0881d994bbe89f07 shapes padding bf16 0
+ce304ca5e848ef09 shapes padding bf16 1
+5a8785a4fcee690d shapes padding bf16 2
+8fe90ef279474b6e shapes padding bf16 3
+45bc2bf91ea76353 shapes padding bf16 4
+6a9043470242a0e2 shapes padding s64 0

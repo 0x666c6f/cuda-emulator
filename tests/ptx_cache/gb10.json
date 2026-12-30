@@ -1,0 +1,18 @@
+{
+  "device": "NVIDIA GB10, sm_121a, CUDA 13.5",
+  "source": {
+    "cache.cu": "eea67f17c3a7438dc360ca1289c1ee1b779179b45f7c4064b6d8175b406c3462",
+    "generate.py": "f099fcf82fa7707b75ff1c5bfa4bc5671f20f224a531542c10006c38abf4fa52"
+  },
+  "generated": {
+    "count.inc": "82703609985db5ed2f3b3ec249bc51da306df969ab87cf9909c28a1a080e225e",
+    "inventory.cu": "949d333fab449955ddb24d43d152ba33e0625b2fa53b5e855967c9200b5f8ff4",
+    "native.inc": "68163de9a03a823172bd8dd3687bbc2ab479a38fabee18aac5bf3e921396b6a9",
+    "raw.inc": "1d562e414db96ffea5943ff0d5a0465230698ae93ea096ec5bc63c490b52995b"
+  },
+  "sha256": {
+    "cache.in": "8cea0ddef4dfc4dd02509a1b1550d5bfea143b35ca7d0dfe63a848b28c4a9ed1",
+    "cache.out": "cfd7e214539a9dd24b5b92a8b34240e1bc73e139c83ae08376ea064c454ff772",
+    "native.out": "e15a0781a1700670b4b795502aa9b558ddbbd566431b89b2c9020cd45397eb41"
+  }
+}

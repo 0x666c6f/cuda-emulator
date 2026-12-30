@@ -20,16 +20,16 @@ CASES = 51
 VOTE = "  const uint32_t in = predicate != 0;\n"
 # Name: the texts with their replacements, how many cases are wrong then, and what the first of them says of the answers.
 FAULTS = {
-    "ANY is ALL": ({"yes != 0u;": "yes == 32u;"}, 5, "5184 words, 1280 unlike, first in block 0 round 0 thread 32, any: 0, not 1"),
-    "ALL is ANY": ({"yes == 32u": "yes != 0u"}, 5, "5184 words, 1152 unlike, first in block 0 round 0 thread 32, all: 1, not 0"),
+    "ANY is ALL": ({"ALL ? yes == lanes : yes != 0u;": "yes == lanes;"}, 5, "5184 words, 1280 unlike, first in block 0 round 0 thread 32, any: 0, not 1"),
+    "ALL is ANY": ({"ALL ? yes == lanes : yes != 0u;": "yes != 0u;"}, 5, "5184 words, 1152 unlike, first in block 0 round 0 thread 32, all: 1, not 0"),
     "raw predicates are added": ({VOTE: "  const uint32_t in = uint32_t(predicate);\n"}, 5, "5184 words, 192 unlike, first in block 0 round 1 thread 0, all: 0, not 1"),
     "only positive numbers vote": ({VOTE: "  const uint32_t in = predicate > 0;\n"}, 5, "5184 words, 480 unlike, first in block 0 round 0 thread 32, any: 0, not 1"),
-    "lane 31 has no vote": ({"i < 32; i++) yes += ": "i < 31; i++) yes += "}, 6, "5184 words, 384 unlike, first in block 0 round 0 thread 32, any: 0, not 1"),
+    "lane 31 has no vote": ({"lanes++, yes += l[i]->in[0];": "lanes++, yes += i < 31 ? l[i]->in[0] : 0u;"}, 8, "5184 words, 384 unlike, first in block 0 round 0 thread 32, any: 0, not 1"),
     "one exchange function for both": ({
         VOTE: "  const uint32_t in[2] = {predicate != 0, ALL};\n", "warp_op(vote_warp<ALL>, &in, 1)": "warp_op(vote_warp<false>, in, 2)",
-        "l[i]->out[0] = answer;": "l[i]->out[0] = l[i]->in[1] ? yes == 32u : yes != 0u;"}, 4, ""),
-    "a part of the mask passes": ({"if (mask != 0xFFFFFFFFu) stop(ALL": "if (false) stop(ALL"}, 8, ""),
-    "a vote is a fence": ({VOTE: "  static char here;\n  warp_barrier(&here, mask);\n" + VOTE}, 20, ""),
+        "if (l[i]) l[i]->out[0] = answer;\n}\ntemplate void vote_warp<false>": "if (l[i]) l[i]->out[0] = l[i]->in[1] ? yes == lanes : yes != 0u;\n}\ntemplate void vote_warp<false>"}, 4, ""),
+    "a part of the mask is the whole": ({"if (mask != 0xFFFFFFFFu) return int(vote_part<ALL": "if (false) return int(vote_part<ALL"}, 8, ""),
+    "a vote is a fence": ({VOTE: "  static char here;\n  warp_barrier(&here, mask);\n" + VOTE}, 26, ""),
 }
 
 

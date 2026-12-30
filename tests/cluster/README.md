@@ -38,17 +38,45 @@ does not divide, and shared memory up to 49,153 bytes. It is made from the captu
 
 The emulator stops where the GB10 returns an error, so the last error and the calls behind it are not compared.
 
-## `check.cpp`: 82 cases, on the CPU
+## A preferred cluster dimension: `preferred.h`
+
+nvcc and g++ compile the same kernel and the same list of 35 launches. [preferred.cu](preferred.cu) ran them on a GB10 (nvcc 13.5.79, driver 580.196.07, 2026-12-29), twice with equal bytes. Each block tells its indices and sizes, and which blocks it finds in its cluster
+through distributed shared memory. [preferred.json](preferred.json) has the SHA-256 of these words and the kind of each part of the grid. [preferred.py](preferred.py) compares.
+
+| Launches | GB10 | Emulator |
+|---|---|---|
+| 12 with a preferred size of 4 to 12, grids of 12 and 16 with 2 and 4 among them | the preferred clusters alone | the same words in five schedules |
+| 7 with a size of 13 to 32 | the regular clusters alone | the same words in five schedules |
+| 3 with three zeros | as without the attribute | the same words in five schedules |
+| 3 of 192, 240 and 384 blocks with 1,024 threads | both kinds, as the device is full: 68 parts preferred and 28 regular | told which parts are regular, the same words in five schedules |
+| 10 that are refused | 912 | stop |
+
+- **The rule:** `preferred.py` works out what CUDA's header says for a block of either kind. Each record of the GB10 is one of the two, and never both in one part of the grid. Every launch is checked across five schedules covering all three block orders (`ascending`, `descending`, `seeded`) and all five warp orders (`legacy`, `ascending`, `descending`, `seeded`, `interleaved`), verifying block assignment, rank uniqueness within every cluster, and bit-exact output equality across schedules.
+- **Regular clusters where the GB10 had room:** CUDA permits them, so 33 more configurations have them in all parts or in alternating parts (`Pr…`, `rP…`), each checked across all five schedules. They are held to the rule, as no device showed them.
+- **Wrong ranks:** 8 bad-rank controls (swapped and duplicate ranks across all-preferred and mixed preferred/regular clusters) must be caught each time the test runs. `falsify.py` also injects a rank that is that of the next block.
+
+**Do not capture sizes above 32 blocks.** With driver 580.196.07 these launches did harm on the GB10, although CUDA's header permits them. All had blocks of 32 threads and regular clusters of 2 blocks, unless said otherwise:
+
+| Grid | Preferred | What happened |
+|---:|---:|---|
+| 96 | 48 | success, and 64 blocks left no result |
+| 64, 128, 256 | 64 | success, and half of the blocks left no result |
+| 128 | 128 | success, and 96 blocks left no result |
+| 128, clusters of 4 | 64 | launched, then `cudaErrorLaunchFailure` (719), and no block left a result |
+
+The launches behind the last one in that process failed too, as the context had ended, and say nothing about their sizes.
+
+## `check.cpp`: 94 cases, on the CPU
 
 - **All orders:** two blocks that write into each other's memory and meet give one result in all 336 orders of the blocks. Without the barrier the first 9 choices already give all three results that are possible.
 - **The scheduler:** each block runs once, whole clusters are there at once, votes and variables stay with their block, and launches without clusters are as they were.
 - **What must stop:** launches and attributes that are refused, and the wrong calls, waits that cannot end and writes to a block that has ended.
 
-## `races.cpp`: 108 cases, on the CPU
+## `races.cpp`: 138 cases, on the CPU
 
 What the barrier, the relaxed arrival and the fences of block, cluster and grid order, in shared memory of another block and in global memory, with 2, 3 and 8 blocks and three seeds.
 
-`python3 -IB tests/cluster/falsify.py` builds the emulator with one of 27 faults each, and the named test finds every one. Four of them change the result of exactly 36 or 12 launches. CTest does not run it.
+`python3 -IB tests/cluster/falsify.py` builds the emulator with one of 35 faults each, and the named test finds every one. Four of them change the result of exactly 36 or 12 launches. CTest does not run it.
 
     nvcc -std=c++17 -arch=sm_121a -O3 tests/cluster/capture.cu -o capture && ./capture words.bin
     python3 -IB tests/cluster/check.py --record words.bin

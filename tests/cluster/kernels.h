@@ -172,7 +172,7 @@ __global__ void k_split(uint32_t* out) {
 
 // ---- one copy that several blocks get ----
 // Shared memory: a barrier object of 8 bytes, and from byte 16 on 32 bytes for each block that sends.
-#ifdef __CUDACC__
+#if defined(__CUDACC__) && !defined(CUDA_EMU_NVCC)
 __device__ inline uint32_t in_shared(const void* p) { return uint32_t(__cvta_generic_to_shared(p)); }
 __device__ inline void ready_for(uint32_t bytes) {
   asm volatile("mbarrier.init.shared::cta.b64 [%0], 1;" ::"r"(in_shared(smem)) : "memory");

@@ -125,15 +125,12 @@ constexpr uint32_t kLane = 37;  // lane 5 of the second warp. The first warp onl
 uint32_t bad_mask;
 int predicate_of_all;
 void with_bad_mask() {
-  if (T == kLane) refused_vote(bad_mask);
+  if (T == kLane) bad_mask ? (void)vote(bad_mask, 1) : refused_vote(bad_mask);
   else (void)vote(kAll, 1);
 }
 void in_a_callback() {
   const uint32_t word = 0x5A5A5A5A;
   if (T >= 32) emu::warp_op([](emu::Lane* const*) { refused_vote(kAll); }, &word, 1);
-}
-void one_lane_ends() {
-  if (T != kLane) (void)vote(kAll, 1);
 }
 void one_lane_at_the_block_barrier() {
   if (T == kLane) __syncthreads();
@@ -152,6 +149,17 @@ void launch(void (*kernel)()) { emu::run_grid(1, 64, kShared, kernel); }
 
 // Not told apart, as the ballot's calls are not: the same vote at another place in the source.
 uint32_t answer[64];
+void a_lane_left_out() {
+  const int others = op == kEvery;
+  if (T != kLane) answer[T] = uint32_t(vote(kAll, others));
+  else if (bad_mask) answer[T] = uint32_t(vote(bad_mask, !others));
+}
+void judge_left_out() {
+  launch(a_lane_left_out);
+  Tally tally;
+  for (uint32_t t = 0; t < 64; ++t) tally.same(answer[t], t != kLane ? op == kEvery : bad_mask && op == kAny, "the answer", 0, 0, t);
+  tally.say();
+}
 void at_two_places() { answer[T] = uint32_t(T == kLane ? vote(kAll, 1) : op == kAny ? __any_sync(kAll, 1) : __all_sync(kAll, 1)); }
 void judge_two_places() {
   launch(at_two_places);
@@ -265,16 +273,21 @@ int main() {
   const char *const host = "block 0.0.0, thread 0, warp 0, lane 0", *const lane = "block 0.0.0, thread 37, warp 1, lane 5";
   for (const Op each : {kAny, kEvery}) {
     op = each;
-    const std::string outside = std::string(kNames[op]) + " outside a running lane", part = std::string(kNames[op]) + " over part of a warp";
+    const std::string outside = std::string(kNames[op]) + " outside a running lane", part = "the mask of a vote does not have the calling lane",
+                      other = "the lanes in the mask of a vote, shuffle, reduction or match are at different instructions";
     stops("on the host", [] { refused_vote(kAll); }, outside, host, false);
     stops("on the host with a part of the mask", [] { refused_vote(1); }, outside, host, false);
     stops("on the host behind a launch", [] { launch([] {}), refused_vote(kAll); }, outside, "block 1.1.1, thread 0, warp 0, lane 0", false);
     stops("in a callback of the scheduler", [] { launch(in_a_callback); }, outside, "block 0.0.0, thread 63, warp 1, lane 31", false);
-    for (const uint32_t mask : {0u, 0x7FFFFFFFu, 0x0000FFFFu, 1u << kLane % 32}) {
+    for (const uint32_t mask : {0u, 0x7FFFFFFFu, 0x0000FFFFu}) {
       bad_mask = mask;
-      stops("a part of the mask", [] { launch(with_bad_mask); }, part, lane, false);
+      stops("a part of the mask", [] { launch(with_bad_mask); }, mask ? other : part, lane, mask != 0);
     }
-    stops("a lane that has ended", [] { launch(one_lane_ends); }, "a warp instruction this lane does not take part in", lane, true);
+    // The others name it too, and go on without it when it has ended. Its own vote is the one that differs.
+    for (const uint32_t mask : {0u, 1u << kLane % 32}) {
+      bad_mask = mask;
+      expect(std::string(kNames[op]) + (mask ? ", a lane that votes alone" : ", a lane that has ended"), "ascending", judge_left_out, "64 words, 0 unlike\n", 0);
+    }
     stops("a lane at the block barrier", [] { launch(one_lane_at_the_block_barrier); }, "a warp instruction this lane does not take part in", lane, true);
     for (const int predicate : {1, 0}) {  // any and all agree on both
       predicate_of_all = predicate;

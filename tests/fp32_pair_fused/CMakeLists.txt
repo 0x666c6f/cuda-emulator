@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(fp32_pair_fused_replay LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+include(CTest)
+include(register.cmake)

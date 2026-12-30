@@ -12,12 +12,12 @@ HERE = Path(__file__).resolve().parent
 FLAGS = (
     "-std=c++17 -O2 -Wall -Wextra -fno-strict-aliasing -U_FORTIFY_SOURCE -fno-extern-tls-init -ffp-contract=off"
 ).split()
-GOOD = "l[l[i]->in[1]]->in[0]"
-UNIFORM = "l[l[0]->in[1]]->in[0]"
+GOOD = "read(l, l[i]->in[1] & 31u)->in[0]"
+UNIFORM = "read(l, l[0]->in[1] & 31u)->in[0]"
 REFUSED = {
-    "mask": "a shuffle over part of a warp",
-    "width": "a shuffle of another width than the warp",
-    "source": "a shuffle reads past the warp",
+    "mask": "the lanes in the mask of a vote, shuffle, reduction or match are at different instructions",
+    "width": "the width of a shuffle is no power of two up to 32",
+    "caller": "the mask of a shuffle does not have the calling lane",
 }
 # Without the opt-in the name is free for a caller's own.
 OWN_NAME = """#include "cuda_builtins.h"
@@ -26,7 +26,8 @@ static inline T __shfl_sync(uint32_t, T v, uint32_t) { return v; }
 uint32_t use(uint32_t v) { return __shfl_sync(0xffffffffu, v, 0u); }
 """
 WIDE = """#include "cuda_emu.h"
-double use(double v) { return emu::shuffle_index(0xffffffffu, v, 0u); }
+struct Pair { int a, b; };
+Pair use(Pair v) { return emu::shuffle_index(0xffffffffu, v, 0u); }
 """
 
 
@@ -77,7 +78,7 @@ def main():
         result = run(*syntax, out / "own_name.cpp")
         need(result.returncode == 0, f"without the opt-in __shfl_sync is free{result.stderr}")
         result = run(*syntax, out / "wide.cpp")
-        need(result.returncode != 0 and "32-bit shuffles" in result.stderr, "a 64-bit value does not compile")
+        need(result.returncode != 0 and "shuffles of 32 or 64 bits" in result.stderr, "a struct of 64 bits does not compile")
 
         shutil.copytree(ROOT / "emu", out / "fault")
         source = out / "fault/cuda_emu.cpp"
