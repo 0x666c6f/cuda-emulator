@@ -1337,7 +1337,9 @@ static bool valid_memcpy_kind(enum cudaMemcpyKind kind) {
          kind == cudaMemcpyDefault;
 }
 
-static bool range_within_tracked_locked(const RuntimeState& s, uintptr_t addr, size_t bytes) {
+enum class RangeUse { Read, Write };
+
+static bool range_within_tracked_locked(const RuntimeState& s, uintptr_t addr, size_t bytes, RangeUse use) {
   if (bytes == 0) return true;
   if (addr + bytes < addr) return false;
   if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
@@ -1348,8 +1350,15 @@ static bool range_within_tracked_locked(const RuntimeState& s, uintptr_t addr, s
     const uintptr_t base = reinterpret_cast<uintptr_t>(reg->ptr);
     return (addr - base) + bytes <= reg->size;
   }
-  if (const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr)) {
-    return (addr - vm->base) + bytes <= vm->size;
+  if (s.find_vmm_reservation_locked(addr, 1u)) {
+    // A transfer may cross adjacent mappings. Each one has to allow the access, and a hole allows none.
+    const unsigned need = use == RangeUse::Write ? CU_MEM_ACCESS_FLAGS_PROT_READWRITE : CU_MEM_ACCESS_FLAGS_PROT_READ;
+    const uintptr_t end = addr + bytes;
+    for (uintptr_t cur = addr; cur < end;) {
+      const VmmMappingRecord* vm = s.find_vmm_mapping_locked(cur);
+      if (!vm || (static_cast<unsigned>(vm->access) & need) != need) return false;
+      cur = vm->base + vm->size;
+    }
   }
   return true;
 }
@@ -1458,13 +1467,14 @@ static cudaError_t do_free_locked(RuntimeState& s, void* ptr, bool host_only) {
 
 static void unload_context_modules_locked(RuntimeState& s, CUcontext context);
 
+static bool memcpy_1d_allowed_locked(const RuntimeState& s, const void* dst, const void* src, size_t count) {
+  return dst && src && range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), count, RangeUse::Write) &&
+         range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), count, RangeUse::Read);
+}
+
 static cudaError_t do_memcpy_1d_locked(const RuntimeState& s, void* dst, const void* src, size_t count) {
   if (count == 0) return cudaSuccess;
-  if (!dst || !src) return cudaErrorInvalidValue;
-  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), count) ||
-      !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), count)) {
-    return cudaErrorInvalidValue;
-  }
+  if (!memcpy_1d_allowed_locked(s, dst, src, count)) return cudaErrorInvalidValue;
   memmove(dst, src, count);
   return cudaSuccess;
 }
@@ -1476,8 +1486,8 @@ static cudaError_t do_memcpy_2d_locked(const RuntimeState& s, void* dst, size_t 
   if (!dst || !src) return cudaErrorInvalidValue;
   const size_t dspan = (height - 1u) * dpitch + width;
   const size_t sspan = (height - 1u) * spitch + width;
-  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), dspan) ||
-      !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), sspan)) {
+  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), dspan, RangeUse::Write) ||
+      !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), sspan, RangeUse::Read)) {
     return cudaErrorInvalidValue;
   }
   uint8_t* d = static_cast<uint8_t*>(dst);
@@ -1493,7 +1503,7 @@ static cudaError_t do_memset_2d_locked(const RuntimeState& s, void* dst, size_t 
   if (width == 0 || height == 0) return cudaSuccess;
   if (!dst) return cudaErrorInvalidValue;
   const size_t span = (height - 1u) * pitch + width;
-  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), span)) return cudaErrorInvalidValue;
+  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), span, RangeUse::Write)) return cudaErrorInvalidValue;
   uint8_t* d = static_cast<uint8_t*>(dst);
   for (size_t y = 0; y < height; ++y) {
     memset(d + y * pitch, value & 0xFF, width);
@@ -2487,15 +2497,18 @@ static cudaError_t do_memcpy_3d_rt_locked(const RuntimeState& s, const struct cu
   const size_t d_slice = p->dstPtr.pitch * p->dstPtr.ysize;
   const uint8_t* src_base = static_cast<const uint8_t*>(p->srcPtr.ptr);
   uint8_t* dst_base = static_cast<uint8_t*>(p->dstPtr.ptr);
-  for (size_t z = 0; z < p->extent.depth; ++z) {
-    for (size_t y = 0; y < p->extent.height; ++y) {
-      const uint8_t* sp = src_base + (p->srcPos.z + z) * s_slice + (p->srcPos.y + y) * p->srcPtr.pitch + p->srcPos.x;
-      uint8_t* dp = dst_base + (p->dstPos.z + z) * d_slice + (p->dstPos.y + y) * p->dstPtr.pitch + p->dstPos.x;
-      if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dp), p->extent.width) ||
-          !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(sp), p->extent.width)) {
-        return cudaErrorInvalidValue;
+  // Check every row before the first one moves: a refused copy leaves the destination as it was.
+  for (const bool move : {false, true}) {
+    for (size_t z = 0; z < p->extent.depth; ++z) {
+      for (size_t y = 0; y < p->extent.height; ++y) {
+        const uint8_t* sp = src_base + (p->srcPos.z + z) * s_slice + (p->srcPos.y + y) * p->srcPtr.pitch + p->srcPos.x;
+        uint8_t* dp = dst_base + (p->dstPos.z + z) * d_slice + (p->dstPos.y + y) * p->dstPtr.pitch + p->dstPos.x;
+        if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dp), p->extent.width, RangeUse::Write) ||
+            !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(sp), p->extent.width, RangeUse::Read)) {
+          return cudaErrorInvalidValue;
+        }
+        if (move) memmove(dp, sp, p->extent.width);
       }
-      memmove(dp, sp, p->extent.width);
     }
   }
   return cudaSuccess;
@@ -2529,7 +2542,7 @@ cudaError_t CUDARTAPI cudaMemset(void* devPtr, int value, size_t count) {
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (count == 0) return cudaSuccess;
-  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count)) return rt_ret(cudaErrorInvalidValue);
+  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count, RangeUse::Write)) return rt_ret(cudaErrorInvalidValue);
   memset(devPtr, value & 0xFF, count);
   return cudaSuccess;
 }
@@ -2547,7 +2560,7 @@ cudaError_t CUDARTAPI cudaMemsetAsync(void* devPtr, int value, size_t count, cud
   }
   if (cerr != cudaSuccess) return rt_ret(cerr);
   if (count == 0) return cudaSuccess;
-  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count)) return rt_ret(cudaErrorInvalidValue);
+  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count, RangeUse::Write)) return rt_ret(cudaErrorInvalidValue);
   memset(devPtr, value & 0xFF, count);
   return cudaSuccess;
 }
@@ -2581,11 +2594,14 @@ static cudaError_t do_memset_3d_locked(const RuntimeState& s, struct cudaPitched
   if (!pp.ptr) return cudaErrorInvalidValue;
   const size_t slice = pp.pitch * pp.ysize;
   uint8_t* base = static_cast<uint8_t*>(pp.ptr);
-  for (size_t z = 0; z < ext.depth; ++z) {
-    for (size_t y = 0; y < ext.height; ++y) {
-      uint8_t* row = base + z * slice + y * pp.pitch;
-      if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(row), ext.width)) return cudaErrorInvalidValue;
-      memset(row, value & 0xFF, ext.width);
+  // Check every row before the first one moves: a refused set leaves the destination as it was.
+  for (const bool move : {false, true}) {
+    for (size_t z = 0; z < ext.depth; ++z) {
+      for (size_t y = 0; y < ext.height; ++y) {
+        uint8_t* row = base + z * slice + y * pp.pitch;
+        if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(row), ext.width, RangeUse::Write)) return cudaErrorInvalidValue;
+        if (move) memset(row, value & 0xFF, ext.width);
+      }
     }
   }
   return cudaSuccess;
@@ -3455,12 +3471,15 @@ static CUresult do_cu_memcpy_3d_locked(const RuntimeState& s, const CUDA_MEMCPY3
   const size_t sh = p->srcHeight ? p->srcHeight : p->Height;
   const size_t dh = p->dstHeight ? p->dstHeight : p->Height;
   if (p->WidthInBytes > spitch || p->WidthInBytes > dpitch) return CUDA_ERROR_INVALID_VALUE;
-  for (size_t z = 0; z < p->Depth; ++z) {
-    for (size_t y = 0; y < p->Height; ++y) {
-      const void* sp = cu_src_ptr(p->srcMemoryType, p->srcHost, p->srcDevice, p->srcXInBytes, p->srcY + y, p->srcZ + z, spitch, sh);
-      void* dp = cu_dst_ptr(p->dstMemoryType, p->dstHost, p->dstDevice, p->dstXInBytes, p->dstY + y, p->dstZ + z, dpitch, dh);
-      const cudaError_t r = do_memcpy_1d_locked(s, dp, sp, p->WidthInBytes);
-      if (r != cudaSuccess) return rt_to_cu(r);
+  // Check every row before the first one moves: a refused copy leaves the destination as it was.
+  for (const bool move : {false, true}) {
+    for (size_t z = 0; z < p->Depth; ++z) {
+      for (size_t y = 0; y < p->Height; ++y) {
+        const void* sp = cu_src_ptr(p->srcMemoryType, p->srcHost, p->srcDevice, p->srcXInBytes, p->srcY + y, p->srcZ + z, spitch, sh);
+        void* dp = cu_dst_ptr(p->dstMemoryType, p->dstHost, p->dstDevice, p->dstXInBytes, p->dstY + y, p->dstZ + z, dpitch, dh);
+        if (!memcpy_1d_allowed_locked(s, dp, sp, p->WidthInBytes)) return CUDA_ERROR_INVALID_VALUE;
+        if (move) memmove(dp, sp, p->WidthInBytes);
+      }
     }
   }
   return CUDA_SUCCESS;
@@ -3498,7 +3517,7 @@ static CUresult do_memset_elem_locked(const RuntimeState& s, CUdeviceptr dst, si
   if (height > 1u && (pitch < row_bytes || (pitch & (elem_bytes - 1u)) != 0)) return CUDA_ERROR_INVALID_VALUE;
   const size_t eff_pitch = (height > 1u) ? pitch : row_bytes;
   const size_t span = (height - 1u) * eff_pitch + row_bytes;
-  if (!range_within_tracked_locked(s, static_cast<uintptr_t>(dst), span)) return CUDA_ERROR_INVALID_VALUE;
+  if (!range_within_tracked_locked(s, static_cast<uintptr_t>(dst), span, RangeUse::Write)) return CUDA_ERROR_INVALID_VALUE;
   uint8_t* base = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(dst));
   for (size_t y = 0; y < height; ++y) {
     uint8_t* row = base + y * eff_pitch;
