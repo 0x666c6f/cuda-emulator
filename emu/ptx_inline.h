@@ -17,6 +17,7 @@
 #include "ptx_carry.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
+#include "ue8m0x2.h"
 
 #ifdef CUDA_EMU_ATOMICS
 #include "atomics.h"
@@ -111,6 +112,11 @@ inline T extremum(T x, T y, T z = {}) {
 
 inline uint32_t half_pair(float hi, float lo) {
   return uint32_t(half_rn(hi)) << 16 | half_rn(lo);
+}
+
+template <bool Up, bool Sat>
+inline uint16_t ue8m0_scale(float hi, float lo) {
+  return ue8m0_detail::pack(bits<uint32_t>(hi), bits<uint32_t>(lo), Up, Sat);
 }
 
 inline uint16_t e4m3_pair(float hi, float lo) {
