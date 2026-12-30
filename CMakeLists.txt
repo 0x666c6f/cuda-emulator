@@ -173,6 +173,11 @@ if(BUILD_TESTING)
   add_test(NAME e2m1x2_values COMMAND e2m1x2_values)
   set_tests_properties(e2m1x2_values PROPERTIES TIMEOUT 20)
 
+  add_test(NAME e2m1x2_signed_zero_nan_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2m1x2_signed_zero_nan_installed/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(e2m1x2_signed_zero_nan_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   add_executable(fp4_scalar tests/fp4_scalar/scalar.cpp)
   target_link_libraries(fp4_scalar PRIVATE cuda_emulator::cuda_emulator)
   add_executable(fp4_scalar_specials tests/fp4_scalar/specials.cpp)
