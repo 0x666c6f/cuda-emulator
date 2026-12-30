@@ -24,6 +24,20 @@
 #pragma pop_macro("__CUDACC__")
 #undef _CCCL_HOST_COMPILATION
 #define _CCCL_HOST_COMPILATION() 1
+#ifdef CUDA_EMU_CCCL  // device code too, as with nvc++. <nv/target> has the choice at run time
+#undef _CCCL_CUDA_COMPILATION
+#define _CCCL_CUDA_COMPILATION() 1
+#undef _CCCL_DEVICE_COMPILATION
+#define _CCCL_DEVICE_COMPILATION() 1
+#undef _CCCL_CUDA_COMPILER_NVHPC
+#define _CCCL_CUDA_COMPILER_NVHPC() (26, 1)
+#undef _CCCL_CUDACC
+#define _CCCL_CUDACC() (__CUDACC_VER_MAJOR__, __CUDACC_VER_MINOR__)
+#undef _CCCL_PRAGMA_UNROLL  // of a template's parameter, which g++ does not take
+#define _CCCL_PRAGMA_UNROLL(N)
+#undef _CCCL_PRAGMA_UNROLL_FULL
+#define _CCCL_PRAGMA_UNROLL_FULL()
+#endif
 #endif
 
 #endif

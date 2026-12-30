@@ -65,7 +65,7 @@ constexpr Place place(const Tile& tile, int lane, int i) {
 // `fragment` is 0 for them, and for PTX the bytes that a lane gets: it asks for less.
 void meet_memory(const void* p, unsigned ldm, const Tile& tile, bool rows, bool store, unsigned fragment = 0);
 
-inline int lane() { return int(B.cur->tid.x % 32u); }
+inline int lane() { return int(lane_number()); }
 // Each lane reads and writes its own elements here, in the caller's code, where a race check sees them.
 template <class Storage, class Memory>
 inline void load(Storage* x, int storage, const Memory* p, unsigned ldm, const Tile& tile, bool rows, unsigned fragment = 0) {

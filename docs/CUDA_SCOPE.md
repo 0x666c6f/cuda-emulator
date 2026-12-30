@@ -38,7 +38,7 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 
 | Part | Supported | Limits |
 |---|---|---|
-| Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks are whole warps of 32 threads in x, at most 1,024 threads, with y and z 1. At most 101,376 bytes of shared memory. See [the size of a launch](#the-size-of-a-launch). |
+| Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks of up to 1,024 threads in [any shape](#the-shape-of-a-block). At most 101,376 bytes of shared memory. See [the size of a launch](#the-size-of-a-launch). |
 | Blocks | One after the other, in configurable order. Opt-in [clusters](#clusters-and-distributed-shared-memory). | By default blocks never overlap in time, and a kernel whose blocks wait for each other does not end. For that there are [blocks side by side](#blocks-side-by-side). |
 | Threads | Fibers on one host thread. The default warp order is drawn anew at block barriers; opt-in fixed, seeded and interleaved orders are available. | A wrong order can be found, but one run does not show that there is no race. See [adversarial scheduling](#adversarial-scheduling-and-byte-comparison) and the [shared/registered-global race check](#opt-in-race-check-for-shared-memory). |
 | Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
@@ -542,7 +542,7 @@ g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
 
 **What still needs a change of the source:**
 
-- Launches with `<<<...>>>`, and inline PTX.
+- Launches with `<<<...>>>`, and inline PTX. Those of CUB and Thrust [need no change](CCCL.md).
 - `half(1.5f)`: write `__float2half(1.5f)`.
 - A member named `threadIdx`, as this is a macro. `gridDim`, `blockDim` and `blockIdx` are none here, so `config.gridDim = 4` compiles.
 
@@ -705,6 +705,16 @@ Define `CUDA_EMU_SHFL_DOWN_SYNC` before the first include of any emulator header
 
 Lane i receives the value of lane i + delta, or keeps its own where that is past the last lane of [its part](#shuffles-of-a-part-of-a-warp). It takes `int`, `unsigned` and `float`,
 the integers of 64 bits and `double`, which go as two words, and structs of 16 or 32 bits such as `half`. See the [tests](../tests/shfl_down_sync/README.md).
+
+## The shape of a block
+
+A block has up to 1,024 threads: up to 1,024 in x and in y, and 64 in z. Threads are numbered x first, then y, then z, and 32 that follow each other are a warp. The last warp can have fewer lanes.
+
+- **Votes, reductions, matches and `__syncwarp()`** of such a warp are those of the lanes it has, as on a GB10
+- **A shuffle from a lane that the warp does not have** gives 0, as a GB10 does. CUDA leaves it open. From a lane that has ended it still stops
+- **`mma.sync`, `ldmatrix` and the like** need all 32 lanes, and stop in a warp with fewer
+
+See the [tests](../tests/block_shapes/README.md).
 
 ## The size of a launch
 

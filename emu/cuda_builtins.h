@@ -31,7 +31,7 @@
     if (!emu::B.cur || emu::B.cur->state != emu::RUN)                      \
       emu::stop("__syncthreads_or outside a running block");               \
     pending |= (p != 0);                                                   \
-    if (++arrived == blockDim.x) {                                         \
+    if (++arrived == emu::block_threads()) {                               \
       result = pending;                                                    \
       pending = 0;                                                         \
       arrived = 0;                                                         \
@@ -51,7 +51,7 @@
     if (!emu::B.cur || emu::B.cur->state != emu::RUN)                      \
       emu::stop(name " outside a running block");                          \
     pending += (p != 0);                                                   \
-    if (++arrived == blockDim.x) {                                         \
+    if (++arrived == emu::block_threads()) {                               \
       result = (published);                                                \
       arrived = pending = 0;                                               \
     }                                                                      \
@@ -63,7 +63,7 @@
 #define __syncthreads_count(predicate) CUDA_EMU_BLOCK_VOTE("__syncthreads_count", (predicate), pending)
 #endif
 #ifdef CUDA_EMU_ENABLE_SYNCTHREADS_AND
-#define __syncthreads_and(predicate) CUDA_EMU_BLOCK_VOTE("__syncthreads_and", (predicate), pending == int(blockDim.x))
+#define __syncthreads_and(predicate) CUDA_EMU_BLOCK_VOTE("__syncthreads_and", (predicate), pending == int(emu::block_threads()))
 #endif
 #ifdef CUDA_EMU_ENABLE_SYNCTHREADS_NAMES
 // The old names in sm_20_intrinsics.h, which take a bool. Macros too, so that each place in the source stays one of its own.
@@ -89,7 +89,7 @@ namespace emu {
 template <Vote OP>
 inline uint32_t vote_part(uint32_t mask, uint32_t yes) {
   if (!B.cur || B.cur->state != RUN) stop("a vote outside a running lane");
-  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a vote does not have the calling lane");
+  if (!(mask >> lane_number() & 1u)) stop("the mask of a vote does not have the calling lane");
   const uint32_t in[2] = {mask, yes};
   return warp_op(vote_part_warp<OP>, in, 2).out[0];
 }
@@ -155,7 +155,7 @@ template <bool ALL, class T>
 inline uint32_t match(uint32_t mask, T value) {
   if (!B.cur || B.cur->state != RUN) stop("a match outside a running lane");
   static_assert(sizeof(T) == 4 || sizeof(T) == 8, "a match takes 32 or 64 bits");
-  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a match does not have the calling lane");
+  if (!(mask >> lane_number() & 1u)) stop("the mask of a match does not have the calling lane");
   uint32_t in[1 + sizeof(T) / 4] = {mask};
   memcpy(in + 1, &value, sizeof value);
   return warp_op(match_warp<ALL, sizeof(T) / 4>, in, 1 + sizeof(T) / 4).out[0];
@@ -215,7 +215,7 @@ namespace emu {
 template <Reduce OP>
 inline uint32_t reduce(uint32_t mask, uint32_t value) {
   if (!B.cur || B.cur->state != RUN) stop("a reduction outside a running lane");
-  if (!(mask >> (B.cur->tid.x % 32u) & 1u)) stop("the mask of a reduction does not have the calling lane");
+  if (!(mask >> lane_number() & 1u)) stop("the mask of a reduction does not have the calling lane");
   const uint32_t in[2] = {mask, value};
   return warp_op(reduce_warp<OP>, in, 2).out[0];
 }
