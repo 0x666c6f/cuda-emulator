@@ -2514,6 +2514,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(ddiv_job409_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME bessel_overflow COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_overflow/check.py")
+    add_test(NAME bessel_overflow_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_overflow/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(bessel_overflow bessel_overflow_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME e4m3_key_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3_key_installed/check-package.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
