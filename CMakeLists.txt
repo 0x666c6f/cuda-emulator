@@ -712,6 +712,8 @@ if(BUILD_TESTING)
   add_executable(async_groups tests/async_groups/check.cpp)
   target_link_libraries(async_groups PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME async_groups COMMAND async_groups)
+  add_test(NAME async_groups_depths COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/async_groups/depths/check.py" "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(async_groups_depths PROPERTIES TIMEOUT 300 PROCESSORS 3)
 
   add_executable(async_legal tests/async_source/legal.cpp)
   target_link_libraries(async_legal PRIVATE cuda_emulator::cuda_emulator)

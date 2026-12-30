@@ -417,6 +417,8 @@ eleven functions `__mbarrier_…`, and in `nvcuda::experimental` the classes `pi
 | `CUDA_EMU_ENABLE_ADDRESS_SPACES` | `__isShared`, `__isLocal`, `__isGlobal`, `__isConstant`, `__cvta_generic_to_global`, `__cvta_generic_to_local`, and [back to a pointer](#from-an-address-back-to-a-pointer) `__cvta_shared_to_generic`, `__cvta_local_to_generic`, `__cvta_global_to_generic`. There is no constant memory, so no address is in it |
 | `CUDA_EMU_ENABLE_CLOCK` | `clock64()`, `clock()` and `__nanosleep`. **This is the time of no device.** It goes up at each look at it and over a sleep. `clock` is a macro, so `std::clock()` does not compile behind it |
 
+- **Copies in groups:** a wait for all but the last 0 to 8 groups brings exactly the older ones. A group without a copy counts, and a copy that was issued behind the last commit is in none yet. The others stay at the pattern 0xA5 until their own wait. On a device they can come before,
+  and [on a GB10](../tests/async_groups/depths/README.md) most have. So a wait that leaves one group too many is seen here each time, and there now and then.
 - **Copies that a barrier tracks** come when a lane waits at that barrier, one after the other in a drawn order, and never before. So a kernel that reads too early finds the pattern 0xA5 and not, by luck, the right bytes.
 - **Waits:** a lane that waits lets the others go on, also those of its warp, and looks again. When all that is left to a block is to wait, and nothing changes any more, the launch stops: `what they wait for never comes`. A loop that looks at a word without
   `__nanosleep` or a wait does not end.
