@@ -199,6 +199,19 @@ inline Dest convert_value(Source x) {
   else return widen(x);
 }
 
+// Clip to the instruction's integer width, then extend to the h register.
+template <class Dest, rounding::Mode Mode>
+inline uint16_t double_to_short_integer(double value) {
+  const uint64_t magnitude = bits<uint64_t>(value) & 0x7fffffffffffffffull;
+  if (magnitude > 0x7ff0000000000000ull) {
+    // FP64 NaNs set the high bit of the instruction's destination width.
+    // They extend as a negative number only for signed destinations.
+    constexpr unsigned sentinel = 1u << (sizeof(Dest) * 8 - 1);
+    return uint16_t(std::is_signed_v<Dest> ? 0u - sentinel : sentinel);
+  }
+  return uint16_t(rounding::integer<rounding::F64, Dest, Mode>(value));
+}
+
 template <class Dest, class Source, rounding::Mode Mode, bool Flush, bool Saturate, class Reg>
 inline Dest convert(Reg reg) {
   Source x = bits<Source>(reg);

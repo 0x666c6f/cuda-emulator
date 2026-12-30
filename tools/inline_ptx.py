@@ -541,6 +541,14 @@ ARITHMETIC = dict(arithmetic_forms())
 SCALAR.update(ARITHMETIC)
 
 
+# FP64 to signed and unsigned 8- and 16-bit integers in an h register.
+for dest, ctype in (('s8', '::int8_t'), ('u8', '::uint8_t'),
+                    ('s16', '::int16_t'), ('u16', '::uint16_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        op = f'cvt.{ptx}.{dest}.f64'
+        SCALAR[op] = ('hd', f'::emu::ptx::double_to_short_integer<{ctype}, ::emu::rounding::{mode}>')
+
+
 def integer_conversions():
     """All 102 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.9 integer-to-integer cvt[.sat] forms."""
     types = [
