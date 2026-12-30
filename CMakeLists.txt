@@ -2789,6 +2789,13 @@ if(BUILD_TESTING)
     target_link_libraries(cluster_fence PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_fence COMMAND cluster_fence
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence/gb10.txt")
+    add_test(NAME cluster_fence_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_fence/gb10.txt"
+      "$<CONFIG>")
+    set_tests_properties(cluster_fence_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
     add_executable(cluster_fence_ordering_installed tests/cluster_fence_ordering_installed/check.cpp)
     target_link_libraries(cluster_fence_ordering_installed PRIVATE cuda_emulator::cuda_emulator)
