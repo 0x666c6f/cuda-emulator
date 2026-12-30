@@ -84,6 +84,7 @@ struct Texture {
   unsigned flags = 0;
   bool line = false, volume = false; // an array without a height, an array with a depth that is no layers
   bool plain = false;                // a line or a plane without layers, levels and gather: only these may have a side over 32,768
+  bool several = false;              // an array with more than one mipmap level, also where a view has only one of them
   std::vector<Level> levels;
   Level whole = {};    // the first level of the array, also where a view starts at a later one: derivatives count in its texels
   int32_t skipped = 0; // the levels before the first one of the view, in 1/256
@@ -614,8 +615,8 @@ cudaTextureAddressMode mode_of(const Texture& t, int d) {
   const cudaTextureAddressMode m = t.desc.addressMode[d];
   return t.desc.normalizedCoords || t.flags & cudaArrayCubemap || m == cudaAddressModeBorder ? m : cudaAddressModeClamp;
 }
-/* More than one level takes normalised coordinates only, whatever the description says. */
-bool normalized(const Texture& t) { return t.desc.normalizedCoords || t.levels.size() > 1 || t.flags & cudaArrayCubemap; }
+/* An array with more than one level takes normalised coordinates only, whatever the description says. */
+bool normalized(const Texture& t) { return t.desc.normalizedCoords || t.several || t.flags & cudaArrayCubemap; }
 int32_t layer_of(int32_t layer, uint32_t layers) { return int32_t(std::min(uint32_t(layer), layers - 1)); }
 
 /* The texels that a read takes from one level, with the share `whole` of 256 between them. */
@@ -1095,6 +1096,7 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
   if (!object || !resource || !d || resource->flags) return fail(cudaErrorInvalidValue);
   auto t = std::make_shared<Texture>();
   t->resource = *resource, t->desc = *d;
+  t->desc.normalizedCoords = d->normalizedCoords != 0; // so CUDA gives it back
   for (const auto mode : d->addressMode)
     if (unsigned(mode) > cudaAddressModeBorder) return fail(cudaErrorInvalidValue);
   if (unsigned(d->filterMode) > cudaFilterModeLinear || unsigned(d->mipmapFilterMode) > cudaFilterModeLinear || unsigned(d->readMode) > cudaReadModeNormalizedFloat)
@@ -1110,15 +1112,16 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
   };
   switch (resource->resType) {
     case cudaResourceTypeArray:
-      if (!resource->res.array.array) return fail(cudaErrorInvalidValue);
+      if (!resource->res.array.array) return fail(cudaErrorInvalidResourceHandle);
       whole(*resource->res.array.array);
       t->plain = !t->volume && !(t->flags & (cudaArrayLayered | cudaArrayCubemap | cudaArrayTextureGather));
       add(*resource->res.array.array);
       break;
     case cudaResourceTypeMipmappedArray:
-      if (!resource->res.mipmap.mipmap) return fail(cudaErrorInvalidValue);
+      if (!resource->res.mipmap.mipmap) return fail(cudaErrorInvalidResourceHandle);
       whole(*resource->res.mipmap.mipmap->levels[0]);
       for (const auto& a : resource->res.mipmap.mipmap->levels) add(*a);
+      t->several = t->levels.size() > 1;
       break;
     case cudaResourceTypeLinear: f = resource->res.linear.desc; break;
     case cudaResourceTypePitch2D: f = resource->res.pitch2D.desc; break;
