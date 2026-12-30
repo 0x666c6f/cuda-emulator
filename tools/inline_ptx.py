@@ -511,6 +511,31 @@ ARITHMETIC = dict(arithmetic_forms())
 SCALAR.update(ARITHMETIC)
 
 
+def integer_conversions():
+    """All 102 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.9 integer-to-integer cvt[.sat] forms."""
+    types = [
+        ('u8', 'b', '::uint8_t', False, 0, (1 << 8) - 1),
+        ('s8', 'b', '::uint8_t', True, -(1 << 7), (1 << 7) - 1),
+        ('u16', 'h', '::uint16_t', False, 0, (1 << 16) - 1),
+        ('s16', 'h', '::uint16_t', True, -(1 << 15), (1 << 15) - 1),
+        ('u32', 'r', '::uint32_t', False, 0, (1 << 32) - 1),
+        ('s32', 'r', '::uint32_t', True, -(1 << 31), (1 << 31) - 1),
+        ('u64', 'l', '::uint64_t', False, 0, (1 << 64) - 1),
+        ('s64', 'l', '::uint64_t', True, -(1 << 63), (1 << 63) - 1),
+    ]
+    for sat in (False, True):
+        for dt, dk, dty, ds, dmin, dmax in types:
+            for st, sk, sty, ss, smin, smax in types:
+                if sat and dmin <= smin and dmax >= smax:
+                    continue  # 26 redundant .sat forms rejected by ptxas sm_121a
+                op = f'cvt{".sat" if sat else ""}.{dt}.{st}'
+                fn = f'::emu::ptx::cvtint::convert<{dty}, {str(ds).lower()}, {sty}, {str(ss).lower()}, {str(sat).lower()}>'
+                yield op, (dk + sk, fn)
+
+
+SCALAR.update(integer_conversions())
+
+
 def shared_conversion(expr):
     """Recognize only a cast of a complete call, not arithmetic on its low word."""
     cast = re.match(r'\(\s*(?:uint32_t|unsigned(?:\s+int)?)\s*\)\s*(__cvta_generic_to_shared\s*\()', expr)
