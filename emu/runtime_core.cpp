@@ -3154,11 +3154,9 @@ CUresult CUDAAPI cuMemGetAddressRange_v2(CUdeviceptr* pbase, size_t* psize, CUde
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   const uintptr_t addr = static_cast<uintptr_t>(dptr);
   if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
-    if (rec->kind != AllocKind::HostPinned) {
-      if (pbase) *pbase = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(rec->ptr));
-      if (psize) *psize = rec->size;
-      return CUDA_SUCCESS;
-    }
+    if (pbase) *pbase = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(rec->ptr));
+    if (psize) *psize = rec->size;
+    return CUDA_SUCCESS;
   }
   if (const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr)) {
     if (pbase) *pbase = static_cast<CUdeviceptr>(vm->base);
