@@ -500,6 +500,10 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_array_readback_invalid/check.py"
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(surface_array_readback_invalid_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+  add_test(NAME surface_cubemap_layered_trap_z_high_write_uint4_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_cubemap_layered_trap_z_high_write_uint4/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_cubemap_layered_trap_z_high_write_uint4_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   add_test(NAME surface_2d_layered_clamp_y_low_write_uint4_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_2d_layered_clamp_y_low_write_uint4/check.py"
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
