@@ -153,4 +153,5 @@ Tests for `emu/include/driver_types.h`, `emu/include/cuda_runtime_api.h`,
   `cuMulticastBindMem` GB10 `801` fail-closed behavior, `cuTensorMapEncodeIm2colWide` swizzle validation, and
   `cudaLogsDumpToMemory`) bit-for-bit against GB10 `sm_121a` with five planted negative controls.
 - `gb10_parity_ptsz_jit.cpp` + `gb10_golden_ptsz_jit.txt` + `check_parity_ptsz_jit.py`: GB10 parity fixture for Driver `_ptsz` entry points and `cuModuleLoadDataEx` JIT options (`gpuq` gate 679).
+- `gb10_parity_jit_link.cu` + `gb10_golden_jit_link.txt` + `check_parity_jit_link.py`: GB10 parity fixture for JIT/linker, module/library/kernel/func/param, and graph node params APIs (`gpuq` gate 892).
 - `gb10_parity_mem_vmm_pool_2d3d.cpp` + `gb10_golden_mem_vmm_pool_2d3d.txt` + `check_parity_mem_vmm_pool_2d3d.py`: GB10 parity fixture for Driver VMM address reservation/map/access/granularities, 2D/3D/pitch copies, and Runtime MemPool lifecycle (`gpuq` gate 756).
