@@ -903,7 +903,7 @@ inline Vector<uint32_t, N> matrix_load(uint32_t addr) {
   Vector<uint32_t, N> result;
   if constexpr (N == 2) {
     // The upper half warp participates but supplies no row address.
-    ldmatrix_x2(result.v, B.cur->tid.x % 32 < 16 ? shared(addr, 16) : B.sm);
+    ldmatrix_x2(result.v, lane_number() < 16 ? shared(addr, 16) : B.sm);
   } else {
     ldmatrix_x4(result.v, shared(addr, 16));
   }
@@ -1006,7 +1006,7 @@ inline void copy(Dst dst, uint64_t src, uint32_t count = N) {
 // exchange here is a barrier or a memory fence. Only bar.warp.sync is one.
 inline uint32_t lane_id() {
   running_lane();
-  return B.cur->tid.x % 32;
+  return lane_number();
 }
 
 inline uint32_t active(const void* site) {
@@ -1101,7 +1101,7 @@ struct BlockReduction {
 inline uint32_t rendezvous(BlockReduction& state, uint32_t id, uint32_t count,
                            bool predicate, const char* error) {
   running_lane();
-  if (id > 15 || count != B.dims.x || (state.arrived && state.id != id)) stop(error);
+  if (id > 15 || count != block_threads() || (state.arrived && state.id != id)) stop(error);
   state.id = id;
   state.pending += predicate;
   if (++state.arrived == count) {
