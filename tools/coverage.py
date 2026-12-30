@@ -37,7 +37,7 @@ STATEMENTS = {  # lists of statements that ptxas takes for sm_121a: + if the tra
     'tests/cuda_ptx/statements.txt': 'PTX `sm_121a`: statements of `<cuda/ptx>`',
     'tests/ptx_texture/statements.txt': 'PTX `sm_121a`: `tex`, `tld4` and `txq`',
 }
-APART = {'ptx_traps.h', 'shared_races.h', 'channel_descriptor.h', 'fp16_family.h', 'texture_indirect_functions.h'}  # not to be included, or not alone
+APART = {'cuda_tile.h', 'ptx_traps.h', 'shared_races.h', 'channel_descriptor.h', 'fp16_family.h', 'texture_indirect_functions.h'}  # not to be included, not alone, or C++20 only
 NO_SWITCH = {'CUDA_EMU_SHARED_RACES', 'CUDA_EMU_NO_KERNEL', 'CUDA_EMU_NVCC', 'CUDA_EMU_BALLOT_INT', 'CUDA_EMU_CORE_TYPES_ONLY'}
 ONE_GPU = re.compile(r'Peer|Multicast|MultiDevice|P2P')
 HOST = 'cuda_emu_'  # device_math.h puts this in front of a name that the C library has too
