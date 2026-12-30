@@ -12,7 +12,7 @@
 
 `golden.txt` has a SHA-256 of what a GB10 gave for each. `check.py` compares it in six orders of the warps, with the race check and without. `states` runs only without, as one thread of a block has no race. Of the 64 bits of a barrier's state the lower 43 are left out: a GB10 leaves there what a register had before.
 
-`races.cpp` has 268 cases at `-O0` and `-O3`: what PTX leaves undefined, waits that never end, and what is a race and what is not, in four orders of the warps.
+`races.cpp` has 269 cases at `-O0` and `-O3`: what PTX leaves undefined, waits that never end, and what is a race and what is not, in four orders of the warps.
 
 `python3 -IB tests/async_pipeline/falsify.py` builds nineteen copies of the emulator with one fault each, and each is found by the kernels or cases meant for it. CTest does not run it.
 

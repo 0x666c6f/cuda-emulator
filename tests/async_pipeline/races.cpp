@@ -55,6 +55,7 @@ int main() {
   one("a barrier written over", "*has written over an mbarrier", RUN2(if (A) __mbarrier_init(BAR, 1), *(volatile uint64_t*)BAR = 5, __mbarrier_arrive(BAR)));
   one("an arrival before the last phase was seen", "*before a wait has seen", RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_arrive(BAR), __mbarrier_arrive(BAR)));
   one("an arrival after a wait that could not see it", "*before a wait has seen", RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_arrive(BAR), __mbarrier_test_wait_parity(BAR, 1), __mbarrier_arrive(BAR)));
+  one("an arrival after the end of the barrier beside it was seen", "*before a wait has seen", RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_init(BAR + 1, 1), __mbarrier_arrive(BAR), __mbarrier_arrive(BAR + 1), want(__mbarrier_test_wait_parity(BAR + 1, 0)), __mbarrier_arrive(BAR)));
   one("an arrival after the last phase was seen", nullptr, RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_arrive(BAR), want(__mbarrier_test_wait_parity(BAR, 0)), __mbarrier_arrive(BAR)));
   one("copies that arrive before the last phase was seen", "*before a wait has seen", RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_arrive(BAR), __pipeline_arrive_on(BAR)));
   one("an arrival when all have left", "*that expects none", RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_arrive_and_drop(BAR), want(__mbarrier_test_wait_parity(BAR, 0)), __mbarrier_arrive(BAR)));

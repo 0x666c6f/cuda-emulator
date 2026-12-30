@@ -153,6 +153,22 @@ These limits follow the
 [PTX mbarrier object and instruction rules](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-mbarrier).
 See also the [pending-count input contract](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-mbarrier-pending-count).
 
+## A barrier set up again beside others
+
+[This fixture](../tests/ptx_mbarrier/neighbor/neighbor.cu) makes a barrier invalid and sets it
+up again with another count, six times, in the eight bytes between two barriers that are in
+use, with arrivals, drops and bytes of their own. Another one lies between words of data. The
+neighbors keep what they have and the data stays. All 73,728 words are those of a GB10. The
+control sets a neighbor up again too, which then misses 1,418 counts.
+
+## Bytes for eight barriers side by side
+
+[This fixture](../tests/ptx_mbarrier/beside/beside.cu) has eight barriers in a row that all wait
+for bytes at once. The bytes come in a drawn order, by `complete_tx` from any thread and by bulk
+copies, and at half of the barriers an arrival comes between or after them. After each step a
+thread asks all eight. All 17,408 words are those of a GB10. The control does everything at the
+barrier next to the one that is meant, and 9,841 of 16,384 observations change.
+
 ## Replay
 
 From the repository root, with the simulator already built, run
