@@ -544,6 +544,7 @@ struct CoredumpConfig {
 struct ContextRecord {
   CUdevice dev = 0;
   unsigned int flags = 0;
+  unsigned int own_sync_memops = 0;  // SYNC_MEMOPS from cuCtxSetFlags
   bool is_primary = false;
   uint64_t ctx_id = 0;
   unsigned int attach_refcount = 0;
@@ -552,6 +553,7 @@ struct ContextRecord {
   cudaFuncCache cache_cfg = cudaFuncCachePreferNone;
   cudaSharedMemConfig smem_cfg = cudaSharedMemBankSizeFourByte;
   size_t limits[11] = {};
+  size_t configured_stack = 1024u;  // what the last stack limit was rounded up to
   CoredumpConfig coredump;
 };
 
@@ -857,6 +859,7 @@ static void init_default_limits(size_t limits[11]) {
   limits[cudaLimitDevRuntimePendingLaunchCount] = 2048u;
   limits[cudaLimitMaxL2FetchGranularity] = 64u;
   limits[cudaLimitPersistingL2CacheSize] = 4718592u;
+  limits[CU_LIMIT_SHMEM_SIZE] = 101376u;
 }
 
 struct RuntimeState {
@@ -971,7 +974,7 @@ struct RuntimeState {
     if (it == contexts.end()) {
       ContextRecord rec;
       rec.dev = 0;
-      rec.flags = primary_flags;
+      rec.flags = primary_flags | CU_CTX_MAP_HOST;
       rec.is_primary = true;
       rec.ctx_id = next_ctx_id++;
       init_default_limits(rec.limits);
@@ -1550,25 +1553,62 @@ static cudaError_t do_memset_2d_locked(const RuntimeState& s, void* dst, size_t 
   return cudaSuccess;
 }
 
-static bool valid_limit_code(int limit) {
-  return limit == cudaLimitStackSize || limit == cudaLimitPrintfFifoSize || limit == cudaLimitMallocHeapSize ||
-         limit == cudaLimitDevRuntimePendingLaunchCount || limit == cudaLimitMaxL2FetchGranularity ||
-         limit == cudaLimitPersistingL2CacheSize;
+/* The limits that a GB10 does not have, and those that it does not know. */
+static cudaError_t check_limit_code(int limit) {
+  if (limit == CU_LIMIT_DEV_RUNTIME_SYNC_DEPTH || limit == CU_LIMIT_CIG_SHMEM_FALLBACK_ENABLED) return cudaErrorUnsupportedLimit;
+  return limit >= 0 && limit <= CU_LIMIT_CIG_ENABLED ? cudaSuccess : cudaErrorInvalidValue;
 }
 
 static cudaError_t get_limit_locked(const ContextRecord& ctx, int limit, size_t* out) {
   if (!out) return cudaErrorInvalidValue;
-  if (limit == cudaLimitDevRuntimeSyncDepth) return cudaErrorUnsupportedLimit;
-  if (!valid_limit_code(limit)) return cudaErrorInvalidValue;
-  *out = ctx.limits[limit];
-  return cudaSuccess;
+  const cudaError_t err = check_limit_code(limit);
+  if (err == cudaSuccess) *out = ctx.limits[limit];
+  return err;
 }
 
 static cudaError_t set_limit_locked(ContextRecord& ctx, int limit, size_t val) {
-  if (limit == cudaLimitDevRuntimeSyncDepth) return cudaErrorUnsupportedLimit;
-  if (!valid_limit_code(limit)) return cudaErrorInvalidValue;
+  const cudaError_t err = check_limit_code(limit);
+  if (err != cudaSuccess) return err;
+  const auto round_up = [](size_t v, size_t unit) { return (v + unit - 1) / unit * unit; };
+  switch (limit) {
+    case CU_LIMIT_STACK_SIZE: {
+      /* The rounded size is what a query gives, but only if the call changes it. */
+      const size_t rounded = round_up(val, 16u);
+      if (rounded != ctx.configured_stack) val = ctx.configured_stack = rounded;
+      break;
+    }
+    case CU_LIMIT_PRINTF_FIFO_SIZE: val = std::max<size_t>(round_up(val, 256u), 393216u); break;
+    case CU_LIMIT_MALLOC_HEAP_SIZE: val = std::max<size_t>(round_up(val, 65536u), 4194304u); break;
+    case CU_LIMIT_DEV_RUNTIME_PENDING_LAUNCH_COUNT: val = std::min<size_t>(std::max<size_t>(val, 32u), 599186u); break;
+    case CU_LIMIT_MAX_L2_FETCH_GRANULARITY:
+      if (val > 128u) return cudaErrorInvalidValue;
+      break;
+    case CU_LIMIT_PERSISTING_L2_CACHE_SIZE: val = round_up(val, 1572864u); break;
+    default: return cudaErrorNotPermitted;  // for queries only
+  }
   ctx.limits[limit] = val;
   return cudaSuccess;
+}
+
+/* One way to schedule at most. */
+static bool valid_context_flags(unsigned int flags) {
+  const unsigned int sched = flags & CU_CTX_SCHED_MASK;
+  return (flags & ~static_cast<unsigned int>(CU_CTX_FLAGS_MASK)) == 0 && (sched & (sched - 1)) == 0;
+}
+
+/* The primary context always has MAP_HOST, and the state of the device never. */
+static void set_primary_flags_locked(RuntimeState& s, unsigned int flags) {
+  s.primary_flags = flags & ~static_cast<unsigned int>(CU_CTX_MAP_HOST);
+  auto it = s.contexts.find(s.primary_ctx_handle());
+  if (it == s.contexts.end()) return;
+  it->second.flags = flags | CU_CTX_MAP_HOST;
+  it->second.own_sync_memops = 0;
+}
+
+/* Of the flags that cuCtxSetFlags gives the primary context, only SYNC_MEMOPS shows here. */
+static unsigned int primary_state_flags_locked(const RuntimeState& s) {
+  const auto it = s.contexts.find(s.primary_ctx_handle());
+  return s.primary_flags | (it == s.contexts.end() ? 0u : it->second.own_sync_memops);
 }
 
 static int lookup_gb10_attr(int attr, int* out) {
@@ -1737,14 +1777,15 @@ cudaError_t CUDARTAPI cudaSetDevice(int device) {
 
 cudaError_t CUDARTAPI cudaInitDevice(int device, unsigned int deviceFlags, unsigned int flags) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (flags != 0 || (deviceFlags & ~cudaDeviceMask) != 0) return rt_ret(cudaErrorInvalidValue);
   if (device < 0 || device >= kDeviceCount) return rt_ret(cudaErrorInvalidDevice);
+  const bool use_flags = (flags & cudaInitDeviceFlagsAreValid) != 0;
+  if (use_flags && !valid_context_flags(deviceFlags)) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
-  s.primary_flags = deviceFlags;
   g_tls.current_device = device;
-  ContextRecord& ctx = s.ensure_rt_ctx_locked();
-  ctx.flags = deviceFlags;
+  s.driver_initialized = true;
+  (void)s.ensure_primary_locked();  // active, but not current
+  if (use_flags) set_primary_flags_locked(s, deviceFlags);
   return cudaSuccess;
 }
 
@@ -1772,16 +1813,12 @@ cudaError_t CUDARTAPI cudaDeviceReset(void) {
 
 cudaError_t CUDARTAPI cudaSetDeviceFlags(unsigned int flags) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if ((flags & ~cudaDeviceMask) != 0) return rt_ret(cudaErrorInvalidValue);
-  const unsigned int sched = flags & cudaDeviceScheduleMask;
-  if (sched != 0 && sched != cudaDeviceScheduleSpin && sched != cudaDeviceScheduleYield && sched != cudaDeviceScheduleBlockingSync) {
-    return rt_ret(cudaErrorInvalidValue);
-  }
+  if (!valid_context_flags(flags)) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
-  s.primary_flags = flags;
-  auto it = s.contexts.find(s.primary_ctx_handle());
-  if (it != s.contexts.end()) it->second.flags = s.primary_flags;
+  const ContextRecord* ctx = s.current_ctx_locked();
+  if (ctx && !ctx->is_primary) return rt_ret(cudaErrorIncompatibleDriverContext);
+  set_primary_flags_locked(s, flags);
   return cudaSuccess;
 }
 
@@ -1790,8 +1827,9 @@ cudaError_t CUDARTAPI cudaGetDeviceFlags(unsigned int* flags) {
   if (!flags) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
-  ContextRecord& ctx = s.ensure_rt_ctx_locked();
-  *flags = ctx.flags | cudaDeviceMapHost;
+  s.driver_initialized = true;
+  const ContextRecord* ctx = s.current_ctx_locked();
+  *flags = ctx ? ctx->flags : primary_state_flags_locked(s) | CU_CTX_MAP_HOST;
   return cudaSuccess;
 }
 
@@ -2868,8 +2906,9 @@ CUresult CUDAAPI cuDevicePrimaryCtxGetState(CUdevice dev, unsigned int* flags, i
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
-  if (flags) *flags = s.primary_flags;
-  if (active) *active = s.primary_active ? 1 : 0;
+  if (!flags || !active) return CUDA_ERROR_INVALID_VALUE;
+  *flags = primary_state_flags_locked(s);
+  *active = s.primary_active ? 1 : 0;
   return CUDA_SUCCESS;
 }
 
@@ -2879,9 +2918,8 @@ CUresult CUDAAPI cuDevicePrimaryCtxSetFlags_v2(CUdevice dev, unsigned int flags)
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
-  if ((flags & ~CU_CTX_FLAGS_MASK) != 0) return CUDA_ERROR_INVALID_VALUE;
-  if (s.primary_active) return CUDA_ERROR_PRIMARY_CONTEXT_ACTIVE;
-  s.primary_flags = flags;
+  if (!valid_context_flags(flags) || (flags & CU_CTX_MAP_HOST) != 0) return CUDA_ERROR_INVALID_VALUE;
+  set_primary_flags_locked(s, flags);
   return CUDA_SUCCESS;
 }
 
@@ -2908,7 +2946,7 @@ static CUresult do_ctx_create(CUcontext* pctx, unsigned int flags, CUdevice dev)
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
-  if (!pctx || (flags & ~CU_CTX_FLAGS_MASK) != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (!pctx || !valid_context_flags(flags)) return CUDA_ERROR_INVALID_VALUE;
   if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
   const CUcontext h = reinterpret_cast<CUcontext>(static_cast<uintptr_t>(s.next_ctx_handle));
   s.next_ctx_handle += 8u;
@@ -5507,8 +5545,10 @@ CUresult CUDAAPI cuCtxSetFlags(unsigned int flags) {
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  if ((flags & ~CU_CTX_FLAGS_MASK) != 0) return CUDA_ERROR_INVALID_VALUE;
-  ctx->flags = flags;
+  if (!valid_context_flags(flags)) return CUDA_ERROR_INVALID_VALUE;
+  /* A context keeps or lacks MAP_HOST as it was made. */
+  ctx->flags = (flags & ~static_cast<unsigned int>(CU_CTX_MAP_HOST)) | (ctx->flags & CU_CTX_MAP_HOST);
+  ctx->own_sync_memops = flags & CU_CTX_SYNC_MEMOPS;
   return CUDA_SUCCESS;
 }
 

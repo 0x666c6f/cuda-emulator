@@ -98,9 +98,10 @@ void test_device_management() {
 
   /* cudaInitDevice */
   CHECK(cudaInitDevice(1, 0, 0) == cudaErrorInvalidDevice);
-  CHECK(cudaInitDevice(0, 0, 1) == cudaErrorInvalidValue);
-  CHECK(cudaInitDevice(0, 0xFFFFu, 0) == cudaErrorInvalidValue);
-  CHECK(cudaInitDevice(0, cudaDeviceScheduleYield, 0) == cudaSuccess);
+  CHECK(cudaInitDevice(0, 0, 1) == cudaSuccess);
+  CHECK(cudaInitDevice(0, 0xFFFFu, 0) == cudaSuccess);  // not looked at
+  CHECK(cudaInitDevice(0, 0xFFFFu, cudaInitDeviceFlagsAreValid) == cudaErrorInvalidValue);
+  CHECK(cudaInitDevice(0, cudaDeviceScheduleYield, cudaInitDeviceFlagsAreValid) == cudaSuccess);
 
   unsigned int flags = 0;
   CHECK(cudaGetDeviceFlags(nullptr) == cudaErrorInvalidValue);
