@@ -158,6 +158,20 @@ inline double widen(float x) {
   return rounding::rounded<rounding::F64, rounding::rn>(a.negative, a.m, a.e);
 }
 
+struct WideIntHalf {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 10;
+  static constexpr int E = 5;
+};
+
+// Round before encoding overflow: directed modes can return the largest
+// finite FP16 value even when an integer is far beyond the FP16 range.
+template <class Source, rounding::Mode Mode, class Reg>
+inline uint16_t wide_integer_to_half(Reg word) {
+  return rounding::from<WideIntHalf, Source, Mode>(bits<Source>(word));
+}
+
 template <class F, rounding::Mode Mode>
 inline typename F::Value integral_value(typename F::Value x) {
   const auto a = rounding::number<F>(x);

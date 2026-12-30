@@ -447,6 +447,14 @@ COPIES = {f'cp.async.{mode}.shared{scope}.global{hint}{size}': widths
 
 
 
+# Wide signed and unsigned integers to FP16 with directed overflow.
+for source, reg, ctype in (('s32', 'r', '::int32_t'), ('u32', 'r', '::uint32_t'),
+                           ('s64', 'l', '::int64_t'), ('u64', 'l', '::uint64_t')):
+    for ptx, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        op = f'cvt.{ptx}.f16.{source}'
+        SCALAR[op] = ('h' + reg, f'::emu::ptx::wide_integer_to_half<{ctype}, ::emu::rounding::{mode}>')
+
+
 # Precision conversions between FP32/64 and 32/64-bit integers. Each form
 # has an independent PTX capture. Require the exact register class here.
 def conversions():
