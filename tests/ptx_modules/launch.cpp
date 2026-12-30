@@ -191,6 +191,15 @@ int main(int, char** given) {
     DO(run("short_numbers", 1, 128, 0, rounded.at, bits.at, int(odd.size())));
     show("short numbers", rounded);
   }
+  {
+    const int size = 2000;
+    Memory<int> counts(6), taken(2 * size);
+    DO(run("places", 5, 200, 0, counts.at, taken.at, size));
+    const auto n = counts.read(), v = taken.read();
+    bool once = true;  // each place up to the count, and none behind it
+    for (int i = 0; i < 2 * size; i++) once &= v[i] == (i % size < n[i / size]);
+    printf("places %d %d, each taken once: %d, sums %d %d %d %d\n", n[0], n[1], once, n[2], n[3], n[4], n[5]);
+  }
   DO(cuModuleUnload(module));
   printf("done\n");
 }

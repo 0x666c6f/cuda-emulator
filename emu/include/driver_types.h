@@ -1133,11 +1133,70 @@ typedef enum CUDAlogLevel_enum {
   cudaLogLevelWarning = 1
 } cudaLogLevel;
 
+/* ---- Graph Kernel Node types -------------------------------------------------------------- */
+#include "dim3.h"
+
+typedef struct CUkern_st* cudaKernel_t;
+typedef struct CUfunc_st* cudaFunction_t;
+
+struct cudaKernelNodeParams {
+  void* func;
+  struct dim3 gridDim;
+  struct dim3 blockDim;
+  unsigned int sharedMemBytes;
+  void** kernelParams;
+  void** extra;
+};
+
+enum cudaKernelFunctionType {
+  cudaKernelFunctionTypeUnspecified = 0x00,
+  cudaKernelFunctionTypeDeviceEntry = 0x01,
+  cudaKernelFunctionTypeKernel = 0x02,
+  cudaKernelFunctionTypeFunction = 0x03
+};
+
+struct cudaKernelNodeParamsV2 {
+  union {
+    void* func;
+    cudaKernel_t kern;
+    cudaFunction_t cuFunc;
+  };
+  struct dim3 gridDim;
+  struct dim3 blockDim;
+  unsigned int sharedMemBytes;
+  void** kernelParams;
+  void** extra;
+  cudaExecutionContext_t ctx;
+  enum cudaKernelFunctionType functionType;
+};
+
+enum cudaGraphKernelNodeField {
+  cudaGraphKernelNodeFieldInvalid = 0,
+  cudaGraphKernelNodeFieldGridDim,
+  cudaGraphKernelNodeFieldParam,
+  cudaGraphKernelNodeFieldEnabled
+};
+
+struct cudaGraphKernelNodeUpdate {
+  cudaGraphDeviceNode_t node;
+  enum cudaGraphKernelNodeField field;
+  union {
+    struct dim3 gridDim;
+    struct {
+      const void* pValue;
+      size_t offset;
+      size_t size;
+    } param;
+    unsigned int isEnabled;
+  } updateData;
+};
+
 struct cudaGraphNodeParams {
   enum cudaGraphNodeType type;
   int reserved0[3];
   union {
     long long reserved1[29];
+    struct cudaKernelNodeParamsV2 kernel;
     struct cudaMemcpyNodeParams memcpy;
     struct cudaMemsetParamsV2 memset;
     struct cudaHostNodeParamsV2 host;
@@ -1184,7 +1243,6 @@ enum cudaGraphicsCubeFace {
 
 /* ---- Library & Kernel Management types ---------------------------------------------------- */
 typedef struct CUlib_st* cudaLibrary_t;
-typedef struct CUkern_st* cudaKernel_t;
 
 enum cudaFuncAttribute {
   cudaFuncAttributeMaxDynamicSharedMemorySize = 8,
@@ -1233,18 +1291,6 @@ enum cudaJit_Fallback {
 enum cudaLibraryOption {
   cudaLibraryHostUniversalFunctionAndDataTable = 0,
   cudaLibraryBinaryIsPreserved = 1
-};
-
-/* ---- Graph Kernel Node types -------------------------------------------------------------- */
-#include "dim3.h"
-
-struct cudaKernelNodeParams {
-  void* func;
-  struct dim3 gridDim;
-  struct dim3 blockDim;
-  unsigned int sharedMemBytes;
-  void** kernelParams;
-  void** extra;
 };
 
 static inline struct cudaPitchedPtr make_cudaPitchedPtr(void* d, size_t p, size_t xsz, size_t ysz) {

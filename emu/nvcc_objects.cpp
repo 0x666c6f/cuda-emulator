@@ -177,7 +177,18 @@ void run(const cudaKernelNodeParams& p) {
   if (!find(p.func)) return all().others->run(p);
   if (run_with(p, false, dim3(0, 0, 0)) != cudaSuccess) stop("a kernel with more shared memory than a block of a GB10 has");
 }
-const rt::KernelTypes hooks{known, check, keep, drop, run};
+bool write(const cudaKernelNodeParams& p, size_t offset, const void* value, size_t bytes) {
+  Registered k;
+  if (!find(p.func, &k)) return all().others->write(p, offset, value, bytes);
+  size_t end = 0;
+  for (size_t i = 0; i < k.kernel->sizes.size(); i++) {
+    const size_t at = k.kernel->offsets[i], size = k.kernel->sizes[i], from = std::max(offset, at), to = std::min(offset + bytes, at + size);
+    if (value && from < to) memcpy(static_cast<char*>(p.kernelParams[i]) + (from - at), static_cast<const char*>(value) + (from - offset), to - from);
+    end = at + size;
+  }
+  return offset <= end && bytes <= end - offset;
+}
+const rt::KernelTypes hooks{known, check, keep, drop, run, write};
 
 int symbol(const void* host, void** place, size_t* size) {
   All& a = all();

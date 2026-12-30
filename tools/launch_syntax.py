@@ -21,6 +21,7 @@ NAME = re.compile(r'[a-zA-Z_$][\w$]*\Z')
 OPEN, CLOSE = {'(': ')', '[': ']', '{': '}'}, {')': '(', ']': '[', '}': '{'}
 # In front of a name these end it, although they look like one
 WORDS = {'return', 'else', 'do', 'case', 'throw', 'co_return', 'co_await', 'co_yield', 'and', 'or', 'not', 'if', 'while', 'for', 'switch', 'new', 'delete', 'goto', 'constexpr', 'operator', 'sizeof'}
+TRAPS = 'cuda_emu_ptx_translation_required'  # what ptx_traps.h leaves for inline_ptx.py, in front of the source
 MARK, KERNEL = 'cuda_emu_launch_syntax_here', 'cuda_emu_kernel_here'
 TYPES = {'int', 'char', 'short', 'long', 'float', 'double', 'bool', 'unsigned', 'signed', 'const', 'volatile', 'auto'}
 
@@ -230,7 +231,7 @@ class Unit:
                     return None
                 given.append(p + ('...' if '...' in ''.join(self.tokens[a:b]).split('=')[0] else ''))
             callee += f'<{", ".join(given)}>'
-        elif self.at(j) not in ('', ';', '{', '}', '>'):
+        elif self.at(j) not in ('', ';', '{', '}', '>', TRAPS):
             return None
         return body, (f' ::emu::kernels::known<{", ".join(types)}>([](auto cuda_emu_x) -> decltype(static_cast<decltype(cuda_emu_x)>(&{callee})) {{ '
                       f'return static_cast<decltype(cuda_emu_x)>(&{callee}); }});')

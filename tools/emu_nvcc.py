@@ -6,7 +6,8 @@
     emu_nvcc.py kernels.o main.cpp -o program
 
 It runs g++ and the passes of tools/ for launches, inline PTX and `extern __shared__` memory. A .cu file is CUDA, and other sources go to g++ as they are. Set CUDA_EMULATOR_LIBRARY to
-libcuda_emulator_sim.a if it is not beside the headers in build/ or lib/, and CUDA_EMULATOR_CCCL to the include/cccl of a CUDA toolkit for CUB, Thrust and libcu++."""
+libcuda_emulator_sim.a if it is not beside the headers in build/ or lib/, CUDA_EMULATOR_CCCL to the include/cccl of a CUDA toolkit for CUB, Thrust and libcu++,
+and CUDA_EMULATOR_NVTX to a folder with nvtx3/ if there is none beside them."""
 import json
 import os
 import pathlib
@@ -145,8 +146,8 @@ def unmarked(text, cccl=None):
     out, system, headers = [], False, set()
     for line in text.splitlines(True):
         if m := re.match(r'# \d+ "((?:[^"\\]|\\.)*)"((?: \d)*)', line):
-            headers |= {m[1]} if '3' in m[2] and not (cccl and m[1].startswith(str(cccl))) else set()
-            system = m[1] in headers  # a line about a macro of ours does not say that its file is the system's
+            headers |= {m[1]} if {'1', '3'} <= set(m[2]) and not (cccl and m[1].startswith(str(cccl))) else set()
+            system = m[1] in headers  # a line about a macro does not say whose its file is, neither one of ours there nor NULL here
         elif system and 'cuda_emu_ptx_asm' in line:
             line = re.sub(r'\bcuda_emu_ptx_asm\b', LABEL, line)
         out.append(line)
@@ -209,6 +210,9 @@ class Build:
         cccl = os.environ.get('CUDA_EMULATOR_CCCL')
         self.cccl = pathlib.Path(cccl) if cccl else None
         nvcc = os.environ.get('CUDA_EMULATOR_NVCC')
+        # NVTX has only headers, and they work as they are. A toolkit has them beside CCCL
+        beside = [os.environ.get('CUDA_EMULATOR_NVTX'), self.cccl and self.cccl.resolve().parent, nvcc and pathlib.Path(nvcc).resolve().parent.parent / 'include']
+        nvtx = next((p for p in beside if p and (pathlib.Path(p) / 'nvtx3').is_dir()), None)
         self.toolkit = pathlib.Path(nvcc).resolve().parent.parent if nvcc else None  # for device code, and for NVRTC
         self.tool = nvcc
         self.nvcc = nvcc if any(k in ('ptx', 'cubin', 'fatbin') for k, _ in self.options) else None
@@ -243,7 +247,7 @@ class Build:
         if not any(k == 'std' for k, _ in self.options):
             self.compile.insert(0, '-std=c++17')
         rtc = [f'-DCUDA_EMU_NVRTC="{self.toolkit / "include/nvrtc.h"}"'] if self.toolkit else []
-        self.common = [*FLAGS, *rtc, f'-I{self.headers / "include/nvcc"}', f'-I{self.headers}', f'-I{self.headers / "include"}'] + (['-isystem', str(self.cccl)] if self.cccl else [])
+        self.common = [*FLAGS, *rtc, f'-I{self.headers / "include/nvcc"}', f'-I{self.headers}', f'-I{self.headers / "include"}'] + (['-isystem', str(self.cccl)] if self.cccl else []) + (['-idirafter', str(nvtx)] if nvtx else [])
 
     def run(self, *command, **more):
         command = [str(c) for c in command]

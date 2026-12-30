@@ -48,9 +48,6 @@ inline bool in_kernel() { return B.cur && B.cur->state == RUN; }
 /* More of cudaMemPoolAttr, which libcu++ hands to the driver. */
 constexpr cudaMemPoolAttr cudaMemPoolAttrExportHandleTypes = cudaMemPoolAttr(0xA), cudaMemPoolAttrLocationId = cudaMemPoolAttr(0xB), cudaMemPoolAttrLocationType = cudaMemPoolAttr(0xC),
                           cudaMemPoolAttrMaxPoolSize = cudaMemPoolAttr(0xD), cudaMemPoolAttrHwDecompressEnabled = cudaMemPoolAttr(0xE);
-#ifndef CUDA_EMU_ENABLE_CLOCK
-inline void __nanosleep(unsigned nanoseconds) { emu::sleep_lane(nanoseconds); }
-#endif
 /* libcu++ calls these as `::__syncwarp()`, so each begins with a name. A variable for each place of the source is still what the threads meet at. */
 #undef __syncthreads
 #undef __syncwarp

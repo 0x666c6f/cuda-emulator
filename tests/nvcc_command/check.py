@@ -54,7 +54,12 @@ BOTH = """#include <cmath>
 #include <dlfcn.h>
 #include <cuda_runtime.h>
 __host__ __device__ float one(float x) { return expf(x) + std::sin(x); }
-__global__ void all(float* out) { out[threadIdx.x] = one(threadIdx.x * 0.013f); }
+__device__ const void* none() { return NULL; }
+__global__ void all(float* out) {
+  unsigned t;
+  asm("mov.u32 %0, %%tid.x;" : "=r"(t));  // behind a macro of the system
+  out[t] = none() ? 0 : one(t * 0.013f);
+}
 int main() {
   float* v;
   cudaMallocManaged(&v, 4096);
@@ -96,8 +101,9 @@ def options(work):
     assert host == 0 and device > 100, (host, device)
     bad = run(*tool(), '-w', '-DVALUE=nothing', '-c', 'one.cu', cwd=work, stderr=subprocess.PIPE)
     assert bad.returncode and 'one.cu:3:' in bad.stderr and not (work / 'one.o').exists(), bad.stderr  # an error has its place in the source
+    nvtx(work)
     toolkit(work)
-    print('13 command lines do what nvcc does with them, and the nvcc of a toolkit makes the modules')
+    print('14 command lines do what nvcc does with them, and the nvcc of a toolkit makes the modules')
 
 
 NVRTC = '''#pragma once
@@ -111,6 +117,17 @@ ASKS = '''#include <cstdio>
 #include <nvrtc.h>
 int main() { size_t n; char text[8]; nvrtcGetCUBINSize(0, &n), nvrtcGetCUBIN(0, text), printf("%zu %s\\n", n, text); }
 '''
+
+
+def nvtx(work):
+    """Headers of NVTX in a folder of their own, behind those of the emulator"""
+    place = work / 'marks'
+    (place / 'nvtx3').mkdir(parents=True)
+    (place / 'nvtx3/nvToolsExt.h').write_text('#pragma once\ninline int nvtxRangePushA(const char*) { return -2; }\n')
+    (place / 'cuda_runtime.h').write_text('#error "not this one"\n')
+    (work / 'marks.cu').write_text(ONE.replace('#include <cstdio>', '#include <cstdio>\n#include <nvtx3/nvToolsExt.h>').replace('VALUE', '9').replace('*p);', '*p + nvtxRangePushA("a"));'))
+    run('env', f'CUDA_EMULATOR_NVTX={place}', *tool(), '-w', 'marks.cu', '-o', 'marked', cwd=work, check=True)
+    assert run(work / 'marked').stdout == '7\n'
 
 
 def toolkit(work):

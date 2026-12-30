@@ -1,0 +1,7 @@
+too early: 0 700 0
+too late: 0 0 700
+foreign: 0 0 0, ran 1
+  the other: 0
+foreign, both ready: 0 0 0, ran 1
+between: 0 0 700
+another graph: 0 700 700

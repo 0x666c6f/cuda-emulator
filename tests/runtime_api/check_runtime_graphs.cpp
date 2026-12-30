@@ -192,17 +192,17 @@ int main() {
   CHECK(cudaGraphEventWaitNodeSetEvent(n_evw, ev) == cudaSuccess);
 
   // Unified cudaGraphAddNode / GetParams / SetParams
-  struct cudaGraphNodeParams np;
+  struct cudaGraphNodeParams np{};
   memset(&np, 0, sizeof(np));
   np.type = cudaGraphNodeTypeEmpty;
   CHECK(cudaGraphAddNode(&n_gen, g, &n_evw, nullptr, 1, &np) == cudaSuccess);
-  struct cudaGraphNodeParams np_out;
+  struct cudaGraphNodeParams np_out{};
   memset(&np_out, 0, sizeof(np_out));
   CHECK(cudaGraphNodeGetParams(n_gen, &np_out) == cudaSuccess && np_out.type == cudaGraphNodeTypeEmpty);
   // Unsupported node type fails closed
   np.type = cudaGraphNodeTypeConditional;
   cudaGraphNode_t n_unsup = nullptr;
-  CHECK(cudaGraphAddNode(&n_unsup, g, nullptr, nullptr, 0, &np) == cudaErrorNotSupported);
+  CHECK(cudaGraphAddNode(&n_unsup, g, nullptr, nullptr, 0, &np) == cudaErrorInvalidValue);  // no handle
 
   // Dependencies / DependentNodes introspection
   size_t dep_n = 0, depn_n = 0;

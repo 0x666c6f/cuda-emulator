@@ -907,7 +907,8 @@ emu::device_launch(grid, block, bytes, stream, [=] { kernel(args); });
 - **Order:** the launch starts when the running grid is over. Launches start in the order of the calls, and each ends with all that it launched itself before the next one starts. That is one of the orders CUDA allows, and what a GB10 does with one stream. Launches into `cudaStreamTailLaunch` come last
 - **A kernel that waits for its own launch** does not end here. CUDA does not promise that it ends either
 - **Sizes:** those of a launch from the host, with 49,152 bytes of shared memory at most. For others the call returns `cudaErrorInvalidConfiguration` and launches nothing, as on a GB10
-- **Memory:** `cudaMemcpyAsync` and `cudaMemsetAsync` in a kernel keep their place among its launches. With CUDA 13.5 a GB10 writes 0 for every value given to `cudaMemsetAsync` in a kernel, so another value stops here. The calls for two and three dimensions stop
+- **Memory:** `cudaMemcpyAsync` and `cudaMemsetAsync` in a kernel keep their place among its launches. With CUDA 13.5 a GB10 writes 0 for every value given to `cudaMemsetAsync` in a kernel, so another value stops here. The calls for two and three dimensions are there too
+- **Other functions of the runtime:** streams, events, `cudaMalloc`, the last error of a thread, and questions about the device, its limits, a kernel and its occupancy give what a GB10 gives in a kernel: [tests](../tests/device_runtime/README.md). `cudaEventRecordWithFlags` stops, as `libcudadevrt` of CUDA 13.5 does not have it and nvcc cannot link such a program
 - **Streams and events** made in a kernel change nothing, as all launches are in one order
 - `cudaLaunchKernelEx` and `emu::run_grid` are for the host and still [stop in a kernel](#a-launch-inside-a-launch)
 

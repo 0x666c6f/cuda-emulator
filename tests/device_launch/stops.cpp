@@ -17,8 +17,8 @@ int main(int argc, char** argv) {
     switch (which) {
       case 0: cudaMemsetAsync(p, 0, 256, 0), emu::device_launch(1, 1, 4096, 0, [] {}); break;
       case 2: cudaMemsetAsync(p, 1, 256, 0); break;
-      case 3: cudaMemset2DAsync(p, 16, 0, 8, 4, 0); break;
-      case 4: cudaMemcpy2DAsync(p, 16, p + 128, 16, 8, 4, cudaMemcpyDeviceToDevice, 0); break;
+      case 3: cudaMemset2DAsync(p, 16, 1, 8, 4, 0); break;
+      case 4: cudaMemcpyAsync(p, p + 128, 16, cudaMemcpyDeviceToDevice, (cudaStream_t)0x7777); break;
       case 5: emu::device_launch(1, 1, 8192, 0, [] {}); break;
       case 6: emu::run_grid(1, 1, 0, [] {}); break;
       case 7: emu::device_launch(1, 1, 0, 0, [] { emu::no_instruction(); }); break;

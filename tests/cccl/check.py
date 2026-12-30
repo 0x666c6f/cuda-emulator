@@ -68,9 +68,9 @@ def replay(work):
 
 
 FAULTS = {  # changes of the emulator, the part that notices, and cases that must differ
-    'one processor that runs one block': ((('emu/device_names.h', '{ return emu::rt::record_error(cudaError_t(emu::gb10::get_attribute(value, attribute, device))); }',
-                                            '{ if (attribute == cudaDevAttrMultiProcessorCount) return *value = 1, cudaSuccess; return emu::rt::record_error(cudaError_t(emu::gb10::get_attribute(value, attribute, device))); }'),
-                                           ('emu/device_names.h', '*blocks = emu::occupancy::active(reinterpret_cast<const void*>(kernel), threads, bytes);', '*blocks = 1;')),
+    'one processor that runs one block': ((('emu/device_names.h', '  return emu::rt::record_error(cudaError_t(emu::gb10::get_attribute(value, attribute, device)));\n',
+                                            '  return attribute == cudaDevAttrMultiProcessorCount ? *value = 1, cudaSuccess : emu::rt::record_error(cudaError_t(emu::gb10::get_attribute(value, attribute, device)));\n'),
+                                           ('emu/device_names.h', '\n  *blocks = emu::occupancy::active(reinterpret_cast<const void*>(kernel), threads, bytes);', '\n  *blocks = 1;')),
                                           2, {'sum float 70001'}),
     'a predicate the other way': ((('tools/inline_ptx.py', "f'if ({guard[1]}{truth}) {{'", "f'if (!({guard[1]}{truth})) {{'"),), 0, {'radix keys int 70001', 'radix keys float 4096'}),
     'a shuffle that misses the last thread': ((('emu/ptx_inline.h', 'from >= limit : from <= limit;', 'from >= limit : from < limit;'),), 2, {'sum float 4096', 'segments int 4096'}),

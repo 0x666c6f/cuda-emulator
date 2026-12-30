@@ -9,7 +9,7 @@
 | Part | Holds |
 |---|---|
 | `project` | the lines of the GB10 in both orders of the blocks. A second `make` does nothing, and the dependency files name the headers |
-| `options` | 13 command lines: names long and short, glued, with `=`, lists with commas, `@files`, `-x cu`, `-odir`, `-M`, `-E`. An error has its line in the source. With a folder that stands for a toolkit: its nvcc gets the options of a module, and its `nvrtc.h` gives PTX in place of a cubin |
+| `options` | 14 command lines: names long and short, glued, with `=`, lists with commas, `@files`, `-x cu`, `-odir`, `-M`, `-E`. An error has its line in the source. With a folder that stands for a toolkit: its nvcc gets the options of a module, and its `nvrtc.h` gives PTX in place of a cubin |
 | `refused` | 12 command lines that change numbers or ask for device code stop with a message and leave no file |
 | `faults` | FP64 functions of the host, and launches that do not hear of the limit: both show |
 | `cccl` | the source with Thrust and CUB, where a toolkit's headers are there |

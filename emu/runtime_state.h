@@ -16,6 +16,7 @@
 
 #ifdef __cplusplus
 namespace emu {
+bool inside_kernel();  // cuda_emu.cpp
 namespace rt {
 
 /* Thread-local Runtime API last-error slot.
@@ -53,12 +54,40 @@ struct KernelTypes {
   void* (*keep)(cudaKernelNodeParams* node);
   void (*drop)(void* kept);
   void (*run)(const cudaKernelNodeParams& node);
+  /* Bytes of the arguments that keep() has copied, at their places in the kernel's block of parameters. False: they lie outside. Without a value it only looks. */
+  bool (*write)(const cudaKernelNodeParams& node, size_t offset, const void* value, size_t bytes);
 };
 extern const KernelTypes* kernel_types;
 /* The memory and the size of a variable that an object of nvcc has registered, by its address for the host: 1, or 0 if this is no such variable, and -1 if it can be no other either. Null in a program without such objects. */
 extern int (*symbol_of)(const void* host, void** place, size_t* size);
 /* A launch into a stream. If the stream records a graph this makes a node of it, and *recorded is true. */
 cudaError_t record_kernel(cudaStream_t stream, const cudaKernelNodeParams& node, bool* recorded);
+
+/* The graph that runs: the values of the handles of its conditional nodes, and the graphs that its kernels launch. Each host thread that runs blocks of a kernel of it has the pointer; null in other launches. */
+struct GraphRun;
+extern thread_local GraphRun* graph_run;
+/* cudaGraphSetConditional() of a kernel. False: no graph runs here, or it has no conditional node with this handle. */
+bool set_condition(cudaGraphConditionalHandle handle, unsigned int value);
+
+/* In a kernel: %current_graph_exec, and changes of nodes that the graph's owner has made updatable for the device */
+cudaGraphExec_t running_graph();
+cudaError_t update_nodes(const cudaGraphKernelNodeUpdate* updates, size_t count);
+
+/* The functions of the runtime that CUDA has for kernels too, for a call inside a kernel: device_runtime.cpp */
+cudaError_t device_error(cudaError_t error);
+cudaError_t device_last_error(bool take);
+cudaError_t device_malloc(void** to, size_t bytes);
+cudaError_t device_free(void* at);
+cudaError_t device_copy(void* to, const void* from, size_t bytes, cudaMemcpyKind kind, cudaStream_t stream);
+cudaError_t device_copy_2d(void* to, size_t to_pitch, const void* from, size_t from_pitch, size_t width, size_t height, cudaMemcpyKind kind, cudaStream_t stream);
+cudaError_t device_copy_3d(const cudaMemcpy3DParms* p, cudaStream_t stream);
+cudaError_t device_set(void* to, int value, size_t bytes, cudaStream_t stream);
+cudaError_t device_set_3d(cudaPitchedPtr to, int value, cudaExtent size, cudaStream_t stream);
+cudaError_t device_stream(cudaStream_t* to, unsigned flags);
+cudaError_t device_stream_end(cudaStream_t stream);
+cudaError_t device_event(cudaEvent_t* to, unsigned flags);
+cudaError_t device_event_use(cudaEvent_t event, cudaStream_t stream, bool end = false);
+bool device_limit(size_t* to, int limit, cudaError_t* said);  // false: ask the host's
 
 /* Resets all runtime/driver state (allocations, streams, events, contexts, errors). Test helper only. */
 void reset_all_for_test();

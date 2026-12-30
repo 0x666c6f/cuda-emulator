@@ -1,0 +1,26 @@
+a tail: 0 0, answers 0 1 0, ran 1 2 50 51
+a tail of a graph for the host: 0 0, answers 0 0 0, ran 1 2 50 51
+a tail of a tail: 0 0, answers 0 1 0, ran 1 2 1 2 50 51
+no stream: 0 0, answers 1 1 0, ran 1 2
+no graph: 0 0, answers 1 1 0, ran 1 2
+a graph for the host: 0 0, answers 1 1 0, ran 1 2
+not uploaded: 0 0, answers 1 1 0, ran 1 2
+uploaded: 0 0, answers 0 1 0, ran 1 2 70
+itself: 0 0, answers 0 -1 -1, ran 7 8 7 8 7 8 7 8
+  not made: 1, result 1
+  not made: 1, result 3
+0 before a change: 0 0, answers 0 -1 -1, ran 1001127
+  after it: 0 0, answers 0 -1 -1, ran 1001347
+  a second executable graph 801, a copy 801, destroy 801
+1 before a change: 0 0, answers 0 -1 -1, ran 1001127
+  after it: 0 0, answers 0 -1 -1, ran 3001127 3001127 3001127
+2 before a change: 0 0, answers 0 -1 -1, ran 1001127
+  after it: 0 0, answers 0 -1 -1, ran
+3 before a change: 0 0, answers 0 -1 -1, ran 1001127
+  after it: 0 0, answers 0 -1 -1, ran 1001127
+4 before a change: 0 0, answers 0 -1 -1, ran 1001127
+  after it: 0 0, answers 0 -1 -1, ran 2001129 2001129
+5 before a change: 0 0, answers 1 -1 -1, ran 1001127
+  after it: 0 0, answers 1 -1 -1, ran 1001127
+6 before a change: 0 0, answers 1 -1 -1, ran 1001127
+  after it: 0 0, answers 1 -1 -1, ran 1001127

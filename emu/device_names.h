@@ -11,12 +11,22 @@
 #include "gb10_device.h"
 #include "last_error.h"
 
+namespace emu {
+[[noreturn]] void stop(const char* what);
+}
+
 enum cudaComputeMode { cudaComputeModeDefault = 0, cudaComputeModeExclusive = 1, cudaComputeModeProhibited = 2, cudaComputeModeExclusiveProcess = 3 };
 enum cudaFlushGPUDirectRDMAWritesOptions { cudaFlushGPUDirectRDMAWritesOptionHost = 1, cudaFlushGPUDirectRDMAWritesOptionMemOps = 2 };
 enum cudaGPUDirectRDMAWritesOrdering { cudaGPUDirectRDMAWritesOrderingNone = 0, cudaGPUDirectRDMAWritesOrderingOwner = 100, cudaGPUDirectRDMAWritesOrderingAllDevices = 200 };
 enum cudaDeviceNumaConfig { cudaDeviceNumaConfigNone = 0, cudaDeviceNumaConfigNumaNode };
 
-inline cudaError_t cudaDeviceGetAttribute(int* value, cudaDeviceAttr attribute, int device) { return emu::rt::record_error(cudaError_t(emu::gb10::get_attribute(value, attribute, device))); }
+inline cudaError_t cudaDeviceGetAttribute(int* value, cudaDeviceAttr attribute, int device) {
+  if (emu::inside_kernel()) {  // two answers are different there
+    if (attribute == cudaDevAttrNumaId) return emu::rt::record_error(cudaErrorInvalidValue);
+    if (value && device == 1) return *value = 0, cudaSuccess;
+  }
+  return emu::rt::record_error(cudaError_t(emu::gb10::get_attribute(value, attribute, device)));
+}
 inline cudaError_t cudaGetDeviceProperties(cudaDeviceProp* to, int device) { return emu::rt::record_error(cudaError_t(emu::gb10::get_properties(to, device))); }
 
 struct cudaFuncAttributes {
@@ -68,6 +78,11 @@ void potential(const void* kernel, Bytes bytes_of, int limit, int* block, int* g
 template <class F>
 cudaError_t cudaFuncGetAttributes(cudaFuncAttributes* to, F* kernel) {
   if (!to) return emu::rt::record_error(cudaErrorInvalidValue);
+  if (emu::inside_kernel()) {  // the last three stay as they are there
+    if (!kernel) return emu::rt::record_error(cudaErrorInvalidValue);
+    to->sharedSizeBytes = to->constSizeBytes = to->localSizeBytes = 0, to->maxThreadsPerBlock = 1024, to->numRegs = 0, to->ptxVersion = to->binaryVersion = 121;
+    return cudaSuccess;
+  }
   *to = {0, 0, 0, 1024, 0, 121, 121, 0, emu::occupancy::most_shared(reinterpret_cast<const void*>(kernel)), -1};
   return cudaSuccess;
 }
@@ -80,9 +95,19 @@ cudaError_t cudaFuncSetAttribute(F* kernel, cudaFuncAttribute attribute, int val
 }
 template <class F>
 cudaError_t cudaOccupancyMaxActiveBlocksPerMultiprocessor(int* blocks, F* kernel, int threads, size_t bytes) {
+  if (emu::inside_kernel()) {  // the last error does not hear of it
+    if (!blocks || !kernel) emu::stop("cudaOccupancyMaxActiveBlocksPerMultiprocessor in a kernel without a place for the answer or without a kernel: a fault on a GB10");
+    *blocks = emu::occupancy::active(reinterpret_cast<const void*>(kernel), threads, bytes);
+    return threads < 1 ? cudaErrorInvalidValue : cudaSuccess;
+  }
   if (!blocks || threads < 1) return emu::rt::record_error(cudaErrorInvalidValue);
   *blocks = emu::occupancy::active(reinterpret_cast<const void*>(kernel), threads, bytes);
   return cudaSuccess;
+}
+template <class F>
+cudaError_t cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags(int* blocks, F* kernel, int threads, size_t bytes, unsigned flags) {
+  if (flags > 1 && !emu::inside_kernel()) return emu::rt::record_error(cudaErrorInvalidValue);
+  return cudaOccupancyMaxActiveBlocksPerMultiprocessor(blocks, kernel, threads, bytes);
 }
 /* On a GB10 cudaGetLastError() does not hear of the errors of these two. */
 template <class F>

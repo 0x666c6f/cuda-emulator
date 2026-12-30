@@ -53,6 +53,9 @@
 
 // cuda_runtime.h comes with the first of these, and rounding.h with the second.
 #include "cuda_builtins.h"
+#ifndef CUDA_EMU_ENABLE_CLOCK
+static inline void __nanosleep(unsigned nanoseconds) { emu::sleep_lane(nanoseconds); }
+#endif
 // Programs ask by these names of the toolkit's guards whether the headers came.
 #define __CUDA_RUNTIME_H__
 #define __CUDA_RUNTIME_API_H__

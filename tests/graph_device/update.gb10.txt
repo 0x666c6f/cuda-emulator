@@ -1,0 +1,86 @@
+an argument, before: 0 0, updates 0 -1, ran -1 11005127
+  again: 0 0, updates 0 -1, ran -1 11005127
+an argument, behind: 0 0, updates 0 -1, ran 11001127 -1
+  again: 0 0, updates 0 -1, ran 11005127 -1
+two arguments, before: 0 0, updates 0 0, ran -1 11001349
+  again: 0 0, updates 0 0, ran -1 11001349
+two arguments, behind: 0 0, updates 0 0, ran 11001127 -1
+  again: 0 0, updates 0 0, ran 11001349 -1
+one byte, before: 0 0, updates 0 -1, ran -1 11001227
+  again: 0 0, updates 0 -1, ran -1 11001227
+one byte, behind: 0 0, updates 0 -1, ran 11001127 -1
+  again: 0 0, updates 0 -1, ran 11001227 -1
+off, before: 0 0, updates 0 -1, ran -1
+  again: 0 0, updates 0 -1, ran -1
+off, behind: 0 0, updates 0 -1, ran 11001127 -1
+  again: 0 0, updates 0 -1, ran -1
+on, before: 0 0, updates 0 -1, ran -1 11001127
+  again: 0 0, updates 0 -1, ran -1 11001127
+on, behind: 0 0, updates 0 -1, ran 11001127 -1
+  again: 0 0, updates 0 -1, ran 11001127 -1
+a grid of 3, before: 0 0, updates 0 -1, ran -1 13001127 13001127 13001127
+  again: 0 0, updates 0 -1, ran -1 13001127 13001127 13001127
+a grid of 3, behind: 0 0, updates 0 -1, ran 11001127 -1
+  again: 0 0, updates 0 -1, ran 13001127 13001127 13001127 -1
+a grid of 2 by 2, before: 0 0, updates 0 -1, ran -1 22001127 22001127 22001127 22001127
+  again: 0 0, updates 0 -1, ran -1 22001127 22001127 22001127 22001127
+a grid of 2 by 2, behind: 0 0, updates 0 -1, ran 11001127 -1
+  again: 0 0, updates 0 -1, ran 22001127 22001127 22001127 22001127 -1
+an array, before: 0 0, updates 0 0, ran -1 12001129 12001129
+  again: 0 0, updates 0 0, ran -1 12001129 12001129
+an array, behind: 0 0, updates 0 0, ran 11001127 -1
+  again: 0 0, updates 0 0, ran 12001129 12001129 -1
+at the end, before: 0 0, updates 1 -1, ran -1 11001127
+  again: 0 0, updates 1 -1, ran -1 11001127
+at the end, behind: 0 0, updates 1 -1, ran 11001127 -1
+  again: 0 0, updates 1 -1, ran 11001127 -1
+far behind, before: 0 0, updates 1 -1, ran -1 11001127
+  again: 0 0, updates 1 -1, ran -1 11001127
+far behind, behind: 0 0, updates 1 -1, ran 11001127 -1
+  again: 0 0, updates 1 -1, ran 11001127 -1
+no value, before: 0 0, updates 1 -1, ran -1 11001127
+  again: 0 0, updates 1 -1, ran -1 11001127
+no value, behind: 0 0, updates 1 -1, ran 11001127 -1
+  again: 0 0, updates 1 -1, ran 11001127 -1
+no bytes, before: 0 0, updates 0 -1, ran -1 11001127
+  again: 0 0, updates 0 -1, ran -1 11001127
+no bytes, behind: 0 0, updates 0 -1, ran 11001127 -1
+  again: 0 0, updates 0 -1, ran 11001127 -1
+no grid, before: 0 0, updates 1 -1, ran -1 11001127
+  again: 0 0, updates 1 -1, ran -1 11001127
+no grid, behind: 0 0, updates 1 -1, ran 11001127 -1
+  again: 0 0, updates 1 -1, ran 11001127 -1
+a large grid, before: 0 0, updates 1 -1, ran -1 11001127
+  again: 0 0, updates 1 -1, ran -1 11001127
+a large grid, behind: 0 0, updates 1 -1, ran 11001127 -1
+  again: 0 0, updates 1 -1, ran 11001127 -1
+no node, before: 0 0, updates 1 -1, ran -1 11001127
+  again: 0 0, updates 1 -1, ran -1 11001127
+no node, behind: 0 0, updates 1 -1, ran 11001127 -1
+  again: 0 0, updates 1 -1, ran 11001127 -1
+no field, before: 0 0, updates 1 -1, ran -1 11001127
+  again: 0 0, updates 1 -1, ran -1 11001127
+no field, behind: 0 0, updates 1 -1, ran 11001127 -1
+  again: 0 0, updates 1 -1, ran 11001127 -1
+the second is wrong, before: 0 0, updates 1 -1, ran -1 11001127
+  again: 0 0, updates 1 -1, ran -1 11001127
+the second is wrong, behind: 0 0, updates 1 -1, ran 11001127 -1
+  again: 0 0, updates 1 -1, ran 11001127 -1
+not uploaded: 0 0, updates 0 -1, ran 11001127 -1
+  again: 0 0, updates 0 -1, ran 11005127 -1
+a kernel in no graph: 0 0, 0
+  its change: 0 0, updates 0 -1, ran -1 11001349
+at first: 0 0, updates 0 -1, ran -1 11005127
+get: 0, 1, the same 1
+a second executable graph: 801
+update: 801, result 0
+take it back: 801
+a copy: 801
+the attributes to it: 801
+the attributes from it: 801
+its parameters: 0, id 1
+new parameters: 0
+with them: 0 0, updates 0 -1, ran -1 11005126
+upload: 0
+behind it: 0 0, updates 0 -1, ran -1 11005126
+destroy: 801

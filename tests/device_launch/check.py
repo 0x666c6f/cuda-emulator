@@ -61,7 +61,7 @@ def races(work):
     replay(work, flags=['-fsanitize=thread', '--param=tsan-distinguish-volatile=1', '-fno-builtin-memcpy', '-fno-builtin-memmove', '-fno-builtin-memset', '-DCUDA_EMU_SHARED_RACES'])
 
 
-STOPS = {0: None, 1: 'emu::device_launch outside a kernel', 2: 'with another value than 0', 3: 'use cudaMemcpyAsync', 4: 'use cudaMemcpyAsync', 5: "the test's shared region is too small", 6: 'a launch from inside a kernel',
+STOPS = {0: None, 1: 'emu::device_launch outside a kernel', 2: 'with another value than 0', 3: 'with another value than 0', 4: 'a stream that no kernel made', 5: "the test's shared region is too small", 6: 'a launch from inside a kernel',
          7: 'an instruction the emulator does not have'}
 
 

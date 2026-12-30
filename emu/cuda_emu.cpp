@@ -10,6 +10,7 @@
 #include "mxf4_emu.h"
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <link.h>
 #include <map>
@@ -2179,6 +2180,8 @@ struct Child {
 };
 struct Children {
   std::vector<Child> all;
+  uint64_t number = numbers++;  // of the grid, in this process
+  static inline std::atomic<uint64_t> numbers{1};
 };
 thread_local Children* children = nullptr;  // of the running grid. The workers of a launch have the same one, and one of them runs at a time
 
@@ -2341,6 +2344,8 @@ void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limi
 }
 
 static bool in_kernel() { return B.cur && B.cur->state == RUN; }
+bool inside_kernel();  // for the runtime
+bool inside_kernel() { return in_kernel(); }
 cudaError_t device_launch(dim3 grid, dim3 block, size_t bytes, cudaStream_t stream, std::function<void()> body) {
   if (!in_kernel() || !children) stop("emu::device_launch outside a kernel");
   if (!grid.x || !grid.y || !grid.z || grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u || !block.x || !block.y || !block.z || too_large(block) || bytes > 49152u)
@@ -2348,25 +2353,14 @@ cudaError_t device_launch(dim3 grid, dim3 block, size_t bytes, cudaStream_t stre
   children->all.push_back({grid, block, bytes, std::move(body), false, stream == cudaStreamTailLaunch});
   return cudaSuccess;
 }
-/* The runtime's calls for memory come here first. In a kernel they are part of its launches. */
-bool copy_from_kernel(void* to, const void* from, size_t bytes, int kind, cudaStream_t stream, cudaError_t& said);
-bool copy_from_kernel(void* to, const void* from, size_t bytes, int kind, cudaStream_t stream, cudaError_t& said) {
-  if (!in_kernel() || !children) return false;
-  said = kind == cudaMemcpyDeviceToDevice || kind == cudaMemcpyDefault ? cudaSuccess : cudaErrorInvalidMemcpyDirection;
-  if (said == cudaSuccess && bytes) children->all.push_back({{}, {}, 0, [=] { memmove(to, from, bytes); }, true, stream == cudaStreamTailLaunch});
-  return true;
+/* A copy or a set of a kernel: a part of its launches */
+void behind_kernel(cudaStream_t stream, std::function<void()> work);
+void behind_kernel(cudaStream_t stream, std::function<void()> work) {
+  if (!children) stop("a call of the runtime in a kernel that is not running as one");
+  children->all.push_back({{}, {}, 0, std::move(work), true, stream == cudaStreamTailLaunch});
 }
-bool set_from_kernel(void* to, int value, size_t bytes, cudaStream_t stream);
-bool set_from_kernel(void* to, int value, size_t bytes, cudaStream_t stream) {
-  if (!in_kernel() || !children) return false;
-  if (value & 0xFF) stop("cudaMemsetAsync from a kernel with another value than 0: with CUDA 13.5 a GB10 writes 0 all the same");
-  if (bytes) children->all.push_back({{}, {}, 0, [=] { memset(to, 0, bytes); }, true, stream == cudaStreamTailLaunch});
-  return true;
-}
-void not_from_kernel();
-void not_from_kernel() {
-  if (in_kernel()) stop("a copy of the runtime from a kernel that the emulator does not have there: use cudaMemcpyAsync");
-}
+uint64_t grid_number();
+uint64_t grid_number() { return children ? children->number : 0; }
 
 static void one_grid(Children& made, dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred, bool meets) {
   const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes

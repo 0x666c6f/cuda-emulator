@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Kernels as programs have them, for nvcc -ptx. module.ptx is what nvcc 13.5 makes of this file with -arch=sm_121a and nothing else
 #include <cooperative_groups.h>
+#include <cooperative_groups/reduce.h>
 #include <mma.h>
 #include <cuda_runtime.h>
 #include <math.h>
@@ -84,6 +85,24 @@ __global__ void together(int* out, unsigned* bins, int n) {
   atomicAdd(&bins[unsigned(sum) % 16], 1);
   atomicMax(&counted[i & 3], i);
   atomicAdd(&reached[i & 1], (unsigned long long)sum);
+}
+// The lanes that run together take their places in a list with one atomic, on three ways and in a loop that they leave one by one. Which lanes these are is up to the device, the places are the same
+__device__ int place_in(int* count) {
+  const cg::coalesced_group here = cg::coalesced_threads();
+  const int first = here.thread_rank() == 0 ? atomicAdd(count, here.size()) : 0;
+  return here.shfl(first, 0) + here.thread_rank();
+}
+__global__ void places(int* counts, int* taken, int size) {
+  const int i = number();
+  for (int k = 0; k <= i % 5; k++) {
+    if (i % 3 == 0) atomicAdd(&taken[place_in(&counts[0])], 1);
+    else if ((i ^ k) & 4) atomicAdd(&taken[size + place_in(&counts[1])], 1);
+    else {
+      const auto label = cg::labeled_partition(cg::coalesced_threads(), (i + k) % 4);
+      const int sum = cg::reduce(label, i, cg::plus<int>());
+      if (label.thread_rank() == 0) atomicAdd(&counts[2 + (i + k) % 4], sum);
+    }
+  }
 }
 // A block of 100 threads, lanes that have ended, and barriers of a part of the block
 __global__ void fewer(int* out) {

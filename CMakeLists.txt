@@ -20,7 +20,7 @@ target_compile_options(cuda_emulator_sim PUBLIC
   -ffp-contract=off
 )
 target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
-target_sources(cuda_emulator_sim PRIVATE emu/ptx_modules.cpp emu/nvcc_objects.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/ptx_modules.cpp emu/nvcc_objects.cpp emu/device_runtime.cpp)
 target_link_libraries(cuda_emulator_sim PUBLIC ${CMAKE_DL_LIBS})
 target_sources(cuda_emulator_sim PRIVATE emu/device_math64.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/device_fp128.cpp)

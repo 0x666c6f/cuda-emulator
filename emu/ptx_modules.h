@@ -56,27 +56,37 @@ uint64_t global_time(uint32_t sleep = 0);
 /* The functions that every device has */
 void system_vprintf(unsigned char* result, unsigned char* const* parameter);
 void system_malloc(unsigned char* result, unsigned char* const* parameter);
+void system_cudaGraphSetConditional(unsigned char* result, unsigned char* const* parameter);
+void system_cudaGraphLaunch(unsigned char* result, unsigned char* const* parameter);
+void system_cudaGraphKernelNodeUpdatesApply(unsigned char* result, unsigned char* const* parameter);
+void system_cudaGraphKernelNodeSetParam(unsigned char* result, unsigned char* const* parameter);
+void system_cudaGraphKernelNodeSetEnabled(unsigned char* result, unsigned char* const* parameter);
+void system_cudaGraphKernelNodeSetGridDim(unsigned char* result, unsigned char* const* parameter);
+uint64_t current_graph();
 void system_free(unsigned char* result, unsigned char* const* parameter);
 [[noreturn]] void system_assertfail(unsigned char* result, unsigned char* const* parameter);
 /* Launches from inside a kernel, and what else CUDA has there */
 void system_cudaCDP2GetParameterBufferV2(unsigned char* result, unsigned char* const* parameter);
 void system_cudaCDP2LaunchDeviceV2(unsigned char* result, unsigned char* const* parameter);
-void system_cudaCDP2MemcpyAsync(unsigned char* result, unsigned char* const* parameter);
-void system_cudaCDP2MemsetAsync(unsigned char* result, unsigned char* const* parameter);
-void system_cudaCDP2GetLastError(unsigned char* result, unsigned char* const* parameter);
-void system_cudaCDP2PeekAtLastError(unsigned char* result, unsigned char* const* parameter);
-void system_cudaCDP2GetErrorString(unsigned char* result, unsigned char* const* parameter);
-void system_cudaCDP2StreamCreateWithFlags(unsigned char* result, unsigned char* const* parameter);
-void system_cudaCDP2StreamDestroy(unsigned char* result, unsigned char* const* parameter);
-void system_cudaCDP2Malloc(unsigned char* result, unsigned char* const* parameter);
-void system_cudaCDP2Free(unsigned char* result, unsigned char* const* parameter);
+/* The others by their names behind __cudaCDP2, and what answers */
+#define CUDA_EMU_DEVICE_FUNCTIONS(X) \
+  X(MemcpyAsync, rt::device_copy) X(Memcpy2DAsync, cudaMemcpy2DAsync) X(Memcpy3DAsync, cudaMemcpy3DAsync) X(MemsetAsync, cudaMemsetAsync) X(Memset2DAsync, cudaMemset2DAsync) \
+  X(Memset3DAsync, cudaMemset3DAsync) X(StreamCreateWithFlags, cudaStreamCreateWithFlags) X(StreamDestroy, cudaStreamDestroy) X(StreamWaitEvent, cudaStreamWaitEvent) \
+  X(EventCreateWithFlags, cudaEventCreateWithFlags) X(EventRecord, cudaEventRecord) X(EventDestroy, cudaEventDestroy) X(GetLastError, cudaGetLastError) X(PeekAtLastError, \
+  cudaPeekAtLastError) X(GetErrorString, cudaGetErrorString) X(GetErrorName, cudaGetErrorName) X(GetDevice, cudaGetDevice) X(GetDeviceCount, cudaGetDeviceCount) X(RuntimeGetVersion, \
+  cudaRuntimeGetVersion) X(DeviceGetAttribute, cudaDeviceGetAttribute) X(DeviceGetLimit, cudaDeviceGetLimit) X(DeviceGetCacheConfig, cudaDeviceGetCacheConfig) X(DeviceGetSharedMemConfig, \
+  cudaDeviceGetSharedMemConfig) X(Malloc, rt::device_malloc) X(Free, cudaFree) X(FuncGetAttributes, attributes_of) X(OccupancyMaxActiveBlocksPerMultiprocessor, blocks_of_any) \
+  X(OccupancyMaxActiveBlocksPerMultiprocessorWithFlags, blocks_of)
+#define CUDA_EMU_DECLARE(name, function) void system_cudaCDP2##name(unsigned char* result, unsigned char* const* parameter);
+CUDA_EMU_DEVICE_FUNCTIONS(CUDA_EMU_DECLARE)
+#undef CUDA_EMU_DECLARE
 }  // namespace emu::ptx_module
 
 namespace emu::rt {
 /* What the text of a PTX module says about its kernels and variables. False if it is no such text. */
 struct PtxKernel {
   std::string name;
-  std::vector<size_t> sizes;  // of its parameters
+  std::vector<size_t> sizes, offsets;  // of its parameters
 };
 struct PtxVariable {
   std::string name;

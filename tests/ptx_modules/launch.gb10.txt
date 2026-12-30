@@ -48,4 +48,5 @@ no more
 0 arguments
 heap: 64 values, 006ef0b331627e38
 short numbers: 54 values, aff092e1712d1b6f
+places 1002 1003, each taken once: 1, sums 123006 124261 124483 124712
 done

@@ -507,7 +507,7 @@ def fuse(f):
     return len(taken), carried
 
 
-TIMES = {'clock64': '::uint64_t(::emu::clock_cycles())', 'globaltimer': '::emu::ptx_module::global_time()', 'globaltimer_lo': '::uint32_t(::emu::ptx_module::global_time())',
+TIMES = {'current_graph_exec': '::emu::ptx_module::current_graph()', 'clock64': '::uint64_t(::emu::clock_cycles())', 'globaltimer': '::emu::ptx_module::global_time()', 'globaltimer_lo': '::uint32_t(::emu::ptx_module::global_time())',
          'globaltimer_hi': '::uint32_t(::emu::ptx_module::global_time() >> 32)', 'envreg1': '::uint32_t(::uint64_t(::uintptr_t(::emu::ptx_module::workspace)) >> 32)',
          'envreg2': '::uint32_t(::uint64_t(::uintptr_t(::emu::ptx_module::workspace)))'}
 SPECIAL = {name[2:]: value for name, value in inline_ptx.SPECIAL.items()}
@@ -666,6 +666,8 @@ class Writer:
             return out(0, f'::uint64_t(::__cvta_generic_to_shared(::emu::ptx_module::place({value}, 0)))' if p[2] == 'shared' else f'::uint64_t({value})')
         if op == 'nanosleep.u32':
             return [f'(void)::emu::ptx_module::global_time({self.bits(args[0], 4)});']
+        if op == 'activemask.b32':  # the lanes that wait at this place when no other can go on, as __activemask() of a C++ kernel. A GB10 may give fewer
+            return out(0, '[] { static char here; return ::emu::active_mask(&here); }()')
         if op == 'cvt.rna.tf32.f32':
             return out(0, f'::emu::ptx_module::tf32({self.bits(args[1], 4)})')
         if head in ('and', 'or', 'xor', 'not') and len(p) == 2:
@@ -846,7 +848,7 @@ class Writer:
                 target = name_of(callee)
             else:
                 need(callee in SYSTEM, f'{callee}: a function outside of the module')
-                target = f'::emu::ptx_module::system_{callee.strip("_")}'
+                target = f'::emu::ptx_module::system_{callee.strip("_").removesuffix("_ptsz")}'
         return [f'{{ unsigned char* given[] = {{{given}}}; {target}({result}, given); }}']
 
     # -- one statement for inline_ptx.py ---------------------------------------------------------------------------------------------------------------
@@ -1117,8 +1119,13 @@ FLAGS = ['-std=c++17', '-O1', '-w', '-pthread', '-fPIC', '-shared', '-U_FORTIFY_
          '-DCUDA_EMU_ENABLE_HALF_CLASSES']
 
 
-SYSTEM = {'vprintf', '__assertfail', 'malloc', 'free'} | {'__cudaCDP2' + x for x in (  # what every device has
-    'GetParameterBufferV2', 'LaunchDeviceV2', 'MemcpyAsync', 'MemsetAsync', 'GetLastError', 'PeekAtLastError', 'GetErrorString', 'StreamCreateWithFlags', 'StreamDestroy', 'Malloc', 'Free')}
+# What every device has. Those with a stream have a second name for programs whose default stream is that of the host's thread
+STREAMS = ('MemcpyAsync', 'Memcpy2DAsync', 'Memcpy3DAsync', 'MemsetAsync', 'Memset2DAsync', 'Memset3DAsync', 'StreamWaitEvent', 'EventRecord', 'LaunchDeviceV2')
+SYSTEM = {'vprintf', '__assertfail', 'malloc', 'free', 'cudaGraphSetConditional', 'cudaGraphLaunch', 'cudaGraphKernelNodeUpdatesApply', 'cudaGraphKernelNodeSetParam', 'cudaGraphKernelNodeSetEnabled',
+          'cudaGraphKernelNodeSetGridDim'} | {'__cudaCDP2' + x for x in STREAMS} | {f'__cudaCDP2{x}_ptsz' for x in STREAMS} | {'__cudaCDP2' + x for x in (
+              'GetParameterBufferV2', 'StreamCreateWithFlags', 'StreamDestroy', 'EventCreateWithFlags', 'EventDestroy', 'GetLastError', 'PeekAtLastError', 'GetErrorString', 'GetErrorName',
+              'GetDevice', 'GetDeviceCount', 'RuntimeGetVersion', 'DeviceGetAttribute', 'DeviceGetLimit', 'DeviceGetCacheConfig', 'DeviceGetSharedMemConfig', 'Malloc', 'Free',
+              'FuncGetAttributes', 'OccupancyMaxActiveBlocksPerMultiprocessor', 'OccupancyMaxActiveBlocksPerMultiprocessorWithFlags')}
 
 
 def statements(text):

@@ -2,6 +2,7 @@
 // Which C++ belongs to a PTX module, how it is made when there is none, and its launches. docs/PTX_MODULES.md
 #define CUDA_EMU_NO_KERNEL
 #include "ptx_modules.h"
+#include "runtime_state.h"
 
 #include <dlfcn.h>
 #include <stdio.h>
@@ -22,6 +23,7 @@
 #include "cuda_emu.h"
 #include "cuda_runtime.h"
 #include "device_launch.h"
+#include "device_names.h"
 
 extern "C" {
 [[gnu::weak]] void* cuda_emu_names_launch_memory(size_t* bytes);
@@ -180,6 +182,9 @@ void system_malloc(unsigned char* result, unsigned char* const* parameter) {
   if (result) memcpy(result, &at, 8);
 }
 void system_free(unsigned char*, unsigned char* const* parameter) { free(reinterpret_cast<void*>(uintptr_t(argument<uint64_t>(parameter[0])))); }
+void system_cudaGraphSetConditional(unsigned char*, unsigned char* const* parameter) {
+  if (!rt::set_condition(argument<uint64_t>(parameter[0]), argument<uint32_t>(parameter[1]))) stop("cudaGraphSetConditional: the graph that runs has no conditional node with this handle, or no graph runs");
+}
 void system_assertfail(unsigned char*, unsigned char* const* parameter) {
   stop((std::string(text_at(parameter[1])) + ":" + std::to_string(argument<uint32_t>(parameter[2])) + ": " + text_at(parameter[3]) + ": Assertion `" + text_at(parameter[0]) + "` failed.").c_str());
 }
@@ -204,24 +209,32 @@ template <class T>
 void give(unsigned char* result, T v) {
   if (result) memcpy(result, &v, sizeof v);
 }
-/* The last error of a thread of the device, which the host does not see */
-struct ThreadError {
-  uint3 block{};
-  int32_t error = 0;
-};
-ThreadError& thread_error() {
-  static thread_local ThreadError errors[1024];
-  const uint3 t = B.cur->tid;
-  ThreadError& mine = errors[(t.x + B.dims.x * (t.y + B.dims.y * t.z)) % 1024];
-  if (mine.block.x != B.idx.x || mine.block.y != B.idx.y || mine.block.z != B.idx.z) mine = {B.idx, 0};
-  return mine;
-}
-int32_t said(int32_t error) {
-  if (error) thread_error().error = error;
-  return error;
-}
 void* pointer(const unsigned char* parameter) { return reinterpret_cast<void*>(uintptr_t(argument<uint64_t>(parameter))); }
 }  // namespace
+
+uint64_t current_graph() { return uint64_t(uintptr_t(rt::running_graph())); }
+void system_cudaGraphLaunch(unsigned char* result, unsigned char* const* parameter) {
+  give(result, int32_t(cudaGraphLaunch(static_cast<cudaGraphExec_t>(pointer(parameter[0])), static_cast<cudaStream_t>(pointer(parameter[1])))));
+}
+void system_cudaGraphKernelNodeUpdatesApply(unsigned char* result, unsigned char* const* parameter) {
+  give(result, int32_t(rt::update_nodes(static_cast<const cudaGraphKernelNodeUpdate*>(pointer(parameter[0])), argument<uint64_t>(parameter[1]))));
+}
+void system_cudaGraphKernelNodeSetParam(unsigned char* result, unsigned char* const* parameter) {
+  cudaGraphKernelNodeUpdate u{static_cast<cudaGraphDeviceNode_t>(pointer(parameter[0])), cudaGraphKernelNodeFieldParam, {dim3()}};
+  u.updateData.param.offset = argument<uint64_t>(parameter[1]), u.updateData.param.pValue = pointer(parameter[2]), u.updateData.param.size = argument<uint64_t>(parameter[3]);
+  give(result, int32_t(rt::update_nodes(&u, 1)));
+}
+void system_cudaGraphKernelNodeSetEnabled(unsigned char* result, unsigned char* const* parameter) {
+  cudaGraphKernelNodeUpdate u{static_cast<cudaGraphDeviceNode_t>(pointer(parameter[0])), cudaGraphKernelNodeFieldEnabled, {dim3()}};
+  u.updateData.isEnabled = *parameter[1];
+  give(result, int32_t(rt::update_nodes(&u, 1)));
+}
+void system_cudaGraphKernelNodeSetGridDim(unsigned char* result, unsigned char* const* parameter) {
+  uint32_t grid[3];
+  memcpy(grid, parameter[1], 12);
+  const cudaGraphKernelNodeUpdate u{static_cast<cudaGraphDeviceNode_t>(pointer(parameter[0])), cudaGraphKernelNodeFieldGridDim, {dim3(grid[0], grid[1], grid[2])}};
+  give(result, int32_t(rt::update_nodes(&u, 1)));
+}
 
 void system_cudaCDP2GetParameterBufferV2(unsigned char* result, unsigned char* const* parameter) {
   const Kernel* kernel;
@@ -242,33 +255,48 @@ void system_cudaCDP2LaunchDeviceV2(unsigned char* result, unsigned char* const* 
   auto places = std::make_shared<std::vector<unsigned char*>>();
   for (const uint32_t* at = p->kernel->places; *at != ~0u; at++) places->push_back(p->bytes + *at);
   const size_t bytes = p->shared ? size_t(p->kernel->dynamic) + p->shared : p->kernel->fixed;
-  give(result, said(device_launch(p->grid, p->block, bytes, static_cast<cudaStream_t>(pointer(parameter[1])), [kept, places] {
+  give(result, rt::device_error(device_launch(p->grid, p->block, bytes, static_cast<cudaStream_t>(pointer(parameter[1])), [kept, places] {
     workspace = nullptr, plain_shared = !device_shared();
     kept->kernel->run(nullptr, places->data());
   })));
 }
-void system_cudaCDP2MemcpyAsync(unsigned char* result, unsigned char* const* parameter) {
-  give(result, said(cudaMemcpyAsync(pointer(parameter[0]), pointer(parameter[1]), argument<uint64_t>(parameter[2]), cudaMemcpyKind(argument<int32_t>(parameter[3])), static_cast<cudaStream_t>(pointer(parameter[4])))));
+/* The kernel that a pointer in a kernel means */
+static const Kernel* kernel_at(const void* function) {
+  const std::lock_guard<std::mutex> lock(kernels().mutex);
+  const auto k = kernels().of.find(reinterpret_cast<Function>(const_cast<void*>(function)));
+  return k == kernels().of.end() ? nullptr : k->second;
 }
-void system_cudaCDP2MemsetAsync(unsigned char* result, unsigned char* const* parameter) {
-  give(result, said(cudaMemsetAsync(pointer(parameter[0]), argument<int32_t>(parameter[1]), argument<uint64_t>(parameter[2]), static_cast<cudaStream_t>(pointer(parameter[3])))));
+static cudaError_t attributes_of(cudaFuncAttributes* to, const void* function) {
+  const Kernel* const kernel = kernel_at(function);
+  if (!to || !kernel) return rt::device_error(cudaErrorInvalidValue);
+  const cudaError_t e = cudaFuncGetAttributes(to, function);
+  to->sharedSizeBytes = kernel->fixed;
+  return e;
 }
-void system_cudaCDP2GetLastError(unsigned char* result, unsigned char* const*) {
-  give(result, thread_error().error);
-  thread_error().error = 0;
+static cudaError_t blocks_of(int* to, const void* function, int threads, size_t bytes, unsigned) {
+  const Kernel* const kernel = kernel_at(function);
+  if (!to || !kernel) stop("cudaOccupancyMaxActiveBlocksPerMultiprocessor in a kernel without a place for the answer or without a kernel: a fault on a GB10");
+  *to = occupancy::active(function, threads, bytes, kernel->fixed);
+  return threads < 1 ? cudaErrorInvalidValue : cudaSuccess;
 }
-void system_cudaCDP2PeekAtLastError(unsigned char* result, unsigned char* const*) { give(result, thread_error().error); }
-void system_cudaCDP2GetErrorString(unsigned char* result, unsigned char* const* parameter) { give(result, uint64_t(uintptr_t(cudaGetErrorString(cudaError_t(argument<int32_t>(parameter[0])))))); }
-void system_cudaCDP2StreamCreateWithFlags(unsigned char* result, unsigned char* const* parameter) {
-  give(result, said(cudaStreamCreateWithFlags(static_cast<cudaStream_t*>(pointer(parameter[0])), argument<uint32_t>(parameter[1]))));
-}
-void system_cudaCDP2StreamDestroy(unsigned char* result, unsigned char* const* parameter) { give(result, said(cudaStreamDestroy(static_cast<cudaStream_t>(pointer(parameter[0]))))); }
-void system_cudaCDP2Malloc(unsigned char* result, unsigned char* const* parameter) {
-  const auto at = uint64_t(uintptr_t(malloc(argument<uint64_t>(parameter[1]))));
-  memcpy(pointer(parameter[0]), &at, 8);
-  give(result, said(at ? cudaSuccess : cudaErrorMemoryAllocation));
-}
-void system_cudaCDP2Free(unsigned char* result, unsigned char* const* parameter) { free(pointer(parameter[0])), give(result, int32_t(cudaSuccess)); }
+static cudaError_t blocks_of_any(int* to, const void* function, int threads, size_t bytes) { return blocks_of(to, function, threads, bytes, 0); }
+
+/* A function of the runtime with the parameters of a call: the bytes of each are at its place */
+template <auto F>
+struct Call;
+template <class R, class... P, R (*F)(P...)>
+struct Call<F> {
+  template <size_t... I>
+  static void run(unsigned char* result, unsigned char* const* parameter, std::index_sequence<I...>) {
+    if constexpr (std::is_pointer_v<R>) give(result, uint64_t(uintptr_t(F(argument<P>(parameter[I])...))));
+    else give(result, int32_t(F(argument<P>(parameter[I])...)));
+  }
+  static void run(unsigned char* result, unsigned char* const* parameter) { run(result, parameter, std::index_sequence_for<P...>{}); }
+};
+#define CUDA_EMU_DEFINE(name, function) \
+  void system_cudaCDP2##name(unsigned char* result, unsigned char* const* parameter) { Call<&function>::run(result, parameter); }
+CUDA_EMU_DEVICE_FUNCTIONS(CUDA_EMU_DEFINE)
+#undef CUDA_EMU_DEFINE
 
 void add(const Image* image) {
   {
@@ -307,7 +335,8 @@ CUresult rt::run_module(const ModuleLaunch& launch) {
   memory();
   ptx_module::Workspace space;
   auto* const parameters = reinterpret_cast<unsigned char* const*>(launch.parameters);
-  const auto body = [run = kernel->run, parameters, at = launch.cooperative ? &space : nullptr, plain = !cluster.x && !device_shared()] {
+  const auto body = [run = kernel->run, parameters, at = launch.cooperative ? &space : nullptr, plain = !cluster.x && !device_shared(), graph = rt::graph_run] {
+    rt::graph_run = graph;
     ptx_module::workspace = at, ptx_module::plain_shared = plain;
     run(nullptr, parameters);
   };
