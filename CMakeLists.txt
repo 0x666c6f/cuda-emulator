@@ -2619,6 +2619,11 @@ if(BUILD_TESTING)
     set_tests_properties(fmod_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME fma_cancel COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fma_cancel/check.py")
+    add_test(NAME fma_cancel_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fma_cancel/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fma_cancel fma_cancel_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME hypot_scale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_scale/check.py")
     add_test(NAME hypot_scale_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_scale/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(hypot_scale hypot_scale_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
