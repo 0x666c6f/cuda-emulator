@@ -487,6 +487,15 @@ for field, n in [('b8', 1), ('b8', 2), ('b16', 1), ('b32', 1), ('b32', 2), ('b32
     CACHE[f'ld.global.nc.{size}{field}'] = (n, field)
 
 
+# FP32 to signed and unsigned 16-bit integers, including input FTZ.
+for dest, ctype in (('s16', '::int16_t'), ('u16', '::uint16_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        for suffix, ftz in (('', 'false'), ('.ftz', 'true')):
+            op = f'cvt.{ptx}{suffix}.{dest}.f32'
+            fn = f'::emu::ptx::convert<{ctype}, float, ::emu::rounding::{mode}, {ftz}, false>'
+            SCALAR[op] = ('hf', fn)
+
+
 # As <cuda/ptx> of CUDA 13.5 has them: which cache keeps the line changes no value here.
 for head in ('ld.global', 'ld.global.nc', 'st.global'):
     for keep in ('', '.L1::evict_first', '.L1::evict_last', '.L1::no_allocate'):
