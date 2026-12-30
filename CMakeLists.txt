@@ -3014,6 +3014,16 @@ if(BUILD_TESTING)
     set_tests_properties(cluster_dsmem_2x1x2_xz2 cluster_dsmem_2x1x2_xz2_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_executable(cluster_dsmem_rank_remap_read16 tests/cluster_dsmem_rank_remap_read16/check.cpp)
+    target_link_libraries(cluster_dsmem_rank_remap_read16 PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_rank_remap_read16 COMMAND cluster_dsmem_rank_remap_read16)
+    add_test(NAME cluster_dsmem_rank_remap_read16_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_rank_remap_read16/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_rank_remap_read16 cluster_dsmem_rank_remap_read16_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_rank_remap_read16_installed PROPERTIES RUN_SERIAL TRUE)
+
     add_executable(cluster_dsmem_4x1x2_xz2 tests/cluster_dsmem_4x1x2_xz2/check.cpp)
     target_link_libraries(cluster_dsmem_4x1x2_xz2 PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_4x1x2_xz2 COMMAND cluster_dsmem_4x1x2_xz2
