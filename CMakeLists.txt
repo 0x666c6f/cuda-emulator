@@ -2585,6 +2585,15 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_occupancy/gb10.txt")
     set_tests_properties(cluster_geometry_reject PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_executable(cluster_launch_preferred_policy_order tests/cluster_launch_preferred_policy_order/check.cpp)
+    target_link_libraries(cluster_launch_preferred_policy_order PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_launch_preferred_policy_order COMMAND cluster_launch_preferred_policy_order)
+    add_test(NAME cluster_launch_preferred_policy_order_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_launch_preferred_policy_order/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_launch_preferred_policy_order cluster_launch_preferred_policy_order_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME logb_double COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/logb_double/check.py")
     add_test(NAME logb_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/logb_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
