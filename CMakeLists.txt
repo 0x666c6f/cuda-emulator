@@ -1305,6 +1305,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_cache COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_cache/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_cache PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_tf32_narrow COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_tf32_narrow/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_tf32_narrow PROPERTIES TIMEOUT 180)
   add_test(NAME inline_ptx_arithmetic COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_arithmetic/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_arithmetic PROPERTIES TIMEOUT 420)

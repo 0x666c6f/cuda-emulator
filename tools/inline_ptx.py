@@ -489,6 +489,16 @@ for head in ('ld.global', 'ld.global.nc', 'st.global'):
                         CACHE.setdefault(name, (size, field))
 
 
+# TF32 operands hold binary32-layout bits. The assembler permits ReLU for
+# nearest-even and toward-zero, and finite saturation for all three modes.
+for rnd, mode in (('rn', 'even'), ('rna', 'away'), ('rz', 'zero')):
+    for sat in ('', '.satfinite'):
+        for relu in (('',) if rnd == 'rna' else ('', '.relu')):
+            flags = f'{str(bool(sat)).lower()}, {str(bool(relu)).lower()}'
+            SCALAR[f'cvt.{rnd}{sat}{relu}.tf32.f32'] = (
+                'rf', f'::emu::ptx::tf32_narrow<::emu::ptx::Tf32Round::{mode}, {flags}>')
+
+
 # Explicit modes prevent contraction across instructions. The default-mode
 # multiply and add are not in this allowlist.
 def arithmetic_forms():
@@ -509,6 +519,8 @@ def arithmetic_forms():
 
 ARITHMETIC = dict(arithmetic_forms())
 SCALAR.update(ARITHMETIC)
+
+
 
 
 def shared_conversion(expr):
