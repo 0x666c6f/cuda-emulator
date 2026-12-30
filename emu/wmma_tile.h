@@ -61,15 +61,30 @@ constexpr Place place(const Tile& tile, int lane, int i) {
   return tile.use == 'a' ? Place{line, along} : Place{along, line};
 }
 
-// In the library: all lanes are here with the same address, stride and tile. What CUDA leaves undefined stops.
-// `fragment` is 0 for them, and for PTX the bytes that a lane gets: it asks for less.
-void meet_memory(const void* p, unsigned ldm, const Tile& tile, bool rows, bool store, unsigned fragment = 0);
+// Which addresses a GB10 takes, and in which steps of bytes it counts a stride. CUDA asks for addresses on 32 bytes and strides in steps of 16, and its own samples do not
+// keep to that. A stride between two steps is cut short without a word, or stops where `cut` is false. tests/wmma/addresses.cu has the measurement.
+struct Steps {
+  int address, stride;
+  bool cut;
+};
+constexpr Steps steps(const Tile& tile, bool rows) {
+  const int size = tile.bits() / 8;
+  if (tile.use == 'c') {
+    const int pair = rows == (tile.n != 32) ? 2 * size : size;  // the two neighbours of a lane are side by side in memory, or not
+    return size == 2 ? Steps{4, 4, true} : size == 8 ? Steps{pair, pair, false} : Steps{pair, pair, true};
+  }
+  if (size == 1) return rows == (tile.use == 'a') ? Steps{4, 4, false} : Steps{1, 1, false};
+  return size == 8 ? Steps{8, 8, false} : Steps{4, 4, true};
+}
+
+// In the library: all lanes are here with the same address, stride and tile. What a GB10 refuses, or cuts short, stops.
+void meet_memory(const void* p, unsigned ldm, const Tile& tile, bool rows, bool store);
 
 inline int lane() { return int(B.cur->tid.x % 32u); }
 // Each lane reads and writes its own elements here, in the caller's code, where a race check sees them.
 template <class Storage, class Memory>
-inline void load(Storage* x, int storage, const Memory* p, unsigned ldm, const Tile& tile, bool rows, unsigned fragment = 0) {
-  meet_memory(p, ldm, tile, rows, false, fragment);
+inline void load(Storage* x, int storage, const Memory* p, unsigned ldm, const Tile& tile, bool rows) {
+  meet_memory(p, ldm, tile, rows, false);
   const int l = lane(), packed = 8 * int(sizeof(Storage)) / tile.bits();
   for (int i = 0; i < storage; i++) {
     const Place at = place(tile, l, i * packed);
@@ -78,8 +93,8 @@ inline void load(Storage* x, int storage, const Memory* p, unsigned ldm, const T
   }
 }
 template <class T>
-inline void store(T* p, const T* x, int count, unsigned ldm, const Tile& tile, bool rows, unsigned fragment = 0) {
-  meet_memory(p, ldm, tile, rows, true, fragment);
+inline void store(T* p, const T* x, int count, unsigned ldm, const Tile& tile, bool rows) {
+  meet_memory(p, ldm, tile, rows, true);
   const int l = lane();
   for (int i = 0; i < count; i++) {
     const Place at = place(tile, l, i);

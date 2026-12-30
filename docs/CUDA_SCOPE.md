@@ -1123,13 +1123,27 @@ All of this is held to [captures of a GB10](../tests/wmma/README.md) that ran th
 | Names | What is there |
 |---|---|
 | `fragment` | The 75 kinds that CUDA 13.5 has, for the products below. Another one does not compile. `x`, `num_elements`, `num_storage_elements` and the types in it are CUDA's |
-| `load_matrix_sync`, `store_matrix_sync` | Global and shared memory, both layouts, any stride that CUDA allows |
+| `load_matrix_sync`, `store_matrix_sync` | Global and shared memory, both layouts, any address and stride that a GB10 takes, see below |
 | `mma_sync` | `__half` in 16x16x16, 32x8x16 and 8x32x16 with `__half` or `float` for each of C and D; `__nv_bfloat16` in the same shapes with `float`; `signed char` or `unsigned char` in the same shapes, `precision::tf32` in 16x16x8, `double` in 8x8x4, `experimental::precision::u4` or `s4` in 8x8x32. Integers with and without `satf` |
 | `bmma_sync` | `experimental::precision::b1` in 8x8x128 with `bmmaBitOpXOR` and `bmmaBitOpAND` |
 | `fill_fragment`, `__float_to_tf32`, `helper_traits` | As in CUDA |
 
-What CUDA leaves undefined stops: an address not on 32 bytes, a stride that is no multiple of 16 bytes, lanes with different addresses, strides, layouts or `satf`, a lane that does not take part, and a
-store with a stride shorter than a line. The guide asks for 256 bits of alignment. A kernel that has less stops here, even if it ran on a device. `__CUDA_ARCH__` changes nothing: the header has what an `sm_121a` has.
+What a GB10 refuses, or CUDA leaves undefined, stops: lanes with different addresses, strides, layouts or `satf`, a lane that does not take part, and a
+store with a stride shorter than a line. `__CUDA_ARCH__` changes nothing: the header has what an `sm_121a` has.
+
+**Addresses and strides:** the guide asks for an address on 32 bytes and a stride in steps of 16. A GB10 takes more, and programs rely on it: NVIDIA's own sample `immaTensorCoreGemm` loads from every 16th byte. So here an address or a stride works
+where it does on a GB10 with the bits of plain arithmetic, for `wmma.load` and `wmma.store` in inline PTX too:
+
+| Fragment | Address on | Stride in steps of |
+|---|---|---|
+| A by rows and B by columns, of 8 bits | 4 bytes | 4 bytes |
+| A by columns and B by rows, of 8 bits | any | any |
+| A and B of 1, 4, 16 and 32 bits, and `__half` accumulators | 4 bytes | 4 bytes |
+| A and B of `double` | 8 bytes | 8 bytes |
+| Accumulators of 32 and 64 bits by rows, or by columns in 8x32x16 | two elements | two elements |
+| The same with the other layout | one element | one element |
+
+Other addresses are error 716 on a GB10, and so are other strides of 8 and 64 bits. Of 1, 4, 16 and 32 bits a GB10 cuts such a stride down to the step without a word, and then reads the wrong lines. All of that stops here.
 The [race check](#opt-in-race-check-for-shared-memory) sees each lane load and store its own elements, as on a GB10.
 
 ## Finite tensor reference
