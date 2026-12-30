@@ -525,7 +525,7 @@ def shared_conversion(expr):
     return None
 
 
-# The v0 layout and CTA scope. A token never escapes to a C++ operand.
+# The private v0 subset uses CTA scope. Local tokens never escape to C++.
 MB_SPACE = ('', '.shared', '.shared::cta')
 MB_INIT = {f'mbarrier.init{space}.b64' for space in MB_SPACE}
 MB_INVAL = {f'mbarrier.inval{space}.b64' for space in MB_SPACE}
@@ -733,14 +733,47 @@ class Program:
             if len(dest) == 2:
                 self.write(dest[1], 'p', predicate)
 
-    def keeps_state(self, args):
-        """Whether no operand of the statement is the state of an mbarrier, so that nothing outside of it sees one."""
-        i = 0 if self.op in MB_ARRIVE else 1 if self.op == 'mbarrier.pending_count.b64' else 2 if self.op in MB_WAIT and not MB_WAIT[self.op][1] else None
-        if i is None or len(args) <= i or args[i].startswith('%'):
-            return i is None or len(args) <= i
-        return i == 0 or args[i] in self.tokens or not getattr(self.regs.get(args[i]), 'readable', False)
+    def has_private_barrier(self, args):
+        """Keep local arrival tokens opaque. Honor the transaction API for
+        external state registers, extended operands and wider scopes."""
+        op = self.op
+        # Keep the private address checks for a noComplete sink.
+        if op in MB_COPY or (op in MB_ARRIVE and MB_ARRIVE[op][1] and args and args[0] == '_'):
+            return True
+        if op == 'mbarrier.pending_count.b64':
+            return len(args) == 2 and args[1] in self.tokens
+        if op in MB_WAIT and not MB_WAIT[op][1]:
+            return len(args) >= 3 and args[2] in self.tokens
+        if op in MB_ARRIVE and args and args[0] != '_':
+            # %N is the CUDA binding of a transaction state. Locals in
+            # this subset must be fresh, even after their token expires.
+            return not re.fullmatch(r'%[0-9]+', args[0])
+        # Simple CTA init, inval, sink arrivals and parity waits retain
+        # address provenance. The bulk pass also takes [base + offset]
+        # and a wide register for a shared address.
+        address = 0 if op in MB_INIT | MB_INVAL else 1
+        if len(args) <= address:
+            return True
+        m = re.fullmatch(r'\[\s*([^\s+\]]+)\s*\]', args[address])
+        if not m:
+            return False
+        reg = self.regs.get(m[1])
+        return not (reg and reg.kind == 'l' and '.shared' in op)
 
-    def private_mbarrier(self, args):
+    def counted_state(self, args):
+        # A CTA noComplete with a CUDA output. As for private states,
+        # the last arrival is legal if bytes are still missing. An
+        # empty pending-arrival field alone does not end a phase.
+        require(len(args) == 3, 'expected a state, address and count')
+        dest, address, count = args
+        word = self.spot(address, '.shared' if '.shared' in self.op else '')
+        obj = f'::emu::ptx::bulk::barrier<::emu::ptx::bulk::Space::cta>({word})'
+        drop = str(MB_ARRIVE[self.op][0]).lower()
+        reason = f'"{self.op}: invalid shared object, count or phase"'
+        call = f'::emu::ptx::mbar_arrive({obj}, {self.word(count)}, {drop}, true, {reason})'
+        self.write(dest, 'l', call)
+
+    def private_barrier(self, args):
         op = self.op
         prefix = '::emu::ptx::'
         error = f'"{op}: invalid shared object, count or phase"'
@@ -751,10 +784,6 @@ class Program:
                 addr = f'{prefix}SharedInput{{{addr}, {addr}_full}}'
             return f'{prefix}mbar_word({addr}, {error})'
 
-        # Expire private state conservatively before any mutation. This
-        # avoids alias or phase inference across multiple objects.
-        if op in MB_INIT | MB_INVAL | MB_COPY or op in MB_ARRIVE:
-            self.tokens.clear()
         if op in MB_INIT:
             require(len(args) == 2, 'expected object and count')
             self.code.append(f'::emu::mbarrier_init({pointer(args[0])}, {self.word(args[1])});')
@@ -1215,8 +1244,6 @@ class Program:
         which = f'<::emu::ptx::bulk::Space::{"cluster" if space.endswith("cluster") else "cta"}>'
         if space.endswith('cluster') and what in ('init', 'inval', 'test_wait', 'try_wait'):
             return False
-        if what not in ('test_wait', 'try_wait'):
-            self.tokens.clear()
         if what == 'inval':
             require(len(args) == 1, 'wrong operand count')
             emit(f'inval({self.spot(args[0], space)})')
@@ -1528,6 +1555,13 @@ class Program:
 
     def instruction(self, args):
         op = self.op
+        # An explicit barrier update retires local states. An async data
+        # operation with implicit byte completion does not overwrite the
+        # saved pre-arrival count or the phase named by a local state.
+        if self.tokens and (op.startswith(('mbarrier.init.', 'mbarrier.inval.', 'mbarrier.arrive',
+                                           'mbarrier.expect_tx.', 'mbarrier.complete_tx.'))
+                            or op in MB_COPY):
+            self.tokens.clear()
         if op in SCALAR:
             kinds, fn = SCALAR[op]
             require(len(args) == len(kinds), 'wrong scalar operand count')
@@ -1559,8 +1593,10 @@ class Program:
             self.move128(args)
         elif op in CACHE:
             self.cache(args)
-        elif op in MB_OPS and self.keeps_state(args):
-            self.private_mbarrier(args)
+        elif op in MB_OPS and self.has_private_barrier(args):
+            self.private_barrier(args)
+        elif op in MB_ARRIVE and MB_ARRIVE[op][1]:
+            self.counted_state(args)
         elif self.tensor(args) or self.wmma(args) or self.bulk(args) or self.texture(args) or self.surface(args):
             pass
         elif op in MMA:
