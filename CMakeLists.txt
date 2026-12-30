@@ -2362,6 +2362,14 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(call_configuration_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # The layout of the memory pool descriptors against numbers recorded with CUDA 13.5, which is not needed here.
+    foreach(part package faults)
+      add_test(NAME memory_pool_descriptor_${part} COMMAND python3 -IB
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/memory_pool_descriptor_hosted/check.py" ${part} "${CMAKE_CXX_COMPILER}")
+    endforeach()
+    set_tests_properties(memory_pool_descriptor_package PROPERTIES LABELS standalone_fixture TIMEOUT 300 PROCESSORS 4)
+    set_tests_properties(memory_pool_descriptor_faults PROPERTIES LABELS standalone_fixture TIMEOUT 120)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME fdim_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fdim_edges/check.py")
     add_test(NAME fdim_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fdim_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
