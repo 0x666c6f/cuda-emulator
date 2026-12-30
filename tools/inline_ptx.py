@@ -236,6 +236,14 @@ def approximate_ops():
 
 SCALAR.update(approximate_ops())
 
+for dtype, exponent, fraction, source in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h'),
+        ('e4m3x2', 4, 3, 'h'), ('e5m2x2', 5, 2, 'h')):
+    for relu_modifier, relu in (('', 'false'), ('.relu', 'true')):
+        for sat_modifier, sat in (('', 'false'), ('.satfinite', 'true')):
+            SCALAR[f'cvt.rn{relu_modifier}{sat_modifier}.bf16x2.{dtype}'] = (
+                'r' + source, f'::emu::ptx::expand_to_bf16_pair<{exponent}, {fraction}, {relu}, {sat}>')
+
 MMA = {
     'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': ('f', 'mma_fp16'),
     'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': ('f', 'mma_k16<8, 7>'),
