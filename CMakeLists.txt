@@ -2694,6 +2694,11 @@ if(BUILD_TESTING)
     add_test(NAME tanf_half_pi_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/tanf_half_pi/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(tanf_half_pi tanf_half_pi_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME bessel_i1_toolkits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_toolkits/check.py")
+    add_test(NAME bessel_i1_toolkits_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_toolkits/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(bessel_i1_toolkits bessel_i1_toolkits_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
     target_compile_features(device_ordinal_job526_probe PRIVATE cxx_std_17)
     target_compile_options(device_ordinal_job526_probe PRIVATE -Wall -Wextra -Werror -pedantic)
