@@ -510,6 +510,14 @@ def arithmetic_forms():
 ARITHMETIC = dict(arithmetic_forms())
 SCALAR.update(ARITHMETIC)
 
+for dtype, exponent, fraction, source in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h')):
+    for modifier, relu in (('', 'false'), ('.relu', 'true')):
+        if source == 'b' and not modifier:
+            continue  # The plain E2M1 form is already in SCALAR.
+        SCALAR[f'cvt.rn{modifier}.f16x2.{dtype}'] = (
+            'r' + source, f'::emu::ptx::expand_fp46_to_half<{exponent}, {fraction}, {relu}>')
+
 
 def integer_conversions():
     """All 102 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.9 integer-to-integer cvt[.sat] forms."""
