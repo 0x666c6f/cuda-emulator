@@ -607,6 +607,11 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/half_classes/check.py" --switches "${CMAKE_CXX_COMPILER}")
   set_tests_properties(half_classes_switches PROPERTIES TIMEOUT 150)
 
+  add_test(NAME half_member_name_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/half_member_name/check.py" "${CMAKE_CXX_COMPILER}"
+    "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
+  set_tests_properties(half_member_name_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
   # The FP32 functions as nvcc compiles them by default, and as with -ftz=true: the fast ones, and those of <math.h>
   # with one operand and with several. The Bessel functions are there for two CUDA toolkits,
   # and accurate-13.5 has the functions that CUDA 13.5 computes in another way.
@@ -2694,10 +2699,20 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(job210_portable_occupancy_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME min_max_narrow COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/min_max_narrow/check.py")
+    add_test(NAME min_max_narrow_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/min_max_narrow/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(min_max_narrow min_max_narrow_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME basic_launch_public_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/basic_launch_public/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(basic_launch_public_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME limit_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/limit_steps/check.py")
+    add_test(NAME limit_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/limit_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(limit_steps limit_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     add_test(NAME device_selection_invalid_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_selection_invalid_installed/installed.sh"

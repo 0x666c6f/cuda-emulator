@@ -13,7 +13,10 @@ typedef __half_raw __nv_half_raw;
 typedef __half2_raw __nv_half2_raw;
 #else
 struct half {
-  uint16_t code;
+  union {
+    uint16_t __x;
+    uint16_t code;
+  };
 };
 #endif
 #define CUDA_EMU_HAS_HALF

@@ -116,12 +116,13 @@ static inline uint32_t __byte_perm(uint32_t x, uint32_t y, uint32_t s) {
   return r;
 }
 #ifndef CUDA_EMU_NVCC  // device_common.h then has CUDA's own
+// As in CUDA, whose narrowest are for int, the answer for two bool, char or short is an int.
 template <class T>
-static inline T min(T a, T b) {
+static inline std::conditional_t<std::is_integral_v<T> && sizeof(T) < sizeof(int), int, T> min(T a, T b) {
   return b < a ? b : a;
 }
 template <class T>
-static inline T max(T a, T b) {
+static inline std::conditional_t<std::is_integral_v<T> && sizeof(T) < sizeof(int), int, T> max(T a, T b) {
   return a < b ? b : a;
 }
 static inline uint32_t min(uint32_t a, uint64_t b) { return b < a ? (uint32_t)b : a; }

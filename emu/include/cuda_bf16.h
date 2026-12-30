@@ -10,7 +10,10 @@ typedef __nv_bfloat16 nv_bfloat16;
 typedef __nv_bfloat162 nv_bfloat162;
 #else
 struct __nv_bfloat16 {
-  unsigned short code;
+  union {
+    unsigned short __x;
+    unsigned short code;
+  };
 };
 struct alignas(4) __nv_bfloat162 {
   __nv_bfloat16 x, y;  // x is the low half of a register
