@@ -2353,6 +2353,12 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(installed_device_runtime_version PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds and installs the library itself, in a new folder that must not be inside the source tree, where a build folder can be.
+    add_test(NAME installed_channel_descriptor COMMAND bash -c
+      "work=$(mktemp -d) && trap 'rm -rf \"$work\"' EXIT && python3 -IB \"$0\" \"$work/run\" \"$1\""
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_channel_descriptor/check.py" "$<IF:$<CONFIG:Debug>,Debug,Release>")
+    set_tests_properties(installed_channel_descriptor PROPERTIES LABELS standalone_fixture TIMEOUT 300 PROCESSORS 2)
+
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME norm3d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm3d_edges/check.py")
     set_tests_properties(norm3d_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
