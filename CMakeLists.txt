@@ -506,6 +506,10 @@ if(BUILD_TESTING)
   set_tests_properties(surface_2d_layered_clamp_y_low_write_uint4_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   set_tests_properties(surface_gb10 surface_vectors_gb10 PROPERTIES TIMEOUT 60)
   set_tests_properties(surface_array_interop_installed surface_array_flags_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+  add_test(NAME surface_cubemap_layered_trap_interior_face_layer_isolation_write_uint4_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_cubemap_layered_trap_interior_face_layer_isolation_write_uint4/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_cubemap_layered_trap_interior_face_layer_isolation_write_uint4_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
   include(tests/cooperative_groups/async_copy/replay.cmake)
 
