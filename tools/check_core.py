@@ -38,6 +38,7 @@ SYSTEM.update({'cerrno', 'cfenv', 'charconv'})  # PTX initializer parsing and ro
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
 CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
 SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
+CORE.add('emu/last_error.h')  # cudaGetLastError and cudaPeekAtLastError
 CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
 CORE.add('emu/ptx_cvt_int.h')  # integer-to-integer conversions from inline PTX
 CORE.add('emu/ptx_mov.h')  # scalar mov and vector pack/unpack from inline PTX

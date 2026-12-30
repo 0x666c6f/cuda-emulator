@@ -79,8 +79,7 @@ inline cudaError_t cudaDeviceGetAttribute(int* value, cudaDeviceAttr attribute, 
   }
   emu::stop("cudaDeviceGetAttribute: an attribute that cccl.h does not have");
 }
-inline cudaError_t cudaGetLastError() { return emu::rt::take_last_error(); }
-inline cudaError_t cudaPeekAtLastError() { return emu::rt::peek_last_error(); }
+#include "last_error.h"
 template <class F>
 cudaError_t cudaFuncGetAttributes(cudaFuncAttributes* to, F* kernel) {  // without registers and sizes, which only nvcc's kernel has
   *to = {};
