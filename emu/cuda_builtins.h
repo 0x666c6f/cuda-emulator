@@ -206,42 +206,8 @@ static inline void __nv_memcpy_async_shared_global_16(void* dst, const void* src
 static inline void* __nv_associate_access_property(const void* ptr, unsigned long long) { return const_cast<void*>(ptr); }
 #endif
 #ifdef CUDA_EMU_ENABLE_CACHE_HINTS
-namespace emu {
-/* CUDA's functions take pointers to T or const T, so in a template too no pointer to volatile memory, and a store none to const. */
-template <class T>
-inline constexpr bool hinted = loadable<T>::value && !std::is_const_v<T> && !std::is_volatile_v<T>;
-/* A device has these in global memory alone, at a multiple of the size. There is no cache here, so the hint changes nothing. */
-template <class T>
-__forceinline__ void hinted_access(const T* p, const char* wrong, const char* memory, const char* weight) {
-  if (!B.cur || B.cur->state != RUN || !p || uintptr_t(p) % sizeof(T)) stop(wrong);
-  if (in_shared(p) || in_local(p)) stop(memory);
-  if (weight && B.weight_bytes && (uintptr_t(p) - uintptr_t(B.weights) < B.weight_bytes || uintptr_t(B.weights) - uintptr_t(p) < sizeof(T))) stop(weight);
-}
-}  // namespace emu
-#define CUDA_EMU_LOAD(name)                                                                                                                     \
-  template <class T>                                                                                                                            \
-  static inline std::enable_if_t<emu::hinted<T>, T> name(const T* ptr) {                                                                          \
-    emu::hinted_access(ptr, #name " needs a running lane and an aligned address", #name " of an address that is not in global memory", nullptr); \
-    return *ptr;                                                                                                                                \
-  }
-#define CUDA_EMU_STORE(name)                                                                                                                    \
-  template <class T>                                                                                                                            \
-  static inline std::enable_if_t<emu::hinted<T>> name(T* ptr, std::common_type_t<T> value) {                                                      \
-    emu::hinted_access(ptr, #name " needs a running lane and an aligned address", #name " to an address that is not in global memory",          \
-                       #name " to read-only weights");                                                                                          \
-    *ptr = value;                                                                                                                               \
-  }
-CUDA_EMU_LOAD(__ldca)
-CUDA_EMU_LOAD(__ldcg)
-CUDA_EMU_LOAD(__ldcs)
-CUDA_EMU_LOAD(__ldcv)
-CUDA_EMU_LOAD(__ldlu)
-CUDA_EMU_STORE(__stcg)
-CUDA_EMU_STORE(__stcs)
-CUDA_EMU_STORE(__stwb)
-CUDA_EMU_STORE(__stwt)
-#undef CUDA_EMU_LOAD
-#undef CUDA_EMU_STORE
+#define CUDA_EMU_CACHE_HINTS
+#include "cache_hints.h"
 #endif
 #ifdef CUDA_EMU_ENABLE_REDUCE_SYNC
 namespace emu {
