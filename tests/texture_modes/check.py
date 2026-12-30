@@ -50,6 +50,17 @@ def main():
         if done.returncode != -6 or words not in done.stderr:
             sys.exit(f'read {number} did not stop with "{words}": {done.returncode} {done.stderr[-200:]}')
     print(f'{len(STOPS)} reads stop with their name')
+    # Along each side of a volume alone: -8 and 7 are the last that are there.
+    for side, step in enumerate((1, 16, 256)):
+        for offset in (-8, -1, 0, 7):
+            got, texel = run(program, 'limit', side, offset), 8 * (1 + 16 + 256) + offset * step
+            if got != [[str(texel)]]:
+                sys.exit(f'an offset of {offset} along side {side}: {got}, not texel {texel}')
+        for offset in (-2147483648, -9, 8, 2147483647):
+            done = subprocess.run([program, 'limit', str(side), str(offset)], capture_output=True, text=True, timeout=100, preexec_fn=no_core)
+            if done.returncode != -6 or done.stdout or OUTSIDE not in done.stderr:
+                sys.exit(f'an offset of {offset} along side {side} did not stop with "{OUTSIDE}": {done.returncode} {(done.stdout + done.stderr)[-200:]}')
+    print('offsets of -8 to 7 are there along each side, and -9 and 8 stop')
     print(f'{sum(COUNTS)} digests like the GB10, of 384 reads each: ' + ', '.join(f'{n} {way}' for n, way in zip(COUNTS, WAYS)))
 
 

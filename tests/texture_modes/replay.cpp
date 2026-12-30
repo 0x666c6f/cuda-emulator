@@ -64,8 +64,35 @@ static std::vector<unsigned> words_of(cudaTextureObject_t t, const Case& c, int 
   return words;
 }
 
+/* replay limit SIDE OFFSET: a volume of 16x16x16 texels, each with its own number, is read at the texel 8, 8, 8 with an offset along one side. The number is printed. */
+static int limit(int side, int offset) {
+  const int n = 16;
+  const cudaChannelFormatDesc f = cudaCreateChannelDesc<float>();
+  std::vector<float> texels(n * n * n);
+  for (size_t i = 0; i < texels.size(); i++) texels[i] = (float)i;
+  cudaMemcpy3DParms p = {};
+  ok(cudaMalloc3DArray(&p.dstArray, &f, make_cudaExtent(n, n, n), 0), "cudaMalloc3DArray", 0);
+  p.srcPtr = make_cudaPitchedPtr(texels.data(), n * sizeof(float), n, n), p.extent = make_cudaExtent(n, n, n), p.kind = cudaMemcpyHostToDevice;
+  ok(cudaMemcpy3D(&p), "cudaMemcpy3D", 0);
+  cudaResourceDesc d = {};
+  d.resType = cudaResourceTypeArray, d.res.array.array = p.dstArray;
+  cudaTextureDesc t = {};
+  for (auto& mode : t.addressMode) mode = cudaAddressModeClamp;
+  cudaTextureObject_t o = 0;
+  ok(cudaCreateTextureObject(&o, &d, &t, 0), "cudaCreateTextureObject", 0);
+  emu::TextureRead r;
+  r.shape = emu::Shape::D3;
+  r.at[0] = r.at[1] = r.at[2] = n / 2 + 0.5f;
+  r.offset[side] = offset;
+  float value;
+  memcpy(&value, emu::read_texture(o, r).word, sizeof value);
+  printf("%g\n", value);
+  return 0;
+}
+
 /* replay [FAULT], or replay stop NUMBER: a read that is not there and must stop with its name. */
 int main(int argc, char** argv) {
+  if (argc == 4) return limit(atoi(argv[2]), atoi(argv[3]));
   if (argc < 3) return modes(argc, argv);
   const int number = atoi(argv[2]);
   const bool cube = number == 0 || number == 1, gather = number == 2, memory = number == 3;
