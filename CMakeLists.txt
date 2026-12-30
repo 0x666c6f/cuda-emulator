@@ -919,6 +919,10 @@ if(BUILD_TESTING)
     target_compile_options(partial_shuffles_O${level} PRIVATE -O${level})
   endforeach()
 
+  # The same four for every type and any operand, from an installed package.
+  add_test(NAME shuffle_widths_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shuffle_widths/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(shuffle_widths_installed PROPERTIES TIMEOUT 300 PROCESSORS 4)
+
   # __activemask, the histogram that a kernel makes with it and a match, and ldmatrix with two matrices.
   foreach(library cuda_emulator races)
     add_executable(partial_warp_${library} tests/partial_warp/check.cpp)
