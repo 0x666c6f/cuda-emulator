@@ -389,6 +389,14 @@ def floating_forms():
 FLOAT_ADDS = dict(floating_forms())
 
 
+# Scalar FP16/BF16 to FP32 widening and its measured modifiers.
+for source, bf in (('f16', 'false'), ('bf16', 'true')):
+    for ftz, f in (('', 'false'), ('.ftz', 'true')):
+        for sat, s in (('', 'false'), ('.sat', 'true')) if source == 'f16' else (('', 'false'),):
+            op = f'cvt{ftz}{sat}.f32.{source}'
+            SCALAR[op] = ('fh', f'::emu::ptx::short_to_float<{bf}, {f}, {s}>')
+
+
 def atomic_forms():
     for op in ('cas', 'exch'):
         for space, mode in (('', 'generic'), ('.global', 'global'),

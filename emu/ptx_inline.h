@@ -114,6 +114,29 @@ inline uint32_t half_pair(float hi, float lo) {
   return uint32_t(half_rn(hi)) << 16 | half_rn(lo);
 }
 
+template <bool Bfloat, bool Flush, bool Saturate>
+inline float short_to_float(uint16_t word) {
+  uint32_t raw;
+  if constexpr (Bfloat) {
+    raw = uint32_t(word) << 16;
+    if constexpr (Flush) {
+      // The FTZ conversion also canonicalizes NaNs. Plain widening
+      // preserves their payloads and sign, including signaling encodings.
+      const uint16_t magnitude = word & 0x7fff;
+      if (magnitude > 0x7f80) return rounding::nan<rounding::F32>();
+      if (magnitude < 0x80) raw &= 0x80000000u;
+    }
+  } else {
+    // All nonzero finite binary16 inputs widen to normal FP32 values.
+    raw = bits<uint32_t>(float_of_half(word));
+  }
+  if constexpr (Saturate) {
+    if (raw > 0x7f800000u) return 0.0f;
+    if (raw >= 0x3f800000u) return 1.0f;
+  }
+  return bits<float>(raw);
+}
+
 template <bool Up, bool Sat>
 inline uint16_t ue8m0_scale(float hi, float lo) {
   return ue8m0_detail::pack(bits<uint32_t>(hi), bits<uint32_t>(lo), Up, Sat);
