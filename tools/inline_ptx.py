@@ -678,9 +678,13 @@ class Program:
     def warp(self, args):
         op = self.op
         if op == 'mov.u32':
-            require(len(args) == 2 and args[1] in SPECIAL, f'unsupported special register or operand {args[1:]}')
-            self.code.append('::emu::running_lane();')
-            self.write(args[0], 'r', SPECIAL[args[1]])
+            require(len(args) == 2, 'expected two operands for mov.u32')
+            if args[1] in SPECIAL:
+                self.code.append('::emu::running_lane();')
+                self.write(args[0], 'r', SPECIAL[args[1]])
+            else:
+                require(not args[1].startswith('%%'), f'unsupported special register or operand {args[1:]}')
+                self.write(args[0], 'r', self.read(args[1], 'r'))
             return
         if op == 'setp.ne.u32':
             require(len(args) == 3, 'expected predicate and two words')
@@ -985,6 +989,91 @@ class Program:
         self.code.append('}')
         return True
 
+    def mov_pack(self, args):
+        """Scalar register mov and vector pack/unpack mov.b16/b32/b64 (PTX ISA 9.5 Section 9.7.8)."""
+        op = self.op
+        require(len(args) == 2, 'expected two operands for mov')
+        dst, src = args
+        if src.startswith('%%') or dst.startswith('%%'):
+            return False
+        ns = '::emu::ptx::movops::'
+        allowed = {
+            'mov.pred': ('p',), 'mov.u16': ('h',), 'mov.s16': ('h',), 'mov.b16': ('h',),
+            'mov.s32': ('r',), 'mov.f32': ('f',), 'mov.b32': ('r', 'f'),
+            'mov.u64': ('l',), 'mov.s64': ('l',), 'mov.f64': ('d',), 'mov.b64': ('l', 'd'),
+        }[op]
+        is_pack = src.startswith('{')
+        is_unpack = dst.startswith('{')
+        require(not (is_pack and is_unpack), 'mov cannot have vectors on both sides')
+        if not is_pack and not is_unpack:
+            dk = self.regs[dst].kind if dst in self.regs else ''
+            sk = self.regs[src].kind if src in self.regs else ''
+            require(dk in allowed and sk in allowed, f'invalid register kinds for {op}')
+            val = self.read(src, sk)
+            if dk != sk:
+                val = f'{ns}copy_bits<{TYPES[dk]}>({val})'
+            self.write(dst, dk, val)
+            return True
+        require(op in ('mov.b16', 'mov.b32', 'mov.b64'), f'vector pack/unpack requires mov.b16/b32/b64, not {op}')
+        if is_pack:
+            dk = self.regs[dst].kind if dst in self.regs else ''
+            require(dk in allowed, f'invalid pack destination for {op}')
+            items = [x.strip() for x in src[1:-1].split(',') if x.strip()]
+            if op == 'mov.b16':
+                require(len(items) == 2, 'mov.b16 pack expects 2 8-bit registers')
+                v = f'{ns}pack16_2x8({self.read(items[0], "b")}, {self.read(items[1], "b")})'
+                self.write(dst, 'h', v)
+            elif op == 'mov.b32':
+                require(len(items) == 2, 'mov.b32 pack expects 2 16-bit registers')
+                raw = f'{ns}pack32_2x16({self.read(items[0], "h")}, {self.read(items[1], "h")})'
+                self.write(dst, dk, raw if dk == 'r' else f'{ns}copy_bits<float>({raw})')
+            else:
+                if len(items) == 2:
+                    raws = []
+                    for it in items:
+                        ik = self.regs[it].kind if it in self.regs else ''
+                        require(ik in ('r', 'f'), 'mov.b64 2-way pack expects 32-bit registers')
+                        rval = self.read(it, ik)
+                        raws.append(rval if ik == 'r' else f'{ns}copy_bits<::uint32_t>({rval})')
+                    raw = f'{ns}pack64_2x32({raws[0]}, {raws[1]})'
+                elif len(items) == 4:
+                    raw = f'{ns}pack64_4x16(' + ', '.join(self.read(it, 'h') for it in items) + ')'
+                else:
+                    require(False, 'mov.b64 pack expects 2x32-bit or 4x16-bit registers')
+                self.write(dst, dk, raw if dk == 'l' else f'{ns}copy_bits<double>({raw})')
+            return True
+        # Unpack
+        sk = self.regs[src].kind if src in self.regs else ''
+        require(sk in allowed, f'invalid unpack source for {op}')
+        items = [x.strip() for x in dst[1:-1].split(',') if x.strip()]
+        require(len(set(items)) == len(items), 'duplicate unpack destination register')
+        tmp = self.prefix + 'unp' + str(len(self.code))
+        sval = self.read(src, sk)
+        if op == 'mov.b16':
+            require(len(items) == 2, 'mov.b16 unpack expects 2 8-bit registers')
+            self.code.append(f'const ::uint16_t {tmp} = {sval};')
+            self.write(items[0], 'b', f'{ns}unpack_lane<0u, ::uint8_t>({tmp})')
+            self.write(items[1], 'b', f'{ns}unpack_lane<8u, ::uint8_t>({tmp})')
+        elif op == 'mov.b32':
+            require(len(items) == 2, 'mov.b32 unpack expects 2 16-bit registers')
+            self.code.append(f'const ::uint32_t {tmp} = {sval if sk == "r" else ns + "copy_bits<::uint32_t>(" + sval + ")"};')
+            self.write(items[0], 'h', f'{ns}unpack_lane<0u, ::uint16_t>({tmp})')
+            self.write(items[1], 'h', f'{ns}unpack_lane<16u, ::uint16_t>({tmp})')
+        else:
+            self.code.append(f'const ::uint64_t {tmp} = {sval if sk == "l" else ns + "copy_bits<::uint64_t>(" + sval + ")"};')
+            if len(items) == 2:
+                for idx, it in enumerate(items):
+                    ik = self.regs[it].kind if it in self.regs else ''
+                    require(ik in ('r', 'f'), 'mov.b64 2-way unpack expects 32-bit registers')
+                    lane = f'{ns}unpack_lane<{idx * 32}u, ::uint32_t>({tmp})'
+                    self.write(it, ik, lane if ik == 'r' else f'{ns}copy_bits<float>({lane})')
+            elif len(items) == 4:
+                for idx, it in enumerate(items):
+                    self.write(it, 'h', f'{ns}unpack_lane<{idx * 16}u, ::uint16_t>({tmp})')
+            else:
+                require(False, 'mov.b64 unpack expects 2x32-bit or 4x16-bit registers')
+        return True
+
     def bulk(self, args):
         """Bulk copies and reductions, st.async and red.async, and the mbarriers with transactions. False for another instruction."""
         op, ns = self.op, '::emu::ptx::bulk::'
@@ -1019,6 +1108,8 @@ class Program:
         if op == 'mov.pred' and args[1:] == ['%%is_explicit_cluster']:
             self.write(args[0], 'p', '::emu::bulk::here().given')
             return True
+        if op in ('mov.pred', 'mov.b16', 'mov.b32', 'mov.b64', 'mov.u16', 'mov.s16', 'mov.s32', 'mov.u64', 'mov.s64', 'mov.f32', 'mov.f64'):
+            return self.mov_pack(args)
         if op == 'elect.sync':
             require(len(args) == 2 and args[0].startswith('_|'), 'expected _|predicate and a mask')
             site, mask = self.prefix + 'site' + str(len(self.opcodes)), self.word(args[1])
