@@ -448,6 +448,18 @@ def generic_forms():
 GENERIC = {name: how for name, how in generic_forms() if name not in ATOM128 and name not in FLOAT_ADDS}
 LOCAL['.b128'] = 'q'
 
+# A scalar FP16 conversion zero-extends its bits when the destination
+# is a 32- or 64-bit bit register.
+WIDE_FP16_DEST = {
+    f'cvt.{rnd}{policy}.f16.f32': (
+        f'::emu::ptx::fp16_wide_destination<::emu::rounding::{mode}, '
+        f'{str(policy == ".sat").lower()}, {str(policy == ".relu").lower()}, '
+        f'{str(policy == ".satfinite").lower()}>')
+    for rnd, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru'))
+    for policy in (('', '.sat', '.relu', '.satfinite') if rnd in ('rn', 'rz') else ('', '.sat'))
+}
+
+
 LOADS = {'ld.global.u32': ('r', 1),
          'ld.global.nc.L1::no_allocate.L2::evict_first.L2::256B.v8.b32': ('r', 8),
          'ld.global.L1::no_allocate.L2::cache_hint.v4.u32': ('r', 4)}
@@ -1871,6 +1883,11 @@ class Program:
 
     def instruction(self, args):
         op = self.op
+        wide_fp16 = self.regs.get(args[0]) if op in WIDE_FP16_DEST and len(args) == 2 else None
+        if wide_fp16 and wide_fp16.kind in ('r', 'l'):
+            source = self.read(args[1], 'f')
+            self.write(args[0], wide_fp16.kind, f'{WIDE_FP16_DEST[op]}({source})')
+            return
         # An explicit barrier update retires local states. An async data
         # operation with implicit byte completion does not overwrite the
         # saved pre-arrival count or the phase named by a local state.

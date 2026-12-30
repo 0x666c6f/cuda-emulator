@@ -148,6 +148,24 @@ inline float flush_float(float x) {
   return bits<float>((v & 0x7f800000u) ? v : v & 0x80000000u);
 }
 
+struct WideFp16Result {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 10, E = 5;
+};
+
+template <rounding::Mode Mode, bool Unit, bool Relu, bool Finite>
+inline uint16_t fp16_wide_destination(float x) {
+  const auto value = rounding::number<rounding::F32>(x);
+  if (value.kind == rounding::Number::nan) return Unit ? 0u : 0x7fffu;
+  if ((Unit || Relu) && value.negative) return 0u;
+  if (Unit && bits<uint32_t>(x) >= 0x3f800000u) return 0x3c00u;
+  const uint16_t result = value.kind == rounding::Number::infinite
+      ? rounding::special<WideFp16Result>(value.negative, true)
+      : rounding::rounded<WideFp16Result, Mode>(value.negative, value.m, value.e);
+  return Finite && (result & 0x7fffu) == 0x7c00u ? result - 1u : result;
+}
+
 inline double widen(float x) {
   const auto a = rounding::number<rounding::F32>(x);
   if (a.kind == rounding::Number::nan) {
