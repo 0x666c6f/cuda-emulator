@@ -2987,7 +2987,15 @@ CUresult CUDAAPI cuCtxSynchronize(void) {
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
-  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!cu_require_init_and_ctx(s, &ctx, &err)) {
+    // Destroying a context from another thread leaves its handle current
+    // here until this thread pops or replaces it.
+    if (err == CUDA_ERROR_INVALID_CONTEXT && !g_tls.ctx_stack.empty() &&
+        g_tls.ctx_stack.back() != s.primary_ctx_handle()) {
+      return CUDA_ERROR_CONTEXT_IS_DESTROYED;
+    }
+    return err;
+  }
   return rt_to_cu(check_capture_global_sync_locked(s));
 }
 
