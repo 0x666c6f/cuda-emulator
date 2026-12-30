@@ -116,9 +116,11 @@ See the [concurrency checks](docs/CUDA_SCOPE.md#adversarial-scheduling-and-byte-
 
 ## License
 
-[LICENSE](LICENSE) is Apache-2.0. [NOTICE](NOTICE) names the one third-party source: the MXFP4
+[LICENSE](LICENSE) is Apache-2.0. [NOTICE](NOTICE) names the third-party sources: the MXFP4
 operand layout in `emu/mxf4_emu.h` derives from CUTLASS, under the
-[BSD-3-Clause terms](LICENSES/BSD-3-Clause-CUTLASS.txt). The package installs all three files in
+[BSD-3-Clause terms](LICENSES/BSD-3-Clause-CUTLASS.txt), and the functions of 128-bit numbers in
+`emu/device_fp128.cpp` from SLEEF, under the [Boost Software License](LICENSES/BSL-1.0-SLEEF.txt).
+The package installs all four files in
 `share/licenses/cuda-emulator`.
 
 `python3 tools/check_core.py` checks that the core has the listed files, that the license files

@@ -39,7 +39,7 @@ class Core(unittest.TestCase):
             dest = include / header.relative_to(self.root / 'emu')
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(header, dest)
-        for name in ('LICENSE', 'NOTICE', 'LICENSES/BSD-3-Clause-CUTLASS.txt'):
+        for name in ('LICENSE', 'NOTICE', 'LICENSES/BSD-3-Clause-CUTLASS.txt', 'LICENSES/BSL-1.0-SLEEF.txt'):
             shutil.copy(self.root / name, licenses)
 
         cmd = [sys.executable, '-B', ROOT / 'tools/check_core.py', '--root', self.root, '--package', prefix]
@@ -74,10 +74,11 @@ class Core(unittest.TestCase):
         (self.root / 'emu/arith.h').unlink()
         (self.root / 'LICENSE').unlink()
         (self.root / 'LICENSES/BSD-3-Clause-CUTLASS.txt').unlink()
+        (self.root / 'LICENSES/BSL-1.0-SLEEF.txt').unlink()
         self.edit('NOTICE', 'CUTLASS (', 'x (')
         self.edit('NOTICE', 'BSD-3-Clause-CUTLASS', 'BSD-3-Clause')
         for what in ('emu/new.h is not listed', 'emu/arith.h is missing', 'LICENSE is missing', 'NOTICE is missing or lacks',
-                     'LICENSES/BSD-3-Clause-CUTLASS.txt is missing'):
+                     'LICENSES/BSD-3-Clause-CUTLASS.txt is missing', 'LICENSES/BSL-1.0-SLEEF.txt is missing'):
             self.assertIn(what, self.wrong())
 
 

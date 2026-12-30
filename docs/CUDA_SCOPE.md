@@ -512,6 +512,27 @@ all 2^32 inputs: [tests](../tests/device_math/README.md). `jnf(n, 0)` for n of 2
 A result past 64 bits is undefined for CUDA. `lroundf` and its like give there what a GB10 does: the nearest end of the range, and -2^63 for a NaN.
 The host has to round to nearest.
 
+## Functions of `_Float128`
+
+`#include <crt/device_fp128_functions.h>`, as with nvcc, has the 46 functions `__nv_fp128_*` of CUDA 13.5, with the bits of a GB10. Outside API 1.
+
+| Group | Names after `__nv_fp128_` |
+|---|---|
+| Arithmetic | `add`, `sub`, `mul`, `div`, `fma`, `sqrt`, `hypot`, `fmod`, `remainder`, `fdim` |
+| Trigonometry | `sin`, `cos`, `tan`, `asin`, `acos`, `atan` |
+| Exponentials and logarithms | `exp`, `exp2`, `exp10`, `expm1`, `log`, `log2`, `log10`, `log1p`, `pow` |
+| Hyperbolic | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
+| Whole numbers and parts | `trunc`, `floor`, `ceil`, `round`, `rint`, `modf`, `frexp`, `ldexp`, `ilogb` |
+| Others | `fabs`, `copysign`, `fmax`, `fmin`, `isnan`, `isunordered` |
+
+They are there for the types that CUDA has them for: `_Float128` with GCC 13.1 or newer on x86-64 and Arm, and `__float128` on x86-64. Other compilers have neither, and the functions are not declared.
+
+- **Operators:** `+`, `-`, `*`, `/`, comparisons and conversions are the compiler's own. Numbers, zeros and infinities are those of a GB10. A NaN may have another sign and other bits, for which `__nv_fp128_add` and the like are exact. A number that does not fit a whole type has no defined value in C++, and a host gives another one than a GB10
+- **`fmod`:** where the exact rest is all but `y`, a GB10 takes the quotient one too high. `__nv_fp128_fmod(4950, y)` with `y` next below .125 is 1.1e-30, not .125. This is so here as well
+- **`ldexp`:** a result below 2⁻¹⁶³⁸² can be one last place off, as on a GB10
+
+[The tests](../tests/math128/README.md) have the method. The steps of the functions of three doubles are those of [SLEEF](https://github.com/shibatch/sleef), whose code CUDA has as well. The host has to round to nearest.
+
 ## Opt-in vector constructors
 
 Define `CUDA_EMU_MAKE_UINT4` or `CUDA_EMU_MAKE_FLOAT4` before the first emulator

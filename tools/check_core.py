@@ -31,7 +31,7 @@ CORE = set("""
     emu/w25.h
     emu/texture.cpp emu/texture.h emu/texture_tables.inc emu/include/texture_types.h emu/include/channel_descriptor.h emu/include/texture_indirect_functions.h
 """.split())  # a new file of the core is added here
-LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
+LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt', 'BSL-1.0-SLEEF.txt'}
 SYSTEM.add('string_view')
 SYSTEM.update({'cerrno', 'cfenv', 'charconv'})  # PTX initializer parsing and rounding
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
@@ -45,6 +45,7 @@ CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
 CORE |= {'emu/bulk.h', 'emu/ptx_bulk.h', 'emu/ptx_tile.h'}  # bulk copies, tiles of tensors and the transactions of an mbarrier
 CORE.add('emu/include/cuda_tile.h')  # CUDA Tile C++
+CORE |= {'emu/device_fp128.cpp', 'emu/device_fp128.h', 'emu/include/crt/device_fp128_functions.h'}  # functions of _Float128
 CORE.add('emu/ptx_texture.h')  # tex and tld4 from inline PTX
 CORE.add('emu/ptx_surface.h')  # suld.b and sust.b from inline PTX
 CORE.add('emu/include/cuda/ptx')  # the functions of <cuda/ptx>, from CUDA's own header
@@ -77,7 +78,8 @@ def roster(root):
     here = {str(p.relative_to(root)) for p in (root / 'emu').rglob('*') if p.is_file()}
     wrong = [f'{name} is missing from the core' for name in sorted(CORE - here)]
     wrong += [f'{name} is not listed in tools/check_core.py' for name in sorted(here - CORE)]
-    for name, words in (('LICENSE', 'Apache License'), ('NOTICE', 'CUTLASS'),
+    for name, words in (('LICENSE', 'Apache License'), ('NOTICE', 'CUTLASS'), ('NOTICE', 'SLEEF'),
+                        ('LICENSES/BSL-1.0-SLEEF.txt', 'Boost Software License'),
                         ('LICENSES/BSD-3-Clause-CUTLASS.txt', 'Redistribution and use in source and binary forms')):
         if words not in text(root / name):
             wrong.append(f'{name} is missing or lacks "{words}"')
@@ -86,7 +88,7 @@ def roster(root):
 
 def package(root, prefix):
     want = {f'include/cuda-emulator/{f.relative_to(root / "emu")}': f for f in (root / 'emu').rglob('*') if f.is_file() and (f.suffix == '.h' or f.name in ('target', 'ptx'))}
-    want.update({f'share/licenses/cuda-emulator/{n}': root / ('LICENSES' if n.startswith('BSD') else '') / n for n in LICENSES})
+    want.update({f'share/licenses/cuda-emulator/{n}': root / ('LICENSES' if n.startswith('BS') else '') / n for n in LICENSES})
     have = {str(f.relative_to(prefix)): f for f in prefix.rglob('*') if f.is_file()}
     wrong = [f'the package lacks {n}' for n in sorted(want.keys() - have.keys())]
     wrong += [f'the package has another {n}' for n in sorted(want.keys() & have.keys()) if want[n].read_bytes() != have[n].read_bytes()]

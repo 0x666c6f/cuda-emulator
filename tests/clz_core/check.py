@@ -132,7 +132,7 @@ def verify_check_core(out: Path) -> str:
         dest = include / header.relative_to(ROOT / "emu")
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(header, dest)
-    for rel in ("LICENSE", "NOTICE", "LICENSES/BSD-3-Clause-CUTLASS.txt"):
+    for rel in ("LICENSE", "NOTICE", "LICENSES/BSD-3-Clause-CUTLASS.txt", "LICENSES/BSL-1.0-SLEEF.txt"):
         shutil.copyfile(ROOT / rel, licenses / Path(rel).name)
 
     proc = subprocess.run(
