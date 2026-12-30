@@ -2816,6 +2816,11 @@ if(BUILD_TESTING)
     add_test(NAME whole_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(whole_double whole_double_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    add_test(NAME driver_stream_attribute_launch_value_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_stream_attribute_launch_value_installed/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_INSTALL_INCLUDEDIR}" "${CMAKE_INSTALL_LIBDIR}")
+    set_tests_properties(driver_stream_attribute_launch_value_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME rnorm4d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/rnorm4d_edges/check.py")
     add_test(NAME rnorm4d_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/rnorm4d_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
