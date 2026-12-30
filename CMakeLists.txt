@@ -1972,6 +1972,13 @@ if(BUILD_TESTING)
   set_tests_properties(texture_filter_installed PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
   add_test(NAME texture_copies COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_copies>" copies)
   set_tests_properties(texture_reads texture_aniso texture_copies texture_views texture_view_gradients texture_views_mixed texture_point_aniso PROPERTIES TIMEOUT 300)
+  # The channel of tex2Dgather, also from an installed emulator that was moved.
+  add_executable(texture_gather_replay tests/texture_gather/replay.cpp)
+  target_link_libraries(texture_gather_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_gather COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_gather/check.py" "$<TARGET_FILE:texture_gather_replay>")
+  add_test(NAME texture_gather_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_gather/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_gather PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_gather_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   # Reads with several samples: the captures of a GB10 through the texture calls, and what must still stop.
   add_executable(texture_mixed tests/texture/emulator.cpp)
   target_compile_definitions(texture_mixed PRIVATE TEXTURE_MIXED)
