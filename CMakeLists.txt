@@ -2929,6 +2929,10 @@ if(BUILD_TESTING)
     add_test(NAME pow_tail_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_tail/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(pow_tail pow_tail_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    add_test(NAME fma_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fma_edges/check.py")
+    add_test(NAME fma_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fma_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fma_edges fma_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_executable(cluster_dsmem_range tests/cluster_dsmem_range/check.cpp)
     target_link_libraries(cluster_dsmem_range PRIVATE cuda_emulator::cuda_emulator)
     add_test(NAME cluster_dsmem_range COMMAND cluster_dsmem_range)
