@@ -237,7 +237,8 @@ void test_memory_and_templates() {
   cudaMemLocation loc_bad = {cudaMemLocationTypeDevice, 3};
   CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetReadMostly, loc_dev) == cudaSuccess);
   CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetPreferredLocation, loc_host) == cudaSuccess);
-  CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetReadMostly, loc_bad) == cudaErrorInvalidDevice);
+  CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetReadMostly, loc_bad) == cudaSuccess);
+  CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetPreferredLocation, loc_bad) == cudaErrorInvalidValue);
   CHECK(cudaMemAdvise(nullptr, 16, cudaMemAdviseSetReadMostly, loc_dev) == cudaErrorInvalidValue);
   CHECK(cudaMemPrefetchAsync(um, 32 * sizeof(int), loc_dev, 0, nullptr) == cudaSuccess);
   CHECK(cudaMemPrefetchAsync(um, 32 * sizeof(int), loc_host, 0, nullptr) == cudaSuccess);
