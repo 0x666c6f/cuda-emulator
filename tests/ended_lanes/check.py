@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """python3 -IB check.py BUILD CONFIG           BUILD: a build of the emulator, which is installed to a place of its own and moved
-python3 -IB check.py --faults COMPILER LIBRARY   three faults in the scheduler, which must be noticed
+python3 -IB check.py --faults COMPILER LIBRARY   four faults in the scheduler, which must be noticed
 python3 -IB check.py --controls                  writes controls.txt from the rules in Python
 
 Votes, matches, shuffles and reductions over masks that name lanes which have ended: the kernels and cases of three other tests, unchanged and behind nvcc.h, against the digests of a GB10."""
@@ -11,7 +11,13 @@ FAULTS = {
                                            ("      if (lanes[j]) f[j]->state = RUN;\n    open &= ~mask;", "      if (lanes[j] && f[j]->state != DONE) f[j]->state = RUN;\n    open &= ~mask;")],
     "a lane that has ended is waited for": [("mask = named & ~ended;", "mask = named;")],
     "a match names the lanes that have ended": [("    l[i]->out[0] = same;\n", "    for (uint32_t j = 0; j < 32; j++) if (!l[j]) same |= l[i]->in[0] & (1u << j);\n    l[i]->out[0] = same;\n")],
+    "the last value of a lane that has ended still has to match": [
+        ("    f[i]->fn(lanes);\n    B.cur = nullptr;\n", "    Lane was[32];\n    const bool all = f[i]->fn == match_warp<true, 1> || f[i]->fn == match_warp<true, 2>;\n"
+         "    for (uint32_t j = 0; j < 32; ++j)\n      if (all && named & ended & (1u << j) && f[j]->fn == f[i]->fn) was[j] = f[j]->lane, lanes[j] = &was[j];\n"
+         "    f[i]->fn(lanes);\n    for (uint32_t j = 0; j < 32; ++j)\n      if (all && lanes[j]) lanes[j]->out[0] &= mask;\n    B.cur = nullptr;\n"),
+        ("      if (lanes[j]) f[j]->state = RUN;\n    open &= ~mask;", "      if (lanes[j] && f[j]->state != DONE) f[j]->state = RUN;\n    open &= ~mask;")],
 }
+MATCHES = list(FAULTS)[2:]  # these two are in the matches alone
 KERNELS = {"votes": "partial_votes", "shuffles": "partial_shuffles", "reductions": "ended_reductions"}
 bad = []
 def say(name, ok, text): print(f"{name}: {text}{'' if ok else '   NOT AS EXPECTED'}", flush=True); bad.extend([] if ok else [name])
@@ -62,7 +68,7 @@ def faulty(work, cxx, library, name):
         t = t.replace(old, new)
     (folder / "cuda_emu.cpp").write_text(t); flags = "-std=c++17", "-O1", "-w", "-U_FORTIFY_SOURCE", "-fno-extern-tls-init", "-fno-strict-aliasing", "-ffp-contract=off", "-pthread", f"-I{EMU}", f"-I{EMU}/include"
     run(cxx, *flags, "-c", folder / "cuda_emu.cpp", "-o", folder / "cuda_emu.o")
-    for k in KERNELS: run(cxx, *flags, "-include", "nvcc.h", f'-DKERNEL="{k}.h"', f"-DSET_{k}", folder / "main.cpp", folder / "cuda_emu.o", library, "-o", folder / k)
+    for k in ["votes"] if name in MATCHES else KERNELS: run(cxx, *flags, "-include", "nvcc.h", f'-DKERNEL="{k}.h"', f"-DSET_{k}", folder / "main.cpp", folder / "cuda_emu.o", library, "-o", folder / k)
     return folder
 
 
@@ -75,7 +81,8 @@ def main():
         work = pathlib.Path(folder); [(work / p.name).write_bytes(p.cases) for p in all_]
         if sys.argv[1] == "--faults":
             for name, out in zip(FAULTS, pool.map(lambda n: faulty(work, *sys.argv[2:4], n), FAULTS)):
-                u = [x for x in pool.map(lambda p: unlike(p, answers(work, out / p.set, p), p.golden), all_) if x]; say(f"fault, {name}", u, f"noticed in {len(u)} of {len(all_)} parts, first: {u[0] if u else ''}")
+                there = [p for p in all_ if name not in MATCHES or p.set == "votes"]
+                u = [x for x in pool.map(lambda p: unlike(p, answers(work, out / p.set, p), p.golden), there) if x]; say(f"fault, {name}", u, f"noticed in {len(u)} of {len(there)} parts, first: {u[0] if u else ''}")
         else:
             out = package(work, pathlib.Path(sys.argv[1]).resolve(), sys.argv[2])
             for kind in ("plain", "races"):

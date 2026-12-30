@@ -11,7 +11,7 @@ PTX leaves such lanes out of a vote, a match, a shuffle or a reduction. [partial
 
 - **Each program** runs in five orders of the lanes, with and without the race check, and looks at 256 guard words on both sides of its output.
 - **Controls:** a wrong mask, a wrong lane, and ended lanes that take part. `controls.txt` has the digest of each, worked out by the rules in Python. A GB10 gave those of the nine reductions.
-- **Faults:** `check.py --faults` plants three in the scheduler: an ended lane still counts, one is waited for, and a match names one. The first two show in all ten parts, the third in the matches.
+- **Faults:** `check.py --faults` plants four in the scheduler: an ended lane still counts, one is waited for, a match names one, and the value that one gave to an earlier match still has to agree. The first two show in all ten parts, the others in the matches.
 
 ```sh
 ctest --test-dir build -R '^ended_lanes_' --output-on-failure --no-tests=error
