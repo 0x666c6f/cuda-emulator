@@ -22,6 +22,8 @@
 #include "atomics.h"
 #endif
 
+#include "ptx_bf16_fp8.h"
+
 namespace emu::ptx {
 
 // q is one device register. Keep a single 16-byte operation even when the

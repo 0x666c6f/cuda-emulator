@@ -511,6 +511,7 @@ ARITHMETIC = dict(arithmetic_forms())
 SCALAR.update(ARITHMETIC)
 
 
+
 def integer_conversions():
     """All 102 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.9 integer-to-integer cvt[.sat] forms."""
     types = [
@@ -634,6 +635,11 @@ def shared_ldst_forms():
 
 
 SHARED_LDST = shared_ldst_forms()
+
+for dtype, e5 in (('e4m3x2', 'false'), ('e5m2x2', 'true')):
+    for modifier, relu in (('', 'false'), ('.relu', 'true')):
+        SCALAR[f'cvt.rn.satfinite{modifier}.{dtype}.bf16x2'] = (
+            'hr', f'::emu::ptx::bf16_to_fp8_pair<{e5}, {relu}>')
 
 
 def carry_operations():
