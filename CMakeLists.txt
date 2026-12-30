@@ -2151,6 +2151,13 @@ if(BUILD_TESTING)
   add_executable(texture_mixed_cube tests/texture/emulator.cpp)
   target_compile_definitions(texture_mixed_cube PRIVATE TEXTURE_MIXED_CUBE)
   add_test(NAME texture_mixed_cube COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_mixed_cube>" aniso_mixed_cube)
+  # Between two mipmap levels of one layer, also from an installed emulator that was moved.
+  add_executable(texture_layer_blend_replay tests/texture_layer_blend/replay.cpp)
+  target_link_libraries(texture_layer_blend_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_layer_blend COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_layer_blend/check.py" "$<TARGET_FILE:texture_layer_blend_replay>")
+  add_test(NAME texture_layer_blend_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_layer_blend/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_layer_blend PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_layer_blend_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   # Texels with a weight that is rounded to zero, also in reads with one sample.
   add_executable(texture_zero_weight tests/texture/emulator.cpp)
   target_compile_definitions(texture_zero_weight PRIVATE TEXTURE_ZERO)
