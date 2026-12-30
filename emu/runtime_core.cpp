@@ -722,12 +722,20 @@ struct VmmReservationRecord {
   size_t size = 0;
 };
 
+// GB10 gives each mapping its own buffer id, also when the same allocation is mapped again. The high bit keeps them apart from allocations.
+// Called with the lock of RuntimeState held, like all that makes a mapping.
+static uint64_t next_vmm_buffer_id() {
+  static uint64_t next = 1;
+  return (uint64_t{1} << 63) | next++;
+}
+
 struct VmmMappingRecord {
   uintptr_t base = 0;
   size_t size = 0;
   CUmemGenericAllocationHandle handle = 0;
   size_t offset = 0;
   CUmemAccess_flags access = CU_MEM_ACCESS_FLAGS_PROT_NONE;
+  uint64_t buffer_id = next_vmm_buffer_id();
 };
 
 static constexpr size_t kVmmGranularity = 2u * 1024u * 1024u; /* GB10 measured: 2 MiB */
@@ -2393,10 +2401,10 @@ cudaError_t CUDARTAPI cudaPointerGetAttributes(struct cudaPointerAttributes* att
     attributes->hostPointer = mut;
     return cudaSuccess;
   }
-  if (s.find_vmm_mapping_locked(addr) != nullptr) {
+  if (const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr)) {
     attributes->type = cudaMemoryTypeDevice;
     attributes->device = 0;
-    attributes->devicePointer = mut;
+    attributes->devicePointer = vm->access == CU_MEM_ACCESS_FLAGS_PROT_NONE ? nullptr : mut;
     attributes->hostPointer = nullptr;
     return cudaSuccess;
   }
@@ -3160,7 +3168,8 @@ CUresult CUDAAPI cuMemGetAddressRange_v2(CUdeviceptr* pbase, size_t* psize, CUde
       return CUDA_SUCCESS;
     }
   }
-  if (const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr)) {
+  const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr);
+  if (vm && vm->access != CU_MEM_ACCESS_FLAGS_PROT_NONE) {
     if (pbase) *pbase = static_cast<CUdeviceptr>(vm->base);
     if (psize) *psize = vm->size;
     return CUDA_SUCCESS;
@@ -3649,12 +3658,59 @@ CUresult CUDAAPI cuMemsetD2D32Async(CUdeviceptr dstDevice, size_t dstPitch, unsi
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, ui, 4u);
 }
 
+// Pointers into a VMM reservation, as measured on GB10. One query (cuPointerGetAttribute) fails for an address without a mapping, a list
+// (cuPointerGetAttributes) gives defaults. The range is the whole reservation, the mapping size and base are those of the mapping.
+static CUresult query_vmm_ptr_attr_locked(const RuntimeState& s, const VmmReservationRecord& range, void* data, CUpointer_attribute attr,
+                                          CUdeviceptr ptr, bool list) {
+  const VmmMappingRecord* vm = s.find_vmm_mapping_locked(static_cast<uintptr_t>(ptr));
+  const auto put = [data](auto value) {
+    memcpy(data, &value, sizeof(value));
+    return CUDA_SUCCESS;
+  };
+  if (attr == CU_POINTER_ATTRIBUTE_P2P_TOKENS || attr < CU_POINTER_ATTRIBUTE_CONTEXT || attr > CU_POINTER_ATTRIBUTE_IS_HW_DECOMPRESS_CAPABLE) {
+    return CUDA_ERROR_NOT_SUPPORTED;
+  }
+  if (!vm && !list) return CUDA_ERROR_INVALID_VALUE;
+  switch (attr) {
+    case CU_POINTER_ATTRIBUTE_MEMORY_TYPE: return put(vm ? unsigned{CU_MEMORYTYPE_DEVICE} : 0u);
+    case CU_POINTER_ATTRIBUTE_DEVICE_POINTER: {
+      const bool visible = !vm || vm->access != CU_MEM_ACCESS_FLAGS_PROT_NONE;
+      put(visible ? ptr : CUdeviceptr{0});
+      return visible || list ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+    }
+    case CU_POINTER_ATTRIBUTE_HOST_POINTER:
+      put(vm ? CUdeviceptr{0} : ptr);
+      return list ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+    case CU_POINTER_ATTRIBUTE_BUFFER_ID: return put(vm ? vm->buffer_id : uint64_t{0});
+    case CU_POINTER_ATTRIBUTE_DEVICE_ORDINAL: return put(vm ? 0 : -1);
+    case CU_POINTER_ATTRIBUTE_RANGE_START_ADDR: return put(static_cast<CUdeviceptr>(range.base));
+    case CU_POINTER_ATTRIBUTE_RANGE_SIZE: return put(range.size);
+    case CU_POINTER_ATTRIBUTE_MAPPED: return put(vm ? 1u : 0u);
+    case CU_POINTER_ATTRIBUTE_ALLOWED_HANDLE_TYPES: {
+      const auto handle = vm ? s.vmm_handles.find(vm->handle) : s.vmm_handles.end();
+      return put(handle == s.vmm_handles.end() ? 0ull : static_cast<unsigned long long>(handle->second.prop.requestedHandleTypes));
+    }
+    case CU_POINTER_ATTRIBUTE_ACCESS_FLAGS: return put(static_cast<unsigned>(vm ? vm->access : CU_MEM_ACCESS_FLAGS_PROT_READWRITE));
+    case CU_POINTER_ATTRIBUTE_MAPPING_SIZE: return put(vm ? vm->size : size_t{0});
+    case CU_POINTER_ATTRIBUTE_MAPPING_BASE_ADDR: return put(vm ? static_cast<CUdeviceptr>(vm->base) : CUdeviceptr{0});
+    case CU_POINTER_ATTRIBUTE_MEMORY_BLOCK_ID: return put(vm ? static_cast<unsigned long long>(vm->handle) : 0ull);
+    case CU_POINTER_ATTRIBUTE_CONTEXT:
+    case CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE: return put(static_cast<void*>(nullptr));
+    default: return put(0u);
+  }
+}
+
 static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpointer_attribute attr, CUdeviceptr ptr,
                                       bool allow_unregistered) {
   if (!data) return CUDA_ERROR_INVALID_VALUE;
   const uintptr_t addr = static_cast<uintptr_t>(ptr);
   const AllocRecord* rec = s.find_alloc_locked(addr);
   const HostRegRecord* reg = rec ? nullptr : s.find_host_reg_locked(addr);
+  if (!rec && !reg) {
+    if (const VmmReservationRecord* range = s.find_vmm_reservation_locked(addr, 1u)) {
+      return query_vmm_ptr_attr_locked(s, *range, data, attr, ptr, allow_unregistered);
+    }
+  }
   switch (attr) {
     case CU_POINTER_ATTRIBUTE_CONTEXT: {
       CUcontext c = rec ? rec->ctx : (reg ? s.primary_ctx_handle() : nullptr);
@@ -3795,7 +3851,7 @@ CUresult CUDAAPI cuPointerSetAttribute(const void* value, CUpointer_attribute at
       reg->sync_memops = v ? 1u : 0u;
       return CUDA_SUCCESS;
     }
-    return CUDA_ERROR_INVALID_VALUE;
+    return s.find_vmm_mapping_locked(addr) ? CUDA_ERROR_NOT_SUPPORTED : CUDA_ERROR_INVALID_VALUE;
   }
   return CUDA_ERROR_NOT_SUPPORTED;
 }
