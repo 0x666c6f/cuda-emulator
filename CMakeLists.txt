@@ -1291,6 +1291,10 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_shared_ldst COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_shared_ldst/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_shared_ldst PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_shared_displacement COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_shared_displacement/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_shared_displacement PROPERTIES TIMEOUT 240)
   set(inline_ptx_test python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/inline_ptx/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   add_test(NAME inline_ptx_gb10 COMMAND ${inline_ptx_test})

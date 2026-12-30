@@ -964,10 +964,22 @@ class Program:
         is_load, n, field, width, signed, volatile = SHARED_LDST[self.op]
         value, address = args if is_load else args[::-1]
         require(address.startswith('[') and address.endswith(']'), 'expected [address]')
-        inner = address[1:-1].strip()
-        areg = self.regs.get(inner)
-        require(areg and areg.kind in ('r', 'l'), f'expected shared address register, got {inner}')
-        ptr = self.read(inner, areg.kind)
+        m = re.fullmatch(r'\[\s*(%?\w+)\s*(?:\+\s*(-?(?:0[xX][0-9a-fA-F]+|0|[1-9][0-9]*))\s*)?\]', address)
+        require(m, 'expected a shared address register or register plus a signed byte literal')
+        base, offset = m.groups()
+        areg = self.regs.get(base)
+        require(areg and areg.kind in ('r', 'l'), f'expected shared address register, got {base}')
+        ptr = self.read(base, areg.kind)
+        checked = ''
+        if offset is not None:
+            magnitude = offset.lstrip('-')
+            require(len(magnitude.removeprefix('0x').removeprefix('0X')) <= 10,
+                    'shared address byte displacement past signed 32 bits')
+            delta = int(offset, 0)
+            require(-(1 << 31) <= delta < (1 << 31), 'shared address byte displacement past signed 32 bits')
+            ty = TYPES[areg.kind]
+            ptr = f'{ty}({ptr} + static_cast<{ty}>({delta}))'
+            checked = ', true'
         allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
         items = [value] if n == 1 else self.vector(value, n)
         reg = self.regs.get(items[0])
@@ -976,11 +988,11 @@ class Program:
         vol = 'true' if volatile else 'false'
         if is_load:
             sgn = 'true' if signed else 'false'
-            call = f'::emu::ptx::shared_ldst::load<{ty}, {width}, {n}, {sgn}, {vol}>({ptr})'
+            call = f'::emu::ptx::shared_ldst::load<{ty}, {width}, {n}, {sgn}, {vol}>({ptr}{checked})'
             self.result(value, kind, n, call)
         else:
             values = ', '.join(self.read(x, kind) for x in items)
-            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::shared_ldst::store<{width}, {vol}>({ptr}, v); }}')
+            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::shared_ldst::store<{width}, {vol}>({ptr}, v{checked}); }}')
 
     def atomic(self, args):
         space, level, compare = ATOM128[self.op]
