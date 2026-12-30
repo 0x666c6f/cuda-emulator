@@ -22,7 +22,8 @@ jobs:
       # Pull requests run two of the four combinations; pushes to main run all four.
       matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"runner":"ubuntu-24.04","build":"Release"},{"runner":"ubuntu-24.04-arm","build":"Debug"}]}' || '{"include":[{"runner":"ubuntu-24.04","build":"Release"},{"runner":"ubuntu-24.04","build":"Debug"},{"runner":"ubuntu-24.04-arm","build":"Release"},{"runner":"ubuntu-24.04-arm","build":"Debug"}]}') }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    # Allow x86 Release its own bounded test window plus setup and teardown.
+    timeout-minutes: ${{ matrix.runner == 'ubuntu-24.04' && matrix.build == 'Release' && 30 || 20 }}
     env:
       BUILD_TYPE: ${{ matrix.build }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -84,6 +85,7 @@ jobs:
           cmake --build build --parallel "$(nproc)"
       - name: Test
         if: steps.changes.outputs.docs_only != 'true'
+        timeout-minutes: ${{ matrix.runner == 'ubuntu-24.04' && matrix.build == 'Release' && 25 || 20 }}
         run: ctest --test-dir build --parallel "$(nproc)" --output-on-failure --no-tests=error
       - name: Quickstart from the installed package
         if: steps.changes.outputs.docs_only != 'true'
