@@ -220,6 +220,23 @@ inline Dest convert(Reg reg) {
   return result;
 }
 
+template <bool Bfloat>
+struct Int16FloatResult {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = Bfloat ? 7 : 10;
+  static constexpr int E = Bfloat ? 8 : 5;
+};
+
+// FP16 saturation clips the integer to [0,1]. Converting either endpoint
+// is exact in all four rounding modes.
+template <class Source, bool Bfloat, rounding::Mode Mode, bool Saturate>
+inline uint16_t int16_to_short(uint16_t word) {
+  Source value = bits<Source>(word);
+  if constexpr (Saturate) value = value <= 0 ? 0 : 1;
+  return rounding::from<Int16FloatResult<Bfloat>, Source, Mode>(value);
+}
+
 // GB10 approximate operations. The underlying integer unit consumes raw
 // register words. Keep public CUDA math macro names out of this scope.
 #pragma push_macro("tanh")
