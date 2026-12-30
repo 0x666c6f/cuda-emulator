@@ -2509,6 +2509,11 @@ if(BUILD_TESTING)
     add_test(NAME exp2_integers_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/exp2_integers/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(exp2_integers exp2_integers_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME itself_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/itself_steps/check.py")
+    add_test(NAME itself_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/itself_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(itself_steps itself_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME ull2float_job1027_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/ull2float_job1027_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
