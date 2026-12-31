@@ -2879,6 +2879,30 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_streams_events.txt")
   set_tests_properties(runtime_driver_gb10_parity_streams_events PROPERTIES TIMEOUT 60)
 
+  add_executable(runtime_gb10_parity_ctx_lifetime tests/runtime_api/gb10_parity_ctx_lifetime.cpp)
+  target_link_libraries(runtime_gb10_parity_ctx_lifetime PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_ctx_lifetime COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_ctx_lifetime.py"
+    "$<TARGET_FILE:runtime_gb10_parity_ctx_lifetime>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_ctx_lifetime.txt")
+  set_tests_properties(runtime_driver_gb10_parity_ctx_lifetime PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_mem_vmm_pool_2d3d tests/runtime_api/gb10_parity_mem_vmm_pool_2d3d.cpp)
+  target_link_libraries(runtime_gb10_parity_mem_vmm_pool_2d3d PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_mem_vmm_pool_2d3d COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_mem_vmm_pool_2d3d.py"
+    "$<TARGET_FILE:runtime_gb10_parity_mem_vmm_pool_2d3d>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_mem_vmm_pool_2d3d.txt")
+  set_tests_properties(runtime_driver_gb10_parity_mem_vmm_pool_2d3d PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_errors_other tests/runtime_api/gb10_parity_errors_other.cpp)
+  target_link_libraries(runtime_gb10_parity_errors_other PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_errors_other COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_errors_other.py"
+    "$<TARGET_FILE:runtime_gb10_parity_errors_other>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_errors_other.txt")
+  set_tests_properties(runtime_driver_gb10_parity_errors_other PROPERTIES TIMEOUT 60)
+
   add_executable(runtime_gb10_parity_graphs_update tests/runtime_api/gb10_parity_graphs_update.cpp)
   target_link_libraries(runtime_gb10_parity_graphs_update PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME runtime_driver_gb10_parity_graphs_update COMMAND python3 -IB
