@@ -1255,7 +1255,9 @@ inline Vector<Reg, N> cache_load(uint64_t addr) {
   constexpr unsigned bytes = Width * N;
   global_address<false>(addr, bytes);
   const void* ptr = reinterpret_cast<const void*>(addr);
+#ifndef CUDA_EMU_CCCL  // as load(): CUB loads all its input this way, also with the typed and narrow forms
   if constexpr (Weights) check_weight(ptr, bytes);
+#endif
   return read_memory_elements<Reg, Width, N, Signed>(ptr);
 }
 
