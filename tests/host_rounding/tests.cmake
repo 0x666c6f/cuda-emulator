@@ -1,0 +1,6 @@
+fixture_tests(NAMES host_rounding)
+add_executable(host_rounding_check tests/host_rounding/probe.cpp)
+target_link_libraries(host_rounding_check PRIVATE cuda_emulator::cuda_emulator)
+target_compile_options(host_rounding_check PRIVATE -frounding-math)
+add_test(NAME host_rounding COMMAND host_rounding_check)
+set_tests_properties(host_rounding PROPERTIES TIMEOUT 120)

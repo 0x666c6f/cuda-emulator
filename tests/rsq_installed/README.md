@@ -23,3 +23,5 @@ bash tests/rsq_installed/run.sh "$PWD" /path/to/new-results
 The focused captured words are included. To extract them again, pass the
 retained full GB10 capture to `python3 -IB tests/rsq_installed/extract.py "$capture" /path/to/rsq.bin`.
 Extraction verifies the full capture digest and prints the digest of the subset.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).

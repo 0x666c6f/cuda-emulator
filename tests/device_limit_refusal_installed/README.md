@@ -27,3 +27,5 @@ and 10 as controls. Record the status and final output independently on
 host and device and keep device failures isolated by invocation. All named
 CUDA 13.5 selectors already have retained evidence with valid pointers.
 Null pointers are outside this fixture.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).
