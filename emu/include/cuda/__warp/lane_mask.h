@@ -35,7 +35,9 @@ namespace cccl_warp {
 namespace detail {
 
 constexpr size_t kMaxCallFrames = 8;
-using CallChain = std::array<uintptr_t, kMaxCallFrames>;
+// The return addresses, then the site of the lane's last __syncwarp: two branches that end in the same call can share its return
+// addresses when the host compiler merges them, but not the __syncwarp each lane passed last.
+using CallChain = std::array<uintptr_t, kMaxCallFrames + 1>;
 
 struct UnwindState {
   CallChain chain{};
@@ -66,8 +68,10 @@ inline const void* intern_call_chain(const CallChain& chain) {
 }  // namespace detail
 
 __attribute__((noinline)) inline uint32_t active_lanes() {
+  if (!emu::B.cur || emu::B.cur->state != emu::RUN) return emu::active_mask(nullptr);  // which stops, as __activemask outside a running lane
   detail::UnwindState st{};
   _Unwind_Backtrace(detail::unwind_cb, &st);
+  st.chain[detail::kMaxCallFrames] = reinterpret_cast<uintptr_t>(emu::last_warp_sync_site());
   return emu::active_mask(detail::intern_call_chain(st.chain));
 }
 
