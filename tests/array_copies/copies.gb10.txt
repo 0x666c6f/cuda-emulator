@@ -1,0 +1,25 @@
+cudaMemcpy2DToArray: 1200 cases, bf27c471f3dd9384, errors 0: 509 1: 477 12: 174 21: 40
+cudaMemcpy2DFromArray: 1200 cases, eda9185007856447, errors 0: 512 1: 475 12: 174 21: 39
+cudaMemcpy2DToArrayAsync: 1200 cases, bf27c471f3dd9384, errors 0: 509 1: 477 12: 174 21: 40
+cudaMemcpy2DFromArrayAsync: 1200 cases, eda9185007856447, errors 0: 512 1: 475 12: 174 21: 39
+cudaMemcpyToArray: 1200 cases, 80279571d2466c2e, errors 0: 938 1: 220 21: 42
+cudaMemcpyFromArray: 1200 cases, d2f648e18145285f, errors 0: 942 1: 223 21: 35
+cudaMemcpyToArrayAsync: 1200 cases, 80279571d2466c2e, errors 0: 938 1: 220 21: 42
+cudaMemcpyFromArrayAsync: 1200 cases, d2f648e18145285f, errors 0: 942 1: 223 21: 35
+cudaMemcpy2DArrayToArray: 2400 cases, 15ca463a98694f6e, errors 0: 895 1: 1269 21: 236
+cudaMemcpyArrayToArray: 2400 cases, 99b3ee5916c73383, errors 0: 848 1: 1272 21: 280
+no array to: 400, last 400
+no array from: 400, last 400
+no array and nothing to copy: 0, last 0
+no array between: 400, last 400
+no array in a line: 400, last 400
+format of line of bytes: 0, 8 0 0 0 1
+format of plane of float: 0, 32 0 0 0 2
+format of plane of half2: 0, 16 16 0 0 2
+format of plane of int4: 0, 32 32 32 32 0
+format of volume of short: 0, 16 0 0 0 1
+format of layers of uchar4: 0, 8 8 8 8 1
+format of layers of a line: 0, 32 0 0 0 2
+format of cube: 0, 8 0 0 0 1
+format to nowhere: 1, last 1
+format of no array: 400, last 400

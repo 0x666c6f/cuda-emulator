@@ -20,6 +20,7 @@ target_compile_options(cuda_emulator_sim PUBLIC
   -ffp-contract=off
 )
 target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/array_functions.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)
@@ -2124,6 +2125,11 @@ if(BUILD_TESTING)
   add_test(NAME texture_border_point_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_border_point/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_border_point PROPERTIES TIMEOUT 60)
   set_tests_properties(texture_border_point_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
+  foreach(part replay stops faults) # copies to and from CUDA arrays, and surface objects over them
+    add_test(NAME array_copies_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/array_copies/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(array_copies_${part} PROPERTIES TIMEOUT 300)
+  endforeach()
   add_test(NAME texture_reads COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_reads>")
   add_test(NAME texture_aniso COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_aniso>" aniso)
   add_test(NAME texture_views COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_views>" views)

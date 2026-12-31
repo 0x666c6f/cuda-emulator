@@ -130,7 +130,9 @@ Outside API 1.
 | Part | There |
 |---|---|
 | Reads | `tex1Dfetch`; `tex1D`, `tex2D`, `tex3D`, `texCubemap`, `tex1DLayered`, `tex2DLayered`, `texCubemapLayered`, each also with `Lod` and `Grad`; `tex2Dgather`. Also the forms that return through a pointer, and those with `isResident`, which is always true. |
-| Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32. |
+| Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`, `cudaGetChannelDesc`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32. |
+| Copies | `cudaMemcpy2DToArray`, `cudaMemcpy2DFromArray`, `cudaMemcpyToArray`, `cudaMemcpyFromArray` and the `Async` form of each, `cudaMemcpy2DArrayToArray`, `cudaMemcpyArrayToArray`, with [the errors and the partial copies of a GB10](../tests/array_copies/README.md). A copy into a stream that records a graph stops. |
+| Surfaces | `cudaCreateSurfaceObject` over an array of any shape, `cudaDestroySurfaceObject`, `cudaGetSurfaceObjectResourceDesc`, for the [surface functions](#surface-object-access). An array without `cudaArraySurfaceLoadStore` gets an object as on a GB10, and a kernel that uses it stops. |
 | Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the three calls that give the descriptions back; [resource views](../tests/texture/README.md#resource-views) with the 24 uncompressed formats |
 | Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; `seamlessCubemap`, for cubemaps only |
 
@@ -1296,8 +1298,8 @@ is signed. Trap (the default) stops the emulator with a diagnostic.
 
 The CPU launcher binds caller-owned packed storage with `emu::Surface` from `surface.h` and passes its `object()`
 to the kernel. Keep both alive through the launch. The constructor takes a cudaSurfaceType constant, storage pointer,
-capacity in bytes, bytes per element, width, height and depth. Omitted dimensions are one. Array allocation and
-CUDA runtime creation and destruction of objects are separate from this binding.
+capacity in bytes, bytes per element, width, height and depth. Omitted dimensions are one. With
+`CUDA_EMU_ENABLE_TEXTURES`, `cudaCreateSurfaceObject` makes the same object over a CUDA array.
 
 Payloads are char, signed and unsigned char, signed and unsigned short, int and long long (both signs), float,
 uint2, uint4, float2, float4 and short2 with CUDA_EMU_SHORT2. With `CUDA_EMU_ENABLE_VECTORS`, all 35 payload
