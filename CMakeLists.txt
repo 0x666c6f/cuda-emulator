@@ -708,6 +708,12 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(e2m3x2_cross_tu_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_executable(double_modes tests/double_modes/check.cpp)
+  target_link_libraries(double_modes PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME double_modes COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/double_modes/check.py" "$<TARGET_FILE:double_modes>")
+  set_tests_properties(double_modes PROPERTIES TIMEOUT 120)
+
   add_executable(api tests/api.cpp)
   target_link_libraries(api PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME api_and_abi COMMAND api)
