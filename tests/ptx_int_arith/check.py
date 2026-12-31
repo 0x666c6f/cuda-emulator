@@ -16,7 +16,43 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import inline_ptx as ptx
 
 GOLD = json.loads((HERE / 'gb10.json').read_text())
-CXX, LIB, OPT = sys.argv[1:4]
+ADD_SAT_U32_PTX = """.version 9.5
+.target {target}
+.address_size 64
+.visible .entry k(.param .u64 o, .param .u32 a, .param .u32 b)
+{{
+  .reg .b32 %r<4>;
+  .reg .b64 %rd<3>;
+  ld.param.u64 %rd1, [o];
+  ld.param.u32 %r1, [a];
+  ld.param.u32 %r2, [b];
+  add.sat.u32 %r3, %r1, %r2;
+  cvta.to.global.u64 %rd2, %rd1;
+  st.global.u32 [%rd2], %r3;
+  ret;
+}}
+"""
+
+
+def check_ptxas(ptxas):
+    """Compiler control: add.sat.u32 assembles for sm_121a and is refused for generic sm_121."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='ptx-int-arith-ptxas-') as td:
+        results = {}
+        for target in ('sm_121a', 'sm_121'):
+            src = Path(td) / f'{target}.ptx'
+            src.write_text(ADD_SAT_U32_PTX.format(target=target))
+            results[target] = subprocess.run([ptxas, f'-arch={target}', str(src), '-o', str(Path(td) / f'{target}.cubin')],
+                                             capture_output=True, text=True, timeout=60)
+        need(results['sm_121a'].returncode == 0, ('sm_121a refused add.sat.u32', results['sm_121a'].stderr))
+        bad = results['sm_121']
+        need(bad.returncode != 0 and "Feature 'add.sat' not supported on .target 'sm_121'" in bad.stderr,
+             ('generic sm_121 accepted add.sat.u32', bad.returncode, bad.stderr))
+    print('add.sat.u32 assembles for sm_121a and is refused for generic sm_121')
+
+
+PTXAS_MODE = sys.argv[1:2] == ['--ptxas']
+CXX, LIB, OPT = ('c++', '', '0') if PTXAS_MODE else sys.argv[1:4]
 FLAGS = [CXX, '-std=c++17', '-O' + OPT, '-U_FORTIFY_SOURCE', '-fno-extern-tls-init',
          '-fno-strict-aliasing', '-ffp-contract=off', '-DCUDA_EMU_CORE_TYPES_ONLY',
          '-pthread', '-Wall', '-Wextra', '-Werror']
@@ -41,8 +77,9 @@ REJECTED_FORMS = [
     ('sad.s64', '%0, %1, %2, %3', '"=r"(d)', '"l"(a), "l"(b), "r"(c)'),
     ('abs.u32', '%0, %1', '"=r"(d)', '"r"(a)'),
     ('neg.u32', '%0, %1', '"=r"(d)', '"r"(a)'),
-    # add.sat.u32 is left out: CUDA 13.5 ptxas rejects it for sm_121a ("Feature 'add.sat' not supported"),
-    # but main lowers it since #1166 and #1245. The disagreement is with their owners in the shared backlog.
+    # add.sat.u32 is not here: it is valid for sm_121a (an sm_120f-family feature) and main lowers it
+    # (#1166, #1245, both held to GB10). `check.py --ptxas PTXAS` keeps the compiler control: the same
+    # statement assembles for sm_121a and is refused for generic sm_121.
     ('mul.wide.u64', '%0, %1, %2', '"=l"(d)', '"l"(a), "l"(b)'),
 ]
 
@@ -125,4 +162,7 @@ def main():
 
 
 if __name__ == '__main__':
+    if PTXAS_MODE:
+        check_ptxas(sys.argv[2])
+        sys.exit(0)
     main()

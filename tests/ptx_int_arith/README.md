@@ -23,8 +23,17 @@ sha256sum out.bin
 
 ## `add.sat.u32`
 
-CUDA 13.5 ptxas rejects `add.sat.u32` for `sm_121a` ("Feature 'add.sat' not
-supported on .target 'sm_121'"), and CUDA 13.0 ptxas with "Modifier '.sat'
-does not apply to '.u32' type". This fixture listed it among the forms the
-translator must refuse. Main lowers it since #1166 and #1245, so the form is
-no longer in that list; the disagreement is recorded for their owners.
+This fixture once listed `add.sat.u32` among the forms the translator must
+refuse. That was wrong for `sm_121a`: CUDA 13.5.79 ptxas assembles it there to
+`VIADD.32.ISAT` (it is an `sm_120f`-family feature; libcu++ guards it with
+`NV_IF_TARGET(NV_HAS_FEATURE_SM_120f, ...)`), and main lowers it since #1166
+and #1245, whose GB10 bytes were captured again on 31 Dec with
+`-gencode arch=compute_121a,code=sm_121a` and matched. ptxas refuses it only
+for generic `sm_121` ("Feature 'add.sat' not supported on .target 'sm_121'");
+note that `nvcc -arch=sm_121a` also runs a generic `compute_121` pass, which
+fails on an unguarded statement.
+
+The compiler control keeps that refusal: `python3 -IB check.py --ptxas
+/usr/local/cuda-13.5/bin/ptxas` assembles the same statement for `sm_121a`
+(must pass) and for `sm_121` (must fail with that message). It needs the CUDA
+toolkit and is not part of the CPU CTest run.
