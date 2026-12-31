@@ -639,6 +639,17 @@ for dest, bfloat in (('f16', 'false'), ('bf16', 'true')):
                 SCALAR[op] = ('hh', fn)
 
 
+# Physical register bindings used by CUDA's saturated byte conversions
+# that are not covered by the word-source or word-destination families.
+MIXED_SAT_BYTE = {
+    f'cvt.sat.{dest}.{src}': ('r' + physical, dest == 's8')
+    for src, physical in (('s8', 'r'), ('u8', 'r'), ('s16', 'h'), ('u16', 'h'),
+                          ('s64', 'l'), ('u64', 'l'))
+    for dest in ('s8', 'u8') if dest != src
+}
+MIXED_SAT_BYTE['cvt.sat.u16.s8'] = ('hr', False)
+
+
 def shared_conversion(expr):
     """Recognize only a cast of a complete call, not arithmetic on its low word."""
     cast = re.match(r'\(\s*(?:uint32_t|unsigned(?:\s+int)?)\s*\)\s*(__cvta_generic_to_shared\s*\()', expr)
@@ -1888,6 +1899,18 @@ class Program:
         if combine:
             self.write(dest[1], 'p', f'({name} != 0) {combine} {q}')
 
+    def mixed_sat_byte(self, args, kinds, fn):
+        physical, signed = MIXED_SAT_BYTE[self.op]
+        regs = [self.regs.get(arg) for arg in args]
+        if not all(reg and reg.kind == kind for reg, kind in zip(regs, physical)):
+            return False
+        source = self.read(args[1], physical[1])
+        result = f'{fn}({TYPES[kinds[1]]}({source}))'
+        if signed:
+            result = f'::uint32_t(::int8_t({result}))'
+        self.write(args[0], physical[0], result)
+        return True
+
     def instruction(self, args):
         op = self.op
         # An explicit barrier update retires local states. An async data
@@ -1900,6 +1923,8 @@ class Program:
         if op in SCALAR:
             kinds, fn = SCALAR[op]
             require(len(args) == len(kinds), 'wrong scalar operand count')
+            if op in MIXED_SAT_BYTE and self.mixed_sat_byte(args, kinds, fn):
+                return
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
             if op in ARITHMETIC:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
