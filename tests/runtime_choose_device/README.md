@@ -19,3 +19,5 @@ byte. `cudaDeviceProp` itself comes from the device-properties headers (`device_
 which today reach a program only that way or through `cccl.h`, not through `cuda_runtime.h`.
 
 Capture: `nvcc -O2 -std=c++17 -gencode arch=compute_121a,code=sm_121a probe.cpp -o probe && ./probe`.
+
+Rechecked on main 01a03b07 (31 Dec): merged there together with #1254, #1289, #1300, #1313 and #1324, this folder's test and all of this pull request's named tests passed in Release, with 270 of the 275 driver_, runtime_, cu_, inline_ptx_, ptx_, kernel-name, libcu++ and CCCL tests (the 5 others are heavy PTX tests that hit their time limit at machine load 140 and are rerun on their own). The earlier hosted x86 Release job failed at 13:42, while ten other pull requests failed the same job on that main; its log is not public, so this head reruns both checks on the repaired main.
