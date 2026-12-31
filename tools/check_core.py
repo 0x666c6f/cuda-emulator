@@ -10,7 +10,7 @@ SYSTEM = set('algorithm array bitset chrono condition_variable float.h functiona
 CORE = set("""
     emu/captured_codes.h emu/cuda_device_runtime_api.h emu/device_error_text.cpp
     emu/surface.cpp emu/surface.h emu/include/surface_types.h emu/include/surface_indirect_functions.h
-    emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/e2m1x2.h
+    emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/gb10_math.h emu/e2m1x2.h
     emu/include/cuda_awbarrier.h emu/include/cuda_awbarrier_primitives.h emu/include/cuda_pipeline.h emu/include/cuda_pipeline_primitives.h
     emu/device_names.h emu/gb10_device.h emu/last_error.h
     emu/fp32_pairs.h emu/small_float.h emu/include/cuda_fp4.h emu/include/cuda_fp6.h emu/include/cuda_fp8.h
