@@ -27,6 +27,7 @@ CORE = set("""
     emu/mxf4_emu.h emu/ptx_const_ld.h emu/ptx_inline.h emu/ptx_traps.h emu/runtime_core.cpp emu/runtime_state.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tanh_approx.h emu/tensor_inputs.h emu/tensor_sum.h emu/include/cooperative_groups.h
     emu/include/cooperative_groups/details/invoke.h
     emu/cooperative_groups_fp64.cpp emu/include/cooperative_groups/reduce.h emu/include/cooperative_groups/scan.h
+    emu/include/cooperative_groups/memcpy_async.h
     emu/include/cooperative_groups/details/operations.h
     emu/approx_unit.h emu/fast_math.h emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h emu/round_mode.h
     emu/e4m3x2.h emu/e5m2x2.h emu/ue8m0x2.h
