@@ -59,6 +59,8 @@ extern cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessor(
     int* numBlocks, const void* func, int blockSize, size_t dynamicSMemSize);
 extern cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags(
     int* numBlocks, const void* func, int blockSize, size_t dynamicSMemSize, unsigned int flags);
+extern cudaError_t CUDARTAPI cudaOccupancyAvailableDynamicSMemPerBlock(
+    size_t* dynamicSmemSize, const void* func, int numBlocks, int blockSize);
 
 #ifdef CUDA_API_PER_THREAD_DEFAULT_STREAM
 #define cudaLaunchKernel cudaLaunchKernel_ptsz
