@@ -1122,6 +1122,13 @@ def integer_arithmetic_forms():
             yield f'mul24.{mode}.{t}', ('rrr', f'{ns}mul24<{s}, {hi}>')
             yield f'mad24.{mode}.{t}', ('rrrr', f'{ns}mad24<{s}, {hi}>')
         yield f'sad.{t}', ('rrrr', f'{ns}sad<{s}>')
+    # sad on 16- and 64-bit registers and cvt.pack.sat, as a GB10 gives them (tests/ptx_sad_pack).
+    for t, k in (('u16', 'h'), ('s16', 'h'), ('u64', 'l'), ('s64', 'l')):
+        yield f'sad.{t}', (k * 4, f'{ns}sad_wide<{TYPES[k]}, {str(t[0] == "s").lower()}>')
+    for t in ('u16', 's16'):
+        yield f'cvt.pack.sat.{t}.s32', ('rrr', f'{ns}pack_sat<16, {str(t[0] == "s").lower()}>')
+    for t in ('u2', 's2', 'u4', 's4', 'u8', 's8'):
+        yield f'cvt.pack.sat.{t}.s32.b32', ('rrrr', f'{ns}pack_sat_c<{t[1:]}, {str(t[0] == "s").lower()}>')
     yield 'add.sat.s32', ('rrr', f'{ns}add_sat_s32')
     yield 'sub.sat.s32', ('rrr', f'{ns}sub_sat_s32')
     yield 'mad.hi.sat.s32', ('rrrr', f'{ns}mad_hi_sat_s32')
