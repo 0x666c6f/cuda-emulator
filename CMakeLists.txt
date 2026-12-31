@@ -2888,7 +2888,16 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/check-package.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(w25_contraction_installed PROPERTIES
-      LABELS standalone_fixture TIMEOUT 240 RUN_SERIAL TRUE)
+      LABELS standalone_fixture TIMEOUT 240 RUN_SERIAL TRUE FIXTURES_SETUP w25_package)
+    # The three checks of tests/w25/CMakeLists.txt, on the consumer that w25_contraction_installed built from the package of this mode.
+    add_test(NAME w25_integer_reference COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/check.py"
+      "${CMAKE_CURRENT_BINARY_DIR}/w25_installed/consumer-$<CONFIG>/w25_groups")
+    add_test(NAME w25_retained_gb10 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/replay.py"
+      "${CMAKE_CURRENT_BINARY_DIR}/w25_installed/consumer-$<CONFIG>/w25_replay")
+    add_test(NAME w25_split_rounding_control COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/replay.py"
+      "${CMAKE_CURRENT_BINARY_DIR}/w25_installed/consumer-$<CONFIG>/w25_replay" --separate-default)
+    set_tests_properties(w25_integer_reference w25_retained_gb10 w25_split_rounding_control PROPERTIES
+      LABELS standalone_fixture TIMEOUT 150 FIXTURES_REQUIRED w25_package)
 
     add_test(NAME float2ll_job1251_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/float2ll_job1251_installed/run.sh"
