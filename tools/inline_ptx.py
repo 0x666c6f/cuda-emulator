@@ -863,6 +863,18 @@ for direction, policies in [('ld', ('ca', 'cg', 'cs', 'lu', 'cv')), ('st', ('wb'
 for field, n in [('b8', 1), ('b8', 2), ('b16', 1), ('b32', 1), ('b32', 2), ('b32', 4), ('b64', 1), ('b64', 2)]:
     size = '' if n == 1 else f'v{n}.'
     CACHE[f'ld.global.nc.{size}{field}'] = (n, field)
+# Every other global cache-operator and .nc access that ptxas 13.5 takes for sm_121a (tests/ptx_cop_types):
+# b8, b64 and b128, vectors of b types, 32-byte v4 of 64-bit and v8 of 32-bit types, and .ca/.cg/.cs with .nc.
+# The operator and .nc change where a GB10 keeps the line, not the bytes.
+COP_TYPES = tuple(f'{v}{t}' for v in ('', 'v2.', 'v4.') for t in ('b8', 'u8', 's8', 'b16', 'u16', 's16', 'b32', 'u32',
+                                                                 's32', 'b64', 'u64', 's64', 'f32', 'f64')) + \
+    ('b128',) + tuple(f'v8.{t}' for t in ('b32', 'u32', 's32', 'f32'))
+# Plain ld.global.nc keeps its own type set: the displacement fixture of tests/ptx_global_nc_displacement counts it.
+for _head in ('ld.global.ca', 'ld.global.cg', 'ld.global.cs', 'ld.global.lu', 'ld.global.cv', 'ld.global.ca.nc', 'ld.global.cg.nc', 'ld.global.cs.nc',
+              'st.global.wb', 'st.global.cg', 'st.global.cs', 'st.global.wt'):
+    for _field in COP_TYPES:
+        _m = re.fullmatch(r'(?:v(\d)\.)?(\w+)', _field)
+        CACHE.setdefault(f'{_head}.{_field}', (int(_m[1] or 1), _m[2]))
 
 
 for direction, orders in (('ld', ('relaxed', 'acquire')), ('st', ('relaxed', 'release'))):
@@ -1942,7 +1954,8 @@ class Program:
         require(len(args) == 2, 'expected a register or vector and an address')
         load = self.op.startswith('ld.')
         value, address = args if load else args[::-1]
-        ptr = (self.global_nc_address(address) if self.op.startswith('ld.global.nc.')
+        ptr = (self.global_nc_address(address) if self.op.startswith(('ld.global.nc.', 'ld.global.ca.nc.', 'ld.global.cg.nc.',
+                                                                       'ld.global.cs.nc.'))
                else self.address(address, 'l'))
         entry = self.op in ENTRY_PARAM_LD
         n, field = ENTRY_PARAM_LD[self.op] if entry else CACHE[self.op]
