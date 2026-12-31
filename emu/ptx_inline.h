@@ -1087,10 +1087,13 @@ static inline uint64_t address(const char* invalid, uint64_t value, uint32_t tar
     if constexpr (Q == Query::test) return match;
     if (!match) stop(invalid);
   } else {
+    // A 32-bit shared address in either form that ld.shared::cluster takes: the GB10 window of a rank, or the lower
+    // half of the host address, which __cvta_generic_to_shared gives (CCCL's cuda::ptx passes that word).
     if (value > UINT32_MAX) stop(invalid);
-    rank = uint32_t(value / stride);
-    offset = value % stride - base;
-    if (rank >= here.size || (S == Space::cta && rank != here.rank) || offset >= B.sm_size)
+    const uint8_t* const p = ::emu::bulk::window(uint32_t(value), 1, false, invalid);
+    rank = cluster_rank_of(p);
+    offset = uintptr_t(cluster_map(p, here.rank)) - uintptr_t(B.sm);
+    if (rank >= here.size || (S == Space::cta && rank != here.rank) || offset >= B.sm_size || offset >= stride - base)
       stop(invalid);
   }
   if constexpr (Q == Query::rank) return rank;
