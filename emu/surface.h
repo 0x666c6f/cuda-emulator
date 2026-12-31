@@ -3,7 +3,10 @@
 
 #include <stddef.h>
 #include "surface_types.h"
-#include "texture_types.h"
+
+// Declared only, so that this header reads no runtime API under CUDA_EMU_CORE_TYPES_ONLY (tests/core_types);
+// texture_types.h has it whole.
+struct cudaChannelFormatDesc;
 
 namespace emu {
 

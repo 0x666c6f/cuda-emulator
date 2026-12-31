@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 #include "cuda_emu.h"
+#include "texture_types.h"
 
 namespace emu {
 namespace {

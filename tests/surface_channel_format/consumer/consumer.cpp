@@ -6,6 +6,7 @@
 #include "api.h"
 #include "cuda_builtins.h"
 #include "surface.h"
+#include "texture_types.h"
 
 #include "../formats.inc"
 
