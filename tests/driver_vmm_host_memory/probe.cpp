@@ -108,7 +108,10 @@ int main() {
     OK(cuMemCreate(&a, 2 * G, &p, 0));
     OK(cuMemCreate(&b, G, &p, 0));
     const CUdeviceptr W = V + 2 * G;  // a, then b, then nothing
-    printf("map %d %d %d", type, cuMemMap(W, G, 0, a, 0), cuMemMap(W, G, G, a, 0));
+    // One call per statement: the order of a function's arguments is not defined, and an x86 compiler takes them from the right.
+    const int map_first = cuMemMap(W, G, 0, a, 0);
+    const int map_second = cuMemMap(W, G, G, a, 0);
+    printf("map %d %d %d", type, map_first, map_second);
     OK(cuMemMap(W, 2 * G, 0, a, 0));
     OK(cuMemMap(W + 2 * G, G, 0, b, 0));
     show_access(W);
@@ -138,7 +141,9 @@ int main() {
       show_access(W + 2 * G);
       both(W, 3 * G, 0, 0);
     }
-    printf(" %d %d\n", cuMemSetAccess(W, 2 * G, nullptr, 1), cuMemSetAccess(W, 2 * G, d, 0));
+    const int null_list = cuMemSetAccess(W, 2 * G, nullptr, 1);
+    const int no_entries = cuMemSetAccess(W, 2 * G, d, 0);
+    printf(" %d %d\n", null_list, no_entries);
 
     for (int device : {0, 1, 3}) {
       for (int cpu : {0, 1, 3}) {
@@ -152,12 +157,18 @@ int main() {
     unsigned char in[8] = {1, 2, 3, 4, 5, 6, 7, 8}, out[8] = {};
     CUdeviceptr other;
     OK(cuMemAlloc(&other, 64));
-    printf("write %d %d %d %d\n", cuMemsetD8(W, 0x5a, 2 * G), cuMemcpyHtoD(W + 2 * G - 8, in, 8), cuMemcpyDtoD(other, W + 2 * G - 12, 12), cuMemsetD32(W, 7, 1));
+    const int fill = cuMemsetD8(W, 0x5a, 2 * G);
+    const int to_device = cuMemcpyHtoD(W + 2 * G - 8, in, 8);
+    const int device_copy = cuMemcpyDtoD(other, W + 2 * G - 12, 12);
+    const int first_word = cuMemsetD32(W, 7, 1);
+    printf("write %d %d %d %d\n", fill, to_device, device_copy, first_word);
     int r = cuMemcpyDtoH(out, other + 2, 8);
     bytes("through_device", r, out, 8);
     r = cuMemcpyDtoH(out, W, 8);
     bytes("start", r, out, 8);
-    printf("runtime %d %d", cudaMemcpy(reinterpret_cast<void*>(W), in, 8, cudaMemcpyHostToDevice), cudaMemcpy(reinterpret_cast<void*>(W + 16), reinterpret_cast<void*>(W), 8, cudaMemcpyDefault));
+    const int runtime_in = cudaMemcpy(reinterpret_cast<void*>(W), in, 8, cudaMemcpyHostToDevice);
+    const int runtime_move = cudaMemcpy(reinterpret_cast<void*>(W + 16), reinterpret_cast<void*>(W), 8, cudaMemcpyDefault);
+    printf("runtime %d %d", runtime_in, runtime_move);
     r = cudaMemcpy(out, reinterpret_cast<void*>(W + 16), 8, cudaMemcpyDefault);
     bytes("", r, out, 8);
     OK(cuMemRetainAllocationHandle(&again, reinterpret_cast<void*>(W + 3)));
