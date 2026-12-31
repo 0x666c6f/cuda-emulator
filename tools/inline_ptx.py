@@ -1424,7 +1424,8 @@ ATOM_SCALAR = atom_scalar_forms()
 
 
 def mem_order_forms():
-    """All 396 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 memory-ordered ld/st forms."""
+    """All 528 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 memory-ordered ld/st forms of global, shared and shared::cta memory. .cluster
+    orders as .gpu does here: one device, and a cluster is in it. The 44 forms of shared::cluster are not here."""
     table = {}
     types = [
         ('b16', 'h', '::uint16_t'), ('u16', 'h', '::uint16_t'), ('s16', 'h', '::uint16_t'),
@@ -1434,7 +1435,7 @@ def mem_order_forms():
     for dirm, sems in [('ld', [('relaxed', '::emu::ptx::memorder::Order::Relaxed'), ('acquire', '::emu::ptx::memorder::Order::Acquire')]),
                        ('st', [('relaxed', '::emu::ptx::memorder::Order::Relaxed'), ('release', '::emu::ptx::memorder::Order::Release')])]:
         for sem, order in sems:
-            for scope in ('cta', 'gpu', 'sys'):
+            for scope in ('cta', 'cluster', 'gpu', 'sys'):
                 for sp in ('global', 'shared', 'shared::cta'):
                     shared = sp != 'global'
                     for t, k, raw in types:
