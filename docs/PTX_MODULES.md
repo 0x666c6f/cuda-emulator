@@ -55,4 +55,6 @@ The tests have 139 such kernels, 60 of them random. 140 more random ones ran bes
 
 `%globaltimer` is the host's clock with the time that lanes slept in `nanosleep`. `malloc` is the host's, so it does not end at the 8 MB of a device.
 
+A module reads some special registers from the launch, before the ones that inline PTX has: `%envreg1` and `%envreg2` point to the workspace of a cooperative launch, where `cooperative_groups` counts the blocks that arrive, and are null in another launch; `%current_graph_exec` is the graph that runs the kernel; `%globaltimer`, `%globaltimer_lo` and `%globaltimer_hi` are the clock above; `%clock64` and `%is_explicit_cluster` are those of the launch too.
+
 [tests/ptx_modules](../tests/ptx_modules/README.md): 483 kernels that cover the instructions one by one and the rule for `a * b + c`, and a module of 14 kernels from nvcc, with the bytes of a GB10.
