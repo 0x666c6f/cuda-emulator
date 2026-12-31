@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Relocated installed-package verification for cluster_map_shared_rank_endpoints.
+
+Installs cuda_emulator into a staging prefix, relocates the package, validates it
+with tools/check_core.py --package, builds check.cpp from an isolated downstream
+CMake consumer with no source-tree links, relocates the built binary, removes
+consumer source and build trees, runs 3 noncubic endpoint rank-mapping shapes
+(1x2x4, 4x2x1, 1x3x2) + OOB rank=size refusal, and confirms
+--wrong-endpoint-control is rejected."""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+
+
+def detect_build_type(build_dir: Path, explicit: str) -> str:
+    if explicit:
+        return explicit
+    cache = build_dir / "CMakeCache.txt"
+    if cache.is_file():
+        for line in cache.read_text(encoding="utf-8").splitlines():
+            if line.startswith("CMAKE_BUILD_TYPE:"):
+                val = line.split("=", 1)[1].strip()
+                if val:
+                    return val
+    return "Release"
+
+
+def main() -> None:
+    if len(sys.argv) not in (2, 3):
+        sys.exit("usage: installed.py BUILD_DIR [BUILD_TYPE]")
+    build_dir = Path(sys.argv[1]).resolve()
+    build_type = detect_build_type(build_dir, sys.argv[2] if len(sys.argv) == 3 else "")
+
+    with tempfile.TemporaryDirectory(prefix="cluster-map-rank-endpoints-") as tmp:
+        work = Path(tmp)
+        stage_prefix = work / "stage-prefix"
+        relocated_prefix = work / "relocated-package"
+        src = work / "consumer-src"
+        bld = work / "consumer-build"
+        run_dir = work / "relocated-run"
+        src.mkdir()
+        run_dir.mkdir()
+
+        install_cmd = ["cmake", "--install", str(build_dir), "--prefix", str(stage_prefix)]
+        if build_type:
+            install_cmd += ["--config", build_type]
+        subprocess.run(install_cmd, check=True, capture_output=True, text=True)
+        shutil.move(str(stage_prefix), str(relocated_prefix))
+        if stage_prefix.exists():
+            sys.exit(f"FAIL staging prefix still exists after relocation: {stage_prefix}")
+
+        subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "check_core.py"), "--package", str(relocated_prefix)],
+            check=True,
+        )
+
+        shutil.copy2(HERE / "check.cpp", src / "check.cpp")
+        (src / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.16)\n"
+            "project(cluster_map_shared_rank_endpoints_consumer LANGUAGES CXX)\n"
+            "find_package(cuda_emulator 0.2 REQUIRED)\n"
+            "add_executable(cluster_map_shared_rank_endpoints_consumer check.cpp)\n"
+            "target_link_libraries(cluster_map_shared_rank_endpoints_consumer PRIVATE cuda_emulator::cuda_emulator)\n",
+            encoding="utf-8",
+        )
+        subprocess.run(
+            [
+                "cmake",
+                "-S",
+                str(src),
+                "-B",
+                str(bld),
+                f"-DCMAKE_BUILD_TYPE={build_type}",
+                f"-DCMAKE_PREFIX_PATH={relocated_prefix}",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        subprocess.run(
+            ["cmake", "--build", str(bld), "--parallel", "2"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+        relocated_bin = run_dir / "cluster_map_shared_rank_endpoints_consumer"
+        shutil.move(str(bld / "cluster_map_shared_rank_endpoints_consumer"), str(relocated_bin))
+        shutil.rmtree(bld)
+        shutil.rmtree(src)
+
+        done = subprocess.run([str(relocated_bin)], capture_output=True, text=True, timeout=90)
+        expected = (
+            "PASS: 3 noncubic endpoint rank-mapping shapes (first=0, last=size-1), "
+            "local control & OOB refusal verified"
+        )
+        if done.returncode != 0 or expected not in done.stdout or done.stderr:
+            sys.exit(
+                f"FAIL relocated rank-endpoints consumer ({build_type}) returned {done.returncode}\n"
+                f"stdout: {done.stdout}\nstderr: {done.stderr}"
+            )
+
+        wrong = subprocess.run(
+            [str(relocated_bin), "--wrong-endpoint-control"], capture_output=True, text=True, timeout=90
+        )
+        if wrong.returncode == 0:
+            sys.exit(f"FAIL relocated consumer ({build_type}) accepted --wrong-endpoint-control")
+
+        print(f"({build_type}) relocated rank-endpoints consumer PASS: {done.stdout.strip()}; wrong control rejected")
+
+
+if __name__ == "__main__":
+    main()
