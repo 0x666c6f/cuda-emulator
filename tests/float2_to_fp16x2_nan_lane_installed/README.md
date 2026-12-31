@@ -1,0 +1,18 @@
+# Relocated Installed float2 to FP16x2 NaN-Lane Check
+
+Verifies `float2` to packed FP16x2 (`__float22half2_rn` and `__floats2half2_rn`)
+across 12 asymmetric pairs combining quiet/signaling NaNs (`0x7FC00000`,
+`0xFFC00001`, `0x7F800001`, `0xFF800001`, `0xFFFFFFFF`) with finite, signed-zero,
+and infinity lanes from a relocated `find_package(cuda_emulator CONFIG REQUIRED)`
+installation, in both default and `CUDA_EMU_ENABLE_VECTORS` builds (keeping BF16
+and signed-underflow fixtures separate).
+
+`check.cpp` compares exact 4-byte storage, 32-bit packed words, canonical
+`0x7FFF` NaN and finite lane words, and `__hisnan`/`__hisnan2` class predicates
+against `golden.json`, which records a CPU-first toolkit host reference captured
+from local CUDA 13.5.1 (13.5.79) host `cuda_fp16.h`
+(`evidence_kind: toolkit_host_reference`), distinct from GB10 hardware captures.
+
+Two negative controls mutate the disposable relocated `half.h` (replacing NaN
+lanes with `+Inf` `0x7C00` as a wrong-class fault, and swapping low/high lanes
+in `__floats2half2_rn`) and verify both faults are detected.
