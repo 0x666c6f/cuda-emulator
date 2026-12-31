@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.16)
+project(surface_array_d2d_invalid_relocated LANGUAGES CXX)
+
+find_package(cuda_emulator REQUIRED CONFIG)
+
+add_executable(job462_consumer consumer.cpp)
+target_link_libraries(job462_consumer PRIVATE cuda_emulator::cuda_emulator)
+
+add_executable(job462_write_on_reject consumer.cpp)
+target_compile_definitions(job462_write_on_reject PRIVATE FAULT_WRITE_ON_REJECT)
+target_link_libraries(job462_write_on_reject PRIVATE cuda_emulator::cuda_emulator)
