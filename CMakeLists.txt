@@ -20,6 +20,7 @@ target_compile_options(cuda_emulator_sim PUBLIC
   -ffp-contract=off
 )
 target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/device_fp128.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)
@@ -63,7 +64,7 @@ install(FILES cmake/cuda_emulator-config.cmake
 install(DIRECTORY emu/ DESTINATION "${package_include}" FILES_MATCHING PATTERN "*.h")
 install(FILES emu/include/nv/target DESTINATION "${package_include}/include/nv")
 install(FILES emu/include/cuda/ptx DESTINATION "${package_include}/include/cuda")
-install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
+install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt LICENSES/BSL-1.0-SLEEF.txt
   DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/cuda-emulator")
 
 include(CTest)
@@ -1522,6 +1523,13 @@ if(BUILD_TESTING)
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
     set_tests_properties(tile_cxx_${part} PROPERTIES TIMEOUT 420)
   endforeach()
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" OR (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13.1)) # those with a type of 128 bits
+    foreach(part replay types faults) # functions of _Float128
+      add_test(NAME math128_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/math128/check.py" ${part}
+        "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
+      set_tests_properties(math128_${part} PROPERTIES TIMEOUT 420)
+    endforeach()
+  endif()
   foreach(part wmma memory faults names stops races) # wmma.load, wmma.store and wmma.mma, and small instructions of memory
     set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
     if(part STREQUAL "races")

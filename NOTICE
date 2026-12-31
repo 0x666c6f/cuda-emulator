@@ -14,3 +14,11 @@ CUTLASS (https://github.com/NVIDIA/cutlass)
     emu/mxf4_emu.h
   The terms are in LICENSES/BSD-3-Clause-CUTLASS.txt. An installed package has
   them beside this file.
+
+SLEEF (https://github.com/shibatch/sleef)
+  Boost Software License, Version 1.0,
+  Copyright Naoki Shibata and contributors 2010 - 2025.
+  Functions of 128-bit floating-point numbers: their steps and coefficients
+    emu/device_fp128.cpp
+  The terms are in LICENSES/BSL-1.0-SLEEF.txt. An installed package has them
+  beside this file.
