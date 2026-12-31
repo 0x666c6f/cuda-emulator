@@ -1,0 +1,7 @@
+{
+  "reference": "CUDA 13.5.1 (13.5.79) host cuda_fp4.h",
+  "evidence_kind": "toolkit_host_reference",
+  "line_count": 96,
+  "output_sha256": "1a0f4ee6800a433bb1c5289be29a7efda9debd7c99363e51f8876be72d059e65",
+  "storage_type": "__nv_fp4x2_storage_t"
+}

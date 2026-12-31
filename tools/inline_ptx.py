@@ -780,6 +780,11 @@ for sign in 'us':
 SCALAR['add.sat.u32'] = ('rrr', '::emu::ptx::saturating_add_u32')
 SCALAR.setdefault('cvt.u16.u8', ('hb', '::uint16_t'))
 SCALAR.setdefault('cvt.u8.u16', ('bh', '::uint8_t'))
+# The add.sat forms accepted by ptxas for sm_121a: s32 and u32 (u32 above), and per lane
+# for s16x2/u16x2 and s8x4/u8x4, which libcu++ uses for cuda::std::saturating_add.
+for bits, lanes in ((32, ''), (16, 'x2'), (8, 'x4')):
+    for sign in 'su':
+        SCALAR.setdefault(f'add.sat.{sign}{bits}{lanes}', ('rrr', f'::emu::ptx::add_sat<{bits}, {str(sign == "s").lower()}>'))
 
 
 class Program:
@@ -1942,7 +1947,8 @@ class Program:
             if not self.cc_declared:
                 self.code.append(f'::uint32_t {cc} = 0u;')
                 self.cc_declared = True
-            src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            # A 32-bit source can be an immediate, as in libcu++'s `addc.u32 %1, 0, 0;`.
+            src = ', '.join(self.word(x) if k == 'r' else self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
             self.write(args[0], kinds[0], f'{fn}({src}, {cc})')
             if writes_cc:
                 self.has_cc = True
