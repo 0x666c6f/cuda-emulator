@@ -32,4 +32,4 @@ nvcc -std=c++17 -O3 -arch=sm_121a -DWITH_DEVICE tests/device_math/device.cu test
 python3 -IB tests/device_math/check.py ./gpu 13.0 keep --freeze 6
 ```
 
-Not compared: orders above 2,000, vectors of more components, a dimension, order or exponent that the compiler knows, `-use_fast_math`.
+Not compared: orders above 2,000 (some are in [jn_large_order](../jn_large_order/README.md)), vectors of more components, a dimension, order or exponent that the compiler knows, `-use_fast_math`.

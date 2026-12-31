@@ -2679,6 +2679,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(int2double_job972_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME pow_parity COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_parity/check.py")
+    add_test(NAME pow_parity_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_parity/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(pow_parity pow_parity_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME double2int_job946_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/double2int_job946_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -2699,10 +2704,20 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(dmul_job845_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME fast_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_steps/check.py")
+    add_test(NAME fast_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fast_steps fast_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME ddiv_job409_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/ddiv_job409_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(ddiv_job409_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME bessel_overflow COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_overflow/check.py")
+    add_test(NAME bessel_overflow_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_overflow/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(bessel_overflow bessel_overflow_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     add_test(NAME e4m3_key_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3_key_installed/check-package.sh"
@@ -2760,6 +2775,11 @@ if(BUILD_TESTING)
     add_test(NAME sincosf_quadrants_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sincosf_quadrants/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(sincosf_quadrants sincosf_quadrants_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME bessel_i1_half COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_half/check.py")
+    add_test(NAME bessel_i1_half_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_half/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(bessel_i1_half bessel_i1_half_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME call_configuration_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/call_configuration/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -2769,6 +2789,11 @@ if(BUILD_TESTING)
     add_test(NAME fdim_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fdim_edges/check.py")
     add_test(NAME fdim_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fdim_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(fdim_edges fdim_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME fast_one COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_one/check.py")
+    add_test(NAME fast_one_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_one/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fast_one fast_one_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     add_test(NAME installed_device_runtime_version COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_device_runtime_version/installed.sh"
@@ -2786,14 +2811,29 @@ if(BUILD_TESTING)
     add_test(NAME whole_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(whole_edges whole_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME fast_pow_whole COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_pow_whole/check.py")
+    add_test(NAME fast_pow_whole_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_pow_whole/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fast_pow_whole fast_pow_whole_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME norm3d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm3d_edges/check.py")
     set_tests_properties(norm3d_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME bessel_i1_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_steps/check.py")
+    add_test(NAME bessel_i1_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(bessel_i1_steps bessel_i1_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME tanf_half_pi COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/tanf_half_pi/check.py")
     add_test(NAME tanf_half_pi_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/tanf_half_pi/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(tanf_half_pi tanf_half_pi_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME bessel_i1_toolkits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_toolkits/check.py")
+    add_test(NAME bessel_i1_toolkits_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_toolkits/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(bessel_i1_toolkits bessel_i1_toolkits_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
     target_compile_features(device_ordinal_job526_probe PRIVATE cxx_std_17)
@@ -2883,6 +2923,11 @@ if(BUILD_TESTING)
     add_test(NAME jn_rescale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_rescale/check.py")
     set_tests_properties(jn_rescale PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
+    # It builds its own programs with g++, four at a time, so CTest counts each of the two as four tests. The largest orders take a second or more for each answer.
+    add_test(NAME jn_large_order COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_large_order/check.py")
+    add_test(NAME jn_large_order_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_large_order/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(jn_large_order jn_large_order_installed PROPERTIES LABELS standalone_fixture TIMEOUT 300 PROCESSORS 4)
+
     add_test(NAME bf16_activation_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/bf16_activation_installed/check-package.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -2893,6 +2938,11 @@ if(BUILD_TESTING)
     add_test(NAME frexp_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/frexp_edges/check.py")
     add_test(NAME frexp_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/frexp_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(frexp_edges frexp_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME lgamma_zeros COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/lgamma_zeros/check.py")
+    add_test(NAME lgamma_zeros_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/lgamma_zeros/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(lgamma_zeros lgamma_zeros_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME atan2_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/atan2_edges/check.py")
