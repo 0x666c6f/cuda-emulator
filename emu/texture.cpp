@@ -307,18 +307,18 @@ uint32_t blend_float(const Texture& t, const std::vector<Group>& groups, uint32_
   /* The groups are added in digits of base 16, two at a time: the two planes of a volume, then those of the next level. The last digit kept is 35
    * bits below the first power of 16 at or below the largest texel so far (of its biased exponent), and what is shifted to it is rounded down, as
    * two's complement is. A group that cancels to zero counts with its largest texel all the same.
-   * Several samples of sRGB texels are added four at a time, but not across levels, and no digit under 2^-22 is kept. */
+   * Several samples of texels of up to four bytes are added four at a time, but not across levels. Of sRGB texels no digit under 2^-22 is kept then. */
   const auto shifted = [](int64_t v, int down) { return down >= 0 ? v >> std::min(down, 63) : v * (int64_t(1) << -down); };
   int64_t total = 0;
   int unit = none;
-  const bool fours = curve && digits == kDigitsOfMany;
+  const bool fours = t.format.channels * t.format.bits <= 32 && digits == kDigitsOfMany;
   for (size_t first = 0, end; first < groups.size(); first = end) {
     end = std::min<size_t>(first + (fours ? 4 : 2), groups.size());
     while (fours && groups[end - 1].at[0].level != groups[first].at[0].level) end--;
     int next = unit;
     for (size_t i = first; i < end; i++)
       if (exponent[i] != none) next = std::max(next, ((exponent[i] + guard + digits + bias) & ~3) - 127 - (curve ? 15 : half ? 22 : 35));
-    if (fours) next = std::max(next, -22);
+    if (fours && curve) next = std::max(next, -22);
     total = shifted(total, next - unit), unit = next;
     for (size_t i = first; i < end; i++)
       if (exponent[i] != none) total += shifted(sum[i], unit - exponent[i]);
@@ -450,6 +450,10 @@ Group seamless_plane(const Level& l, Place x, Place y, int face, int32_t layer, 
       if (p->i < -1) *p = {-1, 0};
       if (p->i >= n) *p = {n - 1, 255};
     }
+  for (Place* const p : {&x, &y}) { // the next face ends too, and what is beyond it is its last texel
+    if (p->i < -n) *p = {-n, 0};
+    if (p->i >= 2 * n - 1) *p = {2 * n - 1, 0};
+  }
   uint32_t w[4];
   share(whole, x.k, y.k, w);
   Group g;
@@ -595,17 +599,24 @@ int32_t in_256ths(float level) { // cut toward zero; NaN is 0
 }
 /* A level with the bias of the texture object, in 1/256. With maxAnisotropy from 2 on and a linear filter between levels, CUDA makes the
  * step from one level to the next steeper (3/2, 7/4 or 2 times), unless disableTrilinearOptimization is set. The step stays centred
- * between the levels: its start is taken off the bias before that is cut to 1/256, for either filter. A NaN is the largest bias. A
+ * between the levels: its start is taken off the bias before that is cut to 1/256, for either filter. What is over 15 or under -15 then is 15 or -15, and a NaN is 15. A
  * read that names no level has none of this. */
 int32_t biased(const cudaTextureDesc& d, int32_t level) {
   const float bias = d.mipmapLevelBias != d.mipmapLevelBias ? 16 : d.mipmapLevelBias;
-  if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization) return level + in_256ths(bias);
+  const auto capped = [](float v) { return in_256ths(std::min(std::max(v, -15.0f), 15.0f)); };
+  if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization) return level + capped(bias);
   const int kind = d.maxAnisotropy < 4 ? 0 : d.maxAnisotropy < 8 ? 1 : 2;
   const float start[] = {1.0f / 6, 3.0f / 14, 0.25f};
   const int first[] = {42, 54, 64}, quarters[] = {6, 7, 8};
-  const int32_t at = level + in_256ths(bias - start[kind]) + first[kind];
+  const int32_t at = level + capped(bias - start[kind]) + first[kind];
   if (d.mipmapFilterMode != cudaFilterModeLinear) return at;
   return (at & ~255) + std::min(std::max(quarters[kind] * ((at & 255) - first[kind]) >> 2, 0), 256);
+}
+
+/* The lowest and the highest level of the texture object. If they are the wrong way round, the lowest counts. A NaN is over all levels. */
+int32_t limited(const cudaTextureDesc& d, int32_t level) {
+  const auto limit = [](float v) { return in_256ths(v != v ? 16 : v); };
+  return std::max(std::min(level, limit(d.maxMipmapLevelClamp)), limit(d.minMipmapLevelClamp));
 }
 
 /* ---- the texels of a read ------------------------------------------------------------------------------------ */
@@ -672,9 +683,8 @@ bool there(const Texture& t, const TextureRead& r) {
   if ((!cube && r.shape != Shape::D2 && r.shape != Shape::Layered2) || t.line || !t.desc.normalizedCoords) return false;
   for (int i = 0; i < (cube ? 3 : 0); i++)
     if (t.desc.addressMode[i] != cudaAddressModeClamp) return false;
-  if (t.format.channels != 4 || whole_number(t) || (t.desc.sRGB && !srgb(t, 0))) return false;
+  if (whole_number(t) || (t.desc.sRGB && !srgb(t, 0))) return false;
   if (t.whole.width > 8192 || t.whole.height > 8192) return false; // the array, not the view
-  if (t.desc.mipmapLevelBias != 0 || t.desc.minMipmapLevelClamp != 0 || !(t.desc.maxMipmapLevelClamp >= float(t.levels.size() - 1))) return false;
   for (int i = 0; i < (cube ? 3 : 2); i++)
     for (const float d : {r.dx[i], r.dy[i]})
       if (d != 0 && !isnormal(d)) return false;
@@ -795,7 +805,7 @@ void groups_of(const Texture& t, const TextureRead& r, std::vector<Group>* out) 
   const bool cube = r.shape == Shape::Cube || r.shape == Shape::LayeredCube;
   const Footprint f = cube ? footprint_on_cube(whole, r, t.desc.maxAnisotropy)
                            : footprint_of({{scaled10(r.dx[0], whole.width), scaled10(r.dx[1], whole.height), 0}}, {{scaled10(r.dy[0], whole.width), scaled10(r.dy[1], whole.height), 0}}, t.desc.maxAnisotropy);
-  const int32_t at = std::min(std::max(biased(t.desc, f.level) - t.skipped, 0), int32_t(t.levels.size() - 1) * 256);
+  const int32_t at = std::min(std::max(limited(t.desc, biased(t.desc, f.level) - t.skipped), 0), int32_t(t.levels.size() - 1) * 256);
   const bool between = t.desc.mipmapFilterMode == cudaFilterModeLinear, linear = t.desc.filterMode == cudaFilterModeLinear;
   const uint32_t next = between ? uint32_t(at) & 255u : 0;
   const OnCube c = cube ? on_cube(r.at) : OnCube{};
@@ -915,7 +925,7 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     }
     if (r.detail != Detail::Base) at = biased(t.desc, at);
     if (r.detail == Detail::Gradient) at -= t.skipped;
-    at = std::max(std::min(at, in_256ths(t.desc.maxMipmapLevelClamp)), in_256ths(t.desc.minMipmapLevelClamp));
+    at = limited(t.desc, at);
     at = std::min(std::max(at, 0), int32_t(t.levels.size() - 1) * 256);
     if (t.desc.mipmapFilterMode == cudaFilterModeLinear) level = uint32_t(at) >> 8, next = uint32_t(at) & 255u, filter = next || !whole_number(t);
     else level = uint32_t(at + 128) >> 8;

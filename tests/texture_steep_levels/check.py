@@ -7,8 +7,9 @@ READS = 1024
 BIASES = ('-9.5', '-11.37', '-13', '-14.5')
 NAMES = [f'{call}/{bias}' for call in ('tex1DGrad', 'tex1DLayeredGrad', 'tex2DGrad', 'tex2DLayeredGrad', 'tex3DGrad') for bias in BIASES]
 FIRST, LAST = '00000000', '44c00000'  # level 0, and 256 times level 6
-# Per fault the words that change in the four lines of a function: in the two of lines, and in the other three.
-FAULTS = {'early': ((879, 879, 879, 879), (879, 879, 879, 879)), 'last': ((970, 941, 913, 890), (969, 939, 911, 889)), 'less': ((112, 112, 111, 112),) * 2}
+# Per fault the words that change in the four lines of a function: in the two of lines, and in the other three. A level less makes the bias -14.5
+# -15.5, which a GB10 ends at -15 (tests/texture_aniso_level), so that the last line of each function changes by half a level only.
+FAULTS = {'early': ((879, 879, 879, 879), (879, 879, 879, 879)), 'last': ((970, 941, 913, 890), (969, 939, 911, 889)), 'less': ((112, 112, 111, 104), (112, 112, 111, 105))}
 
 
 def words(text):
