@@ -250,6 +250,16 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(e4m3_scalar_boundaries_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_executable(fp8_e5m2_scalar tests/fp8_e5m2_scalar/scalar.cpp)
+  target_link_libraries(fp8_e5m2_scalar PRIVATE cuda_emulator::cuda_emulator)
+  add_executable(fp8_e5m2_scalar_specials tests/fp8_e5m2_scalar/specials.cpp)
+  target_link_libraries(fp8_e5m2_scalar_specials PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(fp8_e5m2_scalar_specials PRIVATE $<$<CONFIG:Debug>:-O2>)
+  add_test(NAME fp8_e5m2_scalar COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp8_e5m2_scalar/check.py" "$<TARGET_FILE:fp8_e5m2_scalar>" "$<TARGET_FILE:fp8_e5m2_scalar_specials>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp8_e5m2_scalar PROPERTIES TIMEOUT 90)
+
   add_executable(fp8x2_e5m2_packed tests/fp8x2_e5m2_packed/packed.cpp)
   target_link_libraries(fp8x2_e5m2_packed PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME fp8x2_e5m2_packed COMMAND python3 -IB
@@ -612,6 +622,11 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(surface_2d_layered_clamp_y_low_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
+  add_test(NAME surface_2d_layered_trap_layer_last_row_zero_read_uint4_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_2d_layered_trap_layer_last_row_zero_read_uint4/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_2d_layered_trap_layer_last_row_zero_read_uint4_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
   add_test(NAME surface_2d_layered_zero_layer_high_read_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_2d_layered_zero_layer_high_read/check.py"
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -920,7 +935,7 @@ if(BUILD_TESTING)
 
   add_executable(mma_rows tests/mma_rows/check.cpp)
   target_link_libraries(mma_rows PRIVATE cuda_emulator::cuda_emulator)
-  foreach(part names device model stops)
+  foreach(part names device model stops idle)
     add_test(NAME mma_rows_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_rows/check.py" "$<TARGET_FILE:mma_rows>" ${part})
     set_tests_properties(mma_rows_${part} PROPERTIES TIMEOUT 120)
   endforeach()
@@ -1453,6 +1468,10 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_extrema COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_extrema/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_extrema PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_isspacep_provenance COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_isspacep_provenance/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_isspacep_provenance PROPERTIES TIMEOUT 120)
   add_test(NAME inline_ptx_mov_pack COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mov_pack/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_mov_pack PROPERTIES TIMEOUT 240)
@@ -1514,6 +1533,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_control_repeated_votes COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_control/repeated/check.py"
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" votes)
   set_tests_properties(inline_ptx_control_repeated inline_ptx_control_repeated_votes PROPERTIES TIMEOUT 300 PROCESSORS 3)
+  add_test(NAME inline_ptx_default_rounding COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_default_rounding/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_default_rounding PROPERTIES TIMEOUT 420)
   add_test(NAME inline_ptx_control COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_control/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_control PROPERTIES TIMEOUT 420)
@@ -1626,9 +1648,9 @@ if(BUILD_TESTING)
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
     set_tests_properties(cuda_ptx_${part} PROPERTIES TIMEOUT 420)
   endforeach()
-  foreach(part products rows pipeline races operands names) # matrix products, row instructions and copies as nvcc's source has them
+  foreach(part products rows pipeline races loads operands names) # matrix products, row instructions and copies as nvcc's source has them
     set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
-    if(part STREQUAL "races")
+    if(part MATCHES "^(races|loads)$")
       set(libraries "$<TARGET_FILE:cuda_emulator_races>" "$<TARGET_FILE:cuda_emulator_sim>")
     endif()
     add_test(NAME inline_ptx_tensor_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_tensor/check.py" ${part}
