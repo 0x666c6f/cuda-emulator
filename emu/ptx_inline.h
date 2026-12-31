@@ -54,6 +54,11 @@ inline void output(T& x, Reg value) {
 // clobber additionally bounds compiler motion on both sides of the statement.
 template <class T>
 inline T sum(T a, T b) { return T(a + b); }
+inline uint32_t saturating_add_u32(uint32_t a, uint32_t b) {
+  const uint64_t sum = uint64_t(a) + b;
+  return sum > UINT32_MAX ? UINT32_MAX : uint32_t(sum);
+}
+
 template <class T>
 inline void consume(T x) { __asm__ volatile("" : : "g"(x)); }
 inline void clobber() { __asm__ volatile("" ::: "memory"); }
@@ -140,6 +145,16 @@ inline float measured(float x) {
 }
 
 #pragma pop_macro("rsqrt")
+
+// PTX permits a narrow integer source to occupy a wider register.
+template <class Dest, class Source, bool Saturate>
+inline Dest narrow_int_to_float(uint16_t word) {
+  using Unsigned = std::make_unsigned_t<Source>;
+  const Source value = bits<Source>(Unsigned(word));
+  if constexpr (Saturate) return value <= 0 ? Dest(0) : Dest(1);
+  // All signed or unsigned 8- and 16-bit integers are exact in FP32 or FP64.
+  return Dest(value);
+}
 
 // Precision conversions use the integer rounding primitives. Only the FP32
 // end of a conversion may flush subnormals. A flushed value keeps its sign.

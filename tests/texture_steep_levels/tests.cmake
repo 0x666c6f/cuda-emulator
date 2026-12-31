@@ -1,0 +1,7 @@
+fixture_tests(NAMES texture_steep_levels texture_steep_levels_installed)
+add_executable(texture_steep_levels_replay tests/texture_steep_levels/replay.cpp)
+target_link_libraries(texture_steep_levels_replay PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME texture_steep_levels COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_steep_levels/check.py" "$<TARGET_FILE:texture_steep_levels_replay>")
+add_test(NAME texture_steep_levels_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_steep_levels/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(texture_steep_levels PROPERTIES TIMEOUT 120)
+set_tests_properties(texture_steep_levels_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)

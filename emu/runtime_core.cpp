@@ -579,7 +579,7 @@ struct ContextRecord {
 struct UserObjectRecord {
   void* ptr = nullptr;
   CUhostFn destroy = nullptr;
-  unsigned int refcount = 0;
+  int64_t refcount = 0;  // below zero after too many releases
   unsigned int flags = 0;
 };
 
@@ -646,7 +646,7 @@ struct GraphRecord {
   unsigned int graph_id = 0;
   std::vector<CUgraphNode> nodes;
   std::map<CUgraphNode, CUgraphNode> clone_map;
-  std::map<CUuserObject, unsigned int> retained_uos;
+  std::map<CUuserObject, int64_t> retained_uos;
   bool is_child_owned = false;
   CUgraph body_of = nullptr;  // the outermost graph, if this is the body of a conditional node
   std::vector<ConditionalHandleRecord> conditions;
@@ -6068,16 +6068,54 @@ static CUgraph graph_alloc_handle_locked(RuntimeState& s) {
   return h;
 }
 
-static void uo_collect_release_locked(RuntimeState& s, CUuserObject uo, unsigned int count,
+static void uo_collect_release_locked(RuntimeState& s, CUuserObject uo, int64_t count,
                                       std::vector<std::pair<CUhostFn, void*>>& pending_destroy) {
   auto it = s.user_objects.find(uo);
   if (it == s.user_objects.end() || count == 0) return;
-  if (count >= it->second.refcount) {
-    if (it->second.destroy) pending_destroy.emplace_back(it->second.destroy, it->second.ptr);
+  // The destructor runs when the count becomes exactly zero. A release of more
+  // references than there are passes zero, and the destructor never runs.
+  it->second.refcount -= count;
+  if (it->second.refcount == 0) {
+    pending_destroy.emplace_back(it->second.destroy, it->second.ptr);
     s.user_objects.erase(it);
-  } else {
-    it->second.refcount -= count;
   }
+}
+
+// Runs the destructors when it goes out of scope. Declare it before the lock,
+// so that they run without the lock and can call the API.
+struct PendingDestroys {
+  std::vector<std::pair<CUhostFn, void*>> calls;
+  ~PendingDestroys() {
+    for (const auto& c : calls) c.first(c.second);
+  }
+};
+
+// Gives graph `to` references of its own to the user objects of graph `from`.
+static void graph_share_user_objects_locked(RuntimeState& s, CUgraph from, CUgraph to) {
+  const std::map<CUuserObject, int64_t> held = s.graphs.at(from).retained_uos;
+  for (const auto& kv : held) {
+    auto it = s.user_objects.find(kv.first);
+    if (it == s.user_objects.end()) continue;
+    it->second.refcount += kv.second;
+    s.graphs.at(to).retained_uos[kv.first] += kv.second;
+  }
+}
+
+// After an update of `snapshot` from `source`, which has the same topology:
+// snapshot holds the user objects of source and no longer its old ones.
+static void graph_swap_user_objects_locked(RuntimeState& s, CUgraph snapshot, CUgraph source,
+                                           std::vector<std::pair<CUhostFn, void*>>& pending_destroy) {
+  const std::map<CUuserObject, int64_t> old = std::move(s.graphs.at(snapshot).retained_uos);
+  s.graphs.at(snapshot).retained_uos.clear();
+  graph_share_user_objects_locked(s, source, snapshot);
+  const std::vector<CUgraphNode>& sn = s.graphs.at(snapshot).nodes;
+  const std::vector<CUgraphNode>& en = s.graphs.at(source).nodes;
+  for (size_t i = 0; i < sn.size() && i < en.size(); ++i) {
+    const CUgraph a = s.graph_nodes.at(sn[i]).child_graph;
+    const CUgraph b = s.graph_nodes.at(en[i]).child_graph;
+    if (a && b) graph_swap_user_objects_locked(s, a, b, pending_destroy);
+  }
+  for (const auto& kv : old) uo_collect_release_locked(s, kv.first, kv.second, pending_destroy);
 }
 
 static void run_pending_destroys(const std::vector<std::pair<CUhostFn, void*>>& pending_destroy) {
@@ -6090,7 +6128,7 @@ static void graph_destroy_locked(RuntimeState& s, CUgraph g, std::vector<std::pa
   auto git = s.graphs.find(g);
   if (git == s.graphs.end()) return;
   const std::vector<CUgraphNode> nodes = git->second.nodes;
-  const std::map<CUuserObject, unsigned int> uos = git->second.retained_uos;
+  const std::map<CUuserObject, int64_t> uos = git->second.retained_uos;
   s.graphs.erase(git);
   for (CUgraphNode n : nodes) {
     auto nit = s.graph_nodes.find(n);
@@ -6365,6 +6403,7 @@ static cudaError_t graph_clone_locked(RuntimeState& s, CUgraph orig, CUgraph* ou
     }
   }
 
+  graph_share_user_objects_locked(s, orig, clone_h);
   s.graphs.at(clone_h).clone_map = nmap;
   if (out_map) *out_map = nmap;
   *out_clone = clone_h;
@@ -9065,6 +9104,7 @@ cudaError_t CUDARTAPI cudaGraphExecChildGraphNodeSetParams(cudaGraphExec_t hGrap
                                                            cudaGraph_t childGraph) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!hGraphExec || !node || !childGraph) return rt_ret(cudaErrorInvalidValue);
+  PendingDestroys pending;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -9080,6 +9120,7 @@ cudaError_t CUDARTAPI cudaGraphExecChildGraphNodeSetParams(cudaGraphExec_t hGrap
   tmp_ge.snapshot_graph = nit->second.child_graph;
   CUgraphExecUpdateResult ur = CU_GRAPH_EXEC_UPDATE_SUCCESS;
   const cudaError_t r = graph_exec_update_impl_locked(s, tmp_ge, childGraph, &ur, nullptr, nullptr);
+  if (r == cudaSuccess) graph_swap_user_objects_locked(s, tmp_ge.snapshot_graph, childGraph, pending.calls);
   return rt_ret(r);
 }
 
@@ -9199,6 +9240,7 @@ cudaError_t CUDARTAPI cudaGraphExecUpdate(cudaGraphExec_t hGraphExec, cudaGraph_
                                           cudaGraphExecUpdateResultInfo* resultInfo) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!hGraphExec || !hGraph || !resultInfo) return rt_ret(cudaErrorInvalidValue);
+  PendingDestroys pending;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -9216,6 +9258,7 @@ cudaError_t CUDARTAPI cudaGraphExecUpdate(cudaGraphExec_t hGraphExec, cudaGraph_
   resultInfo->result = static_cast<enum cudaGraphExecUpdateResult>(static_cast<int>(ur));
   resultInfo->errorNode = en;
   resultInfo->errorFromNode = efn;
+  if (r == cudaSuccess) graph_swap_user_objects_locked(s, it->second.snapshot_graph, hGraph, pending.calls);
   return rt_ret(r);
 }
 
@@ -9277,7 +9320,7 @@ cudaError_t CUDARTAPI cudaUserObjectCreate(cudaUserObject_t* object_out, void* p
                                            unsigned int initialRefcount, unsigned int flags) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   /* GB10 (sm_121a): flags must be cudaUserObjectNoDestructorSync (1); 0 returns cudaErrorInvalidValue. */
-  if (!object_out || initialRefcount == 0 || flags != cudaUserObjectNoDestructorSync) {
+  if (!object_out || !destroy || initialRefcount == 0 || flags != cudaUserObjectNoDestructorSync) {
     return rt_ret(cudaErrorInvalidValue);
   }
   RuntimeState& s = state();
@@ -9285,14 +9328,14 @@ cudaError_t CUDARTAPI cudaUserObjectCreate(cudaUserObject_t* object_out, void* p
   (void)s.ensure_rt_ctx_locked();
   const CUuserObject h = reinterpret_cast<CUuserObject>(static_cast<uintptr_t>(s.next_uo_handle));
   s.next_uo_handle += 8u;
-  s.user_objects.emplace(h, UserObjectRecord{ptr, destroy, initialRefcount, flags});
+  s.user_objects.emplace(h, UserObjectRecord{ptr, destroy, static_cast<int64_t>(initialRefcount), flags});
   *object_out = h;
   return cudaSuccess;
 }
 
 cudaError_t CUDARTAPI cudaUserObjectRetain(cudaUserObject_t object, unsigned int count) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!object || count == 0) return rt_ret(cudaErrorInvalidValue);
+  if (!object || count == 0 || count > INT32_MAX) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -9304,7 +9347,7 @@ cudaError_t CUDARTAPI cudaUserObjectRetain(cudaUserObject_t object, unsigned int
 
 cudaError_t CUDARTAPI cudaUserObjectRelease(cudaUserObject_t object, unsigned int count) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!object || count == 0) return rt_ret(cudaErrorInvalidValue);
+  if (!object || count == 0 || count > INT32_MAX) return rt_ret(cudaErrorInvalidValue);
   std::vector<std::pair<CUhostFn, void*>> pending_destroy;
   {
     RuntimeState& s = state();
@@ -9320,7 +9363,7 @@ cudaError_t CUDARTAPI cudaUserObjectRelease(cudaUserObject_t object, unsigned in
 cudaError_t CUDARTAPI cudaGraphRetainUserObject(cudaGraph_t graph, cudaUserObject_t object, unsigned int count,
                                                 unsigned int flags) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!graph || !object || count == 0 || (flags != 0 && flags != cudaGraphUserObjectMove)) {
+  if (!graph || !object || count == 0 || count > INT32_MAX || (flags != 0 && flags != cudaGraphUserObjectMove)) {
     return rt_ret(cudaErrorInvalidValue);
   }
   RuntimeState& s = state();
@@ -9346,10 +9389,11 @@ cudaError_t CUDARTAPI cudaGraphReleaseUserObject(cudaGraph_t graph, cudaUserObje
     (void)s.ensure_rt_ctx_locked();
     auto git = s.graphs.find(graph);
     if (git == s.graphs.end()) return rt_ret(cudaErrorInvalidValue);
-    auto rit = git->second.retained_uos.find(object);
-    if (rit == git->second.retained_uos.end() || rit->second < count) return rt_ret(cudaErrorInvalidValue);
-    rit->second -= count;
-    if (rit->second == 0) git->second.retained_uos.erase(rit);
+    if (s.user_objects.find(object) == s.user_objects.end()) return rt_ret(cudaErrorInvalidValue);
+    // Also when the graph holds less. Below zero, the end of the graph gives them back.
+    int64_t& held = git->second.retained_uos[object];
+    held -= count;
+    if (held == 0) git->second.retained_uos.erase(object);
     uo_collect_release_locked(s, object, count, pending_destroy);
   }
   run_pending_destroys(pending_destroy);

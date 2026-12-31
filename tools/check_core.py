@@ -10,7 +10,7 @@ SYSTEM = set('algorithm array bitset chrono condition_variable float.h functiona
 CORE = set("""
     emu/captured_codes.h emu/cuda_device_runtime_api.h emu/device_error_text.cpp
     emu/surface.cpp emu/surface.h emu/include/surface_types.h emu/include/surface_indirect_functions.h
-    emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/e2m1x2.h
+    emu/add_bf16x2.h emu/approx_capture.h emu/approx_ftz.h emu/gb10_approx_ftz.h emu/gb10_math.h emu/e2m1x2.h
     emu/include/cuda_awbarrier.h emu/include/cuda_awbarrier_primitives.h emu/include/cuda_pipeline.h emu/include/cuda_pipeline_primitives.h
     emu/device_names.h emu/gb10_device.h emu/last_error.h
     emu/include/nvcc/cuda_runtime.h emu/include/nvcc/cuda.h emu/include/nvcc/nvrtc.h emu/include/nvcc/cooperative_groups.h emu/include/cuda_profiler_api.h emu/host_math.h emu/kernel_types.h emu/ptx_module.h emu/ptx_modules.h emu/ptx_modules.cpp emu/nvcc_objects.cpp emu/device_runtime.cpp emu/launch_attributes.cpp
@@ -41,7 +41,7 @@ CORE = set("""
     emu/include/cooperative_groups/details/invoke.h
     emu/cooperative_groups_fp64.cpp emu/include/cooperative_groups/reduce.h emu/include/cooperative_groups/scan.h
     emu/include/cooperative_groups/details/operations.h
-    emu/approx_unit.h emu/fast_math.h emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h
+    emu/approx_unit.h emu/fast_math.h emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h emu/round_mode.h
     emu/e4m3x2.h emu/e5m2x2.h emu/ue8m0x2.h
     emu/w25.h
     emu/array_functions.cpp emu/include/array_functions.h emu/last_error.h
@@ -51,6 +51,7 @@ LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt', 'BSL-1.0-SLEEF.txt'
 SYSTEM.add('string_view')
 SYSTEM.update({'cerrno', 'cfenv', 'charconv'})  # PTX initializer parsing and rounding
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
+CORE |= {'emu/function_parameters.cpp'}  # cudaFuncGetParamInfo for kernels of a loaded library
 CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
 SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/ptx_generic.h')  # atomics, loads and stores at generic addresses from inline PTX

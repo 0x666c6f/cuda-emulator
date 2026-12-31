@@ -28,6 +28,19 @@ def verify_output(stdout_bytes, golden):
         raise ValueError(f"digest mismatch: got {digest}, expected {golden['output_sha256']}")
 
 
+def zero_tie_control(reference, label):
+    expected = bytearray(reference)
+    if label == 'narrow-lane-swap':
+        for offset in range(2, len(expected), 8):  # float2 only
+            expected[offset:offset + 2] = expected[offset:offset + 2][::-1]
+    if label == 'lost-zero-sign':
+        for offset in range(0, len(expected) // 2, 2):  # negative-zero rows only
+            zero_lane = (offset // 8) % 2
+            expected[offset + zero_lane] &= ~0x20
+    return bytes(expected)
+
+
+
 def main():
     cxx, cmake, build, includedir, config = sys.argv[1:]
     env = dict(os.environ, LC_ALL='C')
@@ -35,6 +48,10 @@ def main():
         env.pop(key, None)
 
     golden = json.loads((HERE / 'golden.json').read_text())
+
+    zero_tie = bytes.fromhex((HERE / 'zero-tie-gb10.hex').read_text())
+    if len(zero_tie) != 128:
+        raise SystemExit('expected 64 packed E2M3 signed-zero tie reference words')
 
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -59,6 +76,7 @@ def main():
         cbld = td / 'consumer-build'
         csrc.mkdir()
         shutil.copy(HERE / 'boundaries.cpp', csrc / 'boundaries.cpp')
+        shutil.copy(HERE / 'zero-tie.cu', csrc / 'zero-tie.cpp')
         (csrc / 'CMakeLists.txt').write_text(
             'cmake_minimum_required(VERSION 3.16)\n'
             'project(e2m3x2_packed_boundaries_relocated LANGUAGES CXX)\n'
@@ -67,6 +85,9 @@ def main():
             'add_executable(e2m3x2_packed_boundaries_consumer boundaries.cpp)\n'
             'target_link_libraries(e2m3x2_packed_boundaries_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
             'target_compile_options(e2m3x2_packed_boundaries_consumer PRIVATE -Wall -Wextra -Werror)\n'
+            'add_executable(e2m3x2_zero_tie_consumer zero-tie.cpp)\n'
+            'target_link_libraries(e2m3x2_zero_tie_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
+            'target_compile_options(e2m3x2_zero_tie_consumer PRIVATE -Wall -Wextra -Werror)\n'
         )
         run([cmake, '-S', str(csrc), '-B', str(cbld),
              f'-DCMAKE_CXX_COMPILER={cxx}',
@@ -76,6 +97,10 @@ def main():
 
         out = run([str(cbld / 'e2m3x2_packed_boundaries_consumer')], env=env).stdout
         verify_output(out, golden)
+
+        zero_tie_cmd = [str(cbld / 'e2m3x2_zero_tie_consumer')]
+        if run(zero_tie_cmd, env=env).stdout != zero_tie:
+            raise SystemExit('packed E2M3 signed-zero tie words differ from GB10')
 
         # Negative controls on the disposable relocated installation.
         controls = [
@@ -117,6 +142,10 @@ def main():
             try:
                 run([cmake, '--build', str(cbld), '--parallel'], env=env)
                 bad = run([str(cbld / 'e2m3x2_packed_boundaries_consumer')], env=env).stdout
+                if label == 'narrow-lane-swap':
+                    actual = run(zero_tie_cmd, env=env).stdout
+                    if actual == zero_tie or actual != zero_tie_control(zero_tie, label):
+                        raise SystemExit('lane swap did not reverse the expected E2M3 float lanes')
                 try:
                     verify_output(bad, golden)
                 except ValueError:
@@ -126,7 +155,21 @@ def main():
             finally:
                 header_path.write_text(orig)
 
-    print(f"relocated packed E2M3x2 boundaries: {golden['line_count']} CUDA 13.5.1 host lines exact, 4 controls rejected")
+        original = small_float_h.read_text()
+        mutant = original.replace('if (!exp && !fraction) return sign;',
+                                  'if (!exp && !fraction) return 0;', 1)
+        if mutant == original:
+            raise SystemExit('failed to inject lost-zero-sign control')
+        small_float_h.write_text(mutant)
+        try:
+            run([cmake, '--build', str(cbld), '--target', 'e2m3x2_zero_tie_consumer'], env=env)
+            actual = run(zero_tie_cmd, env=env).stdout
+            if actual == zero_tie or actual != zero_tie_control(zero_tie, 'lost-zero-sign'):
+                raise SystemExit('sign loss did not clear the expected E2M3 zero signs')
+        finally:
+            small_float_h.write_text(original)
+
+    print(f"relocated packed E2M3x2 boundaries: {golden['line_count']} CUDA 13.5.1 host lines and 64 GB10 signed-zero tie words exact, 5 controls rejected")
 
 
 if __name__ == '__main__':

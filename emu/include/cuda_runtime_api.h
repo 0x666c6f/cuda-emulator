@@ -59,6 +59,9 @@ extern cudaError_t CUDARTAPI cudaLaunchKernel_ptsz(
 #define cudaLaunchKernel cudaLaunchKernel_ptsz
 #endif
 
+extern cudaError_t CUDARTAPI cudaFuncGetParamInfo(
+    const void* func, size_t paramIndex, size_t* paramOffset, size_t* paramSize);
+
 /* ---- Stream management and host callbacks ------------------------------------------------- */
 extern cudaError_t CUDARTAPI cudaStreamCreate(cudaStream_t* pStream);
 extern cudaError_t CUDARTAPI cudaStreamCreateWithFlags(cudaStream_t* pStream, unsigned int flags);
