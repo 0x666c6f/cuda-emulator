@@ -311,7 +311,7 @@ nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/lon
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/limit_filter.cu -o limit_filter && ./limit_filter
 nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/views.cu -o views && ./views         # the same, as with views_mixed.cu and point_aniso.cu
 nvcc -x cu -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off -DTEXTURE_VIEW_GRADIENTS tests/texture/emulator.cpp -o view_gradients
-python3 -B tests/texture/falsify.py                                                    # 150 faults in the rules, each must be noticed
+python3 -B tests/texture/falsify.py                                                    # 136 faults in the rules, each must be noticed
 ```
 
 `refuse.cpp` shows that what is missing stops with its name, and what the calls answer. See [the limits](../../docs/CUDA_SCOPE.md#opt-in-texture-objects).

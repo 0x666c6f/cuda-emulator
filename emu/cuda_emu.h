@@ -248,6 +248,15 @@ void block_barrier(const void* barrier); // of __syncthreads(): the same, but fo
  * The lanes of a warp must still be at the same one, and a block vote meets only itself. */
 void one_block_barrier(bool on);
 void warp_barrier(const void* site, uint32_t mask);
+/* Read only, outside API 1, and kept outside the layout of Fiber: the site of the last __syncwarp that a lane of the calling warp has passed in this block, which is
+ * where the scheduler let its group go on, or null if it has passed none. A site is the place of that __syncwarp in the source,
+ * one object for each, so it does not depend on how the host compiler lays out the code. The calling lane must be running;
+ * `lane` is a lane of its warp (0 to 31). */
+const void* last_warp_sync_site();
+const void* last_warp_sync_site(uint32_t lane);
+/* The mask of that __syncwarp, as the lanes of the warp it named, or 0 if the lane has passed none. */
+uint32_t last_warp_sync_mask();
+uint32_t last_warp_sync_mask(uint32_t lane);
 /* The 16 barriers of a block, by number and not by place in the source: for all warps that have not ended, or for as many as `threads` are. Barrier 0 is that of __syncthreads(). Outside API 1. */
 void named_barrier(uint32_t id);
 void named_barrier_count(uint32_t id, uint32_t threads);

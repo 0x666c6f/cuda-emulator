@@ -50,6 +50,7 @@ extern cudaError_t CUDARTAPI cudaDeviceGetPCIBusId(char* pciBusId, int len, int 
 extern cudaError_t CUDARTAPI cudaDeviceGetByPCIBusId(int* device, const char* pciBusId);
 
 /* ---- Basic kernel launch ------------------------------------------------------------------ */
+extern cudaError_t CUDARTAPI cudaFuncGetName(const char** name, const void* func);
 extern cudaError_t CUDARTAPI cudaLaunchKernel(
     const void* func, struct dim3 grid, struct dim3 block, void** args, size_t shared, cudaStream_t stream);
 extern cudaError_t CUDARTAPI cudaLaunchKernel_ptsz(
@@ -59,6 +60,8 @@ extern cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessor(
     int* numBlocks, const void* func, int blockSize, size_t dynamicSMemSize);
 extern cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags(
     int* numBlocks, const void* func, int blockSize, size_t dynamicSMemSize, unsigned int flags);
+extern cudaError_t CUDARTAPI cudaOccupancyAvailableDynamicSMemPerBlock(
+    size_t* dynamicSmemSize, const void* func, int numBlocks, int blockSize);
 
 #ifdef CUDA_API_PER_THREAD_DEFAULT_STREAM
 #define cudaLaunchKernel cudaLaunchKernel_ptsz

@@ -32,8 +32,12 @@ def require(ok, message):
 MARKER = 'cuda_emu_ptx_asm'
 START = 'cuda_emu_ptx_translation_required'
 ASM = {'asm', '__asm', '__asm__'}
+# GCC's line markers (`# 149 "file" 3`) stand on lines of their own. Without -P they also appear inside an asm
+# statement that a macro of a system header writes. They are one token each, so that they never look like C++.
+LINE_MARKER = re.compile(r'# (\d+) ("(?:[^"\\]|\\.)*")((?: \d)*)')
 TOKEN = re.compile(
-    r'(?:u8|[uUL])?R"(?P<tag>[^ ()\\\t\r\n]{0,16})\(.*?\)(?P=tag)"'
+    r'(?<![^\n])# \d+ "(?:[^"\\\n]|\\.)*"(?: \d)*(?=\n|$)'
+    r'|(?:u8|[uUL])?R"(?P<tag>[^ ()\\\t\r\n]{0,16})\(.*?\)(?P=tag)"'
     r'|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\''
     r'|[a-zA-Z_$]\w*|\d[\w\']*|\S', re.S)
 
@@ -44,6 +48,7 @@ class Asm:
     def __init__(self, source, tokens):
         self.source = source
         self.tokens = tokens
+        self.markers = []
         self.advance()
         self.volatile = self.text in ('volatile', '__volatile__', '__volatile')
         if self.volatile:
@@ -67,9 +72,13 @@ class Asm:
         self.memory = False
 
     def advance(self):
-        self.token = next(self.tokens, None)
-        require(self.token is not None, 'incomplete inline asm')
-        self.text = self.token[0]
+        while True:
+            self.token = next(self.tokens, None)
+            require(self.token is not None, 'incomplete inline asm')
+            self.text = self.token[0]
+            if not LINE_MARKER.fullmatch(self.text):
+                return
+            self.markers.append(self.token)
 
     def expect(self, token):
         require(self.text == token, 'expected ' + token + ', got ' + self.text)
@@ -83,7 +92,7 @@ class Asm:
             require(self.text != MARKER and self.text not in ASM, 'nested asm in an operand')
             depth += (self.text == '(') - (self.text == ')')
             if not depth:
-                value = self.source[start:self.token.start()].strip()
+                value = re.sub(r'(?m)^# \d+ "(?:[^"\\\n]|\\.)*"(?: \d)*$', ' ', self.source[start:self.token.start()]).strip()
                 require(value, 'empty C++ operand')
                 self.advance()
                 return value
@@ -422,6 +431,22 @@ PLAIN = {'trap': '::emu::stop("the kernel ran trap")', 'exit': '::emu::bulk::exi
          'membar.cta': '::emu::fence(false)', 'membar.gl': '::emu::fence()', 'membar.sys': '::emu::fence()',
          'fence.alias.sync_restrict::read.release.sys': '::emu::fence()'}
 SCALAR['cvt.rn.bf16x2.ue8m0x2'] = ('rh', '::emu::cvt_rn_bf16x2_ue8m0x2')
+# Sign operations and classification of FP32 and FP64 registers, as a GB10 gives them.
+SCALAR.update({
+    'abs.f32': ('ff', '::emu::ptx::sign::abs32<false>'), 'abs.ftz.f32': ('ff', '::emu::ptx::sign::abs32<true>'),
+    'neg.f32': ('ff', '::emu::ptx::sign::neg32<false>'), 'neg.ftz.f32': ('ff', '::emu::ptx::sign::neg32<true>'),
+    'abs.f64': ('dd', '::emu::ptx::sign::abs64'), 'neg.f64': ('dd', '::emu::ptx::sign::neg64'),
+    'copysign.f32': ('fff', '::emu::ptx::sign::copy32'), 'copysign.f64': ('ddd', '::emu::ptx::sign::copy64'),
+})
+for _op, _neg in (('abs', 'false'), ('neg', 'true')):
+    for _type, _bf, _ftzs in (('f16', 'false', ('', '.ftz')), ('bf16', 'true', ('',))):
+        for _ftz in _ftzs:
+            _args = f'{_bf}, {_neg}, {str(bool(_ftz)).lower()}'
+            SCALAR[f'{_op}{_ftz}.{_type}'] = ('hh', f'::emu::ptx::sign::half16<{_args}>')
+            SCALAR[f'{_op}{_ftz}.{_type}x2'] = ('rr', f'::emu::ptx::sign::half16x2<{_args}>')
+for _class in ('finite', 'infinite', 'number', 'notanumber', 'normal', 'subnormal'):
+    SCALAR[f'testp.{_class}.f32'] = ('pf', f'::emu::ptx::sign::test<::emu::ptx::sign::{_class}>')
+    SCALAR[f'testp.{_class}.f64'] = ('pd', f'::emu::ptx::sign::test<::emu::ptx::sign::{_class}>')
 for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
     for mode in ('rz', 'rp'):
         for sat in ('', '.satfinite'):
@@ -628,6 +653,32 @@ for _packed_op, _width in (('add', 8), ('add', 16), ('sub', 8)):
 
 
 GENERIC = {name: how for name, how in generic_forms() if name not in ATOM128 and name not in FLOAT_ADDS}
+
+# Eviction priorities, an L2 cache policy and prefetch sizes on global loads and stores. They change where
+# a GB10 keeps the line, not the bytes, so a spelling that ptxas 13.5 takes for sm_121a is lowered as the
+# same access without them, where that access is lowered at all; .weak is the default order. ptxas's rules, exact over 179,520 spellings
+# (tests/ptx_global_hints): a store takes no prefetch size, .volatile takes no .L1:: and no cache hint, and
+# .L2::evict_* goes only with v4 of a 64-bit type. Spellings with a lowering of their own keep it.
+HINTED = re.compile(r'(ld|st)(\.weak|\.volatile|\.(?:relaxed|acquire|release)\.(?:cta|cluster|gpu|sys))?\.global'
+                    r'(\.L1::(?:evict_normal|evict_unchanged|evict_first|evict_last|no_allocate))?'
+                    r'(\.L2::evict_(?:normal|first|last))?(\.L2::cache_hint)?(\.L2::(?:64|128|256)B)?'
+                    r'\.((?:v[24]\.)?(?:[bsu](?:8|16|32|64)|f32|f64|b128))')
+
+
+def hinted_base(op):
+    """The access that a hinted global load or store makes, or None."""
+    m = HINTED.fullmatch(op)
+    if not m or not (m[2] == '.weak' or any(m.group(i) for i in (3, 4, 5, 6))):
+        return None
+    load, order, l1, l2, hint, size, field = m[1] == 'ld', m[2] or '', m[3], m[4], m[5], m[6], m[7]
+    if order.startswith('.acquire') and not load or order.startswith('.release') and load:
+        return None
+    if (size and not load) or (order == '.volatile' and (l1 or hint)):
+        return None
+    if l2 and not re.fullmatch(r'v4\.[bsuf]64', field):
+        return None
+    return f'{m[1]}{"" if order == ".weak" else order}.global.{field}'
+
 LOCAL['.b128'] = 'q'
 
 # A scalar FP16 conversion zero-extends its bits when the destination
@@ -926,6 +977,21 @@ def arithmetic_forms():
 
 
 ARITHMETIC = dict(arithmetic_forms())
+
+
+def mixed_forms():
+    """add, sub and fma with FP16 or BF16 operands and an FP32 result: the 48 with a rounding mode (docs/PTX_MIXED_F32.md)"""
+    for name, kinds in (('add', 'fhf'), ('sub', 'fhf'), ('fma', 'fhhf')):
+        for rnd, mode in [('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')]:
+            for clip in ('', '.sat'):
+                for half in ('f16', 'bf16'):
+                    fn = (f'::emu::ptx::mixed<::emu::ptx::Arithmetic::{name}, ::emu::rounding::{mode}, '
+                          f'{"true" if clip else "false"}, {"true" if half == "bf16" else "false"}>')
+                    yield f'{name}.{rnd}{clip}.f32.{half}', (kinds, fn)
+
+
+MIXED = dict(mixed_forms())  # add.f32.f16 and the others without a mode follow as DEFAULT_ROUNDING below
+SCALAR.update(MIXED)
 # Other names of the same instructions.
 SPELLINGS = {'vote.ballot.sync.b32': 'vote.sync.ballot.b32', 'selp.s32': 'selp.b32'}
 SCALAR.update(ARITHMETIC)
@@ -962,7 +1028,7 @@ WIDE_INT_SOURCES = {
 # ptxas may fuse an unqualified product into an unqualified sum, across asm
 # statements and C++ code too (docs/PTX_DEFAULT_ROUNDING.md). The sums CUB writes,
 # add.f32 and add.f64, are lowered as before; the others need --fmad-off.
-DEFAULT_ROUNDING = {name.replace('.rn', '', 1): form for name, form in ARITHMETIC.items()
+DEFAULT_ROUNDING = {name.replace('.rn', '', 1): form for name, form in {**ARITHMETIC, **MIXED}.items()
                     if name.startswith(('add.rn.', 'sub.rn.', 'mul.rn.'))}
 SCALAR.update(DEFAULT_ROUNDING)
 CUB_SUMS = {'add.f32', 'add.f64'}
@@ -1511,6 +1577,31 @@ for op, reg, dtype, uint, fraction, flush, sat in (
 for bits, lanes in ((32, ''), (16, 'x2'), (8, 'x4')):
     for sign in 'su':
         SCALAR.setdefault(f'add.sat.{sign}{bits}{lanes}', ('rrr', f'::emu::ptx::add_sat<{bits}, {str(sign == "s").lower()}>'))
+
+
+# Float-to-integer cvt already clamps to the destination type on GB10, so .sat changes no result
+# (tests/ptx_cvt_sat: all 80 forms equal their plain form on every captured row).
+for _mode in ('rni', 'rzi', 'rmi', 'rpi'):
+    for _src, _ftz, _dests in (('f32', ('', '.ftz'), ('s8', 'u8', 's16', 'u16')), ('f64', ('',), ('s8', 'u8', 's16', 'u16')),
+                               ('f16', ('',), ('s8', 'u8', 's16', 'u16', 's32', 'u32', 's64', 'u64'))):
+        for _f in _ftz:
+            for _dest in _dests:
+                SCALAR.setdefault(f'cvt.{_mode}{_f}.sat.{_dest}.{_src}', SCALAR[f'cvt.{_mode}{_f}.{_dest}.{_src}'])
+
+# Integers of 8 and 16 bits are exact in FP16 (8-bit only), FP32 and FP64, so the rounding mode changes no result
+# (tests/ptx_cvt_narrow_int: all 65,536 register words on GB10). An 8-bit source is the low byte of its register.
+for _mode in ('rn', 'rz', 'rm', 'rp'):
+    for _src in ('s8', 'u8'):
+        SCALAR.setdefault(f'cvt.{_mode}.f16.{_src}', ('hh', f'::emu::ptx::byte_to_half<::{"int" if _src[0] == "s" else "uint"}8_t>'))
+    for _dest in ('f32', 'f64'):
+        for _src in ('s8', 'u8', 's16', 'u16'):
+            SCALAR.setdefault(f'cvt.{_mode}.{_dest}.{_src}', SCALAR[f'cvt.rn.{_dest}.{_src}'])
+
+# FP32 to FP16 with .sat: the plain result clamped to [+0, 1] (tests/ptx_cvt_half_sat).
+for _mode in ('rn', 'rz', 'rm', 'rp'):
+    for _f in ('', '.ftz'):
+        _kinds, _fn = SCALAR[f'cvt.{_mode}{_f}.f16.f32']
+        SCALAR.setdefault(f'cvt.{_mode}{_f}.sat.f16.f32', (_kinds, _fn.replace('narrow_fp32_short<', 'narrow_fp32_short_sat<')))
 
 
 class Program:
@@ -3111,6 +3202,19 @@ class Program:
 
     def instruction(self, args):
         op = self.op
+        base = None if op in CACHE or op in LOADS or op in GLOBAL_LDST or op in GENERIC else hinted_base(op)
+        if base:
+            if '.L2::cache_hint' in op:
+                require(args, 'expected a cache policy')
+                self.code.append(f'::emu::ptx::policy({self.read(args.pop(), "l")});')
+            self.op = base
+            try:
+                self.instruction(args)
+            except Refuse:
+                self.op = op
+                raise
+            self.op = op
+            return
         wide_fp16 = self.regs.get(args[0]) if op in WIDE_FP16_DEST and len(args) == 2 else None
         if wide_fp16 and wide_fp16.kind in ('r', 'l'):
             source = self.read(args[1], 'f')
@@ -3141,7 +3245,7 @@ class Program:
             if op in MIXED_SAT_BYTE and self.mixed_sat_byte(args, kinds, fn):
                 return
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
-            if op in ARITHMETIC or op in DEFAULT_ROUNDING:
+            if op in ARITHMETIC or op in MIXED or op in DEFAULT_ROUNDING:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
             value = f'{fn}({src})'
             kind = kinds[0]
@@ -3401,15 +3505,22 @@ def translate(source, strict=False, *, fmad_off=False):
         else:
             report['lowered'].update(program.opcodes)
         out.append(code)
-        out.append('\n' * max(0, source.count('\n', token.start(), pos) - code.count('\n')))
-    require(started or out, 'expected ptx_traps.h translation marker (use -E -P -DCUDA_EMULATOR_TRANSLATE_PTX)')
+        if statement.markers:
+            # The statement held line markers. Restate where the rest of its last line is, without the include flags 1 and 2.
+            last = statement.markers[-1]
+            line, name, flags = LINE_MARKER.fullmatch(last[0]).groups()
+            keep = ''.join(' ' + f for f in flags.split() if f in ('3', '4'))
+            out.append(f'\n# {int(line) + source.count(chr(10), last.end() + 1, pos)} {name}{keep}\n')
+        else:
+            out.append('\n' * max(0, source.count('\n', token.start(), pos) - code.count('\n')))
+    require(started or out, 'expected ptx_traps.h translation marker (use -E -DCUDA_EMULATOR_TRANSLATE_PTX)')
     out.append(source[pos:])
     return ''.join(out), report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('input', type=pathlib.Path, help='marked g++ -E -P output')
+    parser.add_argument('input', type=pathlib.Path, help='marked g++ -E output, with or without -P')
     parser.add_argument('-o', '--output', type=pathlib.Path, required=True, help='translated .ii file')
     parser.add_argument('--strict', action='store_true', help='fail translation instead of trapping an unsupported opcode at use')
     parser.add_argument('--fmad-off', action='store_true',
