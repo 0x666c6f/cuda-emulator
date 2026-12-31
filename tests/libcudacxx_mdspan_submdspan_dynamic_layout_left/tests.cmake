@@ -1,3 +1,4 @@
+# Needs libcu++ in CUDA_EMULATOR_LIBCUDACXX: a toolkit's include/cccl, such as that of CUDA 13.5, or, with CUDA_EMULATOR_FIXTURES, the archive in tests/cccl_headers, as in hosted CI.
 fixture_tests(
   NAMES
     libcudacxx_mdspan_submdspan_dynamic_layout_left_replay
