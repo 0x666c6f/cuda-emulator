@@ -54,6 +54,11 @@ inline void output(T& x, Reg value) {
 // clobber additionally bounds compiler motion on both sides of the statement.
 template <class T>
 inline T sum(T a, T b) { return T(a + b); }
+inline uint32_t saturating_add_u32(uint32_t a, uint32_t b) {
+  const uint64_t sum = uint64_t(a) + b;
+  return sum > UINT32_MAX ? UINT32_MAX : uint32_t(sum);
+}
+
 template <class T>
 inline void consume(T x) { __asm__ volatile("" : : "g"(x)); }
 inline void clobber() { __asm__ volatile("" ::: "memory"); }
