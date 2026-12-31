@@ -22,7 +22,7 @@ jobs:
       # Pull requests run two of the four combinations; pushes to main run all four.
       matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"runner":"ubuntu-24.04","build":"Release"},{"runner":"ubuntu-24.04-arm","build":"Debug"}]}' || '{"include":[{"runner":"ubuntu-24.04","build":"Release"},{"runner":"ubuntu-24.04","build":"Debug"},{"runner":"ubuntu-24.04-arm","build":"Release"},{"runner":"ubuntu-24.04-arm","build":"Debug"}]}') }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       BUILD_TYPE: ${{ matrix.build }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache
