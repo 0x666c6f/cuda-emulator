@@ -1781,4 +1781,5 @@ inline void store(uint64_t addr, const Reg (&v)[N]) {
 
 #include "ptx_generic.h"
 #include "ptx_const_ld.h"
+#include "ptx_mixed.h"
 #endif

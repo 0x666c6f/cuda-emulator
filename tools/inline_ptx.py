@@ -926,6 +926,21 @@ def arithmetic_forms():
 
 
 ARITHMETIC = dict(arithmetic_forms())
+
+
+def mixed_forms():
+    """add, sub and fma with FP16 or BF16 operands and an FP32 result: the 48 with a rounding mode (docs/PTX_MIXED_F32.md)"""
+    for name, kinds in (('add', 'fhf'), ('sub', 'fhf'), ('fma', 'fhhf')):
+        for rnd, mode in [('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')]:
+            for clip in ('', '.sat'):
+                for half in ('f16', 'bf16'):
+                    fn = (f'::emu::ptx::mixed<::emu::ptx::Arithmetic::{name}, ::emu::rounding::{mode}, '
+                          f'{"true" if clip else "false"}, {"true" if half == "bf16" else "false"}>')
+                    yield f'{name}.{rnd}{clip}.f32.{half}', (kinds, fn)
+
+
+MIXED = dict(mixed_forms())  # add.f32.f16 and the others without a mode follow as DEFAULT_ROUNDING below
+SCALAR.update(MIXED)
 # Other names of the same instructions.
 SPELLINGS = {'vote.ballot.sync.b32': 'vote.sync.ballot.b32', 'selp.s32': 'selp.b32'}
 SCALAR.update(ARITHMETIC)
@@ -962,7 +977,7 @@ WIDE_INT_SOURCES = {
 # ptxas may fuse an unqualified product into an unqualified sum, across asm
 # statements and C++ code too (docs/PTX_DEFAULT_ROUNDING.md). The sums CUB writes,
 # add.f32 and add.f64, are lowered as before; the others need --fmad-off.
-DEFAULT_ROUNDING = {name.replace('.rn', '', 1): form for name, form in ARITHMETIC.items()
+DEFAULT_ROUNDING = {name.replace('.rn', '', 1): form for name, form in {**ARITHMETIC, **MIXED}.items()
                     if name.startswith(('add.rn.', 'sub.rn.', 'mul.rn.'))}
 SCALAR.update(DEFAULT_ROUNDING)
 CUB_SUMS = {'add.f32', 'add.f64'}
@@ -3141,7 +3156,7 @@ class Program:
             if op in MIXED_SAT_BYTE and self.mixed_sat_byte(args, kinds, fn):
                 return
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
-            if op in ARITHMETIC or op in DEFAULT_ROUNDING:
+            if op in ARITHMETIC or op in MIXED or op in DEFAULT_ROUNDING:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
             value = f'{fn}({src})'
             kind = kinds[0]
