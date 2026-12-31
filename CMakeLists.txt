@@ -406,6 +406,13 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(e3m2_scalar_boundaries_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_executable(fp6x2_e3m2_packed tests/fp6x2_e3m2_packed/packed.cpp)
+  target_link_libraries(fp6x2_e3m2_packed PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp6x2_e3m2_packed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp6x2_e3m2_packed/check.py" "$<TARGET_FILE:fp6x2_e3m2_packed>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp6x2_e3m2_packed PROPERTIES TIMEOUT 90)
+
   add_executable(fp6x2_e2m3_packed tests/fp6x2_e2m3_packed/packed.cpp)
   target_link_libraries(fp6x2_e2m3_packed PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME fp6x2_e2m3_packed COMMAND python3 -IB
