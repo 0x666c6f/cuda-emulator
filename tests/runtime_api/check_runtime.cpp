@@ -203,7 +203,8 @@ void test_memory_and_templates() {
   uint32_t* hp2 = nullptr;
   CHECK(cudaMallocHost(&hp1, 128 * sizeof(uint32_t)) == cudaSuccess && hp1 != nullptr);
   CHECK(cudaHostAlloc(&hp2, 64 * sizeof(uint32_t), cudaHostAllocMapped | cudaHostAllocPortable) == cudaSuccess && hp2 != nullptr);
-  CHECK(cudaHostAlloc(reinterpret_cast<void**>(&hp2), 64, 0x99u) == cudaErrorInvalidValue);
+  void* refused = &stack_x;
+  CHECK(cudaHostAlloc(&refused, 64, 0x99u) == cudaErrorInvalidValue && refused == nullptr);
 
   unsigned int hflags = 999u;
   void* hdev = nullptr;
@@ -231,7 +232,8 @@ void test_memory_and_templates() {
   /* Managed memory + Advise + Prefetch */
   int* um = nullptr;
   CHECK(cudaMallocManaged(&um, 32 * sizeof(int)) == cudaSuccess && um != nullptr);
-  CHECK(cudaMallocManaged(&um, 16, 99u) == cudaErrorInvalidValue);
+  refused = &stack_x;
+  CHECK(cudaMallocManaged(&refused, 16, 99u) == cudaErrorInvalidValue && refused == nullptr);
   cudaMemLocation loc_dev = {cudaMemLocationTypeDevice, 0};
   cudaMemLocation loc_host = {cudaMemLocationTypeHost, 0};
   cudaMemLocation loc_bad = {cudaMemLocationTypeDevice, 3};

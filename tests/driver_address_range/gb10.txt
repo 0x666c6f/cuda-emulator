@@ -1,0 +1,8 @@
+first 0 base_match=1 base_guard=0 zero_base=0 size=8192
+interior 0 base_match=1 base_guard=0 zero_base=0 size=8192
+last 0 base_match=1 base_guard=0 zero_base=0 size=8192
+optional 0
+null 500 base_match=0 base_guard=0 zero_base=1 size=0
+host 500 base_match=0 base_guard=0 zero_base=1 size=0
+pinned 0 base_match=1 base_guard=0 zero_base=0 size=8192
+freed 500 base_match=0 base_guard=0 zero_base=1 size=0
