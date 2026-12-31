@@ -2858,6 +2858,11 @@ if(BUILD_TESTING)
     add_test(NAME norm_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm_edges/check.py")
     set_tests_properties(norm_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
+    # It builds its own programs with g++, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME yn_large_order COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/yn_large_order/check.py")
+    add_test(NAME yn_large_order_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/yn_large_order/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(yn_large_order yn_large_order_installed PROPERTIES LABELS standalone_fixture TIMEOUT 240 PROCESSORS 4)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME ilogb_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ilogb_edges/check.py")
     add_test(NAME ilogb_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/ilogb_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
