@@ -58,7 +58,7 @@
 + n cp.async.bulk.wait_group %0;
 + n cp.async.bulk.wait_group.read %0;
 + n cp.async.bulk.wait_group.sync_restrict::proxy::async %0;
-- r cp.async.mbarrier.arrive.b64 [%0];
++ r cp.async.mbarrier.arrive.b64 [%0];
 - r cp.async.mbarrier.arrive.noinc.b64 [%0];
 + rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.and.b32 [%0], [%1], %2, [%3];
 + rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.or.b32 [%0], [%1], %2, [%3];

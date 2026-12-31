@@ -27,6 +27,7 @@ The only layout is the implicit v0 layout.
 | `mbarrier.test_wait` A S `.b64` and `mbarrier.try_wait` A S `.b64` | Check the phase with the private state and its owning pointer | Current and previous phase, with and without a try-wait hint |
 | `mbarrier.test_wait.parity` A S `.b64` and `mbarrier.try_wait.parity` A S `.b64` | Check a parity bit, allowing other lanes to progress | Both parity values and wraparound, completion of tracked copies |
 | `cp.async.mbarrier.arrive` S `.b64` | Tie prior copies to an extra arrival | Four warps, three generations, each lane reads data from another warp |
+| `cp.async.mbarrier.arrive.b64` with a 32-bit shared address | CUDA's `cuda::ptx::cp_async_mbarrier_arrive` writes the generic spelling with `__as_ptr_smem`. ptxas widens the word and emits the machine code of the `.shared` spelling (`SYNCS.ARRIVE.TRANS64.RED`, `ARRIVES.LDGSTSBAR.64.TRANSCNT`), so it is translated as that one | GB10 gate 2266: the kernel of the other rows with only this statement changed wrote the same 254,803,968 bytes in both input orders, twice |
 | `selp.b32` | Select a word with an initialized local predicate | Distinct non-Boolean sentinels and the escaped `%%p` spelling used in CUDA headers |
 
 The 58 barrier spellings cover three address choices and two ordering

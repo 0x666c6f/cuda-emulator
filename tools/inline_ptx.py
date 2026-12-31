@@ -1675,7 +1675,12 @@ class Program:
         error = f'"{op}: invalid shared object, count or phase"'
 
         def pointer(token):
-            addr = self.address(token, 'r' if '.shared' in op else 'l')
+            # CUDA's own cuda::ptx::cp_async_mbarrier_arrive names the barrier by its 32-bit shared address
+            # in the generic spelling. ptxas widens it and arrives at the same shared word, with the machine
+            # code of the .shared spelling, so only that statement takes a 32-bit register as a shared address.
+            reg = self.regs.get(token.strip('[] '))
+            offset = op in MB_COPY and '.shared' not in op and reg is not None and reg.kind == 'r'
+            addr = self.address(token, 'r' if '.shared' in op or offset else 'l')
             if addr in self.shared_inputs:
                 addr = f'{prefix}SharedInput{{{addr}, {addr}_full}}'
             return f'{prefix}mbar_word({addr}, {error})'

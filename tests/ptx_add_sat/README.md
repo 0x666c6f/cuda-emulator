@@ -10,7 +10,10 @@ only `add.sat` forms that ptxas accepts for `sm_121a`; the check also requires
 
 `capture.cu` is the unchanged CUDA source that produced `gb10.out` on GB10
 (gpuq gate job 2249, `nvcc -O3 -std=c++17 -arch=sm_121a`, identical bytes on
-two runs). `inputs.bin` comes from `inputs.py`: every pair of 64 edge words at
+two runs). The assembler matters: use CUDA 13.5 (`/usr/local/cuda-13.5/bin/nvcc`,
+V13.5.79) with `-gencode arch=compute_121a,code=sm_121a`. `add.sat` beyond `.s32` needs
+PTX `.version 9.2` or later and the `sm_121a` target. CUDA 13.0 (PTX 9.0) refuses it, and so
+does the generic `compute_121` PTX that `-arch=sm_121a -c` also embeds. `inputs.bin` comes from `inputs.py`: every pair of 64 edge words at
 the limits of 8, 16 and 32 bits, 4,096 pairs. Its 24,576 result words equal
 the exact clamped sum, which `check.py` recomputes as a second oracle.
 
