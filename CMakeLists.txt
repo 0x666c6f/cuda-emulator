@@ -2217,6 +2217,13 @@ if(BUILD_TESTING)
   add_executable(texture_aniso_samples tests/texture/aniso_samples.cpp)
   target_link_libraries(texture_aniso_samples PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME texture_aniso_samples COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/aniso_level.py" "$<TARGET_FILE:texture_aniso_samples>" samples)
+  # Mipmap levels without normalized coordinates, also from an installed emulator that was moved.
+  add_executable(texture_mip_unnormalized_replay tests/texture_mip_unnormalized/replay.cpp)
+  target_link_libraries(texture_mip_unnormalized_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_unnormalized COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_unnormalized/check.py" "$<TARGET_FILE:texture_mip_unnormalized_replay>")
+  add_test(NAME texture_mip_unnormalized_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_unnormalized/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_unnormalized PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_unnormalized_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   add_executable(texture_aniso_diagonal tests/texture/aniso_samples.cpp)
   target_compile_definitions(texture_aniso_diagonal PRIVATE ANISO_DIAGONAL)
   # tex2Dgather from several mipmap levels without normalized coordinates, also from an installed emulator that was moved.
