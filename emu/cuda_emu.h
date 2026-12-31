@@ -124,7 +124,18 @@ template <class T>
 static inline std::conditional_t<std::is_integral_v<T> && sizeof(T) < sizeof(int), int, T> max(T a, T b) {
   return a < b ? b : a;
 }
-static inline uint32_t min(uint32_t a, uint64_t b) { return b < a ? (uint32_t)b : a; }
+namespace emu {
+// Two whole numbers of different types that are the same after promotion, or but for the sign: CUDA has a min for these. The type of both is then the unsigned one, if either is.
+template <class A, class B, bool = std::is_integral_v<A> && std::is_integral_v<B> && !std::is_same_v<A, B>> struct MinOf {};
+template <class A, class B> struct MinOf<A, B, true> : std::enable_if<std::is_same_v<std::make_unsigned_t<decltype(+A())>, std::make_unsigned_t<decltype(+B())>>, decltype(A() + B())> {};
+template <> struct MinOf<uint32_t, uint64_t, true> { typedef uint32_t type; };  // API 1 has this one, CUDA does not
+}  // namespace emu
+// No plain function for these: it would take a float and a double too, by conversion.
+template <class A, class B>
+static inline typename emu::MinOf<A, B>::type min(A a, B b) {
+  using T = decltype(a + b);
+  return typename emu::MinOf<A, B>::type(T(b) < T(a) ? T(b) : T(a));
+}
 static inline int __popc(uint32_t v) { return __builtin_popcount(v); }
 
 namespace emu {
