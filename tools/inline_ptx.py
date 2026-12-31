@@ -422,6 +422,22 @@ PLAIN = {'trap': '::emu::stop("the kernel ran trap")', 'exit': '::emu::bulk::exi
          'membar.cta': '::emu::fence(false)', 'membar.gl': '::emu::fence()', 'membar.sys': '::emu::fence()',
          'fence.alias.sync_restrict::read.release.sys': '::emu::fence()'}
 SCALAR['cvt.rn.bf16x2.ue8m0x2'] = ('rh', '::emu::cvt_rn_bf16x2_ue8m0x2')
+# Sign operations and classification of FP32 and FP64 registers, as a GB10 gives them.
+SCALAR.update({
+    'abs.f32': ('ff', '::emu::ptx::sign::abs32<false>'), 'abs.ftz.f32': ('ff', '::emu::ptx::sign::abs32<true>'),
+    'neg.f32': ('ff', '::emu::ptx::sign::neg32<false>'), 'neg.ftz.f32': ('ff', '::emu::ptx::sign::neg32<true>'),
+    'abs.f64': ('dd', '::emu::ptx::sign::abs64'), 'neg.f64': ('dd', '::emu::ptx::sign::neg64'),
+    'copysign.f32': ('fff', '::emu::ptx::sign::copy32'), 'copysign.f64': ('ddd', '::emu::ptx::sign::copy64'),
+})
+for _op, _neg in (('abs', 'false'), ('neg', 'true')):
+    for _type, _bf, _ftzs in (('f16', 'false', ('', '.ftz')), ('bf16', 'true', ('',))):
+        for _ftz in _ftzs:
+            _args = f'{_bf}, {_neg}, {str(bool(_ftz)).lower()}'
+            SCALAR[f'{_op}{_ftz}.{_type}'] = ('hh', f'::emu::ptx::sign::half16<{_args}>')
+            SCALAR[f'{_op}{_ftz}.{_type}x2'] = ('rr', f'::emu::ptx::sign::half16x2<{_args}>')
+for _class in ('finite', 'infinite', 'number', 'notanumber', 'normal', 'subnormal'):
+    SCALAR[f'testp.{_class}.f32'] = ('pf', f'::emu::ptx::sign::test<::emu::ptx::sign::{_class}>')
+    SCALAR[f'testp.{_class}.f64'] = ('pd', f'::emu::ptx::sign::test<::emu::ptx::sign::{_class}>')
 for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
     for mode in ('rz', 'rp'):
         for sat in ('', '.satfinite'):
@@ -1511,6 +1527,31 @@ for op, reg, dtype, uint, fraction, flush, sat in (
 for bits, lanes in ((32, ''), (16, 'x2'), (8, 'x4')):
     for sign in 'su':
         SCALAR.setdefault(f'add.sat.{sign}{bits}{lanes}', ('rrr', f'::emu::ptx::add_sat<{bits}, {str(sign == "s").lower()}>'))
+
+
+# Float-to-integer cvt already clamps to the destination type on GB10, so .sat changes no result
+# (tests/ptx_cvt_sat: all 80 forms equal their plain form on every captured row).
+for _mode in ('rni', 'rzi', 'rmi', 'rpi'):
+    for _src, _ftz, _dests in (('f32', ('', '.ftz'), ('s8', 'u8', 's16', 'u16')), ('f64', ('',), ('s8', 'u8', 's16', 'u16')),
+                               ('f16', ('',), ('s8', 'u8', 's16', 'u16', 's32', 'u32', 's64', 'u64'))):
+        for _f in _ftz:
+            for _dest in _dests:
+                SCALAR.setdefault(f'cvt.{_mode}{_f}.sat.{_dest}.{_src}', SCALAR[f'cvt.{_mode}{_f}.{_dest}.{_src}'])
+
+# Integers of 8 and 16 bits are exact in FP16 (8-bit only), FP32 and FP64, so the rounding mode changes no result
+# (tests/ptx_cvt_narrow_int: all 65,536 register words on GB10). An 8-bit source is the low byte of its register.
+for _mode in ('rn', 'rz', 'rm', 'rp'):
+    for _src in ('s8', 'u8'):
+        SCALAR.setdefault(f'cvt.{_mode}.f16.{_src}', ('hh', f'::emu::ptx::byte_to_half<::{"int" if _src[0] == "s" else "uint"}8_t>'))
+    for _dest in ('f32', 'f64'):
+        for _src in ('s8', 'u8', 's16', 'u16'):
+            SCALAR.setdefault(f'cvt.{_mode}.{_dest}.{_src}', SCALAR[f'cvt.rn.{_dest}.{_src}'])
+
+# FP32 to FP16 with .sat: the plain result clamped to [+0, 1] (tests/ptx_cvt_half_sat).
+for _mode in ('rn', 'rz', 'rm', 'rp'):
+    for _f in ('', '.ftz'):
+        _kinds, _fn = SCALAR[f'cvt.{_mode}{_f}.f16.f32']
+        SCALAR.setdefault(f'cvt.{_mode}{_f}.sat.f16.f32', (_kinds, _fn.replace('narrow_fp32_short<', 'narrow_fp32_short_sat<')))
 
 
 class Program:
