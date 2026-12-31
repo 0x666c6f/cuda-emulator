@@ -32,8 +32,12 @@ def require(ok, message):
 MARKER = 'cuda_emu_ptx_asm'
 START = 'cuda_emu_ptx_translation_required'
 ASM = {'asm', '__asm', '__asm__'}
+# GCC's line markers (`# 149 "file" 3`) stand on lines of their own. Without -P they also appear inside an asm
+# statement that a macro of a system header writes. They are one token each, so that they never look like C++.
+LINE_MARKER = re.compile(r'# (\d+) ("(?:[^"\\]|\\.)*")((?: \d)*)')
 TOKEN = re.compile(
-    r'(?:u8|[uUL])?R"(?P<tag>[^ ()\\\t\r\n]{0,16})\(.*?\)(?P=tag)"'
+    r'(?<![^\n])# \d+ "(?:[^"\\\n]|\\.)*"(?: \d)*(?=\n|$)'
+    r'|(?:u8|[uUL])?R"(?P<tag>[^ ()\\\t\r\n]{0,16})\(.*?\)(?P=tag)"'
     r'|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\''
     r'|[a-zA-Z_$]\w*|\d[\w\']*|\S', re.S)
 
@@ -44,6 +48,7 @@ class Asm:
     def __init__(self, source, tokens):
         self.source = source
         self.tokens = tokens
+        self.markers = []
         self.advance()
         self.volatile = self.text in ('volatile', '__volatile__', '__volatile')
         if self.volatile:
@@ -67,9 +72,13 @@ class Asm:
         self.memory = False
 
     def advance(self):
-        self.token = next(self.tokens, None)
-        require(self.token is not None, 'incomplete inline asm')
-        self.text = self.token[0]
+        while True:
+            self.token = next(self.tokens, None)
+            require(self.token is not None, 'incomplete inline asm')
+            self.text = self.token[0]
+            if not LINE_MARKER.fullmatch(self.text):
+                return
+            self.markers.append(self.token)
 
     def expect(self, token):
         require(self.text == token, 'expected ' + token + ', got ' + self.text)
@@ -83,7 +92,7 @@ class Asm:
             require(self.text != MARKER and self.text not in ASM, 'nested asm in an operand')
             depth += (self.text == '(') - (self.text == ')')
             if not depth:
-                value = self.source[start:self.token.start()].strip()
+                value = re.sub(r'(?m)^# \d+ "(?:[^"\\\n]|\\.)*"(?: \d)*$', ' ', self.source[start:self.token.start()]).strip()
                 require(value, 'empty C++ operand')
                 self.advance()
                 return value
@@ -3455,15 +3464,22 @@ def translate(source, strict=False, *, fmad_off=False):
         else:
             report['lowered'].update(program.opcodes)
         out.append(code)
-        out.append('\n' * max(0, source.count('\n', token.start(), pos) - code.count('\n')))
-    require(started or out, 'expected ptx_traps.h translation marker (use -E -P -DCUDA_EMULATOR_TRANSLATE_PTX)')
+        if statement.markers:
+            # The statement held line markers. Restate where the rest of its last line is, without the include flags 1 and 2.
+            last = statement.markers[-1]
+            line, name, flags = LINE_MARKER.fullmatch(last[0]).groups()
+            keep = ''.join(' ' + f for f in flags.split() if f in ('3', '4'))
+            out.append(f'\n# {int(line) + source.count(chr(10), last.end() + 1, pos)} {name}{keep}\n')
+        else:
+            out.append('\n' * max(0, source.count('\n', token.start(), pos) - code.count('\n')))
+    require(started or out, 'expected ptx_traps.h translation marker (use -E -DCUDA_EMULATOR_TRANSLATE_PTX)')
     out.append(source[pos:])
     return ''.join(out), report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('input', type=pathlib.Path, help='marked g++ -E -P output')
+    parser.add_argument('input', type=pathlib.Path, help='marked g++ -E output, with or without -P')
     parser.add_argument('-o', '--output', type=pathlib.Path, required=True, help='translated .ii file')
     parser.add_argument('--strict', action='store_true', help='fail translation instead of trapping an unsupported opcode at use')
     parser.add_argument('--fmad-off', action='store_true',
