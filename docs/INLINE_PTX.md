@@ -48,7 +48,7 @@ python3 -IB tools/inline_ptx.py "$work/input.ii" -o "$work/lowered.ii"
 | `multimem`, `fabric` | Not there. They need several GPUs |
 | `tcgen05`, `cta_group`, `gather4` with a multicast, `scatter4`, overrides | Not there, as on an `sm_121a` |
 
-Of the 1,170 statements of the header that `ptxas` 13.5 takes for an `sm_121a`, the translator has 661. [Their list and the replay against a GB10](../tests/cuda_ptx/README.md). `<cuda/tma>` needs DLPack, which the toolkit does not have, and was not tried.
+Of the 1,170 statements of the header that `ptxas` 13.5 takes for an `sm_121a`, the translator has 672 (`cuda_ptx_statements` counts them). Of the 498 it refuses, 497 are `multimem` and `fabric` statements, which need several GPUs; the other is `cp.async.mbarrier.arrive.noinc`, which needs SIMT's scheduler credit model. [Their list and the replay against a GB10](../tests/cuda_ptx/README.md). `<cuda/tma>` needs DLPack, which the toolkit does not have, and was not tried.
 
 ### One file
 
