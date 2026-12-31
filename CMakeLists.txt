@@ -579,6 +579,8 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:cg_multiwarp_tiles>")
   set_tests_properties(cg_multiwarp_tile_metadata PROPERTIES TIMEOUT 90)
 
+  include(tests/cooperative_groups/cluster/replay.cmake)
+
   add_executable(cooperative_groups_test tests/cooperative_groups/groups.cpp)
   target_link_libraries(cooperative_groups_test PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME cooperative_groups_gb10 COMMAND python3 -IB
