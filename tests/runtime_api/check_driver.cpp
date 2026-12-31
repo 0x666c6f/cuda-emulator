@@ -279,6 +279,8 @@ void test_driver_memory_and_pointers() {
   /* Fail-closed CUarray in cuMemcpy2D & cuMemcpy3D */
   CUDA_MEMCPY2D c2_arr = c2;
   c2_arr.srcMemoryType = CU_MEMORYTYPE_ARRAY;
+  CHECK(cuMemcpy2D(&c2_arr) == CUDA_ERROR_INVALID_VALUE);  // no array
+  c2_arr.srcArray = reinterpret_cast<CUarray>(static_cast<uintptr_t>(0x40));
   CHECK(cuMemcpy2D(&c2_arr) == CUDA_ERROR_NOT_SUPPORTED);
 
   /* cuMemcpy3D + cuMemcpy3DAsync */
@@ -313,6 +315,8 @@ void test_driver_memory_and_pointers() {
   CHECK(memcmp(h3_src.data(), h3_dst.data(), h3_src.size()) == 0);
   CUDA_MEMCPY3D c3_arr = c3;
   c3_arr.dstMemoryType = CU_MEMORYTYPE_ARRAY;
+  CHECK(cuMemcpy3D(&c3_arr) == CUDA_ERROR_INVALID_VALUE);  // no array
+  c3_arr.dstArray = reinterpret_cast<CUarray>(static_cast<uintptr_t>(0x40));
   CHECK(cuMemcpy3D(&c3_arr) == CUDA_ERROR_NOT_SUPPORTED);
 
   /* Host alloc, host register, managed, stream-ordered async alloc */
