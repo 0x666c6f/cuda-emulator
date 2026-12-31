@@ -509,6 +509,10 @@ if(BUILD_TESTING)
   # Keep the vector layout consistent across every translation unit in this executable.
   add_executable(surface_vector_replay tests/surface/run.cpp $<TARGET_PROPERTY:cuda_emulator_sim,SOURCES>)
   target_compile_definitions(surface_vector_replay PRIVATE CUDA_EMU_ENABLE_VECTORS)
+  add_test(NAME surface_cubemap_layered_trap_interior_face_layer_isolation_read_uint4_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_cubemap_layered_trap_interior_face_layer_isolation_read_uint4/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_cubemap_layered_trap_interior_face_layer_isolation_read_uint4_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   target_compile_features(surface_vector_replay PRIVATE cxx_std_17)
   target_compile_options(surface_vector_replay PRIVATE $<TARGET_PROPERTY:cuda_emulator_sim,INTERFACE_COMPILE_OPTIONS>)
   target_include_directories(surface_vector_replay PRIVATE $<TARGET_PROPERTY:cuda_emulator_sim,INCLUDE_DIRECTORIES>)
@@ -528,6 +532,10 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_2d_layered_clamp_y_low_write_uint4/check.py"
     "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(surface_2d_layered_clamp_y_low_write_uint4_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+  add_test(NAME surface_cubemap_layered_clamp_y_low_face_isolation_write_uint4_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_cubemap_layered_clamp_y_low_face_isolation_write_uint4/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(surface_cubemap_layered_clamp_y_low_face_isolation_write_uint4_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   set_tests_properties(surface_gb10 surface_vectors_gb10 PROPERTIES TIMEOUT 60)
   set_tests_properties(surface_array_interop_installed surface_array_flags_installed PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
@@ -2743,6 +2751,11 @@ if(BUILD_TESTING)
     set_tests_properties(installed_runtime_copy_boundaries PROPERTIES LABELS standalone_fixture TIMEOUT 300 PROCESSORS 2)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME atanh_itself COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/atanh_itself/check.py")
+    add_test(NAME atanh_itself_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/atanh_itself/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(atanh_itself atanh_itself_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME sincosf_quadrants COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/sincosf_quadrants/check.py")
     add_test(NAME sincosf_quadrants_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sincosf_quadrants/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(sincosf_quadrants sincosf_quadrants_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
@@ -2850,6 +2863,11 @@ if(BUILD_TESTING)
     add_test(NAME norm_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm_edges/check.py")
     set_tests_properties(norm_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
+    # It builds its own programs with g++, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME yn_large_order COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/yn_large_order/check.py")
+    add_test(NAME yn_large_order_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/yn_large_order/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(yn_large_order yn_large_order_installed PROPERTIES LABELS standalone_fixture TIMEOUT 240 PROCESSORS 4)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME ilogb_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ilogb_edges/check.py")
     add_test(NAME ilogb_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/ilogb_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -2941,6 +2959,16 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(cluster_launch_attribute_order cluster_launch_attribute_order_installed
       PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    add_executable(cluster_dsmem_rank_remap_vector_store_alignment tests/cluster_dsmem_rank_remap_vector_store_alignment/check.cpp)
+    target_link_libraries(cluster_dsmem_rank_remap_vector_store_alignment PRIVATE cuda_emulator::cuda_emulator)
+    add_test(NAME cluster_dsmem_rank_remap_vector_store_alignment COMMAND cluster_dsmem_rank_remap_vector_store_alignment)
+    add_test(NAME cluster_dsmem_rank_remap_vector_store_alignment_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_rank_remap_vector_store_alignment/installed.py"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cluster_dsmem_rank_remap_vector_store_alignment cluster_dsmem_rank_remap_vector_store_alignment_installed
+      PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+    set_tests_properties(cluster_dsmem_rank_remap_vector_store_alignment_installed PROPERTIES RUN_SERIAL TRUE)
 
     add_executable(cluster_launch_preferred_policy_order tests/cluster_launch_preferred_policy_order/check.cpp)
     target_link_libraries(cluster_launch_preferred_policy_order PRIVATE cuda_emulator::cuda_emulator)
