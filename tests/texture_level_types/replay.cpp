@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <type_traits>
 
 #include "cuda_emu.h"
 #include "cuda_builtins.h"
@@ -99,7 +100,9 @@ template <class T>
 static int made(unsigned char* to, int at, const unsigned* words, Part part) {
   typedef typename __nv_itex_trait<T>::element E;
   constexpr int bits = 8 * sizeof(E);
-  constexpr long long least = std::numeric_limits<E>::min(), most = std::numeric_limits<E>::max();
+  // Plain char is signed on x86-64 and unsigned on AArch64; the nearest number is taken as for signed char on both, so that the counts are the same.
+  typedef typename std::conditional<std::is_same<E, char>::value, signed char, E>::type R;
+  constexpr long long least = std::numeric_limits<R>::min(), most = std::numeric_limits<R>::max();
   for (int i = 0; i < (int)(sizeof(T) / sizeof(E)); i++) {
     unsigned w = words[i];
     if (part == HIGH) w >>= 32 - bits;

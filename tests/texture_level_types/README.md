@@ -18,7 +18,7 @@ and change all 277 cases here.
 | Clamp for border | 4,542, in all cases |
 | A level less | 4,542, in all cases |
 | A level more | 4,253, in 260 cases; the other 17 are at their last level |
-| The nearest number that the type has | 3,714, in all cases |
+| The nearest number that the type has (plain `char` taken as signed, as on x86-64) | 3,705, in all cases |
 | The high bits | 4,709 |
 
 [installed.py](installed.py) does the same with an emulator that is installed and moved.

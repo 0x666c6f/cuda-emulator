@@ -5,7 +5,7 @@ from pathlib import Path
 
 TYPES, CASES, MORE = 17, 277, 260  # a level more shows in as many cases; the others are at their last level
 # Over all cases: the types that show clamp for border, a level more, a level less, the nearest number and the high bits; the reads of the border beside a smaller level, and of a texel in one.
-FOUND = (4542, 4253, 4542, 3714, 4709, 31708, 43931)
+FOUND = (4542, 4253, 4542, 3705, 4709, 31708, 43931)
 
 
 def main():

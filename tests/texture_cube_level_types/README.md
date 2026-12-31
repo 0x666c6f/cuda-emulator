@@ -18,7 +18,7 @@ No other test reads a cubemap into 8 or 16 bits. The high bits for the low ones,
 | A level less | 1,612, in all cases | 1,826, in all |
 | A level more | 1,468, in 89 | 1,707, in 102; the others are at their last level |
 | The texels of the next face | 1,612, in all | 1,826, in all |
-| The nearest number that the type has | 1,360, in all | 1,524, in all |
+| The nearest number that the type has (plain `char` taken as signed, as on x86-64) | 1,360, in all | 1,519, in all |
 | The high bits | 1,666: all types in all cases | 1,853: all types in all cases |
 
 [installed.py](installed.py) does the same with an emulator that is installed and moved.

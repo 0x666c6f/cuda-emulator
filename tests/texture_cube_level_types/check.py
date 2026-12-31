@@ -5,7 +5,7 @@ from pathlib import Path
 
 TYPES = 17
 # For derivatives and for a level: the cases; the types over all of them that show a level less, a level more, the next face, the nearest number and the high bits; the reads of smaller levels alone.
-FOUND = {'Grad': (98, 1612, 1468, 1612, 1360, 1666, 26827), 'Lod': (109, 1826, 1707, 1826, 1524, 1853, 25297)}
+FOUND = {'Grad': (98, 1612, 1468, 1612, 1360, 1666, 26827), 'Lod': (109, 1826, 1707, 1826, 1519, 1853, 25297)}
 
 
 def main():
