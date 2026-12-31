@@ -777,6 +777,7 @@ CARRY_OPS = carry_operations()
 for sign in 'us':
     SCALAR.setdefault(f'add.{sign}32', ('rrr', '::emu::ptx::sum<::uint32_t>'))
     SCALAR.setdefault(f'add.{sign}64', ('lll', '::emu::ptx::sum<::uint64_t>'))
+SCALAR['add.sat.u32'] = ('rrr', '::emu::ptx::saturating_add_u32')
 SCALAR.setdefault('cvt.u16.u8', ('hb', '::uint16_t'))
 SCALAR.setdefault('cvt.u8.u16', ('bh', '::uint8_t'))
 
