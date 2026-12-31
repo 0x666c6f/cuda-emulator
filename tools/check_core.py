@@ -36,6 +36,7 @@ LICENSES = {'LICENSE', 'NOTICE', 'BSD-3-Clause-CUTLASS.txt'}
 SYSTEM.add('string_view')
 SYSTEM.update({'cerrno', 'cfenv', 'charconv'})  # PTX initializer parsing and rounding
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
+CORE |= {'emu/function_parameters.cpp'}  # cudaFuncGetParamInfo for kernels of a loaded library
 CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
 SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
