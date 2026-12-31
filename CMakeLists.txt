@@ -784,6 +784,8 @@ if(BUILD_TESTING)
   add_executable(async_groups tests/async_groups/check.cpp)
   target_link_libraries(async_groups PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME async_groups COMMAND async_groups)
+  add_test(NAME async_groups_depths COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/async_groups/depths/check.py" "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(async_groups_depths PROPERTIES TIMEOUT 300 PROCESSORS 3)
 
   add_executable(async_legal tests/async_source/legal.cpp)
   target_link_libraries(async_legal PRIVATE cuda_emulator::cuda_emulator)
@@ -1387,6 +1389,11 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_cvt_int COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_cvt_int/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_cvt_int PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_mbarrier_neighbor COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/neighbor/check.py"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  add_test(NAME inline_ptx_mbarrier_beside COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/beside/check.py"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(inline_ptx_mbarrier_neighbor inline_ptx_mbarrier_beside PROPERTIES TIMEOUT 300 PROCESSORS 3)
   add_test(NAME inline_ptx_direct_copy COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_units/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_direct_copy PROPERTIES TIMEOUT 180)
