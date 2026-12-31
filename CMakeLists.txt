@@ -1132,6 +1132,16 @@ if(BUILD_TESTING)
     target_compile_options(partial_shuffles_O${level} PRIVATE -O${level})
   endforeach()
 
+  # The same four for every type and any operand, from an installed package.
+  add_test(NAME shuffle_widths_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shuffle_widths/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  add_test(NAME shuffle_widths_scattered COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/shuffle_widths/scattered/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(shuffle_widths_installed shuffle_widths_scattered PROPERTIES TIMEOUT 300 PROCESSORS 4)
+
+  # Votes, matches, shuffles and reductions over masks that name lanes which have ended, from an installed package.
+  add_test(NAME ended_lanes_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ended_lanes/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  add_test(NAME ended_lanes_faults COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ended_lanes/check.py" --faults "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+  set_tests_properties(ended_lanes_installed ended_lanes_faults PROPERTIES TIMEOUT 300 PROCESSORS 3)
+
   # __activemask, the histogram that a kernel makes with it and a match, and ldmatrix with two matrices.
   foreach(library cuda_emulator races)
     add_executable(partial_warp_${library} tests/partial_warp/check.cpp)
@@ -2268,6 +2278,11 @@ if(BUILD_TESTING)
   add_executable(cache_hints tests/cache_hints/check.cpp)
   target_link_libraries(cache_hints PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME cache_hints COMMAND cache_hints)
+  add_executable(cache_hints_cleared tests/cache_hints/check.cpp)
+  target_link_libraries(cache_hints_cleared PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_definitions(cache_hints_cleared PRIVATE CLEARED)
+  add_test(NAME cache_hints_cleared COMMAND cache_hints_cleared)
+  set_tests_properties(cache_hints_cleared PROPERTIES PASS_REGULAR_EXPRESSION " 400 bytes unlike a plain copy")  # -0 of the four 16-bit types, 20 of each, by five loads
   add_test(NAME cache_hints_permissive COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cache_hints/permissive.py" "${CMAKE_CXX_COMPILER}")
   add_test(NAME cache_store_guards_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cache_hints/guards/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(cache_store_guards_installed PROPERTIES TIMEOUT 240 PROCESSORS 4)
