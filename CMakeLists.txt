@@ -3344,7 +3344,7 @@ if(BUILD_TESTING)
   # it again. tests/api.cpp takes the API from the emulator's own headers, as a user can.
   add_test(NAME core_types COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_types/check.py" "${CMAKE_CXX_COMPILER}")
   get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
-  list(REMOVE_ITEM targets api other_layout other_abi_number fused_sums libcudacxx_format)  # libcu++ brings the runtime API into libcudacxx_format
+  list(REMOVE_ITEM targets api other_layout other_abi_number fused_sums libcudacxx_format libcudacxx_warp libcudacxx_warp_races)  # libcu++ brings the runtime API into libcudacxx_format and libcudacxx_warp
   foreach(target IN LISTS targets)
     get_target_property(type ${target} TYPE)
     if(type MATCHES "^(EXECUTABLE|STATIC_LIBRARY)$")
