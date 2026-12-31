@@ -1088,6 +1088,8 @@ CUDA_EMU_MATH_TWO_FP64(fmin)
 static inline float cuda_emu_fmaf(float x, float y, float z) { return emu::device_math::Functions::fma(x, y, z); }
 static inline float cuda_emu_fma(float x, float y, float z) { return cuda_emu_fmaf(x, y, z); }
 template <class T, class U, class V> static inline emu::device_math::Doubles<T, U, V> cuda_emu_fma(T x, U y, V z) { return ::fma(double(x), double(y), double(z)); }
+// CUDA's FP64 fma with a rounding mode as its fourth argument, from rounding.h. The macro fma below would hide it otherwise.
+static inline double cuda_emu_fma(double x, double y, double z, cudaRoundMode mode) { return ::fma(x, y, z, mode); }
 // A second operand of another type, or a second result. X(name, its type)
 // ldexp, scalbn and scalbln of an FP64 number, as in CUDA 13.0 and 13.5: one factor, or for a far exponent four, each with about a quarter of it. The result is rounded once: where an earlier
 // product is subnormal, the last one is 0. -ftz=true has no part in them.

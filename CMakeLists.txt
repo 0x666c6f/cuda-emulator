@@ -738,6 +738,11 @@ if(BUILD_TESTING)
   add_test(NAME double_modes COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/double_modes/check.py" "$<TARGET_FILE:double_modes>")
   set_tests_properties(double_modes PROPERTIES TIMEOUT 120)
+  add_executable(double_modes_device_math tests/double_modes/check_device_math.cpp)
+  target_link_libraries(double_modes_device_math PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME double_modes_device_math COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/double_modes/check.py" "$<TARGET_FILE:double_modes_device_math>")
+  set_tests_properties(double_modes_device_math PROPERTIES TIMEOUT 120)
 
   add_executable(api tests/api.cpp)
   target_link_libraries(api PRIVATE cuda_emulator::cuda_emulator)
