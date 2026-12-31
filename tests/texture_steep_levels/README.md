@@ -16,7 +16,7 @@ No other texture test has derivatives that large with a negative bias, so that a
 |---|---|
 | `early`: a level over 15 is 15 before the bias | 879 |
 | `last`: a level over the last one is the last one before the bias | 889 to 970 |
-| `less`: a level less | 111 or 112 |
+| `less`: a level less | 111 or 112; 104 or 105 with the bias -14.5, which then ends at -15 as on a GB10 |
 
 [installed.py](installed.py) does the same with an emulator that is installed and moved.
 
