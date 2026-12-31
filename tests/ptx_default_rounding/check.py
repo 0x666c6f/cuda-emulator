@@ -55,11 +55,12 @@ def build_and_replay(work, flags, library, mutant):
     need(witness == GOLD['contraction']['fmad_off'], witness)
     bits = digests(work)
     if not mutant:
+        # Only the product and sum in one asm need the declaration; each form alone is nearest-even.
         run(work, *command, '--strict',
-            expected='unsupported PTX add.f32: default rounding requires --fmad-off')
+            expected='unsupported PTX add.f32: ptxas may fuse the unqualified product before it')
         run(work, *command)
         actual = json.loads(report.read_text())
-        need(not actual['lowered'] and set(actual['refused']) == set(OPS), actual)
+        need(actual == {'lowered': dict.fromkeys(OPS, 1), 'refused': {'add.f32': 1}}, actual)
         src = original.read_text()
         wide = 'add.f64 %0, %1, %2;'
         narrow = 'add.f32 %0, %1, %2;'
@@ -70,6 +71,19 @@ def build_and_replay(work, flags, library, mutant):
         run(work, *command, '--strict', '--fmad-off',
             expected='unsupported PTX add.f32: wrong scalar operand count')
     return bits
+
+
+def boundary(work, flags, library):
+    """Products and sums that meet across asm statements: the emulator rounds each, as GB10 with --fmad=false."""
+    original, lowered, report = work / 'boundary.raw.ii', work / 'boundary.ii', work / 'boundary.json'
+    run(work, *flags, '-x', 'c++', '-E', '-P', '-DCUDA_EMULATOR_TRANSLATE_PTX', HERE / 'boundary.cu', '-o', original)
+    run(work, sys.executable, '-IB', TOOL, original, '-o', lowered, '--report', report, '--strict')
+    actual = json.loads(report.read_text())
+    need(actual == {'lowered': {'add.f32': 2, 'add.f64': 1, 'mul.f32': 2, 'add.rn.f32': 1, 'mul.rn.f32': 1},
+                    'refused': {}}, actual)
+    exe = work / 'boundary'
+    run(work, *flags, lowered, library, '-o', exe)
+    return subprocess.check_output([exe], cwd=work, text=True, timeout=300).strip()
 
 
 def main():
@@ -89,6 +103,12 @@ def main():
         work = Path(path)
         normal = build_and_replay(work, flags, library, False)
         mutant = build_and_replay(work, flags, library, True)
+        across = boundary(work, flags, library)
+    seen = GOLD['boundary']
+    need(across == seen['fmad_off'] == seen['fmad_on_ptxas_O0'], across)
+    fused, unfused = seen['fmad_on'].split()[1:], across.split()[1:]
+    need([a != b for a, b in zip(fused, unfused)] == [True] * 4 + [False],
+         'GB10 --fmad=true must fuse the four unqualified pairs and keep the explicit pair')
     for label, panel in (('normal', normal), ('mutant', mutant)):
         for field in ('input', 'panel'):
             need(panel[field] == GOLD[label][field], f'{label} GB10 {field} mismatch')
@@ -98,7 +118,8 @@ def main():
     changed = [op for op in OPS if normal['outputs'][op] != mutant['outputs'][op]]
     need(normal['input'] == mutant['input'] and changed == ['add.f32'], changed)
     print(f'{len(OPS)} GB10 forms x {ROWS:,} rows match in both panels. '
-          'Changing add.f32 to sub.f32 changes only its own column.')
+          'Changing add.f32 to sub.f32 changes only its own column. '
+          'Across asm statements the emulator matches GB10 with --fmad=false.')
 
 
 if __name__ == '__main__':

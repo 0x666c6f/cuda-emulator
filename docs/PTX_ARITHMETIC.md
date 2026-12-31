@@ -129,4 +129,4 @@ Changing mul.rp to mul.rm changed 212,804 results. Removing saturation changed 2
 Replacing a fused operation with separate rounded operations changed 4,089. These controls
 affect only disposable copies of the PTX.
 
-See [default-rounding arithmetic](PTX_DEFAULT_ROUNDING.md) to replay unqualified add, subtract and multiply when the CUDA build disables fusion.
+See [default-rounding arithmetic](PTX_DEFAULT_ROUNDING.md) for unqualified add, subtract and multiply, and where ptxas fuses them.

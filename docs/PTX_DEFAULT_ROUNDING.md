@@ -1,17 +1,14 @@
-# Default-rounding PTX with device fusion disabled
+# Default-rounding PTX arithmetic
 
-The [PTX floating-point instruction reference][ptx] specifies round-to-nearest
-even when add, subtract or multiply omits the rounding modifier. The assembler
-may contract an unqualified multiply followed by an add or subtract into a
-fused instruction, which rounds once. The result can differ from executing
-both instructions separately.
+The [PTX floating-point instruction reference][ptx] defines add, subtract and
+multiply without a rounding modifier as round-to-nearest even. It also lets the
+code generator contract an unqualified multiply followed by an unqualified add
+or subtract into a fused operation, which rounds once. The optimizer treats an
+instruction with an explicit rounding modifier conservatively.
 
-When compiling the CUDA translation unit with [NVCC] and explicitly passing
-`--fmad=false`, pass `--fmad-off` to `tools/inline_ptx.py` for the same unit.
-This is a caller declaration about the CUDA build. The translator has no
-device compiler invocation to inspect or verify. When the setting is unknown,
-leave the switch off. The translator then rejects these instructions in
-strict mode and emits the named use-time diagnostic otherwise.
+The translator therefore lowers each of these 21 forms as its `.rn` helper, the
+result the instruction defines on its own. This keeps the `add.f32` sum that
+CUB writes in inline PTX.
 
 | Instructions | Formats | Modifiers besides the format |
 |---|---|---|
@@ -19,9 +16,38 @@ strict mode and emits the named use-time diagnostic otherwise.
 | `add`, `sub`, `mul` | `f64` | None |
 | `add`, `sub`, `mul` | `f32x2` | None, `.ftz` |
 
-These 21 forms reuse the [explicit arithmetic helpers][arithmetic]. The FP64
-diagnostic for ambiguous distinct NaN payloads still applies. Packed forms
-use both words of a 64-bit register.
+The FP64 diagnostic for ambiguous distinct NaN payloads still applies. Packed
+forms use both words of a 64-bit register.
+
+## Where GB10 fuses
+
+GB10 measurements with NVCC 13.5.79, `-O3 -gencode arch=compute_121a,code=sm_121a`, for the FP32 inputs
+`3f800001 3f7ffffe bf800000` (and the FP64 inputs of the same shape):
+
+| Unqualified product and sum | `--fmad=true` (NVCC's default) | `--fmad=false` | `--fmad=true -Xptxas=-O0` |
+|---|---|---|---|
+| In one asm statement | fused, `a8800000` | `00000000` | not measured |
+| C++ `a * b` into an asm `add.f32` | fused, `a8800000` | `00000000` | `00000000` |
+| asm `mul.f32` into a C++ `+` | fused, `a8800000` | `00000000` | `00000000` |
+| Two asm statements | fused, `a8800000` | `00000000` | `00000000` |
+| C++ `a * b` into an asm `add.f64` | fused, `b970000000000000` | `0` | `0` |
+| `mul.rn.f32` into `add.rn.f32` | `00000000` | `00000000` | `00000000` |
+
+So the fusion is decided by ptxas over the whole kernel, not by the asm
+statement. Whether it happens depends on the assembler, its options and the
+code around the asm.
+
+- **Inside one asm statement** the translator sees the product. An add or
+  subtract that reads the result of an unqualified multiply of the same
+  statement is refused with `ptxas may fuse the unqualified product before it`,
+  unless `--fmad-off` is passed to `tools/inline_ptx.py`. Pass it only when the
+  CUDA build of the same unit uses `--fmad=false`. The translator cannot check
+  that setting.
+- **Across statements or C++ code** the translator cannot see where an operand
+  came from. It rounds each operation, as GB10 does with `--fmad=false`. With
+  NVCC's default `--fmad=true` a GB10 result can differ by the rounding of the
+  product, as for C++ `a * b + c` ([CUDA scope](CUDA_SCOPE.md)). Write
+  `fma.rn`, or `mul.rn` and `add.rn`, where the bits matter.
 
 ## GB10 capture and replay
 
@@ -35,25 +61,26 @@ optimization level matched the panel built with `-Xptxas=-O0`.
 
 Changing the first `add.f32` to `sub.f32` changes the digest of that form
 while keeping all other output columns and the input digest equal. This
-mutant has its own GB10 capture. The CPU test also checks that the original
-source is refused when the policy is absent, and that an invalid FP64
-saturation modifier and a missing operand are refused with the policy enabled.
+mutant has its own GB10 capture. The CPU test also checks that the
+product-into-sum statement is refused without `--fmad-off` while every form
+alone is lowered, and that an invalid FP64 saturation modifier and a missing
+operand are refused with `--fmad-off`.
 
-For the three FP32 input bits `3f800001 3f7ffffe bf800000`, the multiply
-and add in the same asm return `00000000` with `--fmad=false`. With
-`--fmad=true` GB10 returns `a8800000`. That comparison is why the
-translation switch is explicit.
+[The boundary fixture][boundary] holds the cross-statement cases of the table.
+The test checks that the emulator gives the `--fmad=false` and `-Xptxas=-O0`
+results, and that the recorded `--fmad=true` results differ in exactly the four
+unqualified cases.
 
-Replay the capture with
+Replay both with
 `ctest --test-dir build -R '^inline_ptx_default_rounding$' --output-on-failure`.
 The native builds used NVCC 13.5.79 with `-std=c++17 -O3 -arch=sm_121a`,
 explicit `--fmad=false` or `--fmad=true`, and the include directory
 containing `forms.inc` generated by `forms.py`. Use `forms.py --mutate`
 for the valid mutant. [The manifest][digest] covers the input, complete panel,
-and each output column, with the same layout for all three variants.
+each output column and the boundary results, with the same layout for all
+three panel variants.
 
 [ptx]: https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#floating-point-instructions-add
-[NVCC]: https://docs.nvidia.com/cuda/cuda-compiler-driver-nvcc/index.html#fmad-fmad
-[arithmetic]: PTX_ARITHMETIC.md
 [capture]: ../tests/ptx_default_rounding/capture.cu
+[boundary]: ../tests/ptx_default_rounding/boundary.cu
 [digest]: ../tests/ptx_default_rounding/gb10.json

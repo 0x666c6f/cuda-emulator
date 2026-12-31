@@ -4,7 +4,8 @@
   "rows_per_form": 65536,
   "sources": {
     "capture.cu": "b01c6163b93ba21cba103d0a0f3c7678c6190dfc9f7def7f08cde577ea35d557",
-    "forms.py": "5842cfda5149dcff437a19658c0bb317ccb1e9ef51d75818138f7b106c13141e"
+    "forms.py": "5842cfda5149dcff437a19658c0bb317ccb1e9ef51d75818138f7b106c13141e",
+    "boundary.cu": "3e901334c005e191a625692b4b10dc2e12c9934478e3dbb2c4c3ea910c4ce541"
   },
   "contraction": {
     "fmad_off": "contraction 00000000",
@@ -90,5 +91,10 @@
       "mul.f32x2": "619ad9143cf3c2b895f3b472052ab2c6a75e469a932e5b7a38ea7c07228cbb8f",
       "mul.ftz.f32x2": "3e071c3f5a0d5e9979998d5154faef82cedd19fb82f96d9a6c32b6f7f4cec2ca"
     }
+  },
+  "boundary": {
+    "fmad_on": "boundary a8800000 a8800000 a8800000 b970000000000000 00000000",
+    "fmad_off": "boundary 00000000 00000000 00000000 0000000000000000 00000000",
+    "fmad_on_ptxas_O0": "boundary 00000000 00000000 00000000 0000000000000000 00000000"
   }
 }
