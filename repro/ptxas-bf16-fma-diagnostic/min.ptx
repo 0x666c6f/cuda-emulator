@@ -1,0 +1,128 @@
+.version 9.0
+.target sm_121a
+.address_size 64
+
+.visible .entry k0(.param .u64 pa, .param .u64 pb, .param .u64 pc, .param .u64 pd)
+{
+  .reg .b16 %ra, %rb, %rc, %rd;
+  .reg .u64 %p<5>;
+  .reg .u64 %off;
+  .reg .u32 %thr;
+
+  ld.param.u64 %p1, [pa];
+  ld.param.u64 %p2, [pb];
+  ld.param.u64 %p3, [pc];
+  ld.param.u64 %p4, [pd];
+  mov.u32 %thr, %tid.x;
+  mul.wide.u32 %off, %thr, 2;
+  add.u64 %p1, %p1, %off;
+  add.u64 %p2, %p2, %off;
+  add.u64 %p3, %p3, %off;
+  add.u64 %p4, %p4, %off;
+  ld.global.b16 %ra, [%p1];
+  ld.global.b16 %rb, [%p2];
+  ld.global.b16 %rc, [%p3];
+  fma.rz.bf16 %rd, %ra, %rb, %rc;
+  st.global.b16 [%p4], %rd;
+  ret;
+}
+
+.visible .entry k1(.param .u64 pa, .param .u64 pb, .param .u64 pc, .param .u64 pd)
+{
+  .reg .b16 %ra, %rb, %rc, %rd;
+  .reg .u64 %p<5>;
+  .reg .u64 %off;
+  .reg .u32 %thr;
+
+  ld.param.u64 %p1, [pa];
+  ld.param.u64 %p2, [pb];
+  ld.param.u64 %p3, [pc];
+  ld.param.u64 %p4, [pd];
+  mov.u32 %thr, %tid.x;
+  mul.wide.u32 %off, %thr, 2;
+  add.u64 %p1, %p1, %off;
+  add.u64 %p2, %p2, %off;
+  add.u64 %p3, %p3, %off;
+  add.u64 %p4, %p4, %off;
+  ld.global.b16 %ra, [%p1];
+  ld.global.b16 %rb, [%p2];
+  ld.global.b16 %rc, [%p3];
+  fma.rz.relu.bf16 %rd, %ra, %rb, %rc;
+  st.global.b16 [%p4], %rd;
+  ret;
+}
+
+.visible .entry k2(.param .u64 pa, .param .u64 pb, .param .u64 pc, .param .u64 pd)
+{
+  .reg .b32 %ra, %rb, %rc, %rd;
+  .reg .u64 %p<5>;
+  .reg .u64 %off;
+  .reg .u32 %thr;
+
+  ld.param.u64 %p1, [pa];
+  ld.param.u64 %p2, [pb];
+  ld.param.u64 %p3, [pc];
+  ld.param.u64 %p4, [pd];
+  mov.u32 %thr, %tid.x;
+  mul.wide.u32 %off, %thr, 4;
+  add.u64 %p1, %p1, %off;
+  add.u64 %p2, %p2, %off;
+  add.u64 %p3, %p3, %off;
+  add.u64 %p4, %p4, %off;
+  ld.global.b32 %ra, [%p1];
+  ld.global.b32 %rb, [%p2];
+  ld.global.b32 %rc, [%p3];
+  fma.rz.bf16x2 %rd, %ra, %rb, %rc;
+  st.global.b32 [%p4], %rd;
+  ret;
+}
+
+.visible .entry k3(.param .u64 pa, .param .u64 pb, .param .u64 pc, .param .u64 pd)
+{
+  .reg .b16 %ra, %rb, %rc, %rd;
+  .reg .u64 %p<5>;
+  .reg .u64 %off;
+  .reg .u32 %thr;
+
+  ld.param.u64 %p1, [pa];
+  ld.param.u64 %p2, [pb];
+  ld.param.u64 %p3, [pc];
+  ld.param.u64 %p4, [pd];
+  mov.u32 %thr, %tid.x;
+  mul.wide.u32 %off, %thr, 2;
+  add.u64 %p1, %p1, %off;
+  add.u64 %p2, %p2, %off;
+  add.u64 %p3, %p3, %off;
+  add.u64 %p4, %p4, %off;
+  ld.global.b16 %ra, [%p1];
+  ld.global.b16 %rb, [%p2];
+  ld.global.b16 %rc, [%p3];
+  fma.rn.bf16 %rd, %ra, %rb, %rc;
+  st.global.b16 [%p4], %rd;
+  ret;
+}
+
+.visible .entry k4(.param .u64 pa, .param .u64 pb, .param .u64 pc, .param .u64 pd)
+{
+  .reg .b32 %ra, %rb, %rc, %rd;
+  .reg .u64 %p<5>;
+  .reg .u64 %off;
+  .reg .u32 %thr;
+
+  ld.param.u64 %p1, [pa];
+  ld.param.u64 %p2, [pb];
+  ld.param.u64 %p3, [pc];
+  ld.param.u64 %p4, [pd];
+  mov.u32 %thr, %tid.x;
+  mul.wide.u32 %off, %thr, 4;
+  add.u64 %p1, %p1, %off;
+  add.u64 %p2, %p2, %off;
+  add.u64 %p3, %p3, %off;
+  add.u64 %p4, %p4, %off;
+  ld.global.b32 %ra, [%p1];
+  ld.global.b32 %rb, [%p2];
+  ld.global.b32 %rc, [%p3];
+  fma.rn.bf16x2 %rd, %ra, %rb, %rc;
+  st.global.b32 [%p4], %rd;
+  ret;
+}
