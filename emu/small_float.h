@@ -11,6 +11,8 @@
 #endif
 #include "fp16_raw.h"
 
+#include <type_traits>
+
 enum cudaRoundMode { cudaRoundNearest, cudaRoundZero, cudaRoundPosInf, cudaRoundMinInf };
 #ifndef CUDA_EMU_ENABLE_VECTORS
 struct alignas(16) double2 { double x, y; };
@@ -20,6 +22,12 @@ struct alignas(32) double4_32a { double x, y, z, w; };
 #endif
 
 namespace emu::small_float {
+
+inline cudaRoundMode fp4_fp6_rounding(cudaRoundMode mode) {
+  // CUDA 13.5 uses nearest-even for unrecognized FP4 and FP6 rounding codes.
+  using RoundBits = std::make_unsigned_t<std::underlying_type_t<cudaRoundMode>>;
+  return bits<RoundBits>(mode) > cudaRoundMinInf ? cudaRoundNearest : mode;
+}
 
 // The positive codes have no holes or nonfinite values. Every exponent
 // boundary is also an integer carry in the packed magnitude.
