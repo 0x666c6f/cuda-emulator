@@ -466,6 +466,20 @@ enum class AllocKind {
   HostPinned,
 };
 
+/* What cudaMemAdvise and prefetches left on pages of managed memory. */
+struct ManagedAdvice {
+  bool read_mostly = false;
+  bool for_device = false;  // accessed by the device
+  bool for_host = false;
+  int preferred_location = cudaInvalidDeviceId;
+  int prefetch_type = cudaMemLocationTypeNone;
+  int prefetch_id = cudaInvalidDeviceId;
+  bool operator==(const ManagedAdvice& o) const {
+    return read_mostly == o.read_mostly && for_device == o.for_device && for_host == o.for_host &&
+           preferred_location == o.preferred_location && prefetch_type == o.prefetch_type && prefetch_id == o.prefetch_id;
+  }
+};
+
 struct AllocRecord {
   void* ptr = nullptr;
   size_t size = 0;
@@ -477,10 +491,7 @@ struct AllocRecord {
   CUcontext ctx = nullptr;
   CUmemoryPool pool = nullptr;
   unsigned long long pool_handle_types = 0;  // kept here, for a pool can go before its memory
-  int read_mostly = 0;
-  int preferred_location = cudaInvalidDeviceId;
-  int accessed_by = cudaInvalidDeviceId;
-  int last_prefetch_location = cudaInvalidDeviceId;
+  std::map<size_t, ManagedAdvice> advice{{0, {}}};  // from this page up to the next key, neighbours are not equal
   bool is_mmap = false;
   void* mmap_base = nullptr;
   size_t mmap_len = 0;
@@ -2876,6 +2887,109 @@ cudaError_t CUDARTAPI cudaMemset3DAsync(struct cudaPitchedPtr pitchedDevPtr, int
   return rt_ret(do_memset_3d_locked(s, pitchedDevPtr, value, extent));
 }
 
+constexpr size_t kAdvicePage = 4096;
+
+/* A GB10 has one NUMA node of the host, 0. */
+static bool valid_memory_location(int type, int id) {
+  return type == cudaMemLocationTypeHost || type == cudaMemLocationTypeHostNumaCurrent ||
+         (type == cudaMemLocationTypeDevice && id >= 0 && id < kDeviceCount) ||
+         (type == cudaMemLocationTypeHostNuma && id == 0);
+}
+
+/* Advice, prefetches and range queries take managed memory, within one allocation, and pageable memory, for which
+   nothing is kept (*rec is null). */
+static cudaError_t advised_range_locked(RuntimeState& s, uintptr_t addr, size_t count, AllocRecord** rec) {
+  if (addr == 0 || count == 0) return cudaErrorInvalidValue;
+  *rec = s.find_alloc_mut_locked(addr);
+  if (!*rec) return s.find_host_reg_locked(addr) ? cudaErrorInvalidValue : cudaSuccess;
+  const size_t offset = addr - reinterpret_cast<uintptr_t>((*rec)->ptr);
+  return (*rec)->kind == AllocKind::Managed && count <= (*rec)->size - offset ? cudaSuccess : cudaErrorInvalidValue;
+}
+
+/* The advice, or 0 for a prefetch. */
+static void apply_advice(ManagedAdvice& a, int advice, int type, int id) {
+  bool& accessed = type == cudaMemLocationTypeHost ? a.for_host : a.for_device;
+  switch (advice) {
+    case cudaMemAdviseSetReadMostly: a.read_mostly = true; break;
+    case cudaMemAdviseUnsetReadMostly: a.read_mostly = false; break;
+    case cudaMemAdviseSetPreferredLocation: a.preferred_location = type == cudaMemLocationTypeHost ? cudaCpuDeviceId : id; break;
+    case cudaMemAdviseUnsetPreferredLocation: a.preferred_location = cudaInvalidDeviceId; break;
+    case cudaMemAdviseSetAccessedBy: accessed = true; break;
+    case cudaMemAdviseUnsetAccessedBy: accessed = false; break;
+    default: a.prefetch_type = type; a.prefetch_id = id; break;
+  }
+}
+
+/* A GB10 goes from piece to piece of equal advice, and each time moves on by the length of the piece it is in, also from
+   the middle of it. A range that starts inside a piece can so miss the pages after that piece. Updates and queries both
+   do this, and an update moves on by the length that the piece has after it. */
+static void change_advice(AllocRecord& rec, uintptr_t addr, size_t count, int advice, int type, int id) {
+  const size_t offset = addr - reinterpret_cast<uintptr_t>(rec.ptr);
+  const size_t first = offset / kAdvicePage, end = (offset + count - 1) / kAdvicePage + 1;
+  auto& pieces = rec.advice;
+  for (size_t page = first; page < end;) {
+    auto next = pieces.upper_bound(page);
+    auto piece = std::prev(next);
+    const ManagedAdvice old = piece->second;
+    if (next == pieces.end() || next->first > end) next = pieces.emplace(end, old).first;
+    if (piece->first < first) piece = pieces.emplace(first, old).first;
+    apply_advice(piece->second, advice, type, id);
+    if (next->second == piece->second) next = pieces.erase(next);
+    if (piece != pieces.begin() && std::prev(piece)->second == piece->second) piece = std::prev(pieces.erase(piece));
+    page += (next == pieces.end() ? end : next->first) - piece->first;
+  }
+}
+
+/* What the pieces of the range have in common. */
+static ManagedAdvice common_advice(const AllocRecord& rec, uintptr_t addr, size_t count) {
+  const size_t offset = addr - reinterpret_cast<uintptr_t>(rec.ptr);
+  const size_t first = offset / kAdvicePage, end = (offset + count - 1) / kAdvicePage + 1;
+  ManagedAdvice all = std::prev(rec.advice.upper_bound(first))->second;
+  for (size_t page = first; page < end;) {
+    const auto next = rec.advice.upper_bound(page);
+    const auto piece = std::prev(next);
+    const ManagedAdvice& a = piece->second;
+    all.read_mostly &= a.read_mostly;
+    all.for_device &= a.for_device;
+    all.for_host &= a.for_host;
+    if (a.preferred_location != all.preferred_location) all.preferred_location = cudaInvalidDeviceId;
+    if (a.prefetch_type != all.prefetch_type || a.prefetch_id != all.prefetch_id) {
+      all.prefetch_type = cudaMemLocationTypeNone;
+      all.prefetch_id = cudaInvalidDeviceId;
+    }
+    page += (next == rec.advice.end() ? end : next->first) - piece->first;
+  }
+  return all;
+}
+
+static bool prefetched_to_host(const AllocRecord& rec, uintptr_t addr) {
+  const int type = common_advice(rec, addr, 1).prefetch_type;
+  return type != cudaMemLocationTypeNone && type != cudaMemLocationTypeDevice;
+}
+
+static cudaError_t advise_locked(RuntimeState& s, uintptr_t addr, size_t count, int advice, int type, int id) {
+  const bool access = advice == cudaMemAdviseSetAccessedBy || advice == cudaMemAdviseUnsetAccessedBy;
+  if (advice < cudaMemAdviseSetReadMostly || advice > cudaMemAdviseUnsetAccessedBy) return cudaErrorInvalidValue;
+  if (type < cudaMemLocationTypeDevice || type > cudaMemLocationTypeHostNumaCurrent) return cudaErrorInvalidValue;
+  if ((access || advice == cudaMemAdviseSetPreferredLocation) && !valid_memory_location(type, id)) return cudaErrorInvalidValue;
+  /* A NUMA node of the host is taken without a look at the range, and has no effect. */
+  if (type != cudaMemLocationTypeDevice && type != cudaMemLocationTypeHost) return access ? cudaErrorInvalidValue : cudaSuccess;
+  AllocRecord* rec = nullptr;
+  const cudaError_t err = advised_range_locked(s, addr, count, &rec);
+  if (err != cudaSuccess || !rec) return err;
+  change_advice(*rec, addr, count, advice, type, id);
+  return cudaSuccess;
+}
+
+static cudaError_t prefetch_locked(RuntimeState& s, uintptr_t addr, size_t count, int type, int id) {
+  if (!valid_memory_location(type, id)) return cudaErrorInvalidValue;
+  AllocRecord* rec = nullptr;
+  const cudaError_t err = advised_range_locked(s, addr, count, &rec);
+  if (err != cudaSuccess || !rec) return err;
+  change_advice(*rec, addr, count, 0, type, id);
+  return cudaSuccess;
+}
+
 cudaError_t CUDARTAPI cudaMemPrefetchAsync(const void* devPtr, size_t count, struct cudaMemLocation location, unsigned int flags, cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   cudaError_t refused = cudaSuccess;
@@ -2884,46 +2998,20 @@ cudaError_t CUDARTAPI cudaMemPrefetchAsync(const void* devPtr, size_t count, str
   if (location.type == cudaMemLocationTypeDevice && (location.id < 0 || location.id >= kDeviceCount)) {
     return rt_ret(cudaErrorInvalidDevice);
   }
-  if (location.type != cudaMemLocationTypeDevice && location.type != cudaMemLocationTypeHost) {
-    return rt_ret(cudaErrorInvalidValue);
-  }
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
-  if (AllocRecord* rec = s.find_alloc_mut_locked(reinterpret_cast<uintptr_t>(devPtr))) {
-    rec->last_prefetch_location = (location.type == cudaMemLocationTypeHost) ? cudaCpuDeviceId : location.id;
-  }
-  return cudaSuccess;
+  const int id = location.type == cudaMemLocationTypeHost ? cudaCpuDeviceId : location.id;
+  return rt_ret(prefetch_locked(s, reinterpret_cast<uintptr_t>(devPtr), count, location.type, id));
 }
 
 cudaError_t CUDARTAPI cudaMemAdvise(const void* devPtr, size_t count, enum cudaMemoryAdvise advice, struct cudaMemLocation location) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!devPtr || count == 0) return rt_ret(cudaErrorInvalidValue);
-  if (advice < cudaMemAdviseSetReadMostly || advice > cudaMemAdviseUnsetAccessedBy) return rt_ret(cudaErrorInvalidValue);
-  if (location.type == cudaMemLocationTypeDevice && (location.id < 0 || location.id >= kDeviceCount)) {
-    return rt_ret(cudaErrorInvalidDevice);
-  }
-  if (location.type != cudaMemLocationTypeDevice && location.type != cudaMemLocationTypeHost &&
-      location.type != cudaMemLocationTypeNone) {
-    return rt_ret(cudaErrorInvalidValue);
-  }
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  if (AllocRecord* rec = s.find_alloc_mut_locked(reinterpret_cast<uintptr_t>(devPtr))) {
-    const int loc_ord = (location.type == cudaMemLocationTypeHost) ? cudaCpuDeviceId
-                        : ((location.type == cudaMemLocationTypeDevice) ? location.id : cudaInvalidDeviceId);
-    switch (advice) {
-      case cudaMemAdviseSetReadMostly: rec->read_mostly = 1; break;
-      case cudaMemAdviseUnsetReadMostly: rec->read_mostly = 0; break;
-      case cudaMemAdviseSetPreferredLocation: rec->preferred_location = loc_ord; break;
-      case cudaMemAdviseUnsetPreferredLocation: rec->preferred_location = cudaInvalidDeviceId; break;
-      case cudaMemAdviseSetAccessedBy: rec->accessed_by = loc_ord; break;
-      case cudaMemAdviseUnsetAccessedBy: rec->accessed_by = cudaInvalidDeviceId; break;
-    }
-  }
-  return cudaSuccess;
+  return rt_ret(advise_locked(s, reinterpret_cast<uintptr_t>(devPtr), count, advice, location.type, location.id));
 }
 
 /* ============================================================================================
@@ -4708,42 +4796,49 @@ static CUresult mempool_set_attr_locked(MemPoolRecord& p, int attr, void* value)
   }
 }
 
-static CUresult query_mem_range_attr_locked(const RuntimeState& s, void* data, size_t dataSize, int attr,
-                                            uintptr_t devPtr, size_t count) {
-  if (!data || devPtr == 0 || count == 0) return CUDA_ERROR_INVALID_VALUE;
-  const AllocRecord* rec = s.find_alloc_locked(devPtr);
-  const int rm = rec ? rec->read_mostly : 0;
-  const int pref = rec ? rec->preferred_location : cudaInvalidDeviceId;
-  const int acc = rec ? rec->accessed_by : cudaInvalidDeviceId;
-  const int lpf = rec ? rec->last_prefetch_location : cudaInvalidDeviceId;
-
-  auto write_i32 = [&](int v) -> CUresult {
-    if (dataSize < sizeof(int)) return CUDA_ERROR_INVALID_VALUE;
-    memcpy(data, &v, sizeof(v));
-    return CUDA_SUCCESS;
-  };
-  switch (attr) {
-    case CU_MEM_RANGE_ATTRIBUTE_READ_MOSTLY:
-      return write_i32(rm);
-    case CU_MEM_RANGE_ATTRIBUTE_PREFERRED_LOCATION:
-      return write_i32(pref);
-    case CU_MEM_RANGE_ATTRIBUTE_ACCESSED_BY:
-      return write_i32(acc);
-    case CU_MEM_RANGE_ATTRIBUTE_LAST_PREFETCH_LOCATION:
-      return write_i32(lpf);
-    case CU_MEM_RANGE_ATTRIBUTE_PREFERRED_LOCATION_TYPE:
-      return write_i32(pref == cudaCpuDeviceId ? CU_MEM_LOCATION_TYPE_HOST
-                       : (pref >= 0 ? CU_MEM_LOCATION_TYPE_DEVICE : CU_MEM_LOCATION_TYPE_NONE));
-    case CU_MEM_RANGE_ATTRIBUTE_PREFERRED_LOCATION_ID:
-      return write_i32(pref >= 0 ? pref : 0);
-    case CU_MEM_RANGE_ATTRIBUTE_LAST_PREFETCH_LOCATION_TYPE:
-      return write_i32(lpf == cudaCpuDeviceId ? CU_MEM_LOCATION_TYPE_HOST
-                       : (lpf >= 0 ? CU_MEM_LOCATION_TYPE_DEVICE : CU_MEM_LOCATION_TYPE_NONE));
-    case CU_MEM_RANGE_ATTRIBUTE_LAST_PREFETCH_LOCATION_ID:
-      return write_i32(lpf >= 0 ? lpf : 0);
-    default:
+/* Checks all of it before it writes any of it. */
+static CUresult query_mem_range_attrs_locked(RuntimeState& s, void** data, const size_t* sizes, const int* attrs,
+                                             size_t num, uintptr_t addr, size_t count) {
+  if (num == 0 || !data || !sizes || !attrs) return CUDA_ERROR_INVALID_VALUE;
+  for (size_t i = 0; i < num; ++i) {
+    const bool list = attrs[i] == CU_MEM_RANGE_ATTRIBUTE_ACCESSED_BY && sizes[i] % sizeof(int) == 0 && sizes[i] != 0;
+    if (!data[i] || (sizes[i] != sizeof(int) && !list)) return CUDA_ERROR_INVALID_VALUE;
+    if (attrs[i] < CU_MEM_RANGE_ATTRIBUTE_READ_MOSTLY || attrs[i] > CU_MEM_RANGE_ATTRIBUTE_LAST_PREFETCH_LOCATION_ID) {
       return CUDA_ERROR_INVALID_VALUE;
+    }
   }
+  AllocRecord* rec = nullptr;
+  if (advised_range_locked(s, addr, count, &rec) != cudaSuccess) return CUDA_ERROR_INVALID_VALUE;
+  const ManagedAdvice a = rec ? common_advice(*rec, addr, count) : ManagedAdvice{};
+  for (size_t i = 0; i < num; ++i) {
+    int v = 0;
+    switch (attrs[i]) {
+      case CU_MEM_RANGE_ATTRIBUTE_READ_MOSTLY: v = a.read_mostly; break;
+      case CU_MEM_RANGE_ATTRIBUTE_PREFERRED_LOCATION:
+      case CU_MEM_RANGE_ATTRIBUTE_PREFERRED_LOCATION_ID: v = a.preferred_location; break;
+      case CU_MEM_RANGE_ATTRIBUTE_PREFERRED_LOCATION_TYPE:
+        v = a.preferred_location == CU_DEVICE_CPU ? CU_MEM_LOCATION_TYPE_HOST
+            : a.preferred_location >= 0           ? CU_MEM_LOCATION_TYPE_DEVICE
+                                                  : CU_MEM_LOCATION_TYPE_NONE;
+        break;
+      case CU_MEM_RANGE_ATTRIBUTE_LAST_PREFETCH_LOCATION:
+        v = a.prefetch_type == CU_MEM_LOCATION_TYPE_NONE || a.prefetch_type == CU_MEM_LOCATION_TYPE_DEVICE ? a.prefetch_id
+                                                                                                        : CU_DEVICE_CPU;
+        break;
+      case CU_MEM_RANGE_ATTRIBUTE_LAST_PREFETCH_LOCATION_TYPE: v = a.prefetch_type; break;
+      case CU_MEM_RANGE_ATTRIBUTE_LAST_PREFETCH_LOCATION_ID: v = a.prefetch_id; break;
+      case CU_MEM_RANGE_ATTRIBUTE_ACCESSED_BY: {
+        int* const out = static_cast<int*>(data[i]);
+        std::fill_n(out, sizes[i] / sizeof(int), static_cast<int>(CU_DEVICE_INVALID));
+        size_t n = 0;
+        if (a.for_device) out[n++] = 0;
+        if (a.for_host && n < sizes[i] / sizeof(int)) out[n] = CU_DEVICE_CPU;
+        continue;
+      }
+    }
+    memcpy(data[i], &v, sizeof(v));
+  }
+  return CUDA_SUCCESS;
 }
 
 static StreamRecord* stream_record_mut_locked(RuntimeState& s, CUstream hStream) {
@@ -5100,24 +5195,20 @@ cudaError_t CUDARTAPI cudaMemRangeGetAttribute(void* data, size_t dataSize, enum
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  const CUresult r = query_mem_range_attr_locked(
-      s, data, dataSize, static_cast<int>(attribute), reinterpret_cast<uintptr_t>(devPtr), count);
+  const int attr = attribute;
+  const CUresult r = query_mem_range_attrs_locked(s, &data, &dataSize, &attr, 1, reinterpret_cast<uintptr_t>(devPtr), count);
   return rt_ret(static_cast<cudaError_t>(static_cast<int>(r)));
 }
 
 cudaError_t CUDARTAPI cudaMemRangeGetAttributes(void** data, size_t* dataSizes, enum cudaMemRangeAttribute* attributes,
                                                 size_t numAttributes, const void* devPtr, size_t count) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (numAttributes > 0 && (!data || !dataSizes || !attributes)) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  for (size_t i = 0; i < numAttributes; ++i) {
-    const CUresult r = query_mem_range_attr_locked(
-        s, data[i], dataSizes[i], static_cast<int>(attributes[i]), reinterpret_cast<uintptr_t>(devPtr), count);
-    if (r != CUDA_SUCCESS) return rt_ret(static_cast<cudaError_t>(static_cast<int>(r)));
-  }
-  return cudaSuccess;
+  const CUresult r = query_mem_range_attrs_locked(s, data, dataSizes, reinterpret_cast<const int*>(attributes), numAttributes,
+                                                  reinterpret_cast<uintptr_t>(devPtr), count);
+  return rt_ret(static_cast<cudaError_t>(static_cast<int>(r)));
 }
 
 cudaError_t CUDARTAPI cudaStreamAttachMemAsync(cudaStream_t stream, void* devPtr, size_t length, unsigned int flags) {
@@ -5863,28 +5954,7 @@ CUresult CUDAAPI cuMemAdvise_v2(CUdeviceptr devPtr, size_t count, CUmem_advise a
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  if (devPtr == 0 || count == 0) return CUDA_ERROR_INVALID_VALUE;
-  if (advice < CU_MEM_ADVISE_SET_READ_MOSTLY || advice > CU_MEM_ADVISE_UNSET_ACCESSED_BY) return CUDA_ERROR_INVALID_VALUE;
-  if (location.type == CU_MEM_LOCATION_TYPE_DEVICE && (location.id < 0 || location.id >= kDeviceCount)) {
-    return CUDA_ERROR_INVALID_DEVICE;
-  }
-  if (location.type != CU_MEM_LOCATION_TYPE_DEVICE && location.type != CU_MEM_LOCATION_TYPE_HOST &&
-      location.type != CU_MEM_LOCATION_TYPE_NONE) {
-    return CUDA_ERROR_INVALID_VALUE;
-  }
-  if (AllocRecord* rec = s.find_alloc_mut_locked(static_cast<uintptr_t>(devPtr))) {
-    const int loc_ord = (location.type == CU_MEM_LOCATION_TYPE_HOST) ? CU_DEVICE_CPU
-                        : ((location.type == CU_MEM_LOCATION_TYPE_DEVICE) ? location.id : CU_DEVICE_INVALID);
-    switch (advice) {
-      case CU_MEM_ADVISE_SET_READ_MOSTLY: rec->read_mostly = 1; break;
-      case CU_MEM_ADVISE_UNSET_READ_MOSTLY: rec->read_mostly = 0; break;
-      case CU_MEM_ADVISE_SET_PREFERRED_LOCATION: rec->preferred_location = loc_ord; break;
-      case CU_MEM_ADVISE_UNSET_PREFERRED_LOCATION: rec->preferred_location = CU_DEVICE_INVALID; break;
-      case CU_MEM_ADVISE_SET_ACCESSED_BY: rec->accessed_by = loc_ord; break;
-      case CU_MEM_ADVISE_UNSET_ACCESSED_BY: rec->accessed_by = CU_DEVICE_INVALID; break;
-    }
-  }
-  return CUDA_SUCCESS;
+  return rt_to_cu(advise_locked(s, static_cast<uintptr_t>(devPtr), count, advice, location.type, location.id));
 }
 
 CUresult CUDAAPI cuMemPrefetchAsync_v2(CUdeviceptr devPtr, size_t count, CUmemLocation location, unsigned int flags,
@@ -5901,13 +5971,8 @@ CUresult CUDAAPI cuMemPrefetchAsync_v2(CUdeviceptr devPtr, size_t count, CUmemLo
   if (location.type == CU_MEM_LOCATION_TYPE_DEVICE && (location.id < 0 || location.id >= kDeviceCount)) {
     return CUDA_ERROR_INVALID_DEVICE;
   }
-  if (location.type != CU_MEM_LOCATION_TYPE_DEVICE && location.type != CU_MEM_LOCATION_TYPE_HOST) {
-    return CUDA_ERROR_INVALID_VALUE;
-  }
-  if (AllocRecord* rec = s.find_alloc_mut_locked(static_cast<uintptr_t>(devPtr))) {
-    rec->last_prefetch_location = (location.type == CU_MEM_LOCATION_TYPE_HOST) ? CU_DEVICE_CPU : location.id;
-  }
-  return CUDA_SUCCESS;
+  const int id = location.type == CU_MEM_LOCATION_TYPE_HOST ? CU_DEVICE_CPU : location.id;
+  return rt_to_cu(prefetch_locked(s, static_cast<uintptr_t>(devPtr), count, location.type, id));
 }
 
 CUresult CUDAAPI cuMemRangeGetAttribute(void* data, size_t dataSize, CUmem_range_attribute attribute, CUdeviceptr devPtr,
@@ -5917,7 +5982,8 @@ CUresult CUDAAPI cuMemRangeGetAttribute(void* data, size_t dataSize, CUmem_range
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  return query_mem_range_attr_locked(s, data, dataSize, static_cast<int>(attribute), static_cast<uintptr_t>(devPtr), count);
+  const int attr = attribute;
+  return query_mem_range_attrs_locked(s, &data, &dataSize, &attr, 1, static_cast<uintptr_t>(devPtr), count);
 }
 
 CUresult CUDAAPI cuMemRangeGetAttributes(void** data, size_t* dataSizes, CUmem_range_attribute* attributes,
@@ -5927,13 +5993,8 @@ CUresult CUDAAPI cuMemRangeGetAttributes(void** data, size_t* dataSizes, CUmem_r
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  if (numAttributes > 0 && (!data || !dataSizes || !attributes)) return CUDA_ERROR_INVALID_VALUE;
-  for (size_t i = 0; i < numAttributes; ++i) {
-    const CUresult r = query_mem_range_attr_locked(
-        s, data[i], dataSizes[i], static_cast<int>(attributes[i]), static_cast<uintptr_t>(devPtr), count);
-    if (r != CUDA_SUCCESS) return r;
-  }
-  return CUDA_SUCCESS;
+  return query_mem_range_attrs_locked(s, data, dataSizes, reinterpret_cast<const int*>(attributes), numAttributes,
+                                      static_cast<uintptr_t>(devPtr), count);
 }
 
 CUresult CUDAAPI cuStreamAttachMemAsync(CUstream hStream, CUdeviceptr dptr, size_t length, unsigned int flags) {
@@ -7626,13 +7687,8 @@ cudaError_t CUDARTAPI cudaMemPrefetchBatchAsync(void** dptrs, size_t* sizes, siz
   for (size_t i = 0; i < count; ++i) {
     while (li + 1 < numPrefetchLocs && prefetchLocIdxs[li + 1] <= i) ++li;
     const struct cudaMemLocation& loc = prefetchLocs[li];
-    if (loc.type == cudaMemLocationTypeDevice && (loc.id < 0 || loc.id >= kDeviceCount)) return rt_ret(cudaErrorInvalidDevice);
-    if (loc.type != cudaMemLocationTypeDevice && loc.type != cudaMemLocationTypeHost) return rt_ret(cudaErrorInvalidValue);
-    if (!dptrs[i] || sizes[i] == 0) return rt_ret(cudaErrorInvalidValue);
-    if (AllocRecord* rec = s.find_alloc_mut_locked(reinterpret_cast<uintptr_t>(dptrs[i]))) {
-      if (rec->kind != AllocKind::Managed) return rt_ret(cudaErrorInvalidValue);
-      rec->last_prefetch_location = (loc.type == cudaMemLocationTypeHost) ? cudaCpuDeviceId : loc.id;
-    }
+    const cudaError_t err = prefetch_locked(s, reinterpret_cast<uintptr_t>(dptrs[i]), sizes[i], loc.type, loc.id);
+    if (err != cudaSuccess) return rt_ret(err);
   }
   return cudaSuccess;
 }
@@ -7680,7 +7736,7 @@ cudaError_t CUDARTAPI cudaMemGetLocationInfo(void* devPtr, size_t size, size_t s
     if (rec->kind == AllocKind::HostPinned) {
       location_out->type = cudaMemLocationTypeHost;
       location_out->id = 0;
-    } else if (rec->kind == AllocKind::Managed && rec->last_prefetch_location == cudaCpuDeviceId) {
+    } else if (rec->kind == AllocKind::Managed && prefetched_to_host(*rec, addr)) {
       location_out->type = cudaMemLocationTypeHost;
       location_out->id = 0;
     } else {
@@ -9509,13 +9565,8 @@ CUresult CUDAAPI cuMemPrefetchBatchAsync(CUdeviceptr* dptrs, size_t* sizes, size
   for (size_t i = 0; i < count; ++i) {
     while (li + 1 < numPrefetchLocs && prefetchLocIdxs[li + 1] <= i) ++li;
     const CUmemLocation& loc = prefetchLocs[li];
-    if (loc.type == CU_MEM_LOCATION_TYPE_DEVICE && (loc.id < 0 || loc.id >= kDeviceCount)) return CUDA_ERROR_INVALID_DEVICE;
-    if (loc.type != CU_MEM_LOCATION_TYPE_DEVICE && loc.type != CU_MEM_LOCATION_TYPE_HOST) return CUDA_ERROR_INVALID_VALUE;
-    if (dptrs[i] == 0 || sizes[i] == 0) return CUDA_ERROR_INVALID_VALUE;
-    if (AllocRecord* rec = s.find_alloc_mut_locked(static_cast<uintptr_t>(dptrs[i]))) {
-      if (rec->kind != AllocKind::Managed) return CUDA_ERROR_INVALID_VALUE;
-      rec->last_prefetch_location = (loc.type == CU_MEM_LOCATION_TYPE_HOST) ? CU_DEVICE_CPU : loc.id;
-    }
+    const cudaError_t err = prefetch_locked(s, static_cast<uintptr_t>(dptrs[i]), sizes[i], loc.type, loc.id);
+    if (err != cudaSuccess) return rt_to_cu(err);
   }
   return CUDA_SUCCESS;
 }
@@ -9562,7 +9613,7 @@ CUresult CUDAAPI cuMemGetLocationInfo(CUdeviceptr ptr, size_t size, size_t summa
   const uintptr_t addr = static_cast<uintptr_t>(ptr);
   if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
     if (rec->kind == AllocKind::HostPinned ||
-        (rec->kind == AllocKind::Managed && rec->last_prefetch_location == CU_DEVICE_CPU)) {
+        (rec->kind == AllocKind::Managed && prefetched_to_host(*rec, addr))) {
       location_out->type = CU_MEM_LOCATION_TYPE_HOST;
       location_out->id = 0;
     } else {
