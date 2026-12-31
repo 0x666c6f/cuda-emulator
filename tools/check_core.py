@@ -73,6 +73,7 @@ CORE |= {'emu/bulk.h', 'emu/ptx_bulk.h', 'emu/ptx_tile.h'}  # bulk copies, tiles
 CORE |= {f'emu/include/cuda/__{x}.h' for x in ('driver/driver_api', 'functional/for_each_canceled', 'launch/launch', 'memcpy_async/group_traits')}  # libcu++'s C++ runtime
 CORE.add('emu/include/cuda_tile.h')  # CUDA Tile C++
 CORE.add('emu/ptx_texture.h')  # tex and tld4 from inline PTX
+CORE |= {'emu/texture_bc.cpp', 'emu/texture_bc.h'}  # blocks of BC1 to BC3
 CORE.add('emu/ptx_surface.h')  # suld.b and sust.b from inline PTX
 CORE.add('emu/include/cuda/ptx')  # the functions of <cuda/ptx>, from CUDA's own header
 SYSTEM |= {'concepts', 'limits', 'tuple'}  # of cuda_tile.h
