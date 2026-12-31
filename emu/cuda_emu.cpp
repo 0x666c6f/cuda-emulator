@@ -390,6 +390,12 @@ uint64_t clock_cycles() {
   if (!B.cur || B.cur->state != RUN) stop("a look at the clock outside a running lane");
   return cycles += 8;
 }
+static uint64_t next_grid_id = 1ULL;
+static uint64_t active_grid_id = 0ULL;
+uint64_t grid_id() {
+  if (!B.cur || B.cur->state != RUN) stop("a look at gridid outside a running lane");
+  return __atomic_load_n(&active_grid_id, __ATOMIC_RELAXED);
+}
 void sleep_lane(uint32_t nanoseconds) {
   if (!B.cur || B.cur->state != RUN) stop("__nanosleep outside a running lane");
   cycles += nanoseconds;
@@ -2447,6 +2453,7 @@ void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limi
 
 static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred, bool meets = false) {
   const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
+  __atomic_store_n(&active_grid_id, __atomic_fetch_add(&next_grid_id, 1ULL, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
   B.cur = nullptr;
   B.idx = {0, 0, 0};
   if (!dims.x || !dims.y || !dims.z) stop("a launch of empty blocks");
@@ -2672,3 +2679,26 @@ int32_t emu_float2int(uint32_t v) { return __float2int_rn(__uint_as_float(v)); }
 uint16_t emu_float2half(uint32_t v) { return emu::half_rn(__uint_as_float(v)); }
 uint32_t emu_half2float(uint16_t h) { return __float_as_uint(emu::float_of_half(h)); }
 }
+
+namespace emu {
+/* A lane that loads the same words again and again, and finds the same there, waits for another one: that one gets its turn here. Nothing of what is waited for in a block can
+ * take a hundred thousand turns, so then the wait is for something that never comes, such as a block that this order of the blocks has behind this one. */
+void polled(uint64_t address, uint64_t value) {
+  struct Seen { uint64_t address, value; };
+  struct Lane { Seen seen[64]; uint32_t same; };
+  // On the heap: a megabyte in thread-local memory would move the program's __shared__ variables away from the first one.
+  static thread_local std::unique_ptr<Lane[]> lanes;
+  if (!lanes) lanes.reset(new Lane[1024]());
+  static thread_local uint32_t turns = 0;
+  Lane& l = lanes[thread_number(*B.cur)];
+  Seen& s = l.seen[address * 0x9E3779B97F4A7C15u >> 58];
+  if (s.address != address || s.value != value) {
+    s = {address, value};
+    l.same = turns = 0;
+  } else if (++l.same > 32) {
+    l.same = 0;
+    if (++turns > 1u << 17) stop("lanes load the same words again and again, and nothing changes: what they wait for never comes. CUB needs the blocks in their own order");
+    look_again();
+  }
+}
+}  // namespace emu

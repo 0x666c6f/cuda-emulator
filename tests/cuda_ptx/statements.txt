@@ -373,7 +373,7 @@
 + R mov.u32 %0, %%ntid.y;
 + R mov.u32 %0, %%ntid.z;
 + R mov.u32 %0, %%laneid;
-- R mov.u32 %0, %%warpid;
++ R mov.u32 %0, %%warpid;
 + R mov.u32 %0, %%nwarpid;
 + R mov.u32 %0, %%ctaid.x;
 + R mov.u32 %0, %%ctaid.y;
@@ -381,9 +381,9 @@
 + R mov.u32 %0, %%nctaid.x;
 + R mov.u32 %0, %%nctaid.y;
 + R mov.u32 %0, %%nctaid.z;
-- R mov.u32 %0, %%smid;
++ R mov.u32 %0, %%smid;
 + R mov.u32 %0, %%nsmid;
-- L mov.u64 %0, %%gridid;
++ L mov.u64 %0, %%gridid;
 + R { .reg .pred P_OUT; mov.pred P_OUT, %%is_explicit_cluster; selp.b32 %0, 1, 0, P_OUT; }
 + R mov.u32 %0, %%clusterid.x;
 + R mov.u32 %0, %%clusterid.y;
@@ -407,13 +407,13 @@
 + R mov.u32 %0, %%clock;
 + R mov.u32 %0, %%clock_hi;
 + L mov.u64 %0, %%clock64;
-- L mov.u64 %0, %%globaltimer;
-- R mov.u32 %0, %%globaltimer_lo;
-- R mov.u32 %0, %%globaltimer_hi;
++ L mov.u64 %0, %%globaltimer;
++ R mov.u32 %0, %%globaltimer_lo;
++ R mov.u32 %0, %%globaltimer_hi;
 + R mov.u32 %0, %%total_smem_size;
 + R mov.u32 %0, %%aggr_smem_size;
 + R mov.u32 %0, %%dynamic_smem_size;
-- L mov.u64 %0, %%current_graph_exec;
++ L mov.u64 %0, %%current_graph_exec;
 + Rr getctarank.shared::cluster.u32 %0, %1;
 + Rl ld.global.b8 %0, [%1];
 + Rl ld.global.L2::256B.b8 %0, [%1];

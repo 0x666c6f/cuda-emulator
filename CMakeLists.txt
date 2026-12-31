@@ -406,6 +406,13 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(e3m2_scalar_boundaries_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_executable(fp6x2_e3m2_packed tests/fp6x2_e3m2_packed/packed.cpp)
+  target_link_libraries(fp6x2_e3m2_packed PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp6x2_e3m2_packed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp6x2_e3m2_packed/check.py" "$<TARGET_FILE:fp6x2_e3m2_packed>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp6x2_e3m2_packed PROPERTIES TIMEOUT 90)
+
   add_executable(fp6x2_e2m3_packed tests/fp6x2_e2m3_packed/packed.cpp)
   target_link_libraries(fp6x2_e2m3_packed PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME fp6x2_e2m3_packed COMMAND python3 -IB
@@ -575,6 +582,7 @@ if(BUILD_TESTING)
   include(tests/cooperative_groups/collectives/replay.cmake)
   include(tests/cooperative_groups/sparse_signed_wide_exclusive_or/replay.cmake)
   include(tests/cooperative_groups/tile_unsigned_wide_inclusive_min_tie/replay.cmake)
+  include(tests/cooperative_groups/replays.cmake)
   include(tests/cooperative_groups/grid_query/replay.cmake)
 
   set(cg_invoke_header_dir "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
@@ -896,6 +904,13 @@ if(BUILD_TESTING)
     add_test(NAME wmma_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/wmma/check.py" "$<TARGET_FILE:wmma>" ${part})
     set_tests_properties(wmma_${part} PROPERTIES TIMEOUT 120)
   endforeach()
+  add_executable(wmma_addresses tests/wmma/addresses.cu)
+  set_source_files_properties(tests/wmma/addresses.cu PROPERTIES LANGUAGE CXX)
+  target_compile_options(wmma_addresses PRIVATE -x c++)
+  target_compile_definitions(wmma_addresses PRIVATE CUDA_EMU_ENABLE_HALF_CLASSES)
+  target_link_libraries(wmma_addresses PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME wmma_addresses COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/wmma/check.py" "$<TARGET_FILE:wmma_addresses>" addresses)
+  set_tests_properties(wmma_addresses PROPERTIES TIMEOUT 300)
   foreach(level 0 3)
     add_executable(wmma_races_O${level} tests/wmma/races.cpp)
     target_link_libraries(wmma_races_O${level} PRIVATE cuda_emulator::races)
@@ -1388,6 +1403,13 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_relaxed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_relaxed/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>" "$<TARGET_FILE:cuda_emulator_races>")
   set_tests_properties(inline_ptx_relaxed PROPERTIES TIMEOUT 600)
+
+  add_test(NAME inline_ptx_atom_f64 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_atom_f64/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_atom_f64 PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_atom_generic COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_atom_generic/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_atom_generic PROPERTIES TIMEOUT 240)
   add_abort_test(plain_ptx "an instruction the emulator does not have")
   add_test(NAME inline_ptx_address COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_address/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
@@ -1406,6 +1428,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_direct_copy COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_units/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_direct_copy PROPERTIES TIMEOUT 180)
+  add_test(NAME inline_ptx_sreg COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_sreg/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_sreg PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_mbarrier COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_mbarrier PROPERTIES TIMEOUT 420)
@@ -1431,6 +1456,15 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_mov_pack COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mov_pack/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_mov_pack PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_local_ldst COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_local_ldst/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_local_ldst PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_atom_scalar COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_atom_scalar/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_atom_scalar PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_mem_order COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mem_order/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_mem_order PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_shared_ldst COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_shared_ldst/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_shared_ldst PROPERTIES TIMEOUT 240)
@@ -1454,12 +1488,24 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_convert COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_convert/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_convert PROPERTIES TIMEOUT 300)
+  add_test(NAME inline_ptx_global_nc_displacement COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_global_nc_displacement/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_global_nc_displacement PROPERTIES TIMEOUT 180)
   add_test(NAME inline_ptx_cache COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_cache/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_cache PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_generic_displacement COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_generic_displacement/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_generic_displacement PROPERTIES TIMEOUT 180)
   add_test(NAME inline_ptx_arithmetic COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_arithmetic/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_arithmetic PROPERTIES TIMEOUT 420)
+  add_test(NAME inline_ptx_const_displacement COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_const_displacement/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_const_displacement PROPERTIES TIMEOUT 180)
   add_test(NAME inline_ptx_control_repeated COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_control/repeated/check.py"
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   add_test(NAME inline_ptx_int16_to_short COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_int16_to_short/check.py"
@@ -2105,6 +2151,8 @@ if(BUILD_TESTING)
   set_tests_properties(nv_atomics nv_atomics_races PROPERTIES TIMEOUT 240)
   set_tests_properties(nv_atomics_expected PROPERTIES TIMEOUT 300 PROCESSORS 3)
   set_tests_properties(nv_atomics_faults PROPERTIES TIMEOUT 600 PROCESSORS 4)
+  add_test(NAME nv_atomics_waits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/nv_atomics/check.py" waits "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim>)
+  set_tests_properties(nv_atomics_waits PROPERTIES TIMEOUT 240 PROCESSORS 3)
 
   # Loads and stores with a cache hint.
   add_executable(cache_hints tests/cache_hints/check.cpp)
@@ -2260,6 +2308,13 @@ if(BUILD_TESTING)
     target_link_libraries(${program} PRIVATE cuda_emulator::cuda_emulator)
   endforeach()
   add_test(NAME texture_bounds COMMAND texture_bounds)
+  # A level bias and limits of the levels in every kind of read, also from an installed emulator that was moved.
+  add_executable(texture_aniso_level_replay tests/texture_aniso_level/replay.cpp)
+  target_link_libraries(texture_aniso_level_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_level_limits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_aniso_level/check.py" "$<TARGET_FILE:texture_aniso_level_replay>")
+  add_test(NAME texture_level_limits_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_aniso_level/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_level_limits PROPERTIES TIMEOUT 300)
+  set_tests_properties(texture_level_limits_installed PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
   set_tests_properties(texture_mixed texture_cube texture_mixed_cube texture_zero_weight texture_bounds PROPERTIES TIMEOUT 300)
   # A linear filter at the ends in depth of smaller mipmap levels, also from an installed emulator that was moved.
   add_executable(texture_mip_slices_replay tests/texture_mip_slices/replay.cpp)
@@ -2366,6 +2421,13 @@ if(BUILD_TESTING)
   add_test(NAME texture_cube_gradient_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_cube_gradient/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_cube_gradient PROPERTIES TIMEOUT 60)
   set_tests_properties(texture_cube_gradient_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
+  # Several samples from texels of one and two channels, also from an installed emulator that was moved.
+  add_executable(texture_aniso_channels_replay tests/texture_aniso_channels/replay.cpp)
+  target_link_libraries(texture_aniso_channels_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_aniso_channels COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_aniso_channels/check.py" "$<TARGET_FILE:texture_aniso_channels_replay>")
+  add_test(NAME texture_aniso_channels_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_aniso_channels/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_aniso_channels PROPERTIES TIMEOUT 200)
+  set_tests_properties(texture_aniso_channels_installed PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
   add_test(NAME texture_limit_filter COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/limit_filter.py" "$<TARGET_FILE:texture_limit_filter>")
   set_tests_properties(texture_limit_filter PROPERTIES TIMEOUT 60)
   # Wrapping on smaller mipmap levels, without a filter, also from an installed emulator that was moved.
@@ -2424,6 +2486,16 @@ if(BUILD_TESTING)
   add_test(NAME runtime_api_check_races COMMAND runtime_api_check_races)
   set_tests_properties(runtime_api_check_races PROPERTIES TIMEOUT 60)
 
+  add_test(NAME driver_context_stack_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_context_stack/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_context_stack_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
+  add_test(NAME driver_current_context_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_current_context/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_current_context_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
   add_executable(driver_api_check tests/runtime_api/check_driver.cpp)
   target_link_libraries(driver_api_check PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME driver_api_check COMMAND driver_api_check)
@@ -2451,6 +2523,11 @@ if(BUILD_TESTING)
   target_link_libraries(runtime_api_ext_check_races PRIVATE cuda_emulator::races -pthread)
   add_test(NAME runtime_api_ext_check_races COMMAND runtime_api_ext_check_races)
   set_tests_properties(runtime_api_ext_check_races PROPERTIES TIMEOUT 60)
+
+  add_test(NAME driver_address_range_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_address_range/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_address_range_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 
   add_executable(driver_api_ext_check tests/runtime_api/check_driver_ext.cpp)
   target_link_libraries(driver_api_ext_check PRIVATE cuda_emulator::cuda_emulator)
@@ -2782,6 +2859,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(int2double_job972_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME pow_parity COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_parity/check.py")
+    add_test(NAME pow_parity_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/pow_parity/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(pow_parity pow_parity_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME double2int_job946_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/double2int_job946_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -2802,10 +2884,20 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(dmul_job845_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME fast_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_steps/check.py")
+    add_test(NAME fast_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fast_steps fast_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME ddiv_job409_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/ddiv_job409_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(ddiv_job409_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME bessel_overflow COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_overflow/check.py")
+    add_test(NAME bessel_overflow_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_overflow/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(bessel_overflow bessel_overflow_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     add_test(NAME e4m3_key_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/e4m3_key_installed/check-package.sh"
@@ -2863,6 +2955,11 @@ if(BUILD_TESTING)
     add_test(NAME sincosf_quadrants_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sincosf_quadrants/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(sincosf_quadrants sincosf_quadrants_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME bessel_i1_half COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_half/check.py")
+    add_test(NAME bessel_i1_half_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_half/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(bessel_i1_half bessel_i1_half_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME call_configuration_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/call_configuration/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -2872,6 +2969,11 @@ if(BUILD_TESTING)
     add_test(NAME fdim_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fdim_edges/check.py")
     add_test(NAME fdim_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fdim_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(fdim_edges fdim_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME fast_one COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_one/check.py")
+    add_test(NAME fast_one_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_one/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fast_one fast_one_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     add_test(NAME installed_device_runtime_version COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_device_runtime_version/installed.sh"
@@ -2889,14 +2991,29 @@ if(BUILD_TESTING)
     add_test(NAME whole_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(whole_edges whole_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME fast_pow_whole COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_pow_whole/check.py")
+    add_test(NAME fast_pow_whole_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_pow_whole/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fast_pow_whole fast_pow_whole_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME norm3d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm3d_edges/check.py")
     set_tests_properties(norm3d_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME bessel_i1_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_steps/check.py")
+    add_test(NAME bessel_i1_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(bessel_i1_steps bessel_i1_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME tanf_half_pi COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/tanf_half_pi/check.py")
     add_test(NAME tanf_half_pi_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/tanf_half_pi/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(tanf_half_pi tanf_half_pi_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME bessel_i1_toolkits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_toolkits/check.py")
+    add_test(NAME bessel_i1_toolkits_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/bessel_i1_toolkits/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(bessel_i1_toolkits bessel_i1_toolkits_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
     target_compile_features(device_ordinal_job526_probe PRIVATE cxx_std_17)
@@ -2986,6 +3103,11 @@ if(BUILD_TESTING)
     add_test(NAME jn_rescale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_rescale/check.py")
     set_tests_properties(jn_rescale PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
+    # It builds its own programs with g++, four at a time, so CTest counts each of the two as four tests. The largest orders take a second or more for each answer.
+    add_test(NAME jn_large_order COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_large_order/check.py")
+    add_test(NAME jn_large_order_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_large_order/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(jn_large_order jn_large_order_installed PROPERTIES LABELS standalone_fixture TIMEOUT 300 PROCESSORS 4)
+
     add_test(NAME bf16_activation_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/bf16_activation_installed/check-package.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -2996,6 +3118,11 @@ if(BUILD_TESTING)
     add_test(NAME frexp_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/frexp_edges/check.py")
     add_test(NAME frexp_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/frexp_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(frexp_edges frexp_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME lgamma_zeros COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/lgamma_zeros/check.py")
+    add_test(NAME lgamma_zeros_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/lgamma_zeros/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(lgamma_zeros lgamma_zeros_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME atan2_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/atan2_edges/check.py")

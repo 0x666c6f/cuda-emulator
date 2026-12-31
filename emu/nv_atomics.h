@@ -64,6 +64,15 @@ How begin(const char* name, const B* word, int order, int scope, uint32_t withou
 constexpr uint32_t kNoLoad = 1u << __NV_ATOMIC_RELEASE | 1u << __NV_ATOMIC_ACQ_REL;
 constexpr uint32_t kNoStore = 1u << __NV_ATOMIC_CONSUME | 1u << __NV_ATOMIC_ACQUIRE | 1u << __NV_ATOMIC_ACQ_REL;
 
+/* What a load found, for emu::polled: the same word with the same bits again and again is a wait. */
+template <class B>
+inline void polled(const void* word, const B& found) {
+  unsigned char bytes[sizeof found];
+  memcpy(bytes, &found, sizeof found);
+  uint64_t sum = 0;
+  for (unsigned char b : bytes) sum = sum * 0x100000001B3u ^ b;
+  ::emu::polled(uint64_t(uintptr_t(word)), sum);
+}
 /* Up to 64 bits by the compiler's own, so that a thread of the host can take part. The race check only hears of an order that is a constant. */
 template <class B>
 B get(const B* word, How how) {
@@ -172,6 +181,7 @@ static inline void __nv_atomic_load(T* address, emu::nv_atomics::Same<T>* ret, i
   CUDA_EMU_NV_OBJECT(T);
   const auto word = reinterpret_cast<const emu::nv_atomics::Bits<T>*>(address);
   const auto old = emu::nv_atomics::get(word, emu::nv_atomics::begin("__nv_atomic_load", word, order, scope, emu::nv_atomics::kNoLoad, true));
+  emu::nv_atomics::polled(word, old);  // a load in a loop that waits gives the others a turn
   memcpy(static_cast<void*>(ret), &old, sizeof old);
 }
 template <class T>
@@ -199,6 +209,7 @@ static inline void __nv_atomic_exchange(T* address, emu::nv_atomics::Same<T>* va
   using B = emu::nv_atomics::Bits<T>;
   const B value = emu::nv_atomics::copy<B>(*val);
   const B old = emu::nv_atomics::change("__nv_atomic_exchange", reinterpret_cast<B*>(address), order, scope, [&](B) { return value; });
+  if (!memcmp(&old, &value, sizeof old)) emu::nv_atomics::polled(address, old);  // one that changes nothing is a load
   memcpy(static_cast<void*>(ret), &old, sizeof old);
 }
 template <class T>
@@ -223,6 +234,7 @@ static inline bool __nv_atomic_compare_exchange(T* address, emu::nv_atomics::Sam
   B want = emu::nv_atomics::copy<B>(*expected);
   const B value = emu::nv_atomics::copy<B>(*desired);
   const bool done = emu::nv_atomics::cas(word, want, value, emu::nv_atomics::begin("__nv_atomic_compare_exchange", word, order, scope, 0u));
+  if (!done) emu::nv_atomics::polled(word, want);  // one that fails is a load
   memcpy(static_cast<void*>(expected), &want, sizeof want);  // also where it stored, as nvcc does
   return done;
 }

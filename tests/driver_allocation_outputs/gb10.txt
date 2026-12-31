@@ -1,0 +1,30 @@
+not_initialized device 3 null managed 3 null host 3 null hostalloc 3 null pitch 3 null 0
+size 40 driver device 0 set managed 0 set host 0 set hostalloc 0 set async 0 set pool 0 set runtime device 0 set managed 0 set host 0 set hostalloc 0 set async 0 set pool 0 set
+size 0 driver device 1 null managed 1 null host 0 null hostalloc 0 null async 0 null pool 0 null runtime device 0 null managed 0 null host 0 null hostalloc 0 null async 0 null pool 0 null
+size 4000000000000 driver device 2 null managed 2 null host 2 null hostalloc 2 null async 2 null pool 2 null runtime device 2 null managed 2 null host 2 null hostalloc 2 null async 2 null pool 2 null
+size ffffffffffffffff driver device 2 null managed 2 null host 2 null hostalloc 2 null async 2 null pool 2 null runtime device 2 null managed 2 null host 2 null hostalloc 2 null async 2 null pool 2 null
+flags 64 managed 1 null hostalloc 1 null runtime_managed 1 null runtime_hostalloc 1 null
+flags 0 managed 1 null hostalloc 1 null runtime_managed 0 null runtime_hostalloc 0 null
+no_context device 201 null managed 201 null host 201 null hostalloc 201 null pitch 201 null 0
+pitched 64 4 1 4 driver 0 set 200 runtime 0 set 200 3d 0 set 200 64 4
+pitched 200 3 2 16 driver 0 set 200 runtime 0 set 200 3d 0 set 200 200 3
+pitched 0 4 1 4 driver 1 null 0 runtime 0 null 0 3d 0 null 0 0 4
+pitched 40 0 1 4 driver 1 null 0 runtime 0 null 0 3d 0 null 0 40 0
+pitched 40 4 0 4 driver 0 set 200 runtime 0 set 200 3d 0 null 0 40 4
+pitched 0 0 0 4 driver 1 null 0 runtime 0 null 0 3d 0 null 0 0 0
+pitched 40 4 1 5 driver 1 null 0 runtime 0 set 200 3d 0 set 200 40 4
+pitched 0 4 1 5 driver 1 null 0 runtime 0 null 0 3d 0 null 0 0 4
+pitched 4000000000000 1 1 4 driver 2 null 4000000000000 runtime 2 null 4000000000000 3d 2 null 4000000000000 7 7
+pitched 40 4000000000000 1 4 driver 2 null 200 runtime 2 null 200 3d 2 null 200 7 7
+pitched 40 4 4000000000000 4 driver 0 set 200 runtime 0 set 200 3d 2 null 200 7 7
+pitched 4000000000000000 8 1 4 driver 1 null 4000000000000000 runtime 1 null 4000000000000000 3d 1 null 4000000000000000 7 7
+pitched 8000000000000000 2 1 4 driver 1 null 8000000000000000 runtime 1 null 8000000000000000 3d 1 null 8000000000000000 7 7
+pitched ffffffffffffffff 1 1 4 driver 1 null 0 runtime 1 null 0 3d 1 null 0 7 7
+pitched ffffffffffffff9b 3 1 4 driver 1 null 0 runtime 1 null 0 3d 1 null 0 7 7
+pitched 40 ffffffffffffffff 1 4 driver 2 null 200 runtime 2 null 200 3d 2 null 200 7 7
+pitched 200 80000000000000 1 4 driver 1 null 200 runtime 1 null 200 3d 1 null 200 7 7
+pitched 200 80000000000001 1 4 driver 0 set 200 runtime 0 set 200 3d 0 set 200 200 80000000000001
+pitched 40 4 100000000000000 4 driver 0 set 200 runtime 0 set 200 3d 1 null 200 7 7
+pitched 40 4000000000000 100000000000000 4 driver 2 null 200 runtime 2 null 200 3d 0 null 0 40 4000000000000
+pitched 40 ffffffffffffffff 100000000000000 4 driver 2 null 200 runtime 2 null 200 3d 1 null 200 7 7
+pitched 40 100000001 100000000 4 driver 2 null 200 runtime 2 null 200 3d 2 null 200 7 7

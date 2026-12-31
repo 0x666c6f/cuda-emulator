@@ -1,0 +1,1192 @@
+{
+  "family": "PTX-ATOM-F64-01",
+  "target": "sm_121a",
+  "ptx_isa_section": "9.7.12",
+  "gpuq_job": 1170,
+  "golden_sha256": "ad807ad26b4856fd4f8cff6a54624b0845536940e3b124ac31222e3584be5709",
+  "golden_bytes": 61440,
+  "accepted_count": 114,
+  "rejected_count": 48,
+  "contended_and_handoff_slots": [
+    {
+      "slot_index": 114,
+      "check": "contended_32lane_atom_global_add_f64"
+    },
+    {
+      "slot_index": 115,
+      "check": "contended_32lane_atom_shared_add_f64"
+    },
+    {
+      "slot_index": 116,
+      "check": "contended_32lane_red_shared_cta_add_f64"
+    },
+    {
+      "slot_index": 117,
+      "check": "contended_32lane_red_global_add_f64"
+    },
+    {
+      "slot_index": 118,
+      "check": "cta_release_acquire_shared_f64_handoff"
+    },
+    {
+      "slot_index": 119,
+      "check": "cta_release_acquire_global_f64_handoff"
+    }
+  ],
+  "accepted_forms": [
+    {
+      "form": "atom.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 0,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "atomic_rmw_and_ieee754_special_values"
+    },
+    {
+      "form": "atom.relaxed.cta.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 1,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "atom.add.relaxed.cta.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 2,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "atom.relaxed.gpu.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 3,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.relaxed.gpu.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 4,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.relaxed.sys.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 5,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.relaxed.sys.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 6,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acquire.cta.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 7,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.add.acquire.cta.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 8,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.acquire.gpu.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 9,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acquire.gpu.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 10,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acquire.sys.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 11,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acquire.sys.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 12,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.release.cta.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 13,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.add.release.cta.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 14,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.release.gpu.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 15,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.release.gpu.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 16,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.release.sys.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 17,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.release.sys.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 18,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acq_rel.cta.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 19,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.add.acq_rel.cta.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 20,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.acq_rel.gpu.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 21,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acq_rel.gpu.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 22,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acq_rel.sys.global.add.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 23,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acq_rel.sys.global.f64",
+      "direction": "atom",
+      "space": "global",
+      "slot_index": 24,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 25,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "atomic_rmw_and_ieee754_special_values"
+    },
+    {
+      "form": "atom.relaxed.cta.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 26,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "atom.add.relaxed.cta.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 27,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "atom.relaxed.gpu.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 28,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.relaxed.gpu.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 29,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.relaxed.sys.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 30,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.relaxed.sys.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 31,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acquire.cta.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 32,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.add.acquire.cta.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 33,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.acquire.gpu.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 34,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acquire.gpu.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 35,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acquire.sys.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 36,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acquire.sys.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 37,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.release.cta.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 38,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.add.release.cta.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 39,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.release.gpu.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 40,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.release.gpu.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 41,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.release.sys.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 42,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.release.sys.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 43,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acq_rel.cta.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 44,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.add.acq_rel.cta.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 45,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.acq_rel.gpu.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 46,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acq_rel.gpu.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 47,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acq_rel.sys.shared.add.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 48,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acq_rel.sys.shared.f64",
+      "direction": "atom",
+      "space": "shared",
+      "slot_index": 49,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 50,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "atomic_rmw_and_ieee754_special_values"
+    },
+    {
+      "form": "atom.relaxed.cta.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 51,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "atom.add.relaxed.cta.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 52,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "atom.relaxed.gpu.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 53,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.relaxed.gpu.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 54,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.relaxed.sys.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 55,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.relaxed.sys.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 56,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acquire.cta.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 57,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.add.acquire.cta.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 58,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.acquire.gpu.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 59,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acquire.gpu.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 60,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acquire.sys.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 61,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acquire.sys.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 62,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.release.cta.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 63,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.add.release.cta.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 64,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.release.gpu.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 65,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.release.gpu.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 66,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.release.sys.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 67,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.release.sys.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 68,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acq_rel.cta.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 69,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.add.acq_rel.cta.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 70,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.acq_rel.gpu.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 71,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acq_rel.gpu.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 72,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acq_rel.sys.shared::cta.add.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 73,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.add.acq_rel.sys.shared::cta.f64",
+      "direction": "atom",
+      "space": "shared::cta",
+      "slot_index": 74,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.global.add.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 75,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "atomic_rmw_and_ieee754_special_values"
+    },
+    {
+      "form": "red.relaxed.cta.global.add.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 76,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "red.add.relaxed.cta.global.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 77,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "red.relaxed.gpu.global.add.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 78,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.relaxed.gpu.global.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 79,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.relaxed.sys.global.add.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 80,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.relaxed.sys.global.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 81,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.release.cta.global.add.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 82,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "red.add.release.cta.global.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 83,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "red.release.gpu.global.add.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 84,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.release.gpu.global.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 85,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.release.sys.global.add.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 86,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.release.sys.global.f64",
+      "direction": "red",
+      "space": "global",
+      "slot_index": 87,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.shared.add.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 88,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "atomic_rmw_and_ieee754_special_values"
+    },
+    {
+      "form": "red.relaxed.cta.shared.add.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 89,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "red.add.relaxed.cta.shared.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 90,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "red.relaxed.gpu.shared.add.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 91,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.relaxed.gpu.shared.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 92,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.relaxed.sys.shared.add.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 93,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.relaxed.sys.shared.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 94,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.release.cta.shared.add.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 95,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "red.add.release.cta.shared.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 96,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "red.release.gpu.shared.add.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 97,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.release.gpu.shared.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 98,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.release.sys.shared.add.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 99,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.release.sys.shared.f64",
+      "direction": "red",
+      "space": "shared",
+      "slot_index": 100,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.shared::cta.add.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 101,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "atomic_rmw_and_ieee754_special_values"
+    },
+    {
+      "form": "red.relaxed.cta.shared::cta.add.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 102,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "red.add.relaxed.cta.shared::cta.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 103,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "value_and_ieee754_special_values_only"
+    },
+    {
+      "form": "red.relaxed.gpu.shared::cta.add.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 104,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.relaxed.gpu.shared::cta.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 105,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.relaxed.sys.shared::cta.add.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 106,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.relaxed.sys.shared::cta.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 107,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.release.cta.shared::cta.add.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 108,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "red.add.release.cta.shared::cta.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 109,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "red.release.gpu.shared::cta.add.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 110,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.release.gpu.shared::cta.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 111,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.release.sys.shared::cta.add.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 112,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "red.add.release.sys.shared::cta.f64",
+      "direction": "red",
+      "space": "shared::cta",
+      "slot_index": 113,
+      "gb10_oracle": "non_aliased_rec128_ieee754_f64",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    }
+  ],
+  "rejected_forms": [
+    {
+      "form": "atom.global.min.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.global.max.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.shared.min.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.shared.max.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.shared::cta.min.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.shared::cta.max.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.global.min.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.global.max.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.shared.min.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.shared.max.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.shared::cta.min.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.shared::cta.max.f64",
+      "reason": "ptxas_sm121a_no_f64_minmax",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acquire.cta.global.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acquire.cta.global.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acquire.gpu.global.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acquire.gpu.global.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acquire.sys.global.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acquire.sys.global.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acq_rel.cta.global.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acq_rel.cta.global.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acq_rel.gpu.global.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acq_rel.gpu.global.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acq_rel.sys.global.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acq_rel.sys.global.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acquire.cta.shared.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acquire.cta.shared.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acquire.gpu.shared.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acquire.gpu.shared.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acquire.sys.shared.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acquire.sys.shared.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acq_rel.cta.shared.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acq_rel.cta.shared.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acq_rel.gpu.shared.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acq_rel.gpu.shared.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acq_rel.sys.shared.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acq_rel.sys.shared.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acquire.cta.shared::cta.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acquire.cta.shared::cta.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acquire.gpu.shared::cta.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acquire.gpu.shared::cta.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acquire.sys.shared::cta.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acquire.sys.shared::cta.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acq_rel.cta.shared::cta.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acq_rel.cta.shared::cta.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acq_rel.gpu.shared::cta.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acq_rel.gpu.shared::cta.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.acq_rel.sys.shared::cta.add.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.acq_rel.sys.shared::cta.f64",
+      "reason": "ptxas_sm121a_red_acquire_illegal",
+      "emulator_behavior": "fail_closed_refuse"
+    }
+  ]
+}

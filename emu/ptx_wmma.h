@@ -37,7 +37,7 @@ inline void load(W (&r)[R], A address, uint32_t stride = line(tile(Use, M, N, K,
   static_assert(registers(t, Rows) == int(R), "wmma.load: wrong number of registers, or a matrix that a GB10 does not load");
   typedef typename Element<t.bits()>::type E;
   E x[sizeof r / sizeof(E)];
-  ::emu::wmma::load(x, int(sizeof r / sizeof(E)), reinterpret_cast<const E*>(memory(address, t, Rows, stride)), stride, t, Rows, sizeof r);
+  ::emu::wmma::load(x, int(sizeof r / sizeof(E)), reinterpret_cast<const E*>(memory(address, t, Rows, stride)), stride, t, Rows);
   memcpy(r, x, sizeof r);
 }
 template <int M, int N, int K, Type Of, bool Rows, class W, size_t R, class A>
@@ -47,7 +47,7 @@ inline void store(A address, const W (&r)[R], uint32_t stride = line(tile('c', M
   typedef typename Element<t.bits()>::type E;
   E x[sizeof r / sizeof(E)];
   memcpy(x, r, sizeof r);
-  ::emu::wmma::store(reinterpret_cast<E*>(memory(address, t, Rows, stride)), x, int(sizeof r / sizeof(E)), stride, t, Rows, sizeof r);
+  ::emu::wmma::store(reinterpret_cast<E*>(memory(address, t, Rows, stride)), x, int(sizeof r / sizeof(E)), stride, t, Rows);
 }
 template <int M, int N, int K, Type D, Type T, Type C, bool RowsA, bool RowsB, class W, size_t WD, size_t WA, size_t WB, size_t WC>
 inline void product(W (&d)[WD], const W (&a)[WA], const W (&b)[WB], const W (&c)[WC], bool saturate, bool exclusive, Form::Round round) {
