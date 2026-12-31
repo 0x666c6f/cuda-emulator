@@ -1,4 +1,4 @@
-# With the libcu++ of a CUDA toolkit: CUDA_EMULATOR_LIBCUDACXX, such as include/cccl of CUDA 13.5. Moved here from CMakeLists.txt as it was in #315.
+# Needs libcu++ in CUDA_EMULATOR_LIBCUDACXX: a toolkit's include/cccl, such as that of CUDA 13.5, or, with CUDA_EMULATOR_FIXTURES, the archive in tests/cccl_headers, as in hosted CI. Moved here from CMakeLists.txt as it was in #315.
 fixture_tests(NAMES libcudacxx_simd libcudacxx_simd_refused libcudacxx_simd_fault libcudacxx_simd_installed NEEDS CUDA_EMULATOR_LIBCUDACXX)
 add_executable(libcudacxx_simd tests/libcudacxx_simd/check.cpp)
 target_link_libraries(libcudacxx_simd PRIVATE cuda_emulator::cuda_emulator)
