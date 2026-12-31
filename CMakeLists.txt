@@ -2773,7 +2773,6 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(installed_device_runtime_version PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
-    # It runs the check in tests/installed_runtime_copy_kind_enum/.
     add_test(NAME installed_runtime_copy_kind_enum COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_copy_kind_enum_hosted/replay.py"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
