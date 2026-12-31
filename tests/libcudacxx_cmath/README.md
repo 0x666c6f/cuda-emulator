@@ -20,7 +20,7 @@ The second row has code of libcu++'s own, whose `-x` and `a * b` the host's comp
 | `libcudacxx_cmath_header` | The 104 functions that hand on to one builtin, with [stand_in/](stand_in/cuda/std/cmath) in the place of libcu++. It needs no toolkit. libcu++ itself gives the same digests |
 | `libcudacxx_cmath_faults` | Four changes of the emulator that must show: `expf` of the host, the sequences of CUDA 13.0 (`expm1` and `erf` alone miss), the host's functions in kernels, and the GB10's on the host |
 | `libcudacxx_cmath_installed` | The first test with the package of the build, moved after its installation |
-| `libcudacxx_cmath_replay` | All 141 with a toolkit's libcu++, if `CUDA_EMULATOR_LIBCUDACXX` names its `include/cccl` |
+| `libcudacxx_cmath_replay` | All 141 with libcu++ itself: a toolkit's `include/cccl` in `CUDA_EMULATOR_LIBCUDACXX`, or, with `CUDA_EMULATOR_FIXTURES`, the archive in [tests/cccl_headers](../cccl_headers) |
 
 One GB10 (`sm_121a`, CUDA 13.5) gave [gb10.txt](gb10.txt), twice the same:
 
