@@ -151,7 +151,9 @@ int main() {
     printf(" still %d", cuMemsetD8(to, 1, 16));
     printf(" end %d", end(s[2]));
     printf(" then %d", cuMemsetD8(to, 1, 16));
-    printf(" end %d changed %d\n", end(s[1]), changed());
+    // End first, then look: the order of a function's arguments is not defined, and an x86 compiler takes them from the right.
+    const int ended = end(s[1]);
+    printf(" end %d changed %d\n", ended, changed());
   }
   return 0;
 }
