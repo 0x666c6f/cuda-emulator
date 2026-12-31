@@ -1,0 +1,31 @@
+{
+  "source": "afb6a1245dbfbce27441fbc3f30e2d988903668f00dfb493cfd25f76266752b6",
+  "device": "NVIDIA GB10 sm_121a, NVCC 13.5.79",
+  "normal": {
+    "panel": "a3a22c0d0760e43ab01044eecd43d565df5d9be747fd9a4caf5556b81986d80f",
+    "columns": {
+      "cvt.rn.satfinite.e4m3x2.f16x2": "8084e8c7c67709bd7dda3e93319697574bbcc08f879327320035d758bc349249",
+      "cvt.rn.satfinite.relu.e4m3x2.f16x2": "c1b10b3b665823575617a20e7bbbef5a0b74fce27ff651ebbf6a0a26f028c3bb",
+      "cvt.rn.satfinite.e5m2x2.f16x2": "8a44f5b5ad5aba9cd15c3d0cd52e851fb118a831fc8a6edf3ce249a218ff62eb",
+      "cvt.rn.satfinite.relu.e5m2x2.f16x2": "eaaf88ecd185359cc7476a27f39a835463c8c08a0813024f4b70159dcfd2e1ec"
+    }
+  },
+  "low": {
+    "panel": "a3a22c0d0760e43ab01044eecd43d565df5d9be747fd9a4caf5556b81986d80f",
+    "columns": {
+      "cvt.rn.satfinite.e4m3x2.f16x2": "8084e8c7c67709bd7dda3e93319697574bbcc08f879327320035d758bc349249",
+      "cvt.rn.satfinite.relu.e4m3x2.f16x2": "c1b10b3b665823575617a20e7bbbef5a0b74fce27ff651ebbf6a0a26f028c3bb",
+      "cvt.rn.satfinite.e5m2x2.f16x2": "8a44f5b5ad5aba9cd15c3d0cd52e851fb118a831fc8a6edf3ce249a218ff62eb",
+      "cvt.rn.satfinite.relu.e5m2x2.f16x2": "eaaf88ecd185359cc7476a27f39a835463c8c08a0813024f4b70159dcfd2e1ec"
+    }
+  },
+  "mutant": {
+    "panel": "4d42c0bd7d12c967d78d057d84d4af7b39cee489cecba627d020b756cbafb0df",
+    "columns": {
+      "cvt.rn.satfinite.e4m3x2.f16x2": "8084e8c7c67709bd7dda3e93319697574bbcc08f879327320035d758bc349249",
+      "cvt.rn.satfinite.relu.e4m3x2.f16x2": "8084e8c7c67709bd7dda3e93319697574bbcc08f879327320035d758bc349249",
+      "cvt.rn.satfinite.e5m2x2.f16x2": "8a44f5b5ad5aba9cd15c3d0cd52e851fb118a831fc8a6edf3ce249a218ff62eb",
+      "cvt.rn.satfinite.relu.e5m2x2.f16x2": "eaaf88ecd185359cc7476a27f39a835463c8c08a0813024f4b70159dcfd2e1ec"
+    }
+  }
+}

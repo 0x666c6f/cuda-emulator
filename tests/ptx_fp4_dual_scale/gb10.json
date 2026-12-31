@@ -1,0 +1,36 @@
+{
+  "normal": {
+    "panel": "9aa3a25732441193eff0835dba1cba3a2b5254572c82ccd720a14916f6f097c6",
+    "columns": {
+      "cvt.rn.scaled::n2::ue8m0.bf16x2.e2m1x2": "fcdc8c6256fe5bf7a015ae3305535caf166901e38fbf4e9a53dbc6ff9263d0ba",
+      "cvt.rn.relu.scaled::n2::ue8m0.bf16x2.e2m1x2": "ccb5f179980e6c91c8688947f5858b8c85db9697ff23dce03f0481bf105e0838",
+      "cvt.rn.satfinite.scaled::n2::ue8m0.bf16x2.e2m1x2": "e62cfb55bef59f1870baf8bf5371e0e9ecf05fc9b3bc38003f5370b6b0b90c4c",
+      "cvt.rn.relu.satfinite.scaled::n2::ue8m0.bf16x2.e2m1x2": "9651698a036b013b1454816090998a851b1a8b3731e64135fb3b6ff18db78ef7"
+    }
+  },
+  "low": {
+    "panel": "9aa3a25732441193eff0835dba1cba3a2b5254572c82ccd720a14916f6f097c6",
+    "columns": {
+      "cvt.rn.scaled::n2::ue8m0.bf16x2.e2m1x2": "fcdc8c6256fe5bf7a015ae3305535caf166901e38fbf4e9a53dbc6ff9263d0ba",
+      "cvt.rn.relu.scaled::n2::ue8m0.bf16x2.e2m1x2": "ccb5f179980e6c91c8688947f5858b8c85db9697ff23dce03f0481bf105e0838",
+      "cvt.rn.satfinite.scaled::n2::ue8m0.bf16x2.e2m1x2": "e62cfb55bef59f1870baf8bf5371e0e9ecf05fc9b3bc38003f5370b6b0b90c4c",
+      "cvt.rn.relu.satfinite.scaled::n2::ue8m0.bf16x2.e2m1x2": "9651698a036b013b1454816090998a851b1a8b3731e64135fb3b6ff18db78ef7"
+    }
+  },
+  "mutant": {
+    "panel": "3270281067bf85410dc7d71197a272b54c7d3e12bf1c2da2576f26b5836ded57",
+    "columns": {
+      "cvt.rn.scaled::n2::ue8m0.bf16x2.e2m1x2": "77c5e2591b1d70426aa97b3962ad73015aa2890dbf37eda62ba4fe3233e29297",
+      "cvt.rn.relu.scaled::n2::ue8m0.bf16x2.e2m1x2": "ccb5f179980e6c91c8688947f5858b8c85db9697ff23dce03f0481bf105e0838",
+      "cvt.rn.satfinite.scaled::n2::ue8m0.bf16x2.e2m1x2": "e62cfb55bef59f1870baf8bf5371e0e9ecf05fc9b3bc38003f5370b6b0b90c4c",
+      "cvt.rn.relu.satfinite.scaled::n2::ue8m0.bf16x2.e2m1x2": "e62cfb55bef59f1870baf8bf5371e0e9ecf05fc9b3bc38003f5370b6b0b90c4c"
+    }
+  },
+  "source": "456f3c8e508280565a007bf42c3199a82c299891f6d177691b8fea52e41be8c7",
+  "changed_rows": {
+    "cvt.rn.scaled::n2::ue8m0.bf16x2.e2m1x2": 64264,
+    "cvt.rn.relu.scaled::n2::ue8m0.bf16x2.e2m1x2": 0,
+    "cvt.rn.satfinite.scaled::n2::ue8m0.bf16x2.e2m1x2": 0,
+    "cvt.rn.relu.satfinite.scaled::n2::ue8m0.bf16x2.e2m1x2": 49024
+  }
+}

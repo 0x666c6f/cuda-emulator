@@ -1252,6 +1252,40 @@ static inline float yn(int n, float x) { return cuda_emu_ynf(n, x); }
 template <class T> float cyl_bessel_i0(T) = delete;  // CUDA has them for double, the C library does not
 template <class T> float cyl_bessel_i1(T) = delete;
 
+// CUDA's names behind signbit, isnan, isinf and isfinite. They give 1 or 0. glibc has functions of these names whose int says more: __signbitf gives the sign bit where it stands, __isinf -1 for -infinity.
+// signbit, isnan, isinf and isfinite themselves are the C++ library's, which look at the bits as a GB10 does.
+#define CUDA_EMU_CLASS(name, T, W, value)                                                                    \
+  static inline int cuda_emu_class_##name(T x) {                                                             \
+    const W w = emu::bits<W>(x), one = 1u, sign = one << (8 * sizeof w - 1), a = w & ~sign, infinity = sizeof w == 4 ? W(0x7F800000u) : W(0x7FF0000000000000u); \
+    (void)a, (void)infinity;                                                                                 \
+    return int(value);                                                                                       \
+  }
+CUDA_EMU_CLASS(signbit, double, uint64_t, w >= sign)
+CUDA_EMU_CLASS(signbitf, float, uint32_t, w >= sign)
+CUDA_EMU_CLASS(isnan, double, uint64_t, a > infinity)
+CUDA_EMU_CLASS(isnanf, float, uint32_t, a > infinity)
+CUDA_EMU_CLASS(isinf, double, uint64_t, a == infinity)
+CUDA_EMU_CLASS(isinff, float, uint32_t, a == infinity)
+CUDA_EMU_CLASS(finite, double, uint64_t, a < infinity)
+CUDA_EMU_CLASS(finitef, float, uint32_t, a < infinity)
+#undef CUDA_EMU_CLASS
+#undef __signbit
+#define __signbit cuda_emu_class_signbit
+#undef __signbitf
+#define __signbitf cuda_emu_class_signbitf
+#undef __isnan
+#define __isnan cuda_emu_class_isnan
+#undef __isnanf
+#define __isnanf cuda_emu_class_isnanf
+#undef __isinf
+#define __isinf cuda_emu_class_isinf
+#undef __isinff
+#define __isinff cuda_emu_class_isinff
+#undef __finite
+#define __finite cuda_emu_class_finite
+#undef __finitef
+#define __finitef cuda_emu_class_finitef
+
 #undef sin
 #define sin cuda_emu_sin
 #undef sinf

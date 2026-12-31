@@ -3219,6 +3219,11 @@ if(BUILD_TESTING)
     add_test(NAME jn_large_order_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_large_order/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(jn_large_order jn_large_order_installed PROPERTIES LABELS standalone_fixture TIMEOUT 300 PROCESSORS 4)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME sign_class COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/sign_class/check.py")
+    add_test(NAME sign_class_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sign_class/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(sign_class sign_class_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME bf16_activation_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/bf16_activation_installed/check-package.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")

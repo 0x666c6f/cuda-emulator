@@ -120,14 +120,15 @@ void test_primary_and_explicit_contexts() {
   unsigned int pflags = 999u;
   int active = -1;
   CHECK(cuDevicePrimaryCtxGetState(dev, &pflags, &active) == CUDA_SUCCESS && pflags == 0u && active == 0);
-  CHECK(cuDevicePrimaryCtxSetFlags(dev, CU_CTX_SCHED_YIELD | CU_CTX_MAP_HOST) == CUDA_SUCCESS);
+  CHECK(cuDevicePrimaryCtxSetFlags(dev, CU_CTX_SCHED_YIELD | CU_CTX_MAP_HOST) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuDevicePrimaryCtxSetFlags(dev, CU_CTX_SCHED_YIELD) == CUDA_SUCCESS);
   CHECK(cuDevicePrimaryCtxGetState(dev, &pflags, &active) == CUDA_SUCCESS &&
-        pflags == (CU_CTX_SCHED_YIELD | CU_CTX_MAP_HOST) && active == 0);
+        pflags == CU_CTX_SCHED_YIELD && active == 0);
 
   CUcontext pctx = nullptr;
   CHECK(cuDevicePrimaryCtxRetain(&pctx, dev) == CUDA_SUCCESS && pctx != nullptr);
   CHECK(cuDevicePrimaryCtxGetState(dev, &pflags, &active) == CUDA_SUCCESS && active == 1);
-  CHECK(cuDevicePrimaryCtxSetFlags(dev, 0) == CUDA_ERROR_PRIMARY_CONTEXT_ACTIVE);
+  CHECK(cuDevicePrimaryCtxSetFlags(dev, CU_CTX_SCHED_YIELD) == CUDA_SUCCESS);
   CHECK(cuCtxPushCurrent(pctx) == CUDA_SUCCESS);
 
   CUcontext cur = nullptr;
