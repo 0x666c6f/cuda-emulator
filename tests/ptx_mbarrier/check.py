@@ -124,6 +124,8 @@ def syntax():
         ('mbarrier.arrive.shared::cluster.b64 s, [%1];', 'mbarrier.arrive.shared::cluster.b64', 'r'),
         ('mbarrier.test_wait.parity.shared.b64 p, [%1], 1, 200;', 'mbarrier.test_wait.parity.shared.b64', 'r'),
         ('cp.async.mbarrier.arrive.noinc.shared.b64 [%1];', 'cp.async.mbarrier.arrive.noinc.shared.b64', 'r'),
+        ('cp.async.mbarrier.arrive.noinc.b64 [%1];', 'cp.async.mbarrier.arrive.noinc.b64', 'r'),
+        ('mbarrier.inval.b64 [%1];', 'mbarrier.inval.b64', 'r'),
         (partial + 'mbarrier.arrive.expect_tx.shared.b64 _, [%1], 16;' + query, 'mbarrier.pending_count.b64', 'r'),
         ('mbarrier.init.b64 [%1], 1;', 'mbarrier.init.b64', 'r'),
         ('mbarrier.init.shared.b64 [%0], 1;', 'mbarrier.init.shared.b64', 'r'),
@@ -210,6 +212,8 @@ def positive(work):
                 total += reference['bytes']
                 file.unlink()
     need(set(reached) == ptx.MB_OPS | {'selp.b32', 'cp.async.cg.shared.global'}, sorted(reached))
+    # CUDA's spelling is the .shared one to the translator, as to ptxas: the same program, and GB10 gave the same files for it
+    need(any({'shared', 'header'} <= set(modes) for modes in ran.values()), ran.values())
     print(len(ptx.MB_OPS), 'barrier instruction spellings matched', total, 'GB10 bytes including inputs, by one program each for', ' and for '.join(', '.join(m) for m in ran.values()))
 
 
