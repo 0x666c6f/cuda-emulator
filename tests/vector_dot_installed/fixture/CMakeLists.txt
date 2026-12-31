@@ -9,5 +9,5 @@ if(BUILD_TESTING)
   target_compile_definitions(vector_dot_replay PRIVATE CUDA_EMU_ENABLE_VECTORS)
   add_test(NAME vector_dot_installed COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/check.py" "$<TARGET_FILE:vector_dot_replay>")
-  set_tests_properties(vector_dot_installed PROPERTIES TIMEOUT 20)
+  set_tests_properties(vector_dot_installed PROPERTIES TIMEOUT 120) # its checker works out 320,764 cases in Python
 endif()

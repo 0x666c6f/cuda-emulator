@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(e3m2x2_overflow_midpoint LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+add_executable(overflow overflow.cpp)
+target_compile_features(overflow PRIVATE cxx_std_17)
+target_compile_options(overflow PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(overflow PRIVATE cuda_emulator::cuda_emulator)

@@ -1,6 +1,6 @@
 # Down shuffle
 
-Manual CPU test of the opt-in `__shfl_down_sync` in `emu/cuda_emu.h`. It is synthetic. It needs
+CPU test of the opt-in `__shfl_down_sync` in `emu/cuda_emu.h`. It is synthetic. It needs
 GNU C++17 and Python, and no CUDA toolkit.
 
 ```sh
@@ -34,4 +34,5 @@ The refusal cases cover a mask without the lane that calls, width 24, a lane tha
 As for the other warp instructions, the emulator does not notice lanes that meet at
 the same instruction from different iterations of a loop.
 
-This says nothing about a GPU or timing. The test is not in CMake or CTest.
+This says nothing about a GPU or timing. CTest runs all but the faults, with the library of the build: each fault needs
+the emulator built again.

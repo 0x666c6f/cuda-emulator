@@ -1,0 +1,30 @@
+devices 1, first 0
+sm 12.1, threads 1024, warp 32, processors 48
+block 1024 1024 64, grid 2147483647 65535 65535
+shared 49152, managed 1, pageable 1, streams with priorities 1
+priorities 0 -1, another stream 1, the same 1
+ranks 6cee6e479eae15c5
+ranks of constants acfa54f206337975
+a functor of its own 4dc8a8c90715b97d
+the caller's 4
+shared memory 46df35dee7d68d0a
+much shared memory 58163f1d9875dfff
+a cooperative launch 1336b4fdb35b1996
+clusters 7130e3984f65d725
+a block of the kernel's f8b211a2b0bd4b25
+a function with it 1adaafb894f27055
+a function without it be94f9d83482b2cc
+taken work 588e404b02469be5
+taken work of a plane d457b29d18e83d15
+taken work of a volume ba00efb879fce9f1
+too much shared memory: portable dynamic shared memory limit exceeded
+more than a device has: error 1
+no blocks: error 1
+a block that is too large: error 1
+done 1 1 1
+a buffer cdd24f162f3162fa
+filled 0d4d983f03384505
+pinned 4500 of 500
+listed 5 -6 7
+a pool of its own 6b2d981840444925
+the host's 1 11, time went 1

@@ -41,14 +41,14 @@ rules above.
 `tex2DGrad`, `tex2DLayeredGrad`, `texCubemapGrad` and `texCubemapLayeredGrad` with `maxAnisotropy` over 1, from arrays, mipmapped arrays and, for planes, pitched
 memory, with:
 
-- normalized coordinates, and any address mode on each axis of a plane; on a cube clamp on all three, with and without `seamlessCubemap`;
-- texels of four channels: normalized integers of 8 and 16 bits, sRGB, FP16 and FP32;
+- normalized coordinates, or in planes any without a resource view ([texture_aniso_texels](../texture_aniso_texels/README.md)), and any address mode on each axis of a plane; on a cube clamp on all three, with and without `seamlessCubemap`;
+- texels of one, two and four channels ([texture_aniso_channels](../texture_aniso_channels/README.md)): normalized integers of 8 and 16 bits, sRGB, FP16 and FP32;
 - either filter, between texels and between levels, any value of `maxAnisotropy`, and `disableTrilinearOptimization`;
-- no level bias, and level clamps that change nothing;
+- any level bias, and any lowest and highest level: [texture_aniso_level](../texture_aniso_level/README.md);
 - sides up to 8,192, and derivatives that are zero or normal numbers.
 
-All else stops with "a gradient read with maxAnisotropy over 1 is not there". `aniso_bounds.cpp` tries 30 such reads, each one step away from a read
-that is there, and 15 on the near side. `check.py` runs the captures of the next sections through the texture calls, except `tex1DGrad`.
+All else stops with "a gradient read with maxAnisotropy over 1 is not there". `aniso_bounds.cpp` tries 20 such reads, each one step away from a read
+that is there, and 28 on the near side. `check.py` runs the captures of the next sections through the texture calls, except `tex1DGrad`.
 
 `aniso_mixed.cu` mixes all of the above: 640 lines of 512 reads in `aniso_mixed.txt`, the same in two runs on the GB10, with coordinates up to 1e30, NaN and
 infinite, nine sizes, and footprints from nothing to far over the texture. It showed one rule more: the area of a footprint ends at the last number of ten digits under
@@ -172,7 +172,8 @@ above, and derivatives that stay on a face or leave it. The address mode is clam
 - The driver reads at three places: at, at + dx and at + dy. If they are not on one face, there is one sample, at the level of a read with one sample.
 - On one face, the differences of the three places, in texels of the first level, are the derivatives of a plane. Row, level and weights are those of a plane.
 - The row may run over an edge all the same. Without a filter between texels, or without `seamlessCubemap`, its samples then stay at the edge of the face.
-- With both, the next face lies flat beside the first one, and the row goes on over it, as many texels as it takes.
+- With both, the next face lies flat beside the first one, and the row goes on over it, as many texels as it takes. What is beyond that face too is its last texel; only a lowest level
+  makes a row that long.
 - In a corner, where both coordinates are over an edge, there is no texel. A sample that would have one there is first moved back until it is beside the corner. At the end
   of a side it then has a weight of 255/256, not 1. The rest is as for one sample: the missing weight goes to the other three texels.
   An infinity or a NaN in one of the three counts, also with no weight at all.
@@ -183,9 +184,8 @@ none differs.
 Of the reads, 1 in 5 has derivatives that leave the face, 1 in 5 a row that runs over an edge, and 1 in 8 a corner. Seventeen faults must be noticed. The texels of the opposite face,
 of the other level and all wrong blends leave the samples and weights as they are.
 
-**Not in these replays**: coordinates in texels, lines (`tex1DGrad`) with mirror or border, derivatives that are NaN, infinite or
-subnormal, `disableTrilinearOptimization`, a level bias or clamps together with several samples of any value, integers that are not normalized, and
-texels of one or two channels.
+**Not in these replays**: lines (`tex1DGrad`) with mirror or border, derivatives that are NaN, infinite or
+subnormal, `disableTrilinearOptimization`, and integers that are not normalized.
 
 ## Weights of zero
 
@@ -311,7 +311,7 @@ nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/lon
 nvcc -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off tests/texture/limit_filter.cu -o limit_filter && ./limit_filter
 nvcc -O2 -std=c++17 -arch=sm_121a tests/texture/views.cu -o views && ./views         # the same, as with views_mixed.cu and point_aniso.cu
 nvcc -x cu -O2 -std=c++17 -arch=sm_121a -Xcompiler -ffp-contract=off -DTEXTURE_VIEW_GRADIENTS tests/texture/emulator.cpp -o view_gradients
-python3 -B tests/texture/falsify.py                                                    # 123 faults in the rules, each must be noticed
+python3 -B tests/texture/falsify.py                                                    # 150 faults in the rules, each must be noticed
 ```
 
 `refuse.cpp` shows that what is missing stops with its name, and what the calls answer. See [the limits](../../docs/CUDA_SCOPE.md#opt-in-texture-objects).

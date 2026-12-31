@@ -23,3 +23,5 @@ standalone consumers use the relocated emulator headers and libraries. It
 then installs and moves each replay bundle. To rerun entirely from an
 installed bundle, invoke its `share/normalization-width512/run-installed.sh`.
 All replay checks run on CPU.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).

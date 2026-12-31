@@ -2,8 +2,8 @@
 
 [paged_hole.py](paged_hole.py) compiles and runs [paged_hole.cpp](paged_hole.cpp) against the
 standalone emulator core (`emu/api.cpp` and `emu/cuda_emu.cpp`) and compares its captured outputs
-with independently computed bytes whose SHA-256 digests are literals in the script. It is a manual
-standalone check: `CMakeLists.txt` and CTest do not know it.
+with independently computed bytes whose SHA-256 digests are literals in the script. CTest runs it
+without `--falsify`, with the program that CMake built.
 
 ## Run
 

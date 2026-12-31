@@ -41,6 +41,8 @@ struct Access {
   uint64_t turn = 0; // of an ATOMIC_WRITE: how many atomics the word has had, with this one
   uintptr_t tied = 0; // of a cp.async that an mbarrier tracks: the name of its lane, and `turn` is how often that lane has tied copies to one
   bool store = false; // an ATOMIC_WRITE that does not read the word
+  bool own_cluster = false; // an atomic that holds between the blocks of a cluster alone
+  uint64_t cluster = 0;     // of its block
 };
 using Record = std::shared_ptr<const Access>;
 
@@ -161,6 +163,7 @@ struct State {
   uint64_t phase = 0; // goes up at each block barrier
   bool in_check = false;
   bool own_block = false;  // the next atomic is one of a block
+  bool own_cluster = false;  // or of a cluster
   std::vector<Fences> lanes;
   uint64_t cluster = 0;       // which one, and no other of the launch has this number
   const std::vector<void*>* peers = nullptr;  // the State of each block of the cluster, by rank, if it has more than one
@@ -270,7 +273,7 @@ bool same_atomic_object(const Access& a, const Access& b) {
 }
 
 bool equivalent(const Access& a, const Access& b) {
-  return a.kind == b.kind && a.own_block == b.own_block && a.store == b.store && (!strong(a.kind) || same_atomic_object(a, b));
+  return a.kind == b.kind && a.own_block == b.own_block && a.own_cluster == b.own_cluster && (!a.own_cluster || a.cluster == b.cluster) && a.store == b.store && (!strong(a.kind) || same_atomic_object(a, b));
 }
 
 // Within one kind/object, a later causally ordered record dominates its predecessors: every future lane that
@@ -281,7 +284,7 @@ bool equivalent(const Access& a, const Access& b) {
 // it has doubled, or each of many lanes that read a byte would look at all those before it.
 void keep(Byte& b, const Record& n) {
   b.updated |= writes(n->kind);
-  b.mixed |= !strong(n->kind) || n->own_block || (b.first && !same_atomic_object(*n, *b.first));
+  b.mixed |= !strong(n->kind) || n->own_block || n->own_cluster || (b.first && !same_atomic_object(*n, *b.first));
   const auto foreign = [&](const Record& r) {
     return r && r->block != S.block && !S.all->running.count(r->block) && !S.all->fenced.count(r->block) && equivalent(*r, *n);
   };
@@ -356,7 +359,9 @@ void conflict(const char* space, size_t at, const Access& n, const Record& r, si
   if (!r || (!writes(n.kind) && !writes(r->kind))) return;
   // CUDA's supported relaxed atomic accesses to the same aligned object do not race with one another. Overlapping
   // differently-sized objects are not covered by that guarantee. An atomic operation is not a barrier for plain memory.
-  if (strong(n.kind) && strong(r->kind) && same_atomic_object(n, *r) && (n.block == r->block || !(n.own_block || r->own_block))) return;
+  if (strong(n.kind) && strong(r->kind) && same_atomic_object(n, *r) && (n.block == r->block || !(n.own_block || r->own_block)) &&
+      (n.cluster == r->cluster || !(n.own_cluster || r->own_cluster)))
+    return;
   if (!ordered(*r, n.thread)) race(space, at, n, *r, region);
 }
 
@@ -364,7 +369,7 @@ void byte_access(Byte& b, const char* space, size_t at, const Record& n, size_t 
   State& here = S;
   if (region != SIZE_MAX || here.peers || b.phase == uint32_t(here.phase)) {  // a barrier of this block says nothing of another one's access
     conflict(space, at, *n, b.write, region);
-    const bool strong_all = strong(n->kind) && !n->own_block && !b.mixed && b.first && same_atomic_object(*n, *b.first);
+    const bool strong_all = strong(n->kind) && !n->own_block && !b.mixed && !n->own_cluster && b.first && same_atomic_object(*n, *b.first);
     if (!strong_all && (b.updated || writes(n->kind))) {
       conflict(space, at, *n, b.first, region);
       for (const Record& r : b.more) conflict(space, at, *n, r, region);
@@ -390,7 +395,7 @@ void each_copying(const See& see) {
       ++i;
       continue;
     }
-    S.listed[f->tid.x] = 0;
+    S.listed[thread_number(*f)] = 0;
     S.copying[i] = S.copying.back();
     S.copying.pop_back();
   }
@@ -422,7 +427,7 @@ void check_sources(const Access& n, const GlobalRegion& r) {
     for (const Copy& c : f.copies) {
       const uintptr_t source = (uintptr_t)c.src, at = std::max(source, n.base);
       if (!intersects(source, c.bytes, n.base, n.size)) continue;
-      if (copy && (first < at || (first == at && lane->tid.x <= f.tid.x))) continue;
+      if (copy && (first < at || (first == at && thread_number(*lane) <= thread_number(f)))) continue;
       copy = &c;
       lane = &f;
       first = at;
@@ -434,7 +439,7 @@ void check_sources(const Access& n, const GlobalRegion& r) {
   const size_t overlap = std::min<size_t>(n.size - (first - n.base), copy->bytes - (first - (uintptr_t)copy->src));
   char mine[48], whose[32] = "", text[384];
   name(mine, n.kind, n);
-  if (lane != B.cur) snprintf(whose, sizeof whose, " of thread %u", lane->tid.x);
+  if (lane != B.cur) snprintf(whose, sizeof whose, " of thread %u", thread_number(*lane));
   snprintf(text, sizeof text, "this %s changes the source of a cp.async in flight, in global memory at byte %llu: %llu of its %u bytes, group %u%s; global registration %llu",
            mine, (unsigned long long)(first - r.base), (unsigned long long)overlap, copy->bytes, copy->group, whose,
            (unsigned long long)(&r - S.all->regions.data()));
@@ -467,7 +472,7 @@ Early read_in_flight(size_t first, size_t end) {
       for (size_t i = to / 4u; 4u * i < last; ++i) here.landing.set(i);
       for (size_t i = std::max(from, to); i < std::min(end, last); ++i) {
         if (!here.bytes[i].first) continue;
-        if (!e.copy || i < e.at || (i == e.at && f->tid.x < e.lane)) e.copy = &c, e.lane = f->tid.x, e.at = i;
+        if (!e.copy || i < e.at || (i == e.at && thread_number(*f) < e.lane)) e.copy = &c, e.lane = thread_number(*f), e.at = i;
         break;
       }
     }
@@ -509,7 +514,7 @@ void check_issued(uint32_t begin, uint32_t end, uint32_t mask) {
     ~Guard() { S.in_check = false; B.cur = cur; }
   } guard;
   each_copying([&](const Fiber& f) {
-    const uint32_t t = f.tid.x;
+    const uint32_t t = thread_number(f);
     if (t < begin || t >= end || !(mask & (1u << (t % 32u)))) return;
     B.cur = const_cast<Fiber*>(&f); // for the message
     for (const Copy& c : f.copies) {
@@ -596,7 +601,9 @@ bool check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
   State& here = S;
   const bool own_block = here.own_block && atomic(kind);
   if (here.in_check || !n) return false;
+  const bool own_cluster = here.own_cluster && atomic(kind);
   if (atomic(kind)) here.own_block = false;
+  if (atomic(kind)) here.own_cluster = false;
   const uintptr_t sm = (uintptr_t)B.sm, from = (uintptr_t)p;
   const bool shared = intersects(sm, B.sm_size, from, n);
   GlobalRegion* global = nullptr;
@@ -635,7 +642,7 @@ bool check(uint32_t thread, const void* p, size_t n, Kind kind, uintptr_t code, 
     const auto w = here.all->words.find(from);
     turn = 1 + (w == here.all->words.end() ? 0 : w->second.turns);
   }
-  const Record now = std::make_shared<Access>(Access{event, here.block, thread, B.idx, kind, row, code, from, n, own_block, here.tied ? here.tied : turn, here.tied ? tied_lane(thread) : 0, store});
+  const Record now = std::make_shared<Access>(Access{event, here.block, thread, B.idx, kind, row, code, from, n, own_block, here.tied ? here.tied : turn, here.tied ? tied_lane(thread) : 0, store, own_cluster, here.cluster});
   if (shared) {
     const size_t first = from < sm ? 0 : from - sm;
     const size_t end = std::min<size_t>(from + n - sm, B.sm_size);
@@ -663,8 +670,8 @@ void order(uint32_t thread, uintptr_t at, size_t n, Kind kind, int order, bool s
 
 /* Of the running thread. The scheduler, the launcher and what a warp instruction does itself are no accesses of a lane. */
 inline void access(const void* p, size_t n, Kind kind, const void* code, bool instrumented = false, int how = __ATOMIC_RELAXED, bool store = false) {
-  if (B.cur && B.cur->state == RUN && check(B.cur->tid.x, p, n, kind, (uintptr_t)code - 1, false, instrumented, store) && atomic(kind))
-    order(B.cur->tid.x, (uintptr_t)p, n, kind, how, store);
+  if (B.cur && B.cur->state == RUN && check(thread_number(*B.cur), p, n, kind, (uintptr_t)code - 1, false, instrumented, store) && atomic(kind))
+    order(thread_number(*B.cur), (uintptr_t)p, n, kind, how, store);
 }
 /* The same from a file compiled for the check. */
 inline void compiled(const void* p, size_t n, Kind kind, const void* code, int how = __ATOMIC_RELAXED, bool store = false) {
@@ -763,7 +770,7 @@ void races_launch() {
   for (const volatile char* p = __start_emu_checked; p != __stop_emu_checked; p++)
     if (!*p) stop("a launch before the race check has tried every file of the program");
   if (&__start_emu_unchecked[0] != &__stop_emu_unchecked[0]) stop("a file of this program was not compiled for the race check it links");
-  if (!B.dims.x || B.dims.x > 1024u) stop("race check requires at most 1024 threads per block");
+  if (!block_threads() || block_threads() > 1024u) stop("race check requires at most 1024 threads per block");
   Launch& all = *S.all;
   for (auto& r : all.regions) r.pages.clear(); // the previous kernel launch is complete, not concurrent with this one
   all.blocks = all.checked = all.global_checked = 0;
@@ -779,7 +786,7 @@ void* races_shared() { return S.all; }
 /* The host thread of the launch, and of each of several blocks before its first one. */
 void races_host(void* launch) {
   S.all = static_cast<Launch*>(launch);
-  S.threads = B.dims.x;
+  S.threads = (block_threads() + 31u) / 32u * 32u;  // whole warps, also where the last one has fewer lanes
   S.local.resize(S.threads);
   S.block_clock.resize(S.threads);
   S.warp_clock.resize(S.threads);
@@ -874,7 +881,7 @@ void order(uint32_t t, uintptr_t at, size_t n, Kind kind, int order, bool store)
 }
 
 void fence(uint32_t scope, bool acquire, bool release) {
-  const uint32_t t = B.cur->tid.x;
+  const uint32_t t = thread_number(*B.cur);
   S.all->words_used = true;
   S.all->fences = true;
   S.all->fenced.insert(S.block);
@@ -897,6 +904,8 @@ void fence(uint32_t scope, bool acquire, bool release) {
 /* What the lane has seen by reads is before it from here on, and what is before it now goes with the writes behind the fence. A fence takes part only in what the blocks
  * of its scope do: 0 the block, 1 the cluster, 2 all. */
 void races_fence(uint32_t scope) { fence(scope, true, true); }
+/* A fence of the __nv_atomic functions, which can be an acquire or a release alone. */
+void races_fence_of(uint32_t scope, bool acquire, bool release) { fence(scope, acquire, release); }
 /* The same for a fence of C++, whose scope libcu++ does not say on the host. */
 static void compiled_fence(int order) {
   if (B.cur && B.cur->state == RUN && order != __ATOMIC_RELAXED) fence(2, acquires(order), releases(order));
@@ -938,13 +947,18 @@ struct AsGrid {
 }  // namespace
 void races_grid_arrive(uint64_t generation) {
   const AsGrid here;
-  races_cluster_arrive(B.cur->tid.x / 32u, 1u << (B.cur->tid.x % 32u), 0, generation);
+  races_cluster_arrive(thread_number(*B.cur) / 32u, 1u << (thread_number(*B.cur) % 32u), 0, generation);
 }
 void races_grid_wait(uint64_t generation) {
   const AsGrid here;
-  races_cluster_wait(B.cur->tid.x / 32u, 1u << (B.cur->tid.x % 32u), generation);
+  races_cluster_wait(thread_number(*B.cur) / 32u, 1u << (thread_number(*B.cur) % 32u), generation);
 }
 void races_block_atomic() { S.own_block = true; }
+void races_cluster_atomic() { S.own_cluster = true; }
+/* One that has an order, or that stores without a read. */
+void races_atomic_of(const void* word, size_t n, bool writes, int order, bool store, const void* code) {
+  access(word, n, writes ? ATOMIC_WRITE : ATOMIC_READ, code, false, order, store);
+}
 void races_atomic(const void* word, size_t n, bool writes, const void* code) { access(word, n, writes ? ATOMIC_WRITE : ATOMIC_READ, code); }
 void races_block_start() {
   if (S.all->blocks + 1u == kSeveral) stop("race check block counter overflow");
@@ -998,13 +1012,13 @@ void hear(Fences& to, const Fences& from) {
 }  // namespace
 /* The running lane does something to an mbarrier. Others may do so too, but no plain access may meet it, and that is what setting it up and making it invalid are. */
 void races_barrier(const void* word, Touch how, const void* code) {
-  check(B.cur->tid.x, word, 8, how == Touch::all ? WRITE : how == Touch::arrival ? ATOMIC_WRITE : ATOMIC_READ, uintptr_t(code) - 1);
+  check(thread_number(*B.cur), word, 8, how == Touch::all ? WRITE : how == Touch::arrival ? ATOMIC_WRITE : ATOMIC_READ, uintptr_t(code) - 1);
   if (how == Touch::all) S.meetings.erase(uintptr_t(word));
 }
 /* It arrives: all it has done is before the end of the phase. */
 void races_arrive(const void* word) {
   activate_dense();
-  const uint32_t t = B.cur->tid.x;
+  const uint32_t t = thread_number(*B.cur);
   auto& open = S.meetings[uintptr_t(word)][0];
   open.clock.resize(S.threads);
   for (uint32_t i = 0; i < S.threads; ++i) open.clock[i] = std::max(open.clock[i], clock(t)[i]);
@@ -1018,7 +1032,7 @@ void races_phase(const void* word) {
 /* It has seen the end of a phase, and all before the arrivals of it. */
 void races_waited(const void* word) {
   activate_dense();
-  const uint32_t t = B.cur->tid.x;
+  const uint32_t t = thread_number(*B.cur);
   check_issued(t & ~31u, (t & ~31u) + 32u, 1u << (t % 32u)); // as at a barrier
   const auto& ended = S.meetings[uintptr_t(word)][1];
   for (uint32_t i = 0; i < ended.clock.size(); ++i) clock(t)[i] = std::max(clock(t)[i], ended.clock[i]);
@@ -1027,7 +1041,7 @@ void races_waited(const void* word) {
 /* An mbarrier tracks these copies of the running lane. From here on each counts as a read of its source and a write of its destination that only who has seen the
  * phase end is behind. What else the lane did before is not: for that it has to arrive itself. */
 void races_tie(const void* word, const Copy* copies, size_t n, const void* code) {
-  const uint32_t t = B.cur->tid.x;
+  const uint32_t t = thread_number(*B.cur);
   S.all->words_used = true;
   S.tied = ++S.ties[t];
   for (size_t i = 0; i < n; ++i) {
@@ -1098,15 +1112,15 @@ void races_met(const std::vector<uint32_t>& lanes) {
 /* cp.async, where it is issued and where the thread waits. The compiler may write its 16 bytes without a call. */
 void races_store(const void* p, size_t n) {
   access(p, n, WRITE, __builtin_return_address(0));
-  if (!B.cur || B.cur->tid.x >= S.listed.size()) return;
+  if (!B.cur || thread_number(*B.cur) >= S.listed.size()) return;
   if (S.issuing && !S.issuing->copies.empty()) S.sources.add(S.issuing->copies.back());
   S.issuing = B.cur;
   // A wait takes copies off the front of the queue and calls this first.
   if (!B.cur->copies.empty() && B.cur->copies.front().dst == p) S.waited = true;
   const uintptr_t to = (uintptr_t)p - (uintptr_t)B.sm; // copy_async() has checked the bounds
   for (size_t i = to / 4u; 4u * i < to + n; ++i) S.landing.set(i);
-  if (S.listed[B.cur->tid.x]) return;
-  S.listed[B.cur->tid.x] = 1; // the copy itself follows in emu::copy_async
+  if (S.listed[thread_number(*B.cur)]) return;
+  S.listed[thread_number(*B.cur)] = 1; // the copy itself follows in emu::copy_async
   S.copying.push_back(B.cur);
 }
 /* Each of the first lanes reads the row it gives the address of. */
@@ -1115,7 +1129,7 @@ void races_rows(Fiber* const lanes[32], uint32_t rows) {
     uint64_t p;
     memcpy(&p, lanes[i]->lane.in, 8);
     B.cur = lanes[i];
-    check(lanes[i]->tid.x, (const void*)(uintptr_t)p, 16, READ, 0, true);
+    check(thread_number(*lanes[i]), (const void*)(uintptr_t)p, 16, READ, 0, true);
   }
 }
 

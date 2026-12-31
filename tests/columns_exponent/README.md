@@ -1,6 +1,6 @@
 # Invalid final exponent
 
-Manual CPU fixture: a tensor whose block scales include an exponent of 0 or 255 must be
+CPU fixture, which CTest runs too: a tensor whose block scales include an exponent of 0 or 255 must be
 left alone. It runs a test-local classifier of expert records on the emulator, and its
 trace describes that classifier alone. Nothing runs on a GPU.
 

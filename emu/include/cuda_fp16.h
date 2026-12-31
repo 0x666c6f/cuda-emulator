@@ -12,9 +12,17 @@ typedef __half2 half2, nv_half2, __nv_half2;
 typedef __half_raw __nv_half_raw;
 typedef __half2_raw __nv_half2_raw;
 #else
-struct half {
-  uint16_t code;
+#include "../fp16_raw.h"
+// CUDA's names: the struct is __half and half is another name for it, as CCCL declares (struct __half;).
+struct __half {
+  union {
+    uint16_t __x;
+    uint16_t code;
+  };
+  constexpr operator __half_raw() const { return __half_raw{__x}; }  // the word, both ways, as with CUDA's class: CCCL's limits use them
 };
+constexpr __half_raw::operator __half() const { return __half{{x}}; }  // so __half stays a plain struct: half{word} is that word
+typedef __half half;
 #endif
 #define CUDA_EMU_HAS_HALF
 #include "../cache_hints.h"
