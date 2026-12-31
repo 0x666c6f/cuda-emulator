@@ -43,6 +43,7 @@ SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/ptx_generic.h')  # atomics, loads and stores at generic addresses from inline PTX
 CORE.add('emu/last_error.h')  # cudaGetLastError and cudaPeekAtLastError
 CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
+CORE.add('emu/ptx_int.h')  # integer arithmetic operations from inline PTX
 CORE.add('emu/ptx_sreg.h')  # special-register reads from inline PTX
 CORE.add('emu/ptx_mem_order.h')  # memory-ordered ld/st from inline PTX
 CORE.add('emu/ptx_cvt_int.h')  # integer-to-integer conversions from inline PTX
@@ -52,6 +53,9 @@ CORE.add('emu/ptx_atom_generic.h')  # plain generic atom/red with cas.b16 (in th
 CORE.add('emu/ptx_atom_f64.h')  # global and shared f64 atom/red (in the file list in #763)
 CORE.add('emu/ptx_atom_scalar.h')  # plain integer scalar atom/red from inline PTX
 CORE.add('emu/ptx_local_ldst.h')  # plain/.volatile local scalar and vector ld/st from inline PTX
+CORE.add('emu/ptx_atom_order.h')  # memory-ordered integer scalar atom/red from inline PTX
+CORE.add('emu/ptx_global_ldst.h')  # plain/.volatile global scalar, vector, and 256-bit ld/st from inline PTX
+CORE.add('emu/ptx_generic_ldst.h')  # plain/.volatile generic ld/st from inline PTX (in the file list in #734)
 CORE.add('emu/ptx_carry.h')  # extended-precision integer carry-chain operations from inline PTX
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
