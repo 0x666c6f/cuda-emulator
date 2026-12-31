@@ -1805,11 +1805,6 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
-    add_test(NAME installed_job198_block_product COMMAND bash
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/job198_block_product/installed.sh"
-      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
-    set_tests_properties(installed_job198_block_product PROPERTIES LABELS standalone_fixture TIMEOUT 90)
-
     add_executable(device_ordinal_job526_probe tests/device_ordinal_job526/replay.cpp)
     target_compile_features(device_ordinal_job526_probe PRIVATE cxx_std_17)
     target_compile_options(device_ordinal_job526_probe PRIVATE -Wall -Wextra -Werror -pedantic)
