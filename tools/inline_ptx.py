@@ -549,6 +549,36 @@ for head in ('ld.global', 'ld.global.nc', 'st.global'):
                         CACHE.setdefault(name, (size, field))
 
 
+def generic_ldst_forms():
+    """All 188 legal PTX ISA 9.5 Section 9.7.8 plain/.volatile generic ld/st forms on sm_121a,
+    including Blackwell 256-bit .v4.{b64,u64,s64,f64} and .v8.{b32,u32,s32,f32}.
+    All 52 invalid forms fail closed (34 rejected by ptxas + 18 illegal .v8.*8 / st.v8.*16
+    forms where ptxas 13.5 either ICEs with C7907 or silently miscompiles)."""
+    table = {}
+    types = [
+        ('b8', 1, False), ('u8', 1, False), ('s8', 1, True),
+        ('b16', 2, False), ('u16', 2, False), ('s16', 2, True),
+        ('b32', 4, False), ('u32', 4, False), ('s32', 4, True), ('f32', 4, False),
+        ('b64', 8, False), ('u64', 8, False), ('s64', 8, True), ('f64', 8, False),
+        ('b128', 16, False),
+    ]
+    for dirm in ('ld', 'st'):
+        is_load = dirm == 'ld'
+        for qual in ('', '.volatile'):
+            volatile = qual == '.volatile'
+            for vec, n in (('', 1), ('.v2', 2), ('.v4', 4), ('.v8', 8)):
+                for t, width, signed in types:
+                    if t == 'b128' and n > 1:
+                        continue
+                    if n == 8 and width != 4:
+                        continue
+                    table[f'{dirm}{qual}{vec}.{t}'] = (is_load, n, t, width, signed, volatile)
+    return table
+
+
+GENERIC_LDST = generic_ldst_forms()
+
+
 def const_ld_forms():
     """All 39 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 ld.const scalar, .v2, .v4, and .b128 forms."""
     table = {}
@@ -639,6 +669,48 @@ for dest, bfloat in (('f16', 'false'), ('bf16', 'true')):
                 SCALAR[op] = ('hh', fn)
 
 
+def integer_arithmetic_forms():
+    """PTX ISA 9.5 Section 9.7.1 integer arithmetic forms accepted by ptxas for sm_121a."""
+    ns = '::emu::ptx::intops::'
+    all_types = [('u16', 'h', 'false'), ('s16', 'h', 'true'),
+                 ('u32', 'r', 'false'), ('s32', 'r', 'true'),
+                 ('u64', 'l', 'false'), ('s64', 'l', 'true')]
+    for t, k, s in all_types:
+        yield f'add.{t}', (k * 3, f'{ns}add')
+        yield f'sub.{t}', (k * 3, f'{ns}sub')
+        yield f'mul.lo.{t}', (k * 3, f'{ns}mul_lo')
+        yield f'mul.hi.{t}', (k * 3, f'{ns}mul_hi<{s}>')
+        yield f'mad.lo.{t}', (k * 4, f'{ns}mad_lo')
+        yield f'mad.hi.{t}', (k * 4, f'{ns}mad_hi<{s}>')
+        yield f'div.{t}', (k * 3, f'{ns}div_int<{s}>')
+        yield f'rem.{t}', (k * 3, f'{ns}rem_int<{s}>')
+        yield f'min.{t}', (k * 3, f'{ns}min_int<{s}>')
+        yield f'max.{t}', (k * 3, f'{ns}max_int<{s}>')
+        if s == 'true':
+            yield f'abs.{t}', (k * 2, f'{ns}abs_s')
+            yield f'neg.{t}', (k * 2, f'{ns}neg_s')
+    for t, k, wk, s in [('u16', 'h', 'r', 'false'), ('s16', 'h', 'r', 'true'),
+                        ('u32', 'r', 'l', 'false'), ('s32', 'r', 'l', 'true')]:
+        yield f'mul.wide.{t}', (wk + k * 2, f'{ns}mul_wide<{s}>')
+        yield f'mad.wide.{t}', (wk + k * 2 + wk, f'{ns}mad_wide<{s}>')
+    for t, s in [('u32', 'false'), ('s32', 'true')]:
+        for mode, hi in [('lo', 'false'), ('hi', 'true')]:
+            yield f'mul24.{mode}.{t}', ('rrr', f'{ns}mul24<{s}, {hi}>')
+            yield f'mad24.{mode}.{t}', ('rrrr', f'{ns}mad24<{s}, {hi}>')
+        yield f'sad.{t}', ('rrrr', f'{ns}sad<{s}>')
+    yield 'add.sat.s32', ('rrr', f'{ns}add_sat_s32')
+    yield 'sub.sat.s32', ('rrr', f'{ns}sub_sat_s32')
+    yield 'mad.hi.sat.s32', ('rrrr', f'{ns}mad_hi_sat_s32')
+    yield 'mad24.hi.sat.s32', ('rrrr', f'{ns}mad24_hi_sat_s32')
+    yield 'min.relu.s32', ('rrr', f'{ns}min_relu_s32')
+    yield 'max.relu.s32', ('rrr', f'{ns}max_relu_s32')
+
+
+INT_ARITH = dict(integer_arithmetic_forms())
+# Forms that main already lowers keep their lowering; the GB10 replay of these forms holds both.
+SCALAR.update({op: form for op, form in INT_ARITH.items() if op not in SCALAR})
+
+
 # Physical register bindings used by CUDA's saturated byte conversions
 # that are not covered by the word-source or word-destination families.
 MIXED_SAT_BYTE = {
@@ -725,6 +797,74 @@ BIT_OPS = bit_operations()
 LOP3 = {'lop3.b32': None, 'lop3.or.b32': '||', 'lop3.and.b32': '&&'}
 
 
+def global_ldst_forms():
+    """All 171 missing (172 total with ld.global.u32 in LOADS) ptxas sm_121a plain/.volatile global ld/st forms,
+    including Blackwell 256-bit .v4.{b64,u64,s64,f64} loads and stores."""
+    table = {}
+    types = [
+        ('b8', 1, False), ('u8', 1, False), ('s8', 1, True),
+        ('b16', 2, False), ('u16', 2, False), ('s16', 2, True),
+        ('b32', 4, False), ('u32', 4, False), ('s32', 4, True), ('f32', 4, False),
+        ('b64', 8, False), ('u64', 8, False), ('s64', 8, True), ('f64', 8, False),
+        ('b128', 16, False),
+    ]
+    for dirm in ('ld', 'st'):
+        for qual in ('', '.volatile'):
+            volatile = qual == '.volatile'
+            for vec, n in (('', 1), ('.v2', 2), ('.v4', 4)):
+                for t, width, signed in types:
+                    if t == 'b128' and n > 1:
+                        continue
+                    op = f'{dirm}{qual}.global{vec}.{t}'
+                    if op == 'ld.global.u32':
+                        continue  # already handled in LOADS
+                    table[op] = (dirm == 'ld', n, t, width, signed, volatile)
+    return table
+
+
+GLOBAL_LDST = global_ldst_forms()
+
+
+def atom_order_forms():
+    """All 1,170 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.12 ordered/scoped integer scalar atom/red forms."""
+    table = {}
+    op_types = [
+        ('add', 'Add', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False)]),
+        ('min', 'Min', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('max', 'Max', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('inc', 'Inc', [('u32', 'r', False)]),
+        ('dec', 'Dec', [('u32', 'r', False)]),
+        ('and', 'And', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('or',  'Or',  [('b32', 'r', False), ('b64', 'l', False)]),
+        ('xor', 'Xor', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('exch', 'Exch', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('cas',  'Cas',  [('b32', 'r', False), ('b64', 'l', False)]),
+    ]
+    orders = [
+        ('relaxed', '::emu::ptx::atom_order::Order::Relaxed'),
+        ('acquire', '::emu::ptx::atom_order::Order::Acquire'),
+        ('release', '::emu::ptx::atom_order::Order::Release'),
+        ('acq_rel', '::emu::ptx::atom_order::Order::AcqRel'),
+    ]
+    for sem, ord_expr in orders:
+        for scope in ('cta', 'gpu', 'sys'):
+            for sp in ('global', 'shared', 'shared::cta'):
+                shared = sp != 'global'
+                for op_name, enum_name, tys in op_types:
+                    for ty, vk, signed in tys:
+                        table[f'atom.{sem}.{scope}.{sp}.{op_name}.{ty}'] = (
+                            False, enum_name, vk, signed, shared, ord_expr
+                        )
+                        if sem in ('relaxed', 'release') and op_name not in ('exch', 'cas'):
+                            table[f'red.{sem}.{scope}.{sp}.{op_name}.{ty}'] = (
+                                True, enum_name, vk, signed, shared, ord_expr
+                            )
+    return table
+
+
+ATOM_ORDER = atom_order_forms()
+
+
 def shared_ldst_forms():
     """All 312 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 plain and .volatile shared ld/st forms."""
     table = {}
@@ -748,6 +888,22 @@ def shared_ldst_forms():
 
 
 SHARED_LDST = shared_ldst_forms()
+LOCAL_DISPLACED_OPS = {
+    op.replace('.shared.', '.local.'): shape
+    for op, shape in SHARED_LDST.items() if '.shared.' in op
+}
+
+
+
+# The entry parameter address is a 64-bit state-space register, not a symbol
+# or an argument slot in a called device function.
+ENTRY_PARAM_LD = {
+    f'ld{qual}.{space}.{op[10:]}': (count, field)
+    for op, (_, count, field, _, _, _) in SHARED_LDST.items()
+    if op.startswith('ld.shared.')
+    for qual in ('', '.weak')
+    for space in ('param', 'param::entry')
+}
 
 
 def carry_operations():
@@ -1091,7 +1247,8 @@ class Program:
         value, address = args if load else args[::-1]
         ptr = (self.global_nc_address(address) if self.op.startswith('ld.global.nc.')
                else self.address(address, 'l'))
-        n, field = CACHE[self.op]
+        entry = self.op in ENTRY_PARAM_LD
+        n, field = ENTRY_PARAM_LD[self.op] if entry else CACHE[self.op]
         width = int(field[1:]) // 8
         allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
         items = [value] if n == 1 else self.vector(value, n)
@@ -1101,7 +1258,10 @@ class Program:
         if load:
             weights = 'true' if '.nc.' in self.op else 'false'
             sign = 'true' if field.startswith('s') else 'false'
-            call = f'::emu::ptx::{"ordered" if self.op.split(".")[1] in ("relaxed", "acquire") and kind != "q" else "cache"}_load<{ty}, {width}, {n}, {weights}, {sign}>({ptr})'
+            if entry:
+                call = f'::emu::ptx::entry_param_load<{ty}, {width}, {n}, {sign}>({ptr})'
+            else:
+                call = f'::emu::ptx::{"ordered" if self.op.split(".")[1] in ("relaxed", "acquire") and kind != "q" else "cache"}_load<{ty}, {width}, {n}, {weights}, {sign}>({ptr})'
             self.result(value, kind, n, call)
         else:
             values = ', '.join(self.read(x, kind) for x in items)
@@ -1120,6 +1280,34 @@ class Program:
         sgn = 'true' if signed else 'false'
         call = f'::emu::ptx::const_ld::load<{ty}, {width}, {n}, {sgn}>({ptr})'
         self.result(value, kind, n, call)
+
+    def displaced_local(self, args):
+        require(len(args) == 2, 'expected a register or vector and a local address')
+        load, count, field, width, signed, volatile = LOCAL_DISPLACED_OPS[self.op]
+        value, addr = args if load else args[::-1]
+        literal = r'-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9})'
+        match = re.fullmatch(r'\[\s*(%?\w+)\s*\+\s*(' + literal + r')\s*\]', addr)
+        require(match, 'expected a local address register plus a signed byte literal')
+        base, offset = match.groups()
+        reg = self.regs.get(base)
+        require(reg and reg.kind in ('r', 'l'), 'expected 32- or 64-bit local address register')
+        delta = int(offset, 0)
+        require(-(1 << 31) <= delta < (1 << 31), 'local byte displacement past signed 32 bits')
+        ty = TYPES[reg.kind]
+        ptr = f'{ty}({self.read(base, reg.kind)} + static_cast<{ty}>({delta}))'
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if count == 1 else self.vector(value, count)
+        data = self.regs.get(items[0])
+        require(data and data.kind in allowed, f'expected {field} data register')
+        kind, ty = data.kind, TYPES[data.kind]
+        vol = str(volatile).lower()
+        ns = '::emu::ptx::displaced_local::'
+        if load:
+            sign = str(signed).lower()
+            self.result(value, kind, count, f'{ns}load<{ty}, {width}, {count}, {sign}, {vol}>({ptr})')
+        else:
+            values = ', '.join(self.read(item, kind) for item in items)
+            self.code.append(f'{{ const {ty} v[] = {{{values}}}; {ns}store<{width}, {vol}>({ptr}, v); }}')
 
     def shared_ldst(self, args):
         require(len(args) == 2, 'expected a register or vector and a shared address')
@@ -1156,6 +1344,44 @@ class Program:
             values = ', '.join(self.read(x, kind) for x in items)
             self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::shared_ldst::store<{width}, {vol}>({ptr}, v{checked}); }}')
 
+    def global_ldst(self, args):
+        require(len(args) == 2, 'expected a register or vector and a global address')
+        is_load, n, field, width, signed, volatile = GLOBAL_LDST[self.op]
+        value, address = args if is_load else args[::-1]
+        ptr = self.address(address, 'l')
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        vol = 'true' if volatile else 'false'
+        if is_load:
+            sgn = 'true' if signed else 'false'
+            call = f'::emu::ptx::global_ldst::load<{ty}, {width}, {n}, {sgn}, {vol}>({ptr})'
+            self.result(value, kind, n, call)
+        else:
+            values = ', '.join(self.read(x, kind) for x in items)
+            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::global_ldst::store<{width}, {vol}>({ptr}, v); }}')
+
+    def generic_ldst(self, args):
+        require(len(args) == 2, 'expected a register or vector and a generic address')
+        is_load, n, field, width, signed, volatile = GENERIC_LDST[self.op]
+        value, address = args if is_load else args[::-1]
+        ptr = self.address(address, 'l')
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        vol = 'true' if volatile else 'false'
+        if is_load:
+            sgn = 'true' if signed else 'false'
+            call = f'::emu::ptx::generic_ldst::load<{ty}, {width}, {n}, {sgn}, {vol}>({ptr})'
+            self.result(value, kind, n, call)
+        else:
+            values = ', '.join(self.read(x, kind) for x in items)
+            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::generic_ldst::store<{width}, {vol}>({ptr}, v); }}')
+
     def atomic(self, args):
         space, level, compare = ATOM128[self.op]
         require(len(args) == (4 if compare else 3), 'wrong atomic operand count')
@@ -1163,6 +1389,33 @@ class Program:
         values = ', '.join(self.read(x, 'q') for x in args[2:])
         fn = f'::emu::ptx::update128<::emu::ptx::AtomicSpace::{space}, {level}, {str(compare).lower()}>'
         self.write(args[0], 'q', f'{fn}("{self.op}", {ptr}, {values})')
+
+    def atom_order(self, args):
+        is_red, enum_name, vk, signed, shared, ord_expr = ATOM_ORDER[self.op]
+        is_cas = enum_name == 'Cas'
+        expected = 2 if is_red else (4 if is_cas else 3)
+        require(len(args) == expected, f'expected {expected} operands for {self.op}')
+        addr_tok = args[0] if is_red else args[1]
+        require(addr_tok.startswith('[') and addr_tok.endswith(']'), 'expected [address]')
+        inner = addr_tok[1:-1].strip()
+        areg = self.regs.get(inner)
+        require(areg and areg.kind in (('r', 'l') if shared else ('l',)), f'invalid address register {inner}')
+        ptr = self.read(inner, areg.kind)
+        ty = TYPES[vk]
+        sh = 'true' if shared else 'false'
+        ns = '::emu::ptx::atom_order::'
+        if is_cas:
+            cmp_val = self.read(args[2], vk)
+            new_val = self.read(args[3], vk)
+            self.write(args[0], vk, f'{ns}cas<{ty}, {sh}, {ord_expr}>({ptr}, {cmp_val}, {new_val})')
+        else:
+            arg_val = self.read(args[1] if is_red else args[2], vk)
+            sgn = 'true' if signed else 'false'
+            call = f'{ns}rmw<{ty}, {ns}Op::{enum_name}, {sgn}, {sh}, {ord_expr}>({ptr}, {arg_val})'
+            if is_red:
+                self.code.append(f'(void){call};')
+            else:
+                self.write(args[0], vk, call)
 
     def generic(self, args):
         name, of, how = GENERIC[self.op]
@@ -1930,6 +2183,9 @@ class Program:
 
     def instruction(self, args):
         op = self.op
+        if op in LOCAL_DISPLACED_OPS and any(arg.startswith('[') and '+' in arg for arg in args):
+            self.displaced_local(args)
+            return
         # An explicit barrier update retires local states. An async data
         # operation with implicit byte completion does not overwrite the
         # saved pre-arrival count or the phase named by a local state.
@@ -1948,6 +2204,10 @@ class Program:
             self.write(args[0], kinds[0], f'{fn}({src})')
         elif op in BIT_OPS:
             self.bit_operation(args)
+        elif op in GLOBAL_LDST and op not in CACHE:  # forms of CACHE keep their lowering
+            self.global_ldst(args)
+        elif op in ATOM_ORDER:
+            self.atom_order(args)
         elif op in SHARED_LDST:
             self.shared_ldst(args)
         elif op in CARRY_OPS:
@@ -1969,11 +2229,13 @@ class Program:
             self.add_components(args)
         elif op in ATOM128:
             self.atomic(args)
+        elif op in GENERIC_LDST:  # before GENERIC: generic addresses of every space that a GB10 reads
+            self.generic_ldst(args)
         elif op in GENERIC:
             self.generic(args)
         elif op == 'mov.b128':
             self.move128(args)
-        elif op in CACHE:
+        elif op in CACHE or op in ENTRY_PARAM_LD:
             self.cache(args)
         elif op in CONST_LD:
             self.const_ld(args)
