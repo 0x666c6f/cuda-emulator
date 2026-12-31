@@ -806,24 +806,7 @@ inline Vector<Reg, N> cache_load(uint64_t addr) {
   }
 }
 
-/* A lane that loads the same words again and again, and finds the same there, waits for another one: that one gets its turn here. Nothing of what is waited for in a block can
- * take a hundred thousand turns, so then the wait is for something that never comes, such as a block that this order of the blocks has behind this one. */
-inline void polled(uint64_t address, uint64_t value) {
-  struct Seen { uint64_t address, value; };
-  struct Lane { Seen seen[64]; uint32_t same; };
-  static thread_local Lane lanes[1024];
-  static thread_local uint32_t turns = 0;
-  Lane& l = lanes[thread_number(*B.cur)];
-  Seen& s = l.seen[address * 0x9E3779B97F4A7C15u >> 58];
-  if (s.address != address || s.value != value) {
-    s = {address, value};
-    l.same = turns = 0;
-  } else if (++l.same > 32) {
-    l.same = 0;
-    if (++turns > 1u << 17) stop("lanes load the same words again and again, and nothing changes: what they wait for never comes. CUB needs the blocks in their own order");
-    look_again();
-  }
-}
+using ::emu::polled;  // in the emulator, one for all its users
 template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
 inline Vector<Reg, N> ordered_load(uint64_t addr) {
   const auto v = cache_load<Reg, Width, N, Weights, Signed>(addr);
