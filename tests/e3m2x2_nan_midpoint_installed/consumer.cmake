@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(e3m2x2_nan_midpoint LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+add_executable(nan-midpoint nan-midpoint.cpp)
+target_compile_features(nan-midpoint PRIVATE cxx_std_17)
+target_compile_options(nan-midpoint PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(nan-midpoint PRIVATE cuda_emulator::cuda_emulator)

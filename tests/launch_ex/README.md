@@ -10,7 +10,7 @@ CPU check of `cudaLaunchKernelEx` in [emu/launch_ex.h](../../emu/launch_ex.h). I
 | Private copies | Threads that write to their parameters change neither another thread's nor the caller's |
 | Order | Six launches on two streams, each of which reads all that the one before wrote |
 | Attributes | None with a bad pointer, one, and two: the kernel runs once each time |
-| 26 refusals | SIGABRT, the exact message, and the kernel has not run. The seven sizes over the limits come alone, and with a block that is not whole warps |
+| 28 refusals | SIGABRT, the exact message, and the kernel has not run. The sizes over the limits come alone, and seven of them with an empty block |
 | Six calls | One compiles. A wrong number of arguments, a reference, a destructor and a wrong type do not |
 | 20 copies of the header with one fault each | The check above that is meant to find it does |
 

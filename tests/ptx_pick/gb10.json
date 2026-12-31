@@ -1,0 +1,42 @@
+{
+  "compiler": "nvcc 13.5.79 sm_121a",
+  "device": "GB10",
+  "files": {
+    "choose.out": {
+      "bytes": 50331648,
+      "sha256": "af71b098f4297b615db5d2eecfd06ab963f1c54b6c5ab5f05f79915d57b707f4"
+    },
+    "compare.out": {
+      "bytes": 56623104,
+      "sha256": "f58e74b5802609a50520a8224eee2352ca6239746102a9234d67bb091e290839"
+    },
+    "exchange.out": {
+      "bytes": 4194304,
+      "sha256": "bca96b18cdfa550babb94016d0f4180e85345bd1c9d573c4d9f7b233481c12fc"
+    },
+    "packed.out": {
+      "bytes": 88080384,
+      "sha256": "dc9625ffb692b907e22fa0285d9455be71d4531f30338a71d432b8ddb00a5d6e"
+    },
+    "pick.in": {
+      "bytes": 6291456,
+      "sha256": "dfc7bfefe9f8052ff973c9c2a206cf4f2171ee5ec2c31829098bfc643532f7d3"
+    },
+    "unpack.out": {
+      "bytes": 119537664,
+      "sha256": "3c822be5e8234ff282cd3486b9a45554dc74cb496be65f53435ea877f4ff101b"
+    }
+  },
+  "header": "feccbaf826ad939c279668a624c7667852d18dfa65afabfc161e109576b8483c",
+  "native": [
+    "pick.in",
+    "choose.out",
+    "exchange.out"
+  ],
+  "sources": {
+    "generate.py": "9f1f824d9c8253ce20d0013e9870b0274339a16af53d94b011e66751f3e3d853",
+    "moves.cuh": "764d152d4c0f3a84048c0604acf289b94cec3b360af64a851b532aea809e9220",
+    "pick.cu": "92b628f3990be6cbb862025abd97a84876c1ee06bc6d7dbe024c0cee2fac4e96",
+    "records.cuh": "47b2b23aebf2d5bb72234aa20f74dcf309632862090a55af934e4e7f3ece2db9"
+  }
+}

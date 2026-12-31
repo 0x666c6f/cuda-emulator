@@ -18,10 +18,12 @@ constexpr bool fits(const mma::Form& f, const T (&)[D], const T (&)[A], const T 
 // The row of a lane. Only the first lanes of a warp give one, and what the others have in the register does not count.
 inline void* row(const mma::Rows& f, uint32_t address) {
   running_lane();
-  if (B.cur->tid.x % 32u >= uint32_t(f.addresses())) return nullptr;
+  if (lane_number() >= uint32_t(f.addresses())) return nullptr;
   const uint32_t offset = address - uint32_t(uintptr_t(B.sm));
-  if (!B.sm || offset >= B.sm_size) stop("ldmatrix or stmatrix: an address outside the launch's shared memory");
-  return B.sm + offset;
+  if (B.sm && offset < B.sm_size) return B.sm + offset;
+  void* const p = variable_at(address, 1);
+  if (!p) stop("ldmatrix or stmatrix: an address outside the launch's shared memory");
+  return p;
 }
 inline void* row(const mma::Rows&, uint64_t address) { return reinterpret_cast<void*>(uintptr_t(address)); }
 

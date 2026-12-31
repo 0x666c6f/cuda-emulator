@@ -3,24 +3,57 @@
 #ifndef CUDA_EMULATOR_PTX_INLINE_H
 #define CUDA_EMULATOR_PTX_INLINE_H
 
+#include "ptx_fp_self.h"
+#include "ptx_packed_wrap.h"
 #include "add_bf16x2.h"
 #include "e2m1x2.h"
 #include "e4m3x2.h"
+#include "e5m2x2.h"
 #include "approx_unit.h"
+#include "ptx_fp32_fp46.h"
+#include "ptx_packed_extrema.h"
 #include "bulk.h"
+#include "ptx_fp32_fp8.h"
+#include "ptx_fp32_half_pair_rn.h"
 #include "mma_gb10.h"
+#include "ptx_fp46_half.h"
 #include "mma_s8.h"
+#include "ptx_packed_half_fp46.h"
 #include "ptx_bits.h"
+#include "ptx_packed_bf16_expand.h"
+#include "ptx_int.h"
+#include "ptx_sreg.h"
+#include "ptx_mem_order.h"
 #include "ptx_cvt_int.h"
+#include "ptx_cvt_f64_short.h"
+#include "ptx_cvt_short_cross.h"
+#include "ptx_cvt_short_f64.h"
+#include "ptx_cvt_fp32_short.h"
+#include "ptx_fp8_narrow.h"
 #include "ptx_mov.h"
+#include "ptx_fp32_half_pair_rz.h"
 #include "ptx_shared_ldst.h"
+#include "ptx_gb10_smem.h"
+#include "ptx_atom_scalar.h"
+#include "ptx_local_ldst.h"
+#include "ptx_atom_order.h"
+#include "ptx_global_ldst.h"
 #include "ptx_carry.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
+#include "ue8m0x2.h"
+#include "ptx_packed_integer.h"
+#include "ptx_tf32_narrow.h"
+#include "ptx_cvt_s2f6_scaled.h"
+#include "ptx_cvt_fp8_scaled.h"
+#include "ptx_cvt_fp6_scaled.h"
+#include "ptx_cvt_s2f6_expand_scale.h"
 
 #ifdef CUDA_EMU_ATOMICS
 #include "atomics.h"
 #endif
+
+#include "ptx_bf16_fp8.h"
 
 namespace emu::ptx {
 
@@ -44,13 +77,64 @@ inline Reg input(T x) {
 template <class T, class Reg>
 inline void output(T& x, Reg value) {
   using V = std::remove_cv_t<T>;
-  static_assert((std::is_integral_v<V> && std::is_unsigned_v<Reg>) ||
+  static_assert((std::is_integral_v<V> && std::is_unsigned_v<Reg>) || (std::is_pointer_v<V> && std::is_same_v<Reg, uint64_t>) ||
                 std::is_same_v<V, Reg> || wide_operand<Reg, V>, "inline PTX output constraint and type disagree");
   x = bits<V>(value);
 }
 
 // Preserve an asm volatile even when the caller ignores the output. A memory
 // clobber additionally bounds compiler motion on both sides of the statement.
+struct WideDoubleToHalf {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 10, E = 5;
+};
+
+template <rounding::Mode Mode, bool Saturate>
+inline uint16_t narrow_double_to_wide_half(double source) {
+  const auto n = rounding::number<rounding::F64>(source);
+  const uint64_t word = bits<uint64_t>(source);
+  if (n.kind == rounding::Number::nan) {
+    if constexpr (Saturate) return 0u;
+    return (uint16_t(n.negative) << 15) | 0x7e00u | ((word >> 42) & 0x3ffu);
+  }
+  if constexpr (Saturate) {
+    if (n.negative) return 0u;
+    if (word >= 0x3ff0000000000000ull) return 0x3c00u;
+  }
+  if (n.kind == rounding::Number::infinite)
+    return rounding::special<WideDoubleToHalf>(n.negative, true);
+  return rounding::rounded<WideDoubleToHalf, Mode>(n.negative, n.m, n.e);
+}
+
+template <class T>
+inline T sum(T a, T b) { return T(a + b); }
+inline uint32_t saturating_add_u32(uint32_t a, uint32_t b) {
+  const uint64_t sum = uint64_t(a) + b;
+  return sum > UINT32_MAX ? UINT32_MAX : uint32_t(sum);
+}
+
+// add.sat on Lanes lanes of Bits bits packed in one 32-bit register, as
+// add.sat.s32/u32, .s16x2/.u16x2 and .s8x4/.u8x4: each lane is summed
+// exactly and clamped to its own signed or unsigned range.
+template <unsigned Bits, bool Signed>
+inline uint32_t add_sat(uint32_t a, uint32_t b) {
+  static_assert(Bits == 8 || Bits == 16 || Bits == 32, "add.sat lanes are 8, 16 or 32 bits");
+  constexpr uint64_t mask = (uint64_t(1) << Bits) - 1;
+  constexpr int64_t lo = Signed ? -(int64_t(1) << (Bits - 1)) : 0;
+  constexpr int64_t hi = Signed ? (int64_t(1) << (Bits - 1)) - 1 : int64_t(mask);
+  auto lane = [](uint32_t word, unsigned at) {
+    const uint64_t raw = (word >> at) & mask;
+    return Signed && (raw >> (Bits - 1)) ? int64_t(raw) - int64_t(mask) - 1 : int64_t(raw);
+  };
+  uint32_t out = 0;
+  for (unsigned at = 0; at < 32; at += Bits) {
+    int64_t total = lane(a, at) + lane(b, at);
+    total = total < lo ? lo : total > hi ? hi : total;
+    out |= uint32_t(uint64_t(total) & mask) << at;
+  }
+  return out;
+}
 template <class T>
 inline void consume(T x) { __asm__ volatile("" : : "g"(x)); }
 inline void clobber() { __asm__ volatile("" ::: "memory"); }
@@ -113,8 +197,98 @@ inline uint32_t half_pair(float hi, float lo) {
   return uint32_t(half_rn(hi)) << 16 | half_rn(lo);
 }
 
+template <bool Bfloat, bool Flush, bool Saturate>
+inline float short_to_float(uint16_t word) {
+  uint32_t raw;
+  if constexpr (Bfloat) {
+    raw = uint32_t(word) << 16;
+    if constexpr (Flush) {
+      // The FTZ conversion also canonicalizes NaNs. Plain widening
+      // preserves their payloads and sign, including signaling encodings.
+      const uint16_t magnitude = word & 0x7fff;
+      if (magnitude > 0x7f80) return rounding::nan<rounding::F32>();
+      if (magnitude < 0x80) raw &= 0x80000000u;
+    }
+  } else {
+    // All nonzero finite binary16 inputs widen to normal FP32 values.
+    raw = bits<uint32_t>(float_of_half(word));
+  }
+  if constexpr (Saturate) {
+    if (raw > 0x7f800000u) return 0.0f;
+    if (raw >= 0x3f800000u) return 1.0f;
+  }
+  return bits<float>(raw);
+}
+
+template <int Fraction>
+struct ShortLimitFormat {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = Fraction, E = 15 - M;
+};
+
+template <int Fraction, rounding::Mode Round, bool Finite, bool Relu>
+inline uint16_t narrow_fp32_limits(float x) {
+  using Format = ShortLimitFormat<Fraction>;
+  constexpr uint16_t infinity = ((1u << Format::E) - 1) << Fraction;
+  const auto value = rounding::number<rounding::F32>(x);
+  if (value.kind == rounding::Number::nan) return 0x7fffu;
+  if (Relu && value.negative) return 0;
+  auto result = value.kind == rounding::Number::infinite
+      ? rounding::special<Format>(value.negative, true)
+      : rounding::rounded<Format, Round>(value.negative, value.m, value.e);
+  if (Finite && (result & 0x7fffu) == infinity) --result;
+  return result;
+}
+
+template <bool Up, bool Sat>
+inline uint16_t ue8m0_scale(float hi, float lo) {
+  return ue8m0_detail::pack(bits<uint32_t>(hi), bits<uint32_t>(lo), Up, Sat);
+}
+
+// Both FP8 decoders canonicalize NaNs to positive FP16 NaNs. ReLU
+// therefore clears any remaining sign-bit value, including negative zero.
+template <bool E5M2>
+constexpr uint32_t fp8_pair_relu(uint16_t input) {
+  const uint32_t bits = E5M2 ? cvt_rn_f16x2_e5m2x2(input) : cvt_rn_f16x2_e4m3x2(input);
+  const uint32_t high = (bits & 0x80000000u) ? 0u : (bits & 0xffff0000u);
+  const uint32_t low = (bits & 0x8000u) ? 0u : (bits & 0xffffu);
+  return high | low;
+}
+
+template <class Dest, bool Bfloat, rounding::Mode Mode>
+inline Dest short_to_int32(uint16_t word) {
+  const float value = Bfloat ? bits<float>(uint32_t(word) << 16) : float_of_half(word);
+  return rounding::integer<rounding::F32, Dest, Mode>(value);
+}
+
+// A wider PTX register supplies binary16 in its low halfword.
+template <class Dest, bool Sat>
+inline Dest widen_fp16_register(uint16_t source) {
+  const uint16_t magnitude = source & 0x7fffu;
+  if constexpr (Sat) {
+    if ((source & 0x8000u) || magnitude > 0x7c00u) return Dest(0);
+    if (magnitude >= 0x3c00u) return Dest(1);
+  }
+  if constexpr (std::is_same_v<Dest, double>) {
+    if (magnitude > 0x7c00u) {
+      const auto sign = uint64_t(source >> 15) << 63;
+      const auto payload = uint64_t(source & 0x3ffu) << 42;
+      return bits<double>(sign | 0x7ff8000000000000ull | payload);
+    }
+  }
+  return static_cast<Dest>(float_of_half(source));
+}
+
 inline uint16_t e4m3_pair(float hi, float lo) {
   return cvt_rn_satfinite_e4m3x2_f32(bits<uint32_t>(hi), bits<uint32_t>(lo));
+}
+
+template <class Dest, bool Bfloat, rounding::Mode Mode>
+inline Dest short_to_int64(uint16_t word) {
+  // Widening is exact for all finite inputs, including BF16 subnormals.
+  const float value = Bfloat ? bits<float>(uint32_t(word) << 16) : float_of_half(word);
+  return rounding::integer<rounding::F32, Dest, Mode>(value);
 }
 
 // device_math.h exposes the CUDA name as an object-like macro. Preserve
@@ -133,11 +307,45 @@ inline float measured(float x) {
 
 #pragma pop_macro("rsqrt")
 
+// PTX permits a narrow integer source to occupy a wider register.
+template <class Dest, class Source, bool Saturate>
+inline Dest narrow_int_to_float(uint16_t word) {
+  using Unsigned = std::make_unsigned_t<Source>;
+  const Source value = bits<Source>(Unsigned(word));
+  if constexpr (Saturate) return value <= 0 ? Dest(0) : Dest(1);
+  // All signed or unsigned 8- and 16-bit integers are exact in FP32 or FP64.
+  return Dest(value);
+}
+
 // Precision conversions use the integer rounding primitives. Only the FP32
 // end of a conversion may flush subnormals. A flushed value keeps its sign.
 inline float flush_float(float x) {
   const uint32_t v = bits<uint32_t>(x);
   return bits<float>((v & 0x7f800000u) ? v : v & 0x80000000u);
+}
+
+// Floating conversion clips before extending the byte to its PTX register.
+template <class Dest, rounding::Mode Mode>
+inline uint16_t half_to_int8(uint16_t word) {
+  return uint16_t(rounding::integer<rounding::F32, Dest, Mode>(float_of_half(word)));
+}
+
+struct WideFp16Result {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 10, E = 5;
+};
+
+template <rounding::Mode Mode, bool Unit, bool Relu, bool Finite>
+inline uint16_t fp16_wide_destination(float x) {
+  const auto value = rounding::number<rounding::F32>(x);
+  if (value.kind == rounding::Number::nan) return Unit ? 0u : 0x7fffu;
+  if ((Unit || Relu) && value.negative) return 0u;
+  if (Unit && bits<uint32_t>(x) >= 0x3f800000u) return 0x3c00u;
+  const uint16_t result = value.kind == rounding::Number::infinite
+      ? rounding::special<WideFp16Result>(value.negative, true)
+      : rounding::rounded<WideFp16Result, Mode>(value.negative, value.m, value.e);
+  return Finite && (result & 0x7fffu) == 0x7c00u ? result - 1u : result;
 }
 
 inline double widen(float x) {
@@ -152,6 +360,20 @@ inline double widen(float x) {
   return rounding::rounded<rounding::F64, rounding::rn>(a.negative, a.m, a.e);
 }
 
+struct WideIntHalf {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 10;
+  static constexpr int E = 5;
+};
+
+// Round before encoding overflow: directed modes can return the largest
+// finite FP16 value even when an integer is far beyond the FP16 range.
+template <class Source, rounding::Mode Mode, class Reg>
+inline uint16_t wide_integer_to_half(Reg word) {
+  return rounding::from<WideIntHalf, Source, Mode>(bits<Source>(word));
+}
+
 template <class F, rounding::Mode Mode>
 inline typename F::Value integral_value(typename F::Value x) {
   const auto a = rounding::number<F>(x);
@@ -164,8 +386,39 @@ inline typename F::Value integral_value(typename F::Value x) {
   return rounding::from<F, int64_t, rounding::rn>(i);
 }
 
+// Both 16-bit formats widen exactly to FP32. Integer rounding clips to the
+// destination range even without a .sat qualifier, and NaNs become zero.
+template <class Dest, bool Bfloat, rounding::Mode Mode>
+inline uint16_t short_to_int16(uint16_t word) {
+  const float value = Bfloat ? bits<float>(uint32_t(word) << 16) : float_of_half(word);
+  return bits<uint16_t>(rounding::integer<rounding::F32, Dest, Mode>(value));
+}
+
 template <class T>
 using Layout = std::conditional_t<sizeof(T) == 4, rounding::F32, rounding::F64>;
+
+template <bool Bfloat>
+struct IntegralShortLayout {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = Bfloat ? 7 : 10;
+  static constexpr int E = Bfloat ? 8 : 5;
+  static constexpr uint16_t kNan = 0x7fff;
+};
+
+template <bool Bfloat, rounding::Mode Mode, bool Saturate>
+inline uint16_t round_short_integral(uint16_t word) {
+  using Format = IntegralShortLayout<Bfloat>;
+  const uint16_t rounded = integral_value<Format, Mode>(word);
+  if constexpr (Saturate) {
+    constexpr uint16_t infinity = ((1 << Format::E) - 1) << Format::M;
+    constexpr uint16_t unity = ((1 << (Format::E - 1)) - 1) << Format::M;
+    // Saturation maps negative values, negative zero and NaNs to +0.
+    if (rounded > infinity) return 0;
+    return rounded < unity ? rounded : unity;
+  }
+  return rounded;
+}
 
 // With FTZ, GB10 rounds to 24 significant bits at the source exponent
 // before discarding a result below 2^-126. The FP64 spacing just below
@@ -183,6 +436,27 @@ inline float narrow_ftz(double x) {
   return bits<float>(sign | (carry ? 0x00800000u : 0u));
 }
 
+struct WideIntBfloat {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 7;
+  static constexpr int E = 8;
+};
+
+// Round the original integer directly. An FP32 intermediate can erase the
+// distinction between a BF16 midpoint and the integer on either side.
+template <class Source, rounding::Mode Mode, class Reg>
+inline uint16_t wide_int_to_bfloat(Reg word) {
+  return rounding::from<WideIntBfloat, Source, Mode>(bits<Source>(word));
+}
+
+// Clip to a byte before extending to the 16-bit inline PTX register.
+template <class Dest, rounding::Mode Mode, bool Flush>
+inline uint16_t float_to_byte(float value) {
+  if constexpr (Flush) value = flush_float(value);
+  return uint16_t(rounding::integer<rounding::F32, Dest, Mode>(value));
+}
+
 template <class Dest, class Source, rounding::Mode Mode, bool Flush>
 inline Dest convert_value(Source x) {
   if constexpr (std::is_integral_v<Dest>) return rounding::integer<Layout<Source>, Dest, Mode>(x);
@@ -191,6 +465,19 @@ inline Dest convert_value(Source x) {
   else if constexpr (sizeof(Dest) == 4 && Flush) return narrow_ftz<Mode>(x);
   else if constexpr (sizeof(Dest) == 4) return rounding::narrow<Mode>(x);
   else return widen(x);
+}
+
+// Clip to the instruction's integer width, then extend to the h register.
+template <class Dest, rounding::Mode Mode>
+inline uint16_t double_to_short_integer(double value) {
+  const uint64_t magnitude = bits<uint64_t>(value) & 0x7fffffffffffffffull;
+  if (magnitude > 0x7ff0000000000000ull) {
+    // FP64 NaNs set the high bit of the instruction's destination width.
+    // They extend as a negative number only for signed destinations.
+    constexpr unsigned sentinel = 1u << (sizeof(Dest) * 8 - 1);
+    return uint16_t(std::is_signed_v<Dest> ? 0u - sentinel : sentinel);
+  }
+  return uint16_t(rounding::integer<rounding::F64, Dest, Mode>(value));
 }
 
 template <class Dest, class Source, rounding::Mode Mode, bool Flush, bool Saturate, class Reg>
@@ -212,6 +499,49 @@ inline Dest convert(Reg reg) {
     if (v >= one) return Dest(1);
   }
   return result;
+}
+
+template <bool Bfloat>
+struct Int16FloatResult {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = Bfloat ? 7 : 10;
+  static constexpr int E = Bfloat ? 8 : 5;
+};
+
+// FP16 saturation clips the integer to [0,1]. Converting either endpoint
+// is exact in all four rounding modes.
+template <class Source, bool Bfloat, rounding::Mode Mode, bool Saturate>
+inline uint16_t int16_to_short(uint16_t word) {
+  Source value = bits<Source>(word);
+  if constexpr (Saturate) value = value <= 0 ? 0 : 1;
+  return rounding::from<Int16FloatResult<Bfloat>, Source, Mode>(value);
+}
+
+struct ScaledFp4Bfloat {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 7;
+  static constexpr int E = 8;
+};
+
+template <bool Relu, bool Satfinite>
+inline uint16_t scale_fp4_lane(unsigned code, unsigned scale) {
+  constexpr uint8_t twice_value[] = {0, 1, 2, 3, 4, 6, 8, 12};
+  if (scale == 255) return 0x7fff;
+  const bool negative = (code & 8u) != 0;
+  if (Relu && negative) return 0;
+  const uint16_t word = rounding::rounded<ScaledFp4Bfloat, rounding::rn>(
+      negative, twice_value[code & 7u], int(scale) - 128);
+  if (Satfinite && (word & 0x7fff) == 0x7f80) return (word & 0x8000) | 0x7f7f;
+  return word;
+}
+
+template <bool Relu, bool Satfinite>
+inline uint32_t scale_fp4_to_bfloat_pair(uint8_t packed, uint16_t scales) {
+  const uint32_t lo = scale_fp4_lane<Relu, Satfinite>(packed & 15u, scales & 255u);
+  const uint32_t hi = scale_fp4_lane<Relu, Satfinite>(packed >> 4, scales >> 8);
+  return lo | (hi << 16);
 }
 
 // GB10 approximate operations. The underlying integer unit consumes raw
@@ -594,6 +924,42 @@ class Region {
     }
     return true;
   }
+  // Generic ld/st may address global, local, shared (within B.sm_size), and
+  // read-only constant/parameter regions; writing to constant or parameter
+  // memory, crossing a bound Region, or touching shared guard memory fails closed.
+  static bool can_generic_access(uint64_t a, unsigned bytes, bool write) {
+    if (!bytes) return true;
+    if (!a || bytes - 1 > UINT64_MAX - a) return false;
+    for (auto* r = list; r; r = r->next) {
+      if (r->lane != B.cur || !overlap(r->start, r->size, a, bytes)) continue;
+      const bool ok_space =
+          r->space == Space::global || r->space == Space::local ||
+          ((r->space == Space::constant || r->space == Space::parameter) && !write);
+      return ok_space && r->size >= bytes && a - r->start <= r->size - bytes;
+    }
+    if (B.sm && B.sm_cap && overlap(uintptr_t(B.sm), B.sm_cap, a, bytes)) {
+      const uint64_t sm_start = uintptr_t(B.sm);
+      return B.sm_size >= bytes && a >= sm_start && a - sm_start <= B.sm_size - bytes;
+    }
+    return true;
+  }
+  // Generic/global atom and red may only target global memory (or CTA shared
+  // memory when allow_shared is true). Local, constant, parameter, shared-guard,
+  // and out-of-bounds Region accesses fail closed.
+  static bool can_atomic_access(uint64_t a, unsigned bytes, bool allow_shared) {
+    if (!bytes) return true;
+    if (!a || bytes - 1 > UINT64_MAX - a) return false;
+    for (auto* r = list; r; r = r->next) {
+      if (r->lane != B.cur || !overlap(r->start, r->size, a, bytes)) continue;
+      return r->space == Space::global && r->size >= bytes && a - r->start <= r->size - bytes;
+    }
+    if (B.sm && B.sm_cap && overlap(uintptr_t(B.sm), B.sm_cap, a, bytes)) {
+      if (!allow_shared) return false;
+      const uint64_t sm_start = uintptr_t(B.sm);
+      return B.sm_size >= bytes && a >= sm_start && a - sm_start <= B.sm_size - bytes;
+    }
+    return true;
+  }
   static const Region* find(uint64_t addr) {
     for (auto* r = list; r; r = r->next)
       if (r->lane == B.cur && addr - r->start < r->size) return r;
@@ -601,15 +967,19 @@ class Region {
   }
   bool has(Space s) const { return s == space || (s == Space::global && space == Space::parameter); }
 
+  bool contains(uint64_t addr, unsigned bytes) const {
+    return bytes <= size && addr - start <= size - bytes;
+  }
+
   uint64_t relative(Space s, uint64_t addr, const char* invalid) const {
     if (!has(s)) stop(invalid);
     return s == Space::global ? addr : base + (addr - start);
   }
-  static uint64_t generic(Space s, uint64_t addr, const char* invalid) {
+  static uint64_t generic(Space s, uint64_t addr, const char* invalid, unsigned bytes = 1) {
     for (auto* r = list; r; r = r->next) {
       if (r->lane != B.cur || !r->has(s)) continue;
       const uint64_t delta = addr - (s == Space::global ? r->start : r->base);
-      if (delta < r->size) return r->start + delta;
+      if (delta < r->size && bytes <= r->size - delta) return r->start + delta;
     }
     stop(invalid);
   }
@@ -630,6 +1000,13 @@ static inline uint64_t address(const char* invalid, uint64_t value, uint32_t tar
       if constexpr (Q == Query::test) return region->has(S);
       return region->relative(S, value, invalid);
     }
+  }
+  if constexpr (Q == Query::test && (S == Space::local || shared_space)) {
+    // CUDA local objects live on the executing lane's stack. These
+    // predicates can classify them without a synthetic state-space binding.
+    const auto* p = reinterpret_cast<const void*>(value);
+    if (in_local(p)) return S == Space::local;
+    if (cluster_shared(p, true)) return shared_space;
   }
 #ifdef CUDA_EMU_CLUSTER_H
   constexpr uint64_t stride = uint64_t(1) << 24;
@@ -713,7 +1090,9 @@ inline Vector<T, N> load(uint64_t addr) {
   constexpr unsigned bytes = sizeof(T) * N;
   global_address<false>(addr, bytes);
   const void* p = reinterpret_cast<const void*>(addr);
+#ifndef CUDA_EMU_CCCL  // CUB loads all its input this way
   if constexpr (Weights) check_weight(p, bytes);
+#endif
   Vector<T, N> result;
   memcpy(result.v, p, bytes);
   return result;
@@ -724,21 +1103,51 @@ inline Vector<T, N> load(uint64_t addr) {
 template <unsigned Width>
 using Narrow = std::conditional_t<Width == 1, uint8_t, std::conditional_t<Width == 2, uint16_t, uint32_t>>;
 
-template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
-inline Vector<Reg, N> cache_load(uint64_t addr) {
+template <class Reg, unsigned Width, unsigned N, bool Signed>
+inline Vector<Reg, N> read_memory_elements(const void* ptr) {
+  Vector<Reg, N> result;
   if constexpr (Width == sizeof(Reg)) {
-    return load<Reg, N, Weights>(addr);
+    memcpy(result.v, ptr, Width * N);
   } else {
     static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
-    const auto src = load<Narrow<Width>, N, Weights>(addr);
-    Vector<Reg, N> result;
+    Narrow<Width> src[N];
+    memcpy(src, ptr, Width * N);
     for (unsigned i = 0; i < N; ++i) {
-      const uint64_t v = src.v[i];
+      const uint64_t v = src[i];
       constexpr uint64_t sign = uint64_t(1) << (8 * Width - 1);
       result.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
     }
-    return result;
   }
+  return result;
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
+inline Vector<Reg, N> cache_load(uint64_t addr) {
+  constexpr unsigned bytes = Width * N;
+  global_address<false>(addr, bytes);
+  const void* ptr = reinterpret_cast<const void*>(addr);
+  if constexpr (Weights) check_weight(ptr, bytes);
+  return read_memory_elements<Reg, Width, N, Signed>(ptr);
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed>
+inline Vector<Reg, N> entry_param_load(uint64_t offset) {
+  running_lane();
+  constexpr unsigned bytes = Width * N;
+  if (offset % bytes != 0) stop("ld.param: misaligned address");
+  const auto addr = Region::generic(Space::parameter, offset,
+                                    "ld.param: address outside an entry parameter binding", bytes);
+  return read_memory_elements<Reg, Width, N, Signed>(reinterpret_cast<const void*>(addr));
+}
+
+using ::emu::polled;  // in the emulator, one for all its users
+template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
+inline Vector<Reg, N> ordered_load(uint64_t addr) {
+  const auto v = cache_load<Reg, Width, N, Weights, Signed>(addr);
+  uint64_t sum = 0;
+  for (unsigned i = 0; i < N; ++i) sum = sum * 31 + bits<std::conditional_t<sizeof(Reg) == 8, uint64_t, std::conditional_t<sizeof(Reg) == 4, uint32_t, std::conditional_t<sizeof(Reg) == 2, uint16_t, uint8_t>>>>(v.v[i]);
+  polled(addr, sum);
+  return v;
 }
 
 template <unsigned Width, class Reg, unsigned N>
@@ -755,12 +1164,94 @@ inline void cache_store(uint64_t addr, const Reg (&v)[N]) {
   }
 }
 
+namespace displaced_local {
+inline uint8_t* resolve(uint64_t addr, unsigned bytes) {
+  auto* p = static_cast<uint8_t*>(from_local(addr));
+  const auto raw = uintptr_t(p);
+  if (raw % bytes) stop("PTX displaced local access is misaligned");
+  if (bytes - 1 > UINTPTR_MAX - raw || !in_local(p) ||
+      !in_local(reinterpret_cast<const void*>(raw + bytes - 1)))
+    stop("PTX displaced local access extends outside the running lane");
+  return p;
+}
+
+template <bool Volatile, class Dst, class Src>
+inline void transfer(Dst* dst, Src* src, unsigned bytes) {
+  if constexpr (Volatile) {
+    for (unsigned i = 0; i < bytes; ++i) dst[i] = src[i];
+  } else {
+    memcpy(const_cast<uint8_t*>(dst), const_cast<const uint8_t*>(src), bytes);
+  }
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed, bool Volatile>
+inline Vector<Reg, N> load(uint64_t addr) {
+  const volatile uint8_t* p = resolve(addr, Width * N);
+  Vector<Reg, N> out{};
+  using Elem = shared_ldst::Elem<Width>;
+  if constexpr (sizeof(Reg) == Width) {
+    transfer<Volatile>(reinterpret_cast<uint8_t*>(out.v), p, Width * N);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    Elem bytes[N];
+    transfer<Volatile>(reinterpret_cast<uint8_t*>(bytes), p, Width * N);
+    constexpr uint64_t sign = uint64_t(1) << (Width * 8 - 1);
+    for (unsigned i = 0; i < N; ++i) {
+      const uint64_t v = bytes[i];
+      out.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
+    }
+  }
+  return out;
+}
+
+template <unsigned Width, bool Volatile, class Reg, unsigned N>
+inline void store(uint64_t addr, const Reg (&v)[N]) {
+  volatile uint8_t* p = resolve(addr, Width * N);
+  if constexpr (sizeof(Reg) == Width) {
+    transfer<Volatile>(p, reinterpret_cast<const uint8_t*>(v), Width * N);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> bytes[N];
+    for (unsigned i = 0; i < N; ++i) bytes[i] = v[i];
+    transfer<Volatile>(p, reinterpret_cast<const uint8_t*>(bytes), Width * N);
+  }
+}
+}  // namespace displaced_local
+
+template <class Reg, unsigned Width, unsigned N, bool Signed>
+inline Vector<Reg, N> load_displaced_constant(uint64_t addr) {
+  constexpr unsigned bytes = Width * N;
+  if (addr % bytes) stop("PTX displaced constant load is misaligned");
+  const auto host = Region::generic(Space::constant, addr,
+      "PTX displaced constant load outside a constant binding", bytes);
+  const auto* p = reinterpret_cast<const uint8_t*>(host);
+  Vector<Reg, N> out{};
+  if constexpr (sizeof(Reg) == Width) {
+    memcpy(out.v, p, bytes);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> raw[N];
+    memcpy(raw, p, bytes);
+    constexpr uint64_t sign = uint64_t(1) << (Width * 8 - 1);
+    for (unsigned i = 0; i < N; ++i) {
+      const uint64_t v = raw[i];
+      out.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
+    }
+  }
+  return out;
+}
+
 // Production callers may still pass the low word of the C++ shared
 // conversion. Inline cvta uses the GB10 dynamic window. Reject an
 // address that resolves differently under the two representations.
 static inline uint8_t* shared(uint32_t addr, uint32_t size,
                               const char* invalid = "cp.async/ldmatrix: address outside the launch's shared memory") {
-  if (!B.sm || size > B.sm_size) stop(invalid);
+  const auto variable = [&] {
+    uint8_t* const p = variable_at(addr, size);
+    if (!p) stop(invalid);
+    return p;
+  };
+  if (!B.sm || size > B.sm_size) return variable();
   const uint32_t first = uint32_t(__cvta_generic_to_shared(B.sm));
   const uint32_t offset = addr - first;
   const size_t last = B.sm_size - size;
@@ -771,14 +1262,35 @@ static inline uint8_t* shared(uint32_t addr, uint32_t size,
     return B.sm + device;
   }
 #endif
-  if (offset > last) stop(invalid);
+  if (offset > last) return variable();
   return B.sm + offset;
 }
 
-inline Register128 pack128(uint64_t lo, uint64_t hi) { return (Register128(hi) << 64) | lo; }
+// Add, min and max on a single integer or on independent packed lanes.
+// Compare signed words in unsigned order after reversing the sign bit.
+// All additions wrap at the width of one lane, including 64-bit inputs.
+enum class LaneOp { add, min, max };
 
-inline Vector<uint64_t, 2> split128(Register128 v) {
-  return {{uint64_t(v), uint64_t(v >> 64)}};
+template <int Width, LaneOp Op, bool Signed, bool Relu, class T>
+inline T integer_lanes(T a, T b) {
+  static_assert(std::is_unsigned_v<T> && sizeof(T) <= sizeof(uint64_t));
+  static_assert(Width >= 8 && Width <= 64 && sizeof(T) * 8 % Width == 0);
+  constexpr uint64_t mask = UINT64_MAX >> (64 - Width);
+  constexpr uint64_t flip = Signed ? uint64_t(1) << (Width - 1) : 0;
+  uint64_t result = 0;
+  for (unsigned i = 0; i < sizeof(T) * 8; i += Width) {
+    const uint64_t x = (uint64_t(a) >> i) & mask, y = (uint64_t(b) >> i) & mask;
+    uint64_t z;
+    if constexpr (Op == LaneOp::add)
+      z = (x + y) & mask;
+    else if constexpr (Op == LaneOp::max)
+      z = (x ^ flip) < (y ^ flip) ? y : x;
+    else
+      z = (x ^ flip) < (y ^ flip) ? x : y;
+    if (Relu && (z & flip)) z = 0;
+    result |= z << i;
+  }
+  return T(result);
 }
 
 enum class AtomicSpace { generic, global, shared };
@@ -903,7 +1415,7 @@ inline Vector<uint32_t, N> matrix_load(uint32_t addr) {
   Vector<uint32_t, N> result;
   if constexpr (N == 2) {
     // The upper half warp participates but supplies no row address.
-    ldmatrix_x2(result.v, B.cur->tid.x % 32 < 16 ? shared(addr, 16) : B.sm);
+    ldmatrix_x2(result.v, lane_number() < 16 ? shared(addr, 16) : B.sm);
   } else {
     ldmatrix_x4(result.v, shared(addr, 16));
   }
@@ -926,6 +1438,11 @@ inline uint64_t direct_offset(SharedInput addr, uint64_t base, uint64_t size, ui
     stop(invalid);
   return offset;
 }
+inline uint8_t* direct(SharedInput addr, uint32_t n, const char* invalid) {
+  auto* const p = reinterpret_cast<uint8_t*>(uintptr_t(addr.host));
+  if (!in_shared(p) && uint32_t(addr.host) == addr.word && in_variables(p, n)) return p;
+  return B.sm + direct_offset(addr, uintptr_t(B.sm), B.sm_size, n, invalid);
+}
 // With emu::device_shared_addresses the full number is that of a device.
 inline SharedInput on_host(SharedInput addr) {
   if (!device_shared()) return addr;
@@ -934,9 +1451,7 @@ inline SharedInput on_host(SharedInput addr) {
   return {uint32_t(host), host};
 }
 inline uint8_t* copy_dst(SharedInput addr, uint32_t n) {
-  addr = on_host(addr);
-  const auto offset = direct_offset(addr, uintptr_t(B.sm), B.sm_size, n);
-  return B.sm + offset;
+  return direct(on_host(addr), n, "cp.async: direct destination outside the launch's shared memory");
 }
 
 // Layout v0, current CTA only. The scheduler owns the live object and
@@ -950,9 +1465,9 @@ inline uint64_t* mbar_word(uint32_t addr, const char* op) {
 }
 inline uint64_t* mbar_place(SharedInput addr, const char* op) {
   running_lane();
-  const auto off = direct_offset(addr, uintptr_t(B.sm), B.sm_size, 8, op);
-  check_shared(B.sm + off, 8, 8, op);
-  return reinterpret_cast<uint64_t*>(B.sm + off);
+  uint8_t* const p = direct(addr, 8, op);
+  check_shared(p, 8, 8, op);
+  return reinterpret_cast<uint64_t*>(p);
 }
 inline uint64_t* mbar_word(SharedInput addr, const char* op) { return mbar_place(on_host(addr), op); }
 
@@ -1006,7 +1521,7 @@ inline void copy(Dst dst, uint64_t src, uint32_t count = N) {
 // exchange here is a barrier or a memory fence. Only bar.warp.sync is one.
 inline uint32_t lane_id() {
   running_lane();
-  return B.cur->tid.x % 32;
+  return lane_number();
 }
 
 inline uint32_t active(const void* site) {
@@ -1101,7 +1616,7 @@ struct BlockReduction {
 inline uint32_t rendezvous(BlockReduction& state, uint32_t id, uint32_t count,
                            bool predicate, const char* error) {
   running_lane();
-  if (id > 15 || count != B.dims.x || (state.arrived && state.id != id)) stop(error);
+  if (id > 15 || count != block_threads() || (state.arrived && state.id != id)) stop(error);
   state.id = id;
   state.pending += predicate;
   if (++state.arrived == count) {
@@ -1121,11 +1636,90 @@ inline void commit() {
 
 template <auto N>
 inline void wait() {
-  static_assert(std::is_integral_v<decltype(N)> && N >= 0 && N <= 7,
-                "cp.async.wait_group: expected immediate 0..7");
+  static_assert(std::is_integral_v<decltype(N)>, "cp.async.wait_group: expected an integer");
   running_lane();
-  copies_wait<int(N)>();
+  copies_wait<(N < 0 || N > 63) ? 63 : int(N)>();  // ptxas has 63 for all that is larger, also for a number below 0
 }
 
+namespace displaced_generic {
+template <bool Write>
+inline uint8_t* resolve(uint64_t addr, unsigned bytes) {
+  running_lane();
+  if (!addr || addr % bytes || bytes - 1 > UINT64_MAX - addr)
+    stop("PTX displaced generic access is null or misaligned");
+  auto* p = reinterpret_cast<uint8_t*>(addr);
+  if (const auto* region = Region::find(addr)) {
+    if (!region->contains(addr, bytes)) stop("PTX displaced generic access crosses a binding");
+    if (Write && (region->has(Space::constant) || region->has(Space::parameter)))
+      stop("PTX displaced generic store to a read-only binding");
+    if (bytes == 32 && (!region->has(Space::global) || region->has(Space::parameter)))
+      stop("PTX 256-bit displaced generic access requires global memory");
+  } else if (addr - uintptr_t(B.sm) < B.sm_size) {
+    if (bytes == 32) stop("PTX 256-bit displaced generic access requires global memory");
+    if (bytes > B.sm_size - (addr - uintptr_t(B.sm)))
+      stop("PTX displaced generic access crosses CTA shared memory");
+  } else if (in_local(p) && in_local(reinterpret_cast<const void*>(addr + bytes - 1))) {
+    if (bytes == 32) stop("PTX 256-bit displaced generic access requires global memory");
+  } else {
+    stop("PTX displaced generic access has no known memory provenance");
+  }
+  if (Write && touches(addr, bytes, B.weights, B.weight_bytes))
+    stop("PTX displaced generic store to read-only weights");
+  return p;
+}
+
+template <bool Write, bool Volatile, unsigned Bytes>
+inline void transfer(uint8_t* memory, uint8_t* registers) {
+  constexpr unsigned chunk = Bytes == 32 ? 16 : Bytes;
+  for (unsigned i = 0; i < Bytes; i += chunk) {
+    if constexpr (Write) shared_ldst::raw_write<Volatile>(memory + i, registers + i, chunk);
+    else shared_ldst::raw_read<Volatile>(registers + i, memory + i, chunk);
+  }
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed, bool Volatile>
+inline Vector<Reg, N> load(uint64_t addr) {
+  auto* p = resolve<false>(addr, Width * N);
+  Vector<Reg, N> out{};
+  if constexpr (sizeof(Reg) == Width) {
+    transfer<false, Volatile, Width * N>(p, reinterpret_cast<uint8_t*>(out.v));
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> raw[N];
+    transfer<false, Volatile, Width * N>(p, reinterpret_cast<uint8_t*>(raw));
+    constexpr uint64_t sign = uint64_t(1) << (Width * 8 - 1);
+    for (unsigned i = 0; i < N; ++i) {
+      const uint64_t v = raw[i];
+      out.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
+    }
+  }
+  return out;
+}
+
+template <unsigned Width, bool Volatile, class Reg, unsigned N>
+inline void store(uint64_t addr, const Reg (&v)[N]) {
+  auto* p = resolve<true>(addr, Width * N);
+  if constexpr (sizeof(Reg) == Width) {
+    uint8_t raw[Width * N];
+    memcpy(raw, v, sizeof(raw));
+    transfer<true, Volatile, Width * N>(p, raw);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> raw[N];
+    for (unsigned i = 0; i < N; ++i) raw[i] = v[i];
+    transfer<true, Volatile, Width * N>(p, reinterpret_cast<uint8_t*>(raw));
+  }
+}
+}  // namespace displaced_generic
+
 }  // namespace emu::ptx
+
+#include "ptx_atom_f64.h"
+
+#include "ptx_atom_generic.h"
+
+#include "ptx_generic_ldst.h"
+
+#include "ptx_generic.h"
+#include "ptx_const_ld.h"
 #endif

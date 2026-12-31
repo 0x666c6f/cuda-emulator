@@ -1,0 +1,75 @@
+case	path	installed_evidence
+single	syntax	no exact match in the audited installed fixtures
+single	basic	no exact match in the audited installed fixtures
+single	extended	no exact match in the audited installed fixtures
+partial	syntax	no exact match in the audited installed fixtures
+partial	basic	no exact match in the audited installed fixtures
+partial	extended	no exact match in the audited installed fixtures
+warp	syntax	no exact match in the audited installed fixtures
+warp	basic	no exact match in the audited installed fixtures
+warp	extended	projected by retained cross-thread retry fixture
+block-max	syntax	no exact match in the audited installed fixtures
+block-max	basic	no exact match in the audited installed fixtures
+block-max	extended	no exact match in the audited installed fixtures
+product-max	syntax	selected for standalone block-product check
+product-max	basic	selected for standalone block-product check
+product-max	extended	selected for standalone block-product check
+z-max	syntax	no exact match in the audited installed fixtures
+z-max	basic	no exact match in the audited installed fixtures
+z-max	extended	no exact match in the audited installed fixtures
+grid-x-zero	syntax	no exact match in the audited installed fixtures
+grid-x-zero	basic	no exact match in the audited installed fixtures
+grid-x-zero	extended	no exact match in the audited installed fixtures
+grid-y-zero	syntax	no exact match in the audited installed fixtures
+grid-y-zero	basic	no exact match in the audited installed fixtures
+grid-y-zero	extended	no exact match in the audited installed fixtures
+grid-z-zero	syntax	no exact match in the audited installed fixtures
+grid-z-zero	basic	no exact match in the audited installed fixtures
+grid-z-zero	extended	no exact match in the audited installed fixtures
+grid-x	syntax	no exact match in the audited installed fixtures
+grid-x	basic	no exact match in the audited installed fixtures
+grid-x	extended	no exact match in the audited installed fixtures
+grid-y	syntax	no exact match in the audited installed fixtures
+grid-y	basic	no exact match in the audited installed fixtures
+grid-y	extended	no exact match in the audited installed fixtures
+grid-z	syntax	no exact match in the audited installed fixtures
+grid-z	basic	no exact match in the audited installed fixtures
+grid-z	extended	no exact match in the audited installed fixtures
+block-x-zero	syntax	no exact match in the audited installed fixtures
+block-x-zero	basic	no exact match in the audited installed fixtures
+block-x-zero	extended	no exact match in the audited installed fixtures
+block-y-zero	syntax	no exact match in the audited installed fixtures
+block-y-zero	basic	no exact match in the audited installed fixtures
+block-y-zero	extended	no exact match in the audited installed fixtures
+block-z-zero	syntax	no exact match in the audited installed fixtures
+block-z-zero	basic	no exact match in the audited installed fixtures
+block-z-zero	extended	no exact match in the audited installed fixtures
+block-x	syntax	no exact match in the audited installed fixtures
+block-x	basic	no exact match in the audited installed fixtures
+block-x	extended	no exact match in the audited installed fixtures
+block-y	syntax	no exact match in the audited installed fixtures
+block-y	basic	no exact match in the audited installed fixtures
+block-y	extended	no exact match in the audited installed fixtures
+block-z	syntax	no exact match in the audited installed fixtures
+block-z	basic	no exact match in the audited installed fixtures
+block-z	extended	no exact match in the audited installed fixtures
+block-product	syntax	selected for standalone block-product check
+block-product	basic	selected for standalone block-product check
+block-product	extended	selected for standalone block-product check
+smem-max	syntax	retained dynamic-smem installed fixture
+smem-max	basic	retained dynamic-smem installed fixture
+smem-max	extended	retained dynamic-smem installed fixture
+smem-over	syntax	retained dynamic-smem installed fixture
+smem-over	basic	retained dynamic-smem installed fixture
+smem-over	extended	retained dynamic-smem installed fixture
+optin-before	syntax	retained dynamic-smem installed fixture
+optin-before	basic	retained dynamic-smem installed fixture
+optin-before	extended	retained dynamic-smem installed fixture
+attr-max	set	retained dynamic-smem installed fixture
+optin-after	syntax	retained dynamic-smem installed fixture
+optin-after	basic	retained dynamic-smem installed fixture
+optin-after	extended	retained dynamic-smem installed fixture
+optin-over	syntax	retained dynamic-smem installed fixture
+optin-over	basic	retained dynamic-smem installed fixture
+optin-over	extended	retained dynamic-smem installed fixture
+attr-over	set	retained dynamic-smem installed fixture
