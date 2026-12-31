@@ -19,14 +19,14 @@
 
 namespace emu {
 
-thread_local Block B;
-static thread_local std::vector<std::unique_ptr<Fiber>> fibers;
-static thread_local std::function<void()> kernel;
-static thread_local uint64_t launches = 0;
+CUDA_EMU_OWN thread_local Block B;
+CUDA_EMU_OWN static thread_local std::vector<std::unique_ptr<Fiber>> fibers;
+CUDA_EMU_OWN static thread_local std::function<void()> kernel;
+CUDA_EMU_OWN static thread_local uint64_t launches = 0;
 
 /* A grid of this host thread runs. B.cur does not tell it: the scheduler has no current lane when it lets go of the body of the launch before, whose
  * captures can have a destructor. */
-static thread_local bool in_grid = false;
+CUDA_EMU_OWN static thread_local bool in_grid = false;
 bool launching() { return in_grid; }
 namespace {
 struct InGrid {
@@ -201,11 +201,11 @@ struct Together {
   std::function<void()> ready;
   uint64_t limit = 0;
 };
-thread_local Together together;
-thread_local std::function<uint32_t(uint32_t)> chooser;
-thread_local std::function<bool(uint3)> which;
-thread_local Turns* turns = nullptr;  // only on a worker
-thread_local uint32_t worker = 0;
+CUDA_EMU_OWN thread_local Together together;
+CUDA_EMU_OWN thread_local std::function<uint32_t(uint32_t)> chooser;
+CUDA_EMU_OWN thread_local std::function<bool(uint3)> which;
+CUDA_EMU_OWN thread_local Turns* turns = nullptr;  // only on a worker
+CUDA_EMU_OWN thread_local uint32_t worker = 0;
 /* Between two steps of a warp, and at a fence: now and then another block goes on here. At a block barrier always. */
 void may_pass() {
   if (turns && (turns->choose || !turns->draw(16))) turns->pass(worker);
@@ -227,11 +227,11 @@ struct ScratchWord {
   uint32_t readers = 0, writer = 0;
   uint64_t phase = 0;
 };
-thread_local std::vector<ScratchWord> scratch;
-thread_local std::vector<uint64_t> phases;
+CUDA_EMU_OWN thread_local std::vector<ScratchWord> scratch;
+CUDA_EMU_OWN thread_local std::vector<uint64_t> phases;
 /* The optional word scratch check models full-warp epochs, not partial-mask
  * publication. Never silently give all lanes a fence on a partial barrier. */
-thread_local std::vector<uint8_t> partial_warps, scratch_used_warps;
+CUDA_EMU_OWN thread_local std::vector<uint8_t> partial_warps, scratch_used_warps;
 
 uint32_t warps_of(uint32_t threads) { return (threads + 31u) / 32u; }
 uint32_t lanes_of(uint32_t warp) {  // as a mask
@@ -245,9 +245,9 @@ struct WarpBarrierGroup {
   uint32_t mask, arrived = 0;
   uint64_t generation = 1;
 };
-thread_local std::vector<std::vector<WarpBarrierGroup>> warp_barriers;
-thread_local uint64_t block_generation = 1;
-thread_local uint32_t block_arrived = 0;
+CUDA_EMU_OWN thread_local std::vector<std::vector<WarpBarrierGroup>> warp_barriers;
+CUDA_EMU_OWN thread_local uint64_t block_generation = 1;
+CUDA_EMU_OWN thread_local uint32_t block_arrived = 0;
 
 WarpBarrierGroup& warp_group(uint32_t warp, const void* site, uint32_t mask) {
   auto& groups = warp_barriers[warp];
@@ -271,20 +271,20 @@ struct Meeting {
   uint64_t word;
   bool unseen = false;  // a phase has ended, and no wait has seen it yet
 };
-thread_local std::map<uint64_t*, Meeting> meetings;
+CUDA_EMU_OWN thread_local std::map<uint64_t*, Meeting> meetings;
 /* cp.async.mbarrier.arrive: the copies of a lane that must be there before the arrival. They stay in the lane's queue until they are. */
 struct Tied {
   uint64_t* word;
   Fiber* lane;
   std::vector<Copy> copies;
 };
-thread_local std::vector<Tied> tied;
+CUDA_EMU_OWN thread_local std::vector<Tied> tied;
 /* The bulk copies on their way to barriers of this block, whoever started them. `there` is how many bytes have come. */
 struct Flight {
   bulk::Incoming copy;
   uint32_t starter, there = 0;  // the starter's rank in the cluster
 };
-thread_local std::vector<Flight> flights;
+CUDA_EMU_OWN thread_local std::vector<Flight> flights;
 /* A bulk copy of a lane to global memory. */
 struct Outgoing {
   Fiber* lane;
@@ -294,8 +294,8 @@ struct Outgoing {
   std::vector<uint8_t> read;  // what a wait_group.read has seen
   std::function<void(const uint8_t*)> write;
 };
-thread_local std::vector<Outgoing> outgoing;
-thread_local std::map<const Fiber*, uint32_t> bulk_groups;
+CUDA_EMU_OWN thread_local std::vector<Outgoing> outgoing;
+CUDA_EMU_OWN thread_local std::map<const Fiber*, uint32_t> bulk_groups;
 /* The block whose shared memory has a word: that of this host thread, or another one of the cluster. */
 struct Home {
   std::map<uint64_t*, Meeting>* meetings;
@@ -303,7 +303,7 @@ struct Home {
   uint32_t rank;
 };
 Home home_of(const void* p, size_t bytes, const char* what);
-thread_local uint64_t cycles = 0, looks = 0;  // looks since something else was done
+CUDA_EMU_OWN thread_local uint64_t cycles = 0, looks = 0;  // looks since something else was done
 constexpr uint64_t kMostLooks = 1u << 17;
 
 void reset_barriers(uint32_t warps) {
@@ -328,7 +328,7 @@ void advance_generation(uint64_t& gen) {
 }  // namespace
 
 namespace {
-thread_local bool one_barrier = false;
+CUDA_EMU_OWN thread_local bool one_barrier = false;
 void arrive(Fiber* f, const void* site, bool plain) {
   if (!site || block_arrived >= block_threads()) stop("invalid block barrier arrival");
   f->barrier = site;
@@ -679,11 +679,11 @@ struct Shape {
   dim3 dims{1, 1, 1};
   uint32_t size() const { return dims.x * dims.y * dims.z; }
 };
-thread_local Cluster alone;
-thread_local Cluster* several_blocks = nullptr;  // only on a worker of a launch with clusters
-thread_local std::vector<Arrival> arrivals;      // by warp
-thread_local Shape shape;
-thread_local ClusterPlace place;
+CUDA_EMU_OWN thread_local Cluster alone;
+CUDA_EMU_OWN thread_local Cluster* several_blocks = nullptr;  // only on a worker of a launch with clusters
+CUDA_EMU_OWN thread_local std::vector<Arrival> arrivals;      // by warp
+CUDA_EMU_OWN thread_local Shape shape;
+CUDA_EMU_OWN thread_local ClusterPlace place;
 Cluster& cluster() { return several_blocks ? *several_blocks : alone; }
 
 /* Every thread that has not ended has arrived: the next arrival is for the next barrier, also before the others have looked. */
@@ -877,8 +877,8 @@ struct Numbers {
   bool on = false;
   uint32_t variables = 0;
 };
-thread_local Numbers numbers;
-thread_local std::vector<Said> said;
+CUDA_EMU_OWN thread_local Numbers numbers;
+CUDA_EMU_OWN thread_local std::vector<Said> said;
 }  // namespace
 bool device_shared() { return numbers.on; }
 uint32_t shared_start() { return kDynamic + numbers.variables; }
@@ -1434,8 +1434,8 @@ bool declared_cluster_dims(const void* kernel, dim3& dims) {
 /* ---- the barriers with a number ---- */
 namespace {
 constexpr uint32_t kNoCount = UINT32_MAX;
-thread_local bool named = false;    // this block has been at one
-thread_local bool revived = false;  // warps go on that were at a __syncthreads()
+CUDA_EMU_OWN thread_local bool named = false;    // this block has been at one
+CUDA_EMU_OWN thread_local bool revived = false;  // warps go on that were at a __syncthreads()
 void named_warp(Lane* const[32]) { stop("a named barrier requires the scheduler"); }
 void arrive_named(uint32_t id, uint32_t count) {
   if (!B.cur || B.cur->state != RUN) stop("a named barrier outside a running lane");
@@ -1546,13 +1546,13 @@ struct Grid {
   uint64_t generation = 1;
   explicit Grid(uint32_t blocks) : here(blocks), ended(blocks) {}
 };
-thread_local Grid* grid_of_launch = nullptr;  // null in an ordinary launch. The workers of a launch have the same one
+CUDA_EMU_OWN thread_local Grid* grid_of_launch = nullptr;  // null in an ordinary launch. The workers of a launch have the same one
 struct GridArrival {
   bool open = false;  // the block has arrived and not waited
   bool seen = false;  // thread 0 has seen the end of the generation
   uint64_t generation = 0;
 };
-thread_local GridArrival grid_arrival;
+CUDA_EMU_OWN thread_local GridArrival grid_arrival;
 uint32_t block_rank() { return B.idx.x + B.grid.x * (B.idx.y + B.grid.y * B.idx.z); }
 constexpr char kNoFirst[] = "a grid barrier without thread 0 of the block, which arrives and waits for it";
 Grid& grid_here() {
