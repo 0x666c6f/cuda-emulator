@@ -50,6 +50,7 @@ extern cudaError_t CUDARTAPI cudaDeviceGetPCIBusId(char* pciBusId, int len, int 
 extern cudaError_t CUDARTAPI cudaDeviceGetByPCIBusId(int* device, const char* pciBusId);
 
 /* ---- Basic kernel launch ------------------------------------------------------------------ */
+extern cudaError_t CUDARTAPI cudaFuncGetName(const char** name, const void* func);
 extern cudaError_t CUDARTAPI cudaLaunchKernel(
     const void* func, struct dim3 grid, struct dim3 block, void** args, size_t shared, cudaStream_t stream);
 extern cudaError_t CUDARTAPI cudaLaunchKernel_ptsz(

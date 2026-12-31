@@ -5,6 +5,7 @@
 #include "cuda_emu.h"
 #include "launch_ex.h"
 #include "runtime_state.h"
+#include <cuda.h>
 #include <new>
 
 #undef cudaLaunchKernel
@@ -124,4 +125,20 @@ extern "C" cudaError_t CUDARTAPI cudaLaunchKernel(
 extern "C" cudaError_t CUDARTAPI cudaLaunchKernel_ptsz(
     const void* func, dim3 grid, dim3 block, void** args, size_t shared, cudaStream_t stream) {
   return launch_basic(func, grid, block, args, shared, stream ? stream : cudaStreamPerThread);
+}
+
+extern "C" cudaError_t CUDARTAPI cudaFuncGetName(const char** name, const void* func) {
+  using emu::rt::record_error;
+  if (emu::launching() || emu::rt::in_host_callback())
+    return record_error(cudaErrorNotPermitted);
+  if (!name) return record_error(cudaErrorInvalidValue);
+
+  const auto kernel = static_cast<cudaKernel_t>(const_cast<void*>(func));
+  CUlibrary library = nullptr;
+  // Host-entry handles without library metadata have no recorded CUDA name.
+  if (cuKernelGetLibrary(&library, kernel) != CUDA_SUCCESS || !library)
+    return record_error(cudaErrorInvalidDeviceFunction);
+  if (cuKernelGetName(name, kernel) != CUDA_SUCCESS)
+    return record_error(cudaErrorInvalidDeviceFunction);
+  return cudaSuccess;
 }
