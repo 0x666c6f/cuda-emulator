@@ -935,7 +935,7 @@ The tool runs 15 fixed block/warp combinations in fresh processes, rejects failu
 
 ## Cooperative launches
 
-`emu::run_cooperative_grid(grid, block, smem, body)` launches a grid whose blocks are all there together and can meet at one barrier, outside API 1. `grid_group` of `cooperative_groups.h` does not use it yet.
+`emu::run_cooperative_grid(grid, block, smem, body)` launches a grid whose blocks are all there together and can meet at one barrier, outside API 1. `grid_group::sync`, `barrier_arrive` and `barrier_wait` of `cooperative_groups.h` use this barrier ([tests](../tests/cooperative_groups/grid_sync/README.md)).
 
 - **It needs `emu::blocks_together` for as many blocks as the grid has,** up to 256. Otherwise it stops before the first block runs. Only this launch is cooperative, and the next `run_grid` is not.
 - **The barrier:** `emu::grid_sync()`, or `emu::grid_arrive()` and `emu::grid_wait(arrival)` with work between them. Each part is also a barrier of the block, barrier 0, as in CUDA's own.
@@ -944,6 +944,10 @@ The tool runs 15 fixed block/warp combinations in fresh processes, rejects failu
 - **The race check** orders all before an arrival with all behind a wait, and nothing between the two.
 
 See the [tests](../tests/grid_barrier/README.md).
+
+## `thread_group::num_threads`
+
+CUDA 13.5 declares `unsigned long long thread_group::num_threads() const` in `cooperative_groups.h` (line 136) and defines it nowhere: a kernel that calls it on a `thread_group` compiles with `nvcc -arch=sm_121a` and stops at `ptxas fatal: Unresolved extern function '_ZNK18cooperative_groups4__v112thread_group11num_threadsEv'`. So no GB10 can answer for it. The emulator returns `size()`, as `num_threads()` of every other group does, and its tests use it that way. The name stays in the denominator of the coverage table, without GB10 answers, until the supervisor accepts the exclusion.
 
 ## Opt-in race check for shared memory
 
