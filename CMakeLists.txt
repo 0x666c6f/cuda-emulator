@@ -107,6 +107,13 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/approx_ftz/gb10.py" "$<TARGET_FILE:approx_gb10>")
   set_tests_properties(approx_ftz_gb10 PROPERTIES TIMEOUT 240)
 
+  add_executable(gb10_cycles tests/cycles/check.cpp)
+  target_link_libraries(gb10_cycles PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(gb10_cycles PRIVATE -O3)
+  add_test(NAME gb10_cycles COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cycles/check.py" "$<TARGET_FILE:gb10_cycles>")
+  set_tests_properties(gb10_cycles PROPERTIES TIMEOUT 240)
+
   foreach(part IN ITEMS finite pairs expand narrow specials)
     add_executable(small_${part} tests/small_float/${part}.cpp)
     target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)
@@ -700,6 +707,12 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/e2m3x2_cross_tu_installed/check.py" "${CMAKE_CXX_COMPILER}"
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(e2m3x2_cross_tu_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+
+  add_executable(double_modes tests/double_modes/check.cpp)
+  target_link_libraries(double_modes PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME double_modes COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/double_modes/check.py" "$<TARGET_FILE:double_modes>")
+  set_tests_properties(double_modes PROPERTIES TIMEOUT 120)
 
   add_executable(api tests/api.cpp)
   target_link_libraries(api PRIVATE cuda_emulator::cuda_emulator)
@@ -2222,6 +2235,13 @@ if(BUILD_TESTING)
   add_executable(texture_aniso_samples tests/texture/aniso_samples.cpp)
   target_link_libraries(texture_aniso_samples PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME texture_aniso_samples COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/aniso_level.py" "$<TARGET_FILE:texture_aniso_samples>" samples)
+  # Mipmap levels without normalized coordinates, also from an installed emulator that was moved.
+  add_executable(texture_mip_unnormalized_replay tests/texture_mip_unnormalized/replay.cpp)
+  target_link_libraries(texture_mip_unnormalized_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_unnormalized COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_unnormalized/check.py" "$<TARGET_FILE:texture_mip_unnormalized_replay>")
+  add_test(NAME texture_mip_unnormalized_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_unnormalized/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_unnormalized PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_unnormalized_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   add_executable(texture_aniso_diagonal tests/texture/aniso_samples.cpp)
   target_compile_definitions(texture_aniso_diagonal PRIVATE ANISO_DIAGONAL)
   # tex2Dgather from several mipmap levels without normalized coordinates, also from an installed emulator that was moved.
@@ -2654,6 +2674,12 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_test(NAME w25_contraction_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/check-package.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(w25_contraction_installed PROPERTIES
+      LABELS standalone_fixture TIMEOUT 240 RUN_SERIAL TRUE)
+
     add_test(NAME float2ll_job1251_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/float2ll_job1251_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")

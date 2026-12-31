@@ -4,16 +4,15 @@
 #define CUDA_EMU_SMALL_FLOAT_H
 
 #include "arith.h"
+#include "round_mode.h"
 #ifdef CUDA_EMU_CORE_TYPES_ONLY
 #include "cuda_core_types.h"
 #else
 #include "cuda_runtime.h"
 #endif
 #include "fp16_raw.h"
-
 #include <type_traits>
 
-enum cudaRoundMode { cudaRoundNearest, cudaRoundZero, cudaRoundPosInf, cudaRoundMinInf };
 #ifndef CUDA_EMU_ENABLE_VECTORS
 struct alignas(16) double2 { double x, y; };
 struct alignas(16) double4 { double x, y, z, w; };

@@ -34,6 +34,11 @@ All three operations matched every binary32 input word in one complete capture,
 including NaN results. This is specific to the measured device and instructions.
 See [replay interfaces and limits](../tests/approx_ftz/README.md).
 
+For the CUDA 13.5 division functions and the sine and cosine of a phase in
+cycles, include `gb10_math.h`. The three cycle functions and `__fdividef`
+require [measured tables on the calling thread](../tests/cycles/README.md).
+The default precision functions `fdivide` and `fdividef` need no tables.
+
 [FP32 division](INTEGRATION_FDIV_RN.md) rounds once to nearest even and preserves subnormals.
 
 | Part | Supported | Limits |
@@ -148,6 +153,8 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
 - **sRGB** codes become floats of 8 digits, and a filtered result has 11.
 - **Normalized integers** are blended as integers and divided once.
 - **NaN** coordinates are 0. So are infinite ones with wrap or mirror. Without normalized coordinates, wrap and mirror act as clamp.
+- **`normalizedCoords = 0`** is taken for an array with several mipmap levels too, though CUDA says that it must be set there. Coordinates then count in shares of a side all the same,
+  also through a view of one level. See [what was measured](../tests/texture_mip_unnormalized/README.md).
 - **Sizes** have the limits of a GB10: 131,072 texels for a line, 131,072 x 65,536 for a plane, 131,072 x 65,000 and a pitch of 2,097,120 bytes for pitched
   memory, 16,384 on each side of a volume, or 8,192 x 8,192 x 32,768, and 32,768 with layers, levels, gather or six faces. Layers end at 2,048, those of
   cubemaps at 2,046 faces. More gives `cudaErrorInvalidValue`. See [what was measured](../tests/texture/README.md#long-sides).
@@ -1253,6 +1260,13 @@ The numbers are plain structs: write `__float2half(1.5f)` for `half(1.5f)`, and 
 ## Rounding with a direction, and conversions between numbers
 
 Include [rounding.h](../emu/rounding.h). It works in integers, so an answer does not depend on the rounding of the host, and subnormals stay. Outside API 1.
+
+The [FP64 functions taking cudaRoundMode](../tests/double_modes/README.md)
+use the same arithmetic. This includes the four-argument overload of `fma`.
+Omitting the mode on a conversion to an integer truncates. Other optional
+modes default to nearest even. Widening a float preserves the sign and
+payload of a NaN and sets its quiet bit.
+
 `rn` is to nearest with ties to even, `rz` toward zero, `ru` up and `rd` down.
 
 | Names | Directions |

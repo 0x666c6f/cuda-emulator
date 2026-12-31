@@ -8,6 +8,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string>
 /* The texels of a read in another order, or with those of a wrong level: the samples stay where they are. */
 static void misplace(std::vector<Tap>& taps, std::vector<Tap>& texels_of, int fault) {
   size_t before = 0;
@@ -46,35 +47,57 @@ static uint32_t border_of(int format, int channel) {
 int main(int argc, char** argv) {
   const int fault = argc > 1 ? atoi(argv[1]) : BLENDED, only = argc > 2 ? atoi(argv[2]) : -1;
   if (fault < 0 || fault >= WRONG_FACE) return 9;
-  int number = 0;
-  for (int format = 0; format < fixture::FORMATS; format++)
+  const int begin = argc == 5 ? atoi(argv[3]) : 0;
+  const int end = argc == 5 ? atoi(argv[4]) : fixture::FORMATS;
+  if ((argc != 5 && argc > 3) || begin < 0 || begin >= end || end > fixture::FORMATS) return 9;
+  constexpr int rows = fixture::kShapeCount * fixture::kWayCount * (sizeof fixture::kBlendLimits / sizeof *fixture::kBlendLimits);
+  std::vector<std::string> lines((end - begin) * rows);
+  std::vector<float> selected;
+  int row = 0;
     for (int shape = 0; shape < fixture::kShapeCount; shape++) {
       const fixture::Shape& s = fixture::kShapes[shape];
       const std::vector<fixture::Read> all = fixture::reads(shape);
       for (int way = 0; way < fixture::kWayCount; way++)
         for (const unsigned limit : fixture::kBlendLimits) {
-          std::vector<float> values(fixture::kReads * 4), places;
+          std::vector<std::vector<Tap>> prepared(fixture::kReads);
+          std::vector<float> places;
           for (int i = 0; i < fixture::kReads; i++) {
-            std::vector<Tap> taps = taps_of(s, all[i], limit, way & 1, modes_of(way, false), RIGHT, fixture::kBetween);
-            for (const Tap& tap : taps)
+            prepared[i] = taps_of(s, all[i], limit, way & 1, modes_of(way, false), RIGHT, fixture::kBetween);
+            for (const Tap& tap : prepared[i])
               for (int k = 0; k < 4; k++) places.insert(places.end(), {float(tap.level), float(tap.x[k]), float(tap.y[k]), float(tap.weight[k])});
-            std::vector<Tap> from;
-            misplace(taps, from, fault);
-            if (fault == ADDRESSES_SWAPPED) from = taps_of(s, all[i], limit, way & 1, modes_of(way, true), RIGHT, fixture::kBetween); // the same samples, but other texels
-            std::vector<Texels> texels(taps.size());
-            for (int c = 0; c < 4; c++) {
-              for (size_t t = 0; t < taps.size(); t++)
-                for (int k = 0; k < 4; k++) {
-                  const bool outside = from[t].x[k] == kBorder || from[t].y[k] == kBorder;
-                  texels[t].raw[k] = outside ? border_of(format, c) : fixture::raw_texel(format, from[t].level, from[t].x[k], from[t].y[k], s.form == fixture::PLANES ? i % 2 : 0, c);
-                }
-              values[4 * i + c] = bits<float>(blended(format, c, taps, texels, fault));
-            }
           }
-          if (number == only)
-            for (size_t i = 0; i < values.size(); i++) printf("%08x%c", bits<uint32_t>(values[i]), i % 4 == 3 ? '\n' : ' ');
-          printf("%d %s/%s/%s/%s/%u %016llx %016llx\n", number++, fixture::kFormats[format], s.name, way & 1 ? "linear" : "point", fixture::kWays[way / 2].name, limit, fixture::digest(values), fixture::digest(places));
+          const auto place_digest = fixture::digest(places);
+          for (int format = begin; format < end; format++) {
+            const int number = format * rows + row;
+            std::vector<float> values(fixture::kReads * 4);
+            for (int i = 0; i < fixture::kReads; i++) {
+              std::vector<Tap> taps = prepared[i];
+              std::vector<Tap> from;
+              misplace(taps, from, fault);
+              if (fault == ADDRESSES_SWAPPED) from = taps_of(s, all[i], limit, way & 1, modes_of(way, true), RIGHT, fixture::kBetween); // the same samples, but other texels
+              std::vector<Texels> texels(taps.size());
+              for (int c = 0; c < 4; c++) {
+                for (size_t t = 0; t < taps.size(); t++)
+                  for (int k = 0; k < 4; k++) {
+                    const bool outside = from[t].x[k] == kBorder || from[t].y[k] == kBorder;
+                    texels[t].raw[k] = outside ? border_of(format, c) : fixture::raw_texel(format, from[t].level, from[t].x[k], from[t].y[k], s.form == fixture::PLANES ? i % 2 : 0, c);
+                  }
+                values[4 * i + c] = bits<float>(blended(format, c, taps, texels, fault));
+              }
+            }
+            char line[256];
+            std::snprintf(line, sizeof line, "%d %s/%s/%s/%s/%u %016llx %016llx\n", number, fixture::kFormats[format], s.name, way & 1 ? "linear" : "point", fixture::kWays[way / 2].name, limit, fixture::digest(values), place_digest);
+            lines[number - begin * rows] = line;
+            if (number == only) selected = values;
+          }
+          row++;
         }
     }
+  for (size_t i = 0; i < lines.size(); i++) {
+    if (i + begin * rows == size_t(only))
+      for (size_t j = 0; j < selected.size(); j++)
+        printf("%08x%c", bits<uint32_t>(selected[j]), j % 4 == 3 ? '\n' : ' ');
+    fputs(lines[i].c_str(), stdout);
+  }
   return 0;
 }
