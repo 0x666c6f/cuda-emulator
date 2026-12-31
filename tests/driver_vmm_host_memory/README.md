@@ -14,3 +14,5 @@ The emulator uses one address for both, so its pages allow what either of the tw
 
 Not here: on a GB10 `cuMemsetD8` faults when the device may write and the CPU may only read. `cuMemGetAddressRange` gives a base that
 is not the address of the mapping. The emulator gives the mapping.
+
+Rechecked on main 01a03b07 (31 Dec), after #1128 merged in #1256: merged there together with #1254, #1289, #1300, #1313 and #1324, driver_vmm_host_memory_installed and all 86 driver_, runtime_ and cu_ tests passed in Release. This head reruns both hosted checks on that main.
