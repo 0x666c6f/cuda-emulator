@@ -2605,6 +2605,11 @@ if(BUILD_TESTING)
   add_executable(runtime_gb10_parity_mem_ext_multicast_sym
     tests/runtime_api/gb10_parity_mem_ext_multicast_sym.cu tests/runtime_api/cpu_shared_init.cpp)
   target_link_libraries(runtime_gb10_parity_mem_ext_multicast_sym PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME driver_vmm_access_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_vmm_access/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_vmm_access_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
   add_test(NAME runtime_driver_gb10_parity_mem_ext_multicast_sym COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_mem_ext_multicast_sym.py"
     "$<TARGET_FILE:runtime_gb10_parity_mem_ext_multicast_sym>"
