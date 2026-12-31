@@ -7,7 +7,7 @@ Linux with GNU C++17 and Python 3.
 python3 -IB tests/l2_write_count/verify.py
 ```
 
-This opt-in CPU test models only stores. It uses a 72 × 4 grid of 512 threads,
+This CPU test, which CTest runs too, models only stores. It uses a 72 × 4 grid of 512 threads,
 800 words per row and one entry routed from row 0 to row 71. It supplies
 fixed bits for columns 767, 768 and 799. It does no weight math or reduction.
 It neither loads nor runs a production kernel. It gives no device, timing,

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Run python3 -IB tests/shfl_down_sync/verify.py with GNU C++17. No toolkit required.
 
+With the archive of a build as argument, that one is checked, and the faults are left out: each needs the emulator built again.
+
 Checks __shfl_down_sync against words worked out here, its refusals, and that seeded faults in it are noticed where
 predicted. README.md says what this does and does not show.
 """
@@ -83,7 +85,7 @@ def first_wrong(want, got):
     return (TYPES[place // (32 * THREADS)], place // THREADS % 32, place % THREADS) if place < 96 * THREADS else ("reduction", 0, place % THREADS)
 
 
-def verify(folder):
+def verify(folder, built=None):
     want, wrong = expected(), 0
     digest = hashlib.sha256(want).hexdigest()
     if digest != FROZEN:
@@ -122,8 +124,8 @@ def verify(folder):
     for name in ("short", "char", "bool", "uint2", "const char*"):
         report(refuses("__shfl_down_sync does not take this type", check, ON, f"-DREFUSED_TYPE={name}"), f"{name} does not compile")
 
-    library = []
-    for file in ("api.cpp", "cuda_emu.cpp"):
+    library = [built] if built else []
+    for file in () if built else ("api.cpp", "cuda_emu.cpp"):
         library.append(folder / f"{file}.o")
         subprocess.run([*compiler(CORE), "-c", CORE / file, "-o", library[-1]], check=True)
     program("check")
@@ -133,6 +135,10 @@ def verify(folder):
     for mode, text in STOPS.items():
         report(stops("check", mode), f"{mode} stops: {text}")
     report(run("check", "wide").returncode == 0, "the types of 64 bits move as their two words")
+
+    if built:
+        print("DOWN SHUFFLE CHANGED" if wrong else f"DOWN SHUFFLE MATCHES; {len(STOPS)} refusals, no faults tried")
+        return 1 if wrong else 0
 
     texts = {file: (CORE / file).read_text() for file in ("cuda_emu.h", "cuda_emu.cpp")}
     for i, (name, (old, new, place)) in enumerate(FAULTS.items()):
@@ -159,4 +165,4 @@ def verify(folder):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
-        sys.exit(verify(Path(work)))
+        sys.exit(verify(Path(work), *(Path(a).resolve(strict=True) for a in sys.argv[1:])))

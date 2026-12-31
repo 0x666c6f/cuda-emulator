@@ -1,6 +1,6 @@
 # BF16 clamped ReLU² activation and store alignment
 
-Manual standalone CPU fixture for a clamped ReLU² activation behind a matrix product and its two
+Standalone CPU fixture, which CTest runs too, for a clamped ReLU² activation behind a matrix product and its two
 store paths. The fast path, which takes aligned outputs, must have the bits of the general function for
 every BF16 value.
 
@@ -13,7 +13,7 @@ Python 3.8 or newer:
 nice -n 15 python3 -IB tests/bf16_relu2/check.py
 ```
 
-No CMake registration, model weights, CUDA toolkit or GPU are needed.
+No CMake build, model weights, CUDA toolkit or GPU are needed.
 
 ## What is checked
 

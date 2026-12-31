@@ -5,6 +5,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import two_at_once
+
 
 def main(binary, golden_path):
     golden = Path(golden_path).read_bytes()
@@ -36,6 +39,7 @@ def main(binary, golden_path):
     for good, bad in controls:
         assert good in golden, f"expected row missing from golden: {good!r}"
         assert actual != golden.replace(good, bad, 1), f"negative control not detected: {bad!r}"
+    two_at_once.check(binary, golden)
     return 0
 
 

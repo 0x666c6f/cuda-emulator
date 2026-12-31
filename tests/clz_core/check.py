@@ -128,7 +128,8 @@ def verify_check_core(out: Path) -> str:
     include = pkg / "include/cuda-emulator"
     licenses = pkg / "share/licenses/cuda-emulator"
     licenses.mkdir(parents=True, exist_ok=True)
-    for header in sorted((ROOT / "emu").rglob("*.h")):
+    # Two headers of CUDA have no suffix.
+    for header in (*sorted((ROOT / "emu").rglob("*.h")), *(ROOT / "emu/include" / name for name in ("cuda/ptx", "nv/target"))):
         dest = include / header.relative_to(ROOT / "emu")
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(header, dest)
@@ -146,7 +147,7 @@ def verify_check_core(out: Path) -> str:
     return proc.stdout.strip()
 
 
-def run_suite(out: Path) -> dict:
+def run_suite(out: Path, built=None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     core_msg = verify_check_core(out)
 
@@ -185,9 +186,12 @@ def run_suite(out: Path) -> dict:
         "-o",
         str(binary),
     ]
-    comp = subprocess.run(compile_cmd, capture_output=True, text=True, check=False)
-    if comp.returncode != 0 or comp.stderr:
-        raise SystemExit(f"compile failed (rc={comp.returncode}): stderr={comp.stderr!r}")
+    if built:
+        binary = built
+    else:
+        comp = subprocess.run(compile_cmd, capture_output=True, text=True, check=False)
+        if comp.returncode != 0 or comp.stderr:
+            raise SystemExit(f"compile failed (rc={comp.returncode}): stderr={comp.stderr!r}")
 
     clean_dump = out / "clean_payload.bin"
     clean_run = subprocess.run([str(binary), "--dump", str(clean_dump)], capture_output=True, text=True, check=False)
@@ -254,13 +258,14 @@ def run_suite(out: Path) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, help="Optional output directory to retain build and evidence files")
+    parser.add_argument("--binary", type=lambda p: Path(p).resolve(strict=True), help="The three sources, already built, by CMake")
     args = parser.parse_args()
 
     if args.out is not None:
-        run_suite(args.out.resolve())
+        run_suite(args.out.resolve(), args.binary)
     else:
         with tempfile.TemporaryDirectory(prefix="clz-core-") as tmp:
-            run_suite(Path(tmp))
+            run_suite(Path(tmp), args.binary)
     return 0
 
 

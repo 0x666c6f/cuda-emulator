@@ -1,0 +1,5 @@
+fixture_tests(NAMES columns_nan)
+add_executable(columns_nan_check tests/columns_nan/row.cpp)
+target_link_libraries(columns_nan_check PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME columns_nan COMMAND columns_nan_check)
+set_tests_properties(columns_nan PROPERTIES TIMEOUT 120)

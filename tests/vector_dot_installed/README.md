@@ -34,3 +34,5 @@ injection sites. Nominal replay uses the public vector overloads directly.
 
 To build and test both fresh emulator package configurations from a source
 checkout, run `bash run.sh /path/to/cuda-emulator /path/to/new-results`.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).

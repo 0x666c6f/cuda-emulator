@@ -1,6 +1,6 @@
 # Indexed shuffle
 
-Manual CPU fixture for the core's opt-in `__shfl_sync` with a source lane per receiver, in four
+CPU fixture, which CTest runs too, for the core's opt-in `__shfl_sync` with a source lane per receiver, in four
 maps. [indexed_core](../indexed_core/README.md) has one map, and the refusals.
 
 One block of 64 threads (two warps) runs with three scheduler seeds. Each warp
