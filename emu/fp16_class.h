@@ -14,12 +14,9 @@ struct __nv_bfloat16;
 // OTHER is the other of the two types. As with CUDA, only that one has to be asked for by name. MOVED is T2&& as that type's header has it.
 #define CUDA_EMU_FP16_CLASSES(T, T2, OTHER, MOVED)                          \
   struct alignas(2) T {                                                     \
-    union {                                                                 \
-      uint16_t __x;                                                         \
-      uint16_t code;                                                        \
-    };                                                                      \
+    uint16_t code;                                                          \
     T() = default;                                                          \
-    constexpr T(const T##_raw& r) : __x(r.x) {}                             \
+    constexpr T(const T##_raw& r) : code(r.x) {}                            \
     T& operator=(const T##_raw& r);                                         \
     volatile T& operator=(const T##_raw& r) volatile;                       \
     volatile T& operator=(const volatile T##_raw& r) volatile;              \

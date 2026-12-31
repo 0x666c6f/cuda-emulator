@@ -1,5 +1,0 @@
-fixture_tests(NAMES driver_vmm_pointer_installed)
-add_test(NAME driver_vmm_pointer_installed COMMAND python3 -IB
-  "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_vmm_pointer/check.py"
-  "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
-set_tests_properties(driver_vmm_pointer_installed PROPERTIES TIMEOUT 120)

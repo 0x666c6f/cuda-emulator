@@ -1,4 +1,0 @@
-aligned_offset 801
-prefix 801
-full 0
-full_payload 43 199

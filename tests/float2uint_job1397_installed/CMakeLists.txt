@@ -1,8 +1,0 @@
-cmake_minimum_required(VERSION 3.19)
-project(float2uint_job1397_installed LANGUAGES CXX)
-find_package(cuda_emulator CONFIG REQUIRED)
-add_executable(float2uint_negative_fraction_modes_replay replay.cpp)
-target_compile_features(float2uint_negative_fraction_modes_replay PRIVATE cxx_std_17)
-target_compile_options(float2uint_negative_fraction_modes_replay PRIVATE -ffp-contract=off)
-target_link_libraries(float2uint_negative_fraction_modes_replay PRIVATE cuda_emulator::cuda_emulator)
-install(TARGETS float2uint_negative_fraction_modes_replay RUNTIME DESTINATION bin)

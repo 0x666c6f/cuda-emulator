@@ -18,7 +18,7 @@ CHECKED = "-fsanitize=thread --param=tsan-distinguish-volatile=1 -fno-builtin-me
 CORE, RACE, PIPE = "cuda_emu.cpp", "shared_races.cpp", "include/cuda_pipeline.h"
 # The fault: the file, its text with the replacement, and what must be wrong: kernels with other bytes ...
 VALUES = {
-    "a state has another count": (CORE, "const uint64_t state = m.word >>", "const uint64_t state = (m.word ^ kOne) >>", {"states"}),
+    "a state has another count": (CORE, "const uint64_t state = m.word &", "const uint64_t state = (m.word ^ kOne) &", {"states"}),
     "one that drops out is expected again": (CORE, "  if (drop) {\n", "  if (false) {\n", {"stopped"}),
     "tracked copies are no arrival": (CORE, "  *word = m.word -= kOne;\n", "", {"stopped"}),
     "the bytes behind the source stay as they were": (CORE, "  issue((uint8_t*)dst + from_source, zeros, bytes - from_source);\n", "", {"copies", "copies80", "objects"}),
@@ -36,14 +36,12 @@ RACES = {
     "nobody looks for early reads when a copy comes": (RACE, "  if (e.copy) early(e);\n  S.waited", "  S.waited"),
     "a look at a barrier counts as an arrival": (RACE, "how == Touch::arrival ? ATOMIC_WRITE : ATOMIC_READ", "ATOMIC_WRITE"),
     "copies come at once": (CORE, "  tied.push_back({word, B.cur, queue});\n", "  tied.push_back({word, B.cur, queue});\n  land(tied.size() - 1);\n"),
-    "a wait brings the copies of the barrier beside it too": (CORE, "if (tied[i].word == word) here", "if (tied[i].word == word || tied[i].word == word - 1) here"),
     "a phase that nobody saw is no matter": (CORE, "    m.unseen = true;\n", ""),
-    "a barrier written over is no matter": (CORE, '  if (*word != found->second.word) stop("something else has written over an mbarrier");\n  return', "  return"),
+    "a barrier written over is no matter": (CORE, "if (*word != found->second.word)", "if (false)"),
     "a warp at a barrier of the cluster gets no turn while another one looks": (CORE, "if (met == Met::waits) return MEETS;", "if (met == Met::waits) return ENDS;"),
     "wait(batch) waits for the batch": (PIPE, "current_batch > batch ? current_batch - batch : 0", "0"),
 }
 FOUND = {
-    'a wait brings the copies of the barrier beside it too': {'two copiers have ended, read after the wait for the other one': 4, 'two copiers have ended, the source changes after the wait for the other one': 4},
     'a barrier written over is no matter': {'a barrier written over': 1},
     'a look at a barrier counts as an arrival': {'a barrier made invalid while a lane may still wait': 1},
     'a phase that nobody saw is no matter': {'an arrival before the last phase was seen': 1, 'an arrival after a wait that could not see it': 1, 'copies that arrive before the last phase was seen': 1},
@@ -52,9 +50,9 @@ FOUND = {
     'a wait learns nothing': {'written, arrived, waited, read': 4, 'the same in global memory': 4, 'the same by a token and __mbarrier_test_wait': 4, "written over after the reader's arrival": 4, 'through a third lane and two barriers': 4, 'a lane that left is before the next phase too': 4, 'a buffer used again after all have read it': 4, "an mbarrier behind the cluster's barrier": 15},
     'a warp at a barrier of the cluster gets no turn while another one looks': {"a flag of the other warp behind the cluster's barrier": 13, 'the same flag in the next block': 9, "an mbarrier behind the cluster's barrier": 11},
     'an arrival publishes nothing': {'written, arrived, waited, read': 4, 'the same in global memory': 4, 'the same by a token and __mbarrier_test_wait': 4, "written over after the reader's arrival": 4, 'through a third lane and two barriers': 4, 'a lane that left is before the next phase too': 4, 'a buffer used again after all have read it': 4, "an mbarrier behind the cluster's barrier": 15},
-    'copies come at once': {'a barrier made invalid with a copy on its way': 1, 'the copier reads without a wait': 4, 'another lane reads behind a block barrier alone': 4, 'the source changes behind a block barrier alone': 4, 'two copiers have ended, read after the wait for the other one': 4, 'two copiers have ended, the source changes after the wait for the other one': 4},
+    'copies come at once': {'a barrier made invalid with a copy on its way': 1, 'the copier reads without a wait': 4, 'another lane reads behind a block barrier alone': 4, 'the source changes behind a block barrier alone': 4},
     'each tracking is taken for the first': {'the first barrier has not those of the second': 4},
-    'nobody looks for early reads when a copy comes': {'the copier reads without a wait': 4, 'another lane reads behind a block barrier alone': 4, 'two copiers have ended, read after the wait for the other one': 4},
+    'nobody looks for early reads when a copy comes': {'the copier reads without a wait': 4, 'another lane reads behind a block barrier alone': 4},
     'wait(batch) waits for the batch': {'pipe.wait(batch) leaves the batch in flight': 4},
 }
 
@@ -73,7 +71,7 @@ def values(work, i, name, file, old, new, wrong):
     build, emu = built(work / f"v{i}", file, old, new)
     subprocess.run([*build, HERE / "check.cpp", emu / "cuda_emu.cpp", emu / "api.cpp", "-o", work / f"v{i}/check"], check=True, timeout=300)
     out = subprocess.run([sys.executable, "-IB", HERE / "check.py", work / f"v{i}/check"], capture_output=True, text=True, timeout=300).stdout
-    found = [set(re.findall(r"stopped|\w+(?=, | WRONG)", line.split(": ", 1)[1].split(": ")[0])) if "WRONG" in line or ": stopped: " in line else set() for line in out.splitlines()]
+    found = [set(re.findall(r"stopped|\w+(?=, | WRONG)", line.split(": ", 1)[1].split(": ")[0])) if "WRONG" in line else set() for line in out.splitlines()]
     if any(f != wrong for f in found) or len(found) != 6:
         sys.exit(f"FAIL {name}: want {wrong} in each order\n{out}")
     print(f"ok {name}: {', '.join(sorted(wrong))}", flush=True)

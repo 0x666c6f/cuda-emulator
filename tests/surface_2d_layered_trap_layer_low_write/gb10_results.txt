@@ -1,5 +1,0 @@
-gpuq: job 1294
-case=baseline cuda_err=0 (cudaSuccess) dims=3x2x3 x_bytes=4 y=1 first_legal_layer=0 queried_layer=0 target_layer=0 target_word=3f82e4a5 payload=a3000000,a3000001,a3000002,a3000100,3f82e4a5,a3000102,a3010000,a3010001,a3010002,a3010100,a3010101,a3010102,a3020000,a3020001,a3020002,a3020100,a3020101,a3020102
-case=clamp_write_control cuda_err=0 (cudaSuccess) dims=3x2x3 x_bytes=4 y=1 first_legal_layer=0 queried_layer=-1 target_layer=2 target_word=3f82e4a5 payload=a3000000,a3000001,a3000002,a3000100,a3000101,a3000102,a3010000,a3010001,a3010002,a3010100,a3010101,a3010102,a3020000,a3020001,a3020002,a3020100,3f82e4a5,a3020102
-case=zero_write_control cuda_err=0 (cudaSuccess) dims=3x2x3 x_bytes=4 y=1 first_legal_layer=0 queried_layer=-1 target_layer=0 target_word=a3000101 payload=a3000000,a3000001,a3000002,a3000100,a3000101,a3000102,a3010000,a3010001,a3010002,a3010100,a3010101,a3010102,a3020000,a3020001,a3020002,a3020100,a3020101,a3020102
-case=trap_write cuda_err=700 (cudaErrorIllegalAddress) rc=70 dims=3x2x3 x_bytes=4 y=1 first_legal_layer=0 queried_layer=-1

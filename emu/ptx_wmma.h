@@ -26,7 +26,7 @@ template <> struct Element<8> { typedef uint8_t type; };
 // Shared memory by 32 bits, checked from the first to the last element, or a generic address.
 inline uint8_t* memory(uint32_t address, const Tile& t, bool rows, uint32_t stride) {
   const uint64_t elements = uint64_t(lines(t, rows) - 1) * stride + line(t, rows), bytes = elements * uint64_t(t.bits()) / 8;
-  if (bytes > 101376u) stop("wmma.load or wmma.store outside the block's shared memory");  // more than any block has
+  if (bytes > B.sm_size) stop("wmma.load or wmma.store outside the launch's shared memory");
   return bulk::place<bulk::Space::cta>(address, size_t(bytes));
 }
 inline uint8_t* memory(uint64_t address, const Tile&, bool, uint32_t) { return reinterpret_cast<uint8_t*>(uintptr_t(address)); }
@@ -37,7 +37,7 @@ inline void load(W (&r)[R], A address, uint32_t stride = line(tile(Use, M, N, K,
   static_assert(registers(t, Rows) == int(R), "wmma.load: wrong number of registers, or a matrix that a GB10 does not load");
   typedef typename Element<t.bits()>::type E;
   E x[sizeof r / sizeof(E)];
-  ::emu::wmma::load(x, int(sizeof r / sizeof(E)), reinterpret_cast<const E*>(memory(address, t, Rows, stride)), stride, t, Rows);
+  ::emu::wmma::load(x, int(sizeof r / sizeof(E)), reinterpret_cast<const E*>(memory(address, t, Rows, stride)), stride, t, Rows, sizeof r);
   memcpy(r, x, sizeof r);
 }
 template <int M, int N, int K, Type Of, bool Rows, class W, size_t R, class A>
@@ -47,7 +47,7 @@ inline void store(A address, const W (&r)[R], uint32_t stride = line(tile('c', M
   typedef typename Element<t.bits()>::type E;
   E x[sizeof r / sizeof(E)];
   memcpy(x, r, sizeof r);
-  ::emu::wmma::store(reinterpret_cast<E*>(memory(address, t, Rows, stride)), x, int(sizeof r / sizeof(E)), stride, t, Rows);
+  ::emu::wmma::store(reinterpret_cast<E*>(memory(address, t, Rows, stride)), x, int(sizeof r / sizeof(E)), stride, t, Rows, sizeof r);
 }
 template <int M, int N, int K, Type D, Type T, Type C, bool RowsA, bool RowsB, class W, size_t WD, size_t WA, size_t WB, size_t WC>
 inline void product(W (&d)[WD], const W (&a)[WA], const W (&b)[WB], const W (&c)[WC], bool saturate, bool exclusive, Form::Round round) {

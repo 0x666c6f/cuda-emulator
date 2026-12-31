@@ -5,13 +5,11 @@
 
 #ifdef CUDA_EMULATOR_TRANSLATE_PTX
 #include "ptx_inline.h"
-#include "ptx_s2f6_encode.h"
 #include "ptx_tensor.h"
 #include "ptx_bulk.h"
 #include "ptx_tile.h"
 #include "ptx_wmma.h"
 #include "ptx_surface.h"
-#include "ptx_s2f6_decode.h"
 #ifdef CUDA_EMU_ENABLE_TEXTURES
 #include "ptx_texture.h"
 #endif

@@ -1,4 +1,0 @@
-stream cr=0,0 fl=0,1,0,0 pr=0,1,0,1 id=0,0,1 attr=0,0,3,0,3 cb=0,1,1,0 att=0,1 q=0,0
-event rec=0,0,401,401 wait=0 sync=0 q=0 et=0,1,400 ipc=400,0,201
-cap exch=0,0,0 is=0,0,0,1 beg=0 info=0,1,1,0 ucd=0 extcap=0 end=0 c2g=0,0,1 rt=0,0
-gev cu=0,0,0,1,0,1,0,0,0,0 rt=0,0,0,0,0,0 lcb=0,0 sres=0

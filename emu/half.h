@@ -21,10 +21,11 @@
 #include "tanh_approx.h"
 
 #ifndef CUDA_EMU_ENABLE_HALF_CLASSES
-struct alignas(4) __half2 {
-  __half x, y;  // x is the low half of a register
+struct alignas(4) half2 {
+  half x, y;  // x is the low half of a register
 };
-typedef __half2 half2;
+typedef half __half;
+typedef half2 __half2;
 #endif
 #define CUDA_EMU_HAS_HALF2
 #include "cache_hints.h"

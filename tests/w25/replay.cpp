@@ -132,15 +132,12 @@ template<Mode mode> void replay() {
   if (fwrite(hidden,sizeof hidden,1,stdout)!=1 || fwrite(y,sizeof y,1,stdout)!=1) emu::stop("output");
 }
 } // namespace
-int main(int argc, char** argv) {
-  const bool separate_default = argc == 2 && strcmp(argv[1], "--separate-default") == 0;
-  if (argc != 1 && !separate_default) return 2;
+int main() {
   emu::require_build();
   emu::shared_region(guard,sizeof guard);
   if (fread(table, sizeof table, 1, stdin) != 1) return 1;
   if (fread(data,sizeof data,1,stdin)!=1 || getchar()!=EOF) return 1;
-  if (separate_default) replay<Mode::separate>();
-  else replay<Mode::fused>();
+  replay<Mode::fused>();
   replay<Mode::separate>();
   return fflush(stdout)!=0;
 }

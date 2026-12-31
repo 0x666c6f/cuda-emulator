@@ -20,7 +20,7 @@ using emu::mma::rows;
 
 alignas(64) uint8_t shared[1 << 14];
 
-void one(const Rows& f, const cases::Case& in, cases::Result& out, bool idle_writes) {
+void one(const Rows& f, const cases::Case& in, cases::Result& out) {
   const uint32_t l = threadIdx.x;
   for (uint32_t i = l; i < cases::kBytes / 4; i += 32) memcpy(shared + 4 * i, in.shared + 4 * i, 4);
   __syncwarp();
@@ -28,10 +28,7 @@ void one(const Rows& f, const cases::Case& in, cases::Result& out, bool idle_wri
   uint32_t r[4];
   memcpy(r, in.r[l], 16);
   if (f.what == Rows::load) ldmatrix(f, r, p);
-  else if (f.what == Rows::store) {
-    stmatrix(f, p, r);
-    if (idle_writes && l >= uint32_t(f.addresses())) memcpy(p, r, 16);
-  }
+  else if (f.what == Rows::store) stmatrix(f, p, r);
   else movmatrix(f, r[0], r[0]);
   __syncwarp();
   memcpy(out.r[l], r, 16);
@@ -55,7 +52,7 @@ int lists(const std::string& what, uint64_t seed) {
       continue;
     }
     std::vector<cases::Result> out(cases::kCases);
-    emu::run_grid({cases::kCases, 1, 1}, {32, 1, 1}, cases::kBytes, [&] { one(f, in[blockIdx.x], out[blockIdx.x], seed & cases::kIdleWrites); });
+    emu::run_grid({cases::kCases, 1, 1}, {32, 1, 1}, cases::kBytes, [&] { one(f, in[blockIdx.x], out[blockIdx.x]); });
     fwrite(out.data(), sizeof out[0], out.size(), stdout);
   }
   return 0;

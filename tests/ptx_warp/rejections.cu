@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
     if (!strcmp(key, "active") && (x & 1u))
       asm volatile("activemask.b32 %0;" : "=r"(y));
     if (!strcmp(key, "sm"))
-      asm volatile("mov.u32 %0,%%unknown_sreg;" : "=r"(y));
+      asm volatile("mov.u32 %0,%%smid;" : "=r"(y));
     if (!strcmp(key, "unwritten"))
       asm volatile("{ .reg .pred p; vote.sync.ballot.b32 %0,p,0xffffffff; }" : "=r"(y));
     if (!strcmp(key, "dest"))

@@ -1,8 +1,0 @@
-# SHA-256 digests of little-endian uint64_t outputs (32 cases = 256 bytes, 4 groups x 8 cases)
-# Verified against CUDA 13.5 <cuda/std/ratio> compile signatures (nvcc 13.5 -arch=sm_121a)
-TOTAL 32 6f227237156b3cc9bd49edb4bdc80d2de0114cec6c5e994d903c0bc6ddbcd7a6
-normalization_and_signs 8 9e58f01054363942bc95889af6cb65ed767b5ad3cdf7efaff36764db16f844ad
-si_prefix_constants 8 44798f96a061805feebea9c66407218aa4f413796a08b48c7bb43a135ec0eda3
-ratio_arithmetic 8 bf527b797937b38d49769db19a796ff4070b38cc21ebcafa5baadedb5acbe293
-ratio_comparisons 8 b93a3c4bdf793f4ec72548a54adbc04ecff2e440efdd2816f9497570e7852938
-WRONG_RATIO 32 5f1b989cb50770583ca9252fc01161f5eab68fb67290ac3777a47ee721c1bada

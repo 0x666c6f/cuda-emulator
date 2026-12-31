@@ -1,6 +1,0 @@
-{
-  "evidence_kind": "toolkit_host_reference",
-  "cuda_toolkit": "13.5.1 (13.5.79)",
-  "line_count": 14,
-  "output_sha256": "75f2806171d634f86f23ab8c94e2528eb5e4d6d3bfb45d7990afd3e1b3c3c19f"
-}

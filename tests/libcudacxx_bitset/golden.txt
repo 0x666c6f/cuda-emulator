@@ -1,8 +1,0 @@
-# SHA-256 digests of little-endian uint64_t outputs (32 cases = 256 bytes, 4 groups x 8 cases)
-# Verified against CUDA 13.5 <cuda/std/bitset> compile signatures (nvcc 13.5 -arch=sm_121a)
-TOTAL 32 2b0d762d0525aeae4489101ccee91a11f2348517fa692fbe16fca81888bf767b
-word_boundary_indexing 8 3044e03dacb2470044eae702f6e4c461a3222a51e4e64958801ec2a8e1ffe728
-cross_word_shifts 8 e018de2b28cdf2a4587b43fd9c91164f4e20a6a92e679b1edcfbc9b0fd31c763
-count_all_any_none 8 47dc0a74430e243d344265ec219585238c0c7ed23dce1a1cd73b446e1073ac88
-bitwise_and_partial_top_word 8 348158299ba25e5409b7cdee5bed5a66ba2f192d10e2c630d19254d6d1a674f0
-WRONG_INDEX 32 a09ab7e35636d10f660ab0de7a5efabe1bc1287eac218b365bc9cce13d8964c4

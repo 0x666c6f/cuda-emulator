@@ -128,5 +128,3 @@ checks the independent fraction model. It also checks named refusals for ambiguo
 Changing mul.rp to mul.rm changed 212,804 results. Removing saturation changed 202,861.
 Replacing a fused operation with separate rounded operations changed 4,089. These controls
 affect only disposable copies of the PTX.
-
-See [default-rounding arithmetic](PTX_DEFAULT_ROUNDING.md) for unqualified add, subtract and multiply, the `--fmad-off` switch and where ptxas fuses them.

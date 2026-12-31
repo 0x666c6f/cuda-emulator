@@ -96,5 +96,3 @@ Only the first four rows of seed 48289 are routed. The test compares every
 routed word directly and checks that the two rounding modes stay distinct.
 This fixture supports these cases only. It does not provide a general CUDA
 tanh implementation or imply identical behavior on another compiler or GPU.
-
-See [the installed replay](INSTALLED.md) to run both checks with an installed package.

@@ -10,8 +10,6 @@
 #define CUDA_EMULATOR_ROUNDING_H
 
 #include "cuda_emu.h"
-#include "round_mode.h"
-#include <type_traits>
 
 namespace emu {
 namespace rounding {
@@ -258,85 +256,5 @@ CUDA_EMU_FN1(__frsqrt_rn, float, float, reciprocal_root(x))
 #undef CUDA_EMU_FN3
 #undef CUDA_EMU_FN2
 #undef CUDA_EMU_FN1
-
-
-// CUDA's arithmetic and conversions to binary64 default to nearest.
-// Conversions to integer default to truncation. The fourth argument of
-// fma is required, so calls to the standard three-argument fma are unchanged.
-namespace emu {
-namespace rounding {
-template <class Op>
-inline auto select_mode(cudaRoundMode mode, Op op) {
-  switch (mode) {
-    case cudaRoundNearest: return op(std::integral_constant<Mode, rn>{});
-    case cudaRoundZero: return op(std::integral_constant<Mode, rz>{});
-    case cudaRoundPosInf: return op(std::integral_constant<Mode, ru>{});
-    case cudaRoundMinInf: return op(std::integral_constant<Mode, rd>{});
-  }
-  stop("unsupported cudaRoundMode");
-}
-}  // namespace rounding
-}  // namespace emu
-
-static inline double dadd(double x, double y, cudaRoundMode mode = cudaRoundNearest) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return emu::rounding::add<F64, m>(x, y); });
-}
-static inline double dmul(double x, double y, cudaRoundMode mode = cudaRoundNearest) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return emu::rounding::mul<F64, m>(x, y); });
-}
-static inline double dsub(double x, double y, cudaRoundMode mode = cudaRoundNearest) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return emu::rounding::sub<F64, m>(x, y); });
-}
-static inline double fma(double x, double y, double z, cudaRoundMode mode) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return emu::rounding::fma<F64, m>(x, y, z); });
-}
-static inline int double2int(double x, cudaRoundMode mode = cudaRoundZero) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return integer<F64, int, m>(x); });
-}
-static inline double int2double(int x, cudaRoundMode mode = cudaRoundNearest) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return from<F64, int, m>(x); });
-}
-static inline unsigned int double2uint(double x, cudaRoundMode mode = cudaRoundZero) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return integer<F64, unsigned int, m>(x); });
-}
-static inline double uint2double(unsigned int x, cudaRoundMode mode = cudaRoundNearest) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return from<F64, unsigned int, m>(x); });
-}
-static inline long long double2ll(double x, cudaRoundMode mode = cudaRoundZero) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return integer<F64, long long, m>(x); });
-}
-static inline double ll2double(long long x, cudaRoundMode mode = cudaRoundNearest) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return from<F64, long long, m>(x); });
-}
-static inline unsigned long long double2ull(double x, cudaRoundMode mode = cudaRoundZero) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return integer<F64, unsigned long long, m>(x); });
-}
-static inline double ull2double(unsigned long long x, cudaRoundMode mode = cudaRoundNearest) {
-  using namespace emu::rounding;
-  return select_mode(mode, [=](auto m) { return from<F64, unsigned long long, m>(x); });
-}
-
-static inline double float2double(float x, cudaRoundMode mode = cudaRoundNearest) {
-  using namespace emu::rounding;
-  if (unsigned(mode) > cudaRoundMinInf) emu::stop("unsupported cudaRoundMode");
-  const Number a = number<F32>(x);
-  if (a.kind == Number::nan) {
-    const uint64_t bits = emu::bits<uint32_t>(x);
-    return emu::bits<double>(((bits >> 31) << 63) | 0x7ff8000000000000ull | ((bits & 0x7fffff) << 29));
-  }
-  if (a.kind == Number::infinite) return special<F64>(a.negative, true);
-  return rounded<F64, rn>(a.negative, a.m, a.e);  // exact widening
-}
 
 #endif

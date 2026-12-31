@@ -80,8 +80,11 @@ struct alignas(32) double4_32a { double x, y, z, w; };
 
 #undef CUDA_EMU_DEPRECATED
 
-#include "dim3.h" // it may have come before this, with driver_types.h
-constexpr dim3::dim3(uint3 v) : x(v.x), y(v.y), z(v.z) {}
-constexpr dim3::operator uint3() const { return uint3{x, y, z}; }
+struct dim3 {
+  unsigned int x, y, z;
+  constexpr dim3(unsigned int vx = 1, unsigned int vy = 1, unsigned int vz = 1) : x(vx), y(vy), z(vz) {}
+  constexpr dim3(uint3 v) : x(v.x), y(v.y), z(v.z) {}
+  constexpr operator uint3() const { return uint3{x, y, z}; }
+};
 
 #endif

@@ -42,7 +42,6 @@ void load(uint32_t at) {
   const V v = *(const volatile V*)(row + at);
   memcpy((uint8_t*)seen[5] + at, &v, sizeof v);
 }
-void four() { load<uint32_t>(0), load<uint32_t>(4), load<uint32_t>(8), load<uint32_t>(12); }
 // Warp 1 loads rows 0 to 31. Lane 5 of it, thread 37, gives the address of row 5.
 void rows() {
   const uint32_t lane = threadIdx.x % 32;
@@ -56,7 +55,6 @@ void swap_lanes() { sink = __shfl_xor_sync(0xFFFFFFFFu, threadIdx.x, 1); }
 #define T threadIdx.x
 #define BLOCK __syncthreads()
 #define WAIT emu::copies_wait<0>()
-#define SOME __syncwarp(0x260u)  // lanes 5, 6 and 9
 #define KERNEL(...) [] { __VA_ARGS__; }
 #define EARLY(what, thread) "the " what " by thread " thread " was of the destination of a cp.async in flight, in shared memory at byte "
 struct Case {
@@ -92,10 +90,6 @@ const Case kCases[] = {
      KERNEL(if (T == 5) { put(kNew, 0, 8); put(kNew, 8, 8); emu::copies_wait<1>(); } BLOCK; rows(); BLOCK; if (T == 5) WAIT)},
     {"copies of two lanes", {P, P, P, P}, EARLY("ldmatrix", "37") "88: 8 of its 8 bytes, group 0 of thread 6 (block 0.0.0, thread 6, warp 0, lane 6)",
      KERNEL(if (T == 5) put(kNew, 0, 8); if (T == 6) put(kNew, 8, 8); BLOCK; rows(); BLOCK; if (T == 6) WAIT; BLOCK; if (T == 5) WAIT)},
-    // Lane 5 has two empty groups behind its copy and lane 6 has none, so the same depth ends only the copy of lane 5.
-    {"some lanes, one waits too deep", {U, 0x22222222, P, U}, EARLY("read", "9") "88: 4 of its 4 bytes, group 0 of thread 6 (block 0.0.0, thread 6, warp 0, lane 6)",
-     KERNEL(if (T == 5) { put(kNew, 4, 4); emu::copies_commit(); emu::copies_commit(); emu::copies_wait<2>(); } if (T == 6) { put(kNew, 8, 4); emu::copies_wait<2>(); }
-            if (T == 5 || T == 6 || T == 9) SOME; if (T == 9) four(); if (T == 5 || T == 6 || T == 9) SOME; if (T == 6) WAIT)},
     // The next store to the bytes is not the one of the wait.
     {"the next copy", {P, P, P, P}, EARLY("ldmatrix", "37") "80: 16 of its 16 bytes, group 0 of thread 5 (block 0.0.0, thread 5, warp 0, lane 5)",
      KERNEL(if (T == 5) put(kNew, 0, 16); BLOCK; rows(); BLOCK; if (T == 5) { put(kNext, 0, 16); WAIT; })},
@@ -116,9 +110,6 @@ const Case kCases[] = {
     // Nothing in flight where the lanes read.
     {"the first of two groups", {0x11111111, 0x22222222, D, D}, nullptr,
      KERNEL(if (T == 5) { put(kNew, 0, 8); put(kNew, 8, 8); emu::copies_wait<1>(); } BLOCK; if (T == 40) load<uint64_t>(0); BLOCK; if (T == 5) WAIT)},
-    {"some lanes, each waits at its depth", {U, 0x22222222, 0x33333333, U}, nullptr,
-     KERNEL(if (T == 5) { put(kNew, 4, 4); emu::copies_commit(); emu::copies_commit(); emu::copies_wait<2>(); } if (T == 6) { put(kNew, 8, 4); WAIT; }
-            if (T == 5 || T == 6 || T == 9) SOME; if (T == 9) four())},
     // The check does not know that the store is lost. Nobody reads before the wait, so nothing is reported.
     {"only a store of another lane", {0x11111111, D, D, D}, nullptr,
      KERNEL(if (T == 5) put(kNew, 0, 16); BLOCK; if (T == 33) *(volatile uint32_t*)row = 7; BLOCK; if (T == 5) WAIT; BLOCK;

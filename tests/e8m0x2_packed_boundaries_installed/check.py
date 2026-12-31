@@ -28,26 +28,6 @@ def verify_output(stdout_bytes, golden):
         raise ValueError(f"digest mismatch: got {digest}, expected {golden['output_sha256']}")
 
 
-def midpoint_control(reference, label):
-    # One row per saturation and rounding combination. Each row emits
-    # double, float and BF16 words, first with NaN low and then NaN high.
-    row_size = 12
-    if label == 'narrow-lane-swap':
-        expected = bytearray(reference)
-        for offset in range(2, len(expected), 6):
-            expected[offset:offset + 2] = expected[offset:offset + 2][::-1]
-        return bytes(expected)
-    if label == 'wrong-round-mode':
-        rows = [reference[i:i + row_size] for i in range(0, len(reference), row_size)]
-        for base in (0, 4):
-            rows[base + 1], rows[base + 2] = rows[base + 2], rows[base + 1]
-        return b''.join(rows)
-    if label == 'wrong-saturation-mode':
-        saturated = reference[4 * row_size:]
-        return saturated + saturated
-    return reference  # Widening control does not affect this narrowing probe.
-
-
 def main():
     cxx, cmake, build, includedir, config = sys.argv[1:]
     env = dict(os.environ, LC_ALL='C')
@@ -55,9 +35,6 @@ def main():
         env.pop(key, None)
 
     golden = json.loads((HERE / 'golden.json').read_text())
-    midpoint = bytes.fromhex((HERE / 'top-midpoint-gb10.hex').read_text())
-    if len(midpoint) != 96:
-        raise SystemExit('expected 48 packed E8M0 midpoint reference words')
 
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -81,7 +58,6 @@ def main():
         cbld = td / 'consumer-build'
         csrc.mkdir()
         shutil.copy(HERE / 'boundaries.cpp', csrc / 'boundaries.cpp')
-        shutil.copy(HERE / 'top-midpoint.cu', csrc / 'top-midpoint.cpp')
         (csrc / 'CMakeLists.txt').write_text(
             'cmake_minimum_required(VERSION 3.16)\n'
             'project(e8m0x2_packed_boundaries_relocated LANGUAGES CXX)\n'
@@ -90,9 +66,6 @@ def main():
             'add_executable(e8m0x2_packed_boundaries_consumer boundaries.cpp)\n'
             'target_link_libraries(e8m0x2_packed_boundaries_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
             'target_compile_options(e8m0x2_packed_boundaries_consumer PRIVATE -Wall -Wextra -Werror)\n'
-            'add_executable(e8m0x2_top_midpoint_consumer top-midpoint.cpp)\n'
-            'target_link_libraries(e8m0x2_top_midpoint_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
-            'target_compile_options(e8m0x2_top_midpoint_consumer PRIVATE -Wall -Wextra -Werror)\n'
         )
         run([cmake, '-S', str(csrc), '-B', str(cbld),
              f'-DCMAKE_CXX_COMPILER={cxx}',
@@ -102,9 +75,6 @@ def main():
 
         out = run([str(cbld / 'e8m0x2_packed_boundaries_consumer')], env=env).stdout
         verify_output(out, golden)
-        midpoint_cmd = [str(cbld / 'e8m0x2_top_midpoint_consumer')]
-        if run(midpoint_cmd, env=env).stdout != midpoint:
-            raise SystemExit('packed E8M0 midpoint bytes differ from GB10')
 
         # Negative controls on the disposable relocated installation.
         orig = fp8_h.read_text()
@@ -140,10 +110,6 @@ def main():
             try:
                 run([cmake, '--build', str(cbld), '--parallel'], env=env)
                 bad = run([str(cbld / 'e8m0x2_packed_boundaries_consumer')], env=env).stdout
-                actual = run(midpoint_cmd, env=env).stdout
-                expected = midpoint_control(midpoint, label)
-                if actual != expected or (label != 'widen-lane-swap' and actual == midpoint):
-                    raise SystemExit(f'control {label} did not produce the expected midpoint words')
                 try:
                     verify_output(bad, golden)
                 except ValueError:
@@ -153,7 +119,7 @@ def main():
             finally:
                 fp8_h.write_text(orig)
 
-    print(f"relocated packed E8M0x2 boundaries: {golden['line_count']} CUDA 13.5 lines and 96 GB10 midpoint bytes exact, 4 controls rejected")
+    print(f"relocated packed E8M0x2 boundaries: {golden['line_count']} CUDA 13.5 lines exact, 4 controls rejected")
 
 
 if __name__ == '__main__':

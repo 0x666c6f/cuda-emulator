@@ -5,15 +5,7 @@
 
 #include <stdint.h>
 
-#ifndef CUDA_EMU_ENABLE_HALF_CLASSES
-struct __half;
-#endif
-struct alignas(2) __half_raw {
-  uint16_t x;
-#ifndef CUDA_EMU_ENABLE_HALF_CLASSES
-  constexpr operator __half() const;  // without the classes, include/cuda_fp16.h has the plain struct __half and defines this
-#endif
-};
+struct alignas(2) __half_raw { uint16_t x; };
 struct alignas(4) __half2_raw { uint16_t x, y; };
 struct alignas(2) __nv_bfloat16_raw { uint16_t x; };
 struct alignas(4) __nv_bfloat162_raw { uint16_t x, y; };

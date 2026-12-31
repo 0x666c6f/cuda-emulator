@@ -13,13 +13,6 @@ inline Dst copy_bits(Src v) {
   return ::emu::bits<Dst>(v);
 }
 
-template <class Lane, auto Value>
-constexpr Lane pack_immediate() {
-  static_assert(std::is_integral_v<decltype(Value)> || std::is_enum_v<decltype(Value)>,
-                "mov pack requires an integer immediate");
-  return static_cast<Lane>(Value);
-}
-
 inline uint16_t pack16_2x8(uint8_t a, uint8_t b) {
   return uint16_t(uint16_t(a) | (uint16_t(b) << 8));
 }

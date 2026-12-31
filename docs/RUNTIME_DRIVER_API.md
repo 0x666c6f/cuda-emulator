@@ -133,7 +133,6 @@ unchanged with both `nvcc -arch=sm_121a` and the CPU emulator ([tests/runtime_ap
 - **Managed range queries & stream attributes (`cudaMemAdvise*`, `cudaMemRangeGetAttribute*`, `cudaStreamGetAttribute`):**
   - Default range attributes are `ReadMostly = 0`, `PreferredLocation = -2` (`cudaInvalidDeviceId`),
     `AccessedBy = -2`, `LastPrefetchLocation = -2`; after `cudaMemAdvise` they report `[1, 0, 0]`.
-  - Advice is kept for pages of 4 KB, with the locations, errors and range rules of a GB10 (`tests/driver_managed_advice`).
   - `cudaStreamGetAttribute(cudaStreamAttributeSynchronizationPolicy)` defaults to `-1` until set;
     `cudaStreamCopyAttributes` copies policy and access-policy window state.
 - **Stream memory ops (`cuStreamWriteValue32/64`, `cuStreamWaitValue32/64`, `cuStreamBatchMemOp`):**

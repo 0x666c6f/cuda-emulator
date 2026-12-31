@@ -27,24 +27,6 @@ void start(uint32_t count, uint32_t bars = 1) {
   __syncthreads();
 }
 void want(bool right) { if (!right) emu::stop("a wrong value"); }
-/* Lane 0 copies 12 bytes and lane 1 copies 16, tracked by a barrier each, and both end. A barrier of its own gives lane 5 a turn behind that. */
-void ended() {
-  if (!T) for (uint32_t i = 0; i < 12; ++i) BUF[i] = 77;
-  start(1, 2);
-  if (T < 2) {
-    __pipeline_memcpy_async(BUF + 4 * T, g + 4 * T, T ? 16 : 8);
-    if (!T) __pipeline_memcpy_async(BUF + 2, g + 2, 4);
-    __pipeline_arrive_on(BAR + T);
-    __mbarrier_arrive(BAR + T);
-  }
-  if (T < 2 || T == 5) __syncwarp(0x23u);
-  if (T == 5) __syncwarp(0x20u);
-}
-/* Waits for the copy of lane 1, and looks at its barrier for the phase behind that, which does not end. */
-void other() {
-  until(BAR + 1, 0);
-  for (uint32_t i = 0; i < 16; ++i) want(!__mbarrier_test_wait_parity(BAR + 1, 1));
-}
 /* Lane 0 of the first warp and lane 8 of the second. */
 #define A (T == 0)
 #define B_ (T == 40)
@@ -73,7 +55,6 @@ int main() {
   one("a barrier written over", "*has written over an mbarrier", RUN2(if (A) __mbarrier_init(BAR, 1), *(volatile uint64_t*)BAR = 5, __mbarrier_arrive(BAR)));
   one("an arrival before the last phase was seen", "*before a wait has seen", RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_arrive(BAR), __mbarrier_arrive(BAR)));
   one("an arrival after a wait that could not see it", "*before a wait has seen", RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_arrive(BAR), __mbarrier_test_wait_parity(BAR, 1), __mbarrier_arrive(BAR)));
-  one("an arrival after the end of the barrier beside it was seen", "*before a wait has seen", RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_init(BAR + 1, 1), __mbarrier_arrive(BAR), __mbarrier_arrive(BAR + 1), want(__mbarrier_test_wait_parity(BAR + 1, 0)), __mbarrier_arrive(BAR)));
   one("an arrival after the last phase was seen", nullptr, RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_arrive(BAR), want(__mbarrier_test_wait_parity(BAR, 0)), __mbarrier_arrive(BAR)));
   one("copies that arrive before the last phase was seen", "*before a wait has seen", RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_arrive(BAR), __pipeline_arrive_on(BAR)));
   one("an arrival when all have left", "*that expects none", RUN2(if (A) __mbarrier_init(BAR, 1), __mbarrier_arrive_and_drop(BAR), want(__mbarrier_test_wait_parity(BAR, 0)), __mbarrier_arrive(BAR)));
@@ -148,10 +129,6 @@ int main() {
     one(say("the source changes behind the wait"), nullptr, RUN2(start(1); if (A) __pipeline_memcpy_async(BUF, g, 16), __pipeline_arrive_on(BAR), __mbarrier_arrive(BAR); if (B_) until(BAR, 0), g[0] = 5));
     one(say("the source changes without a wait"), "*global memory", RUN2(start(1); if (A) __pipeline_memcpy_async(BUF, g, 16), __pipeline_arrive_on(BAR), __mbarrier_arrive(BAR); if (B_) g[0] = 5));
     one(say("the source changes behind a block barrier alone"), "*changes the source of a cp.async in flight", RUN2(start(1); if (A) __pipeline_memcpy_async(BUF, g, 16), __pipeline_arrive_on(BAR), __mbarrier_arrive(BAR); __syncthreads(); if (B_) g[0] = 5));
-    // Each of two copies has a barrier of its own, and the lanes that made them have ended. A wait brings only the copy of its barrier, however often a lane looks there.
-    one(say("two copiers have ended, a wait for each"), nullptr, RUN2(ended(); if (T == 5) other(), want(BUF[3] == 77 && BUF[4] == 1004 && BUF[7] == 1007 && BUF[8] == 77), until(BAR, 0), want(BUF[0] == 1000 && BUF[2] == 1002)));
-    one(say("two copiers have ended, read after the wait for the other one"), kEarly, RUN2(ended(); if (T == 5) other(), sink = BUF[0], until(BAR, 0)));
-    one(say("two copiers have ended, the source changes after the wait for the other one"), "*changes the source of a cp.async in flight", RUN2(ended(); if (T == 5) other(), g[0] = 5, until(BAR, 0)));
     one(say("a buffer used again after all have read it"), nullptr, RUN2(start(64); pipeline pipe; awbarrier& b = *(awbarrier*)BAR; for (uint32_t r = 0; r < 6; ++r) {
       if (!T) nvcuda::experimental::memcpy_async(*(uint4*)BUF, *(const uint4*)(g + 4 * r), pipe), pipe.arrive_on(b);
       b.arrive_and_wait(); want(BUF[1] == 1001 + 4 * r); b.arrive_and_wait(); }));

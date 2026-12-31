@@ -1,6 +1,0 @@
-cmake_minimum_required(VERSION 3.20)
-project(surface_cubemap_layered_trap_z_low_write_uint4 LANGUAGES CXX)
-find_package(cuda_emulator CONFIG REQUIRED)
-add_executable(surface_cubemap_layered_trap_z_low_write_uint4 consumer.cpp)
-target_compile_features(surface_cubemap_layered_trap_z_low_write_uint4 PRIVATE cxx_std_17)
-target_link_libraries(surface_cubemap_layered_trap_z_low_write_uint4 PRIVATE cuda_emulator::cuda_emulator)

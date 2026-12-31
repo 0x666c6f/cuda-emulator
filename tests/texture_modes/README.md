@@ -11,10 +11,10 @@ CUDA 13.5) gave the same, and so did an older capture by other PTX for the same 
 | Whole coordinates, no level | One texel of the first level, without a filter or an address mode. Outside is 0, also for the layer |
 | Whole coordinates, with a level | The same from that level, but outside gives the nearest texel and layer. A level that is not there gives 0. The bias and the limits of the levels do not count |
 | Whole coordinates, with derivatives | The bits of the numbers are the coordinates in FP32 |
-| Whole coordinates, `.1d` | 0 for each array. On linear memory it is `tex1Dfetch`, whose 53 cases `check.py` also reads this way |
+| Whole coordinates, `.1d` | 0 for each array. On linear memory it is `tex1Dfetch` |
 
 These stop with their name, as nothing was measured: offsets under -8 or over 7, offsets on linear memory or cubemaps, whole coordinates for cubemaps and `tld4`,
-offsets in derivatives with `maxAnisotropy` over 1, and both through a resource view. Along each side of a volume alone, -9 and 8 stop, and -8 and 7 give their texel. The offsets here are 3 or -2 in x, -2 to 7 in y, and -1 in z. No side is over 100.
+offsets in derivatives with `maxAnisotropy` over 1, and both through a resource view. The offsets here are 3 or -2 in x, -2 to 7 in y, and -1 in z. No side is over 100.
 
 [check.py](check.py) wants every digest from [replay.cpp](replay.cpp), and that seven wrong ways to ask are noticed: the next texel, swapped sides, whole numbers
 as FP32 coordinates, and an offset that is missing, opposite, in x alone, or added to the coordinate. [installed.py](installed.py) does the same with an

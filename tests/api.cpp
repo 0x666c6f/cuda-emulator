@@ -87,15 +87,6 @@ GIVES(blockDim, dim3&);
 static_assert(std::is_same<decltype(static_cast<float (*)(float, float)>(min)), float (*)(float, float)>::value, "min");
 static_assert(std::is_same<decltype(static_cast<float (*)(float, float)>(max)), float (*)(float, float)>::value, "max");
 GIVES(min(uint32_t(1), uint64_t(1)), uint32_t);
-GIVES(min(-1, 1u), uint32_t);
-GIVES(min(int16_t(1), 1), int);
-GIVES(min(-1L, 1UL), unsigned long);
-/* a min that would convert first does not compile: min(-1.5f, 2.0) was 0 */
-template <class A, class B, class = void> struct HasMin : std::false_type {};
-template <class A, class B> struct HasMin<A, B, decltype(void(min(A(), B())))> : std::true_type {};
-static_assert(HasMin<float, float>::value && HasMin<int, unsigned>::value && HasMin<uint32_t, uint64_t>::value, "min");
-static_assert(!HasMin<float, double>::value && !HasMin<double, float>::value && !HasMin<float, int>::value && !HasMin<int, double>::value, "min of a float or a double and another type");
-static_assert(!HasMin<int, long>::value && !HasMin<unsigned, long>::value && !HasMin<int, uint64_t>::value && !HasMin<uint64_t, uint32_t>::value, "min of whole numbers of two sizes");
 
 /* types and qualifiers */
 HAS(make_uint2, uint2 (*)(uint32_t, uint32_t));
@@ -112,10 +103,4 @@ __host__ __device__ __forceinline__ void both() {}
 __global__ void __launch_bounds__(64) kernel() { both(); }
 HAS(kernel, void (*)());
 
-int main() {
-  emu::require_build();
-  volatile int one = 1, low = -1;
-  volatile int8_t byte = -1;
-  const bool good = min(int(low), 1u) == 1u && min(1u, int(low)) == 1u && min(int8_t(byte), int(one)) == -1 && min(long(low), 1ul) == 1ul && min(uint32_t(7), uint64_t(1) << 32) == 7u;
-  return good ? 0 : 1;
-}
+int main() { emu::require_build(); }

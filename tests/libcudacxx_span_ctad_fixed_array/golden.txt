@@ -1,7 +1,0 @@
-# SHA-256 digests of 32 little-endian uint64_t words for CUDA 13.5 <cuda/std/span> CTAD on cv-qualified fixed arrays and cuda::std::array
-c_array_cv_ctad 8 43b4277783ce772fb02088d0549e7f596d14cdf0fcde74fce005af26e68f8854
-cuda_array_cv_ctad 8 f4be2c05c40cbfac44af1092162d1fef2b1ffb16df8abfb775ed2c82e1d0e811
-ctad_bytes_and_pointer_identity 8 414d3ded4b7549167141b6cdcc30ea564d8665fba38b1e4b021dab8c51050a1c
-ctad_deduced_traits_and_subarray 8 8d9ed7f067e14f1a31799865c92c66eb65b5ce66eaa57db79cce492a140f6114
-TOTAL 32 f66b2fb4a99451a346de0246a7ea1a3375fb336663c13686575273ae3bb6ee20
-DYNAMIC_EXTENT 32 9aa815b85ac9e0562b6615772670d904799f176fe085dd0629eaeb22d122cb44

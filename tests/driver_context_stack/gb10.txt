@@ -1,9 +1,0 @@
-created 0 b
-cleared_once 0 a
-null_output 0
-after_null_output 0 a
-cleared_twice 0 none
-empty_pop 201 a
-after_destroy_duplicate 0 b
-pop_after_destroy 0 b
-after_pop 0 a

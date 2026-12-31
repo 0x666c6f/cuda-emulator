@@ -6,7 +6,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string>
 namespace fixture {
 #include "aniso_cube.h"
 }
@@ -118,56 +117,34 @@ static std::vector<Tap> cube_taps(const fixture::CubeShape& s, const fixture::Cu
 int main(int argc, char** argv) {
   const int fault = argc > 1 ? atoi(argv[1]) : BLENDED, only = argc > 2 ? atoi(argv[2]) : -1;
   if (fault < 0 || fault >= CUBE_FAULTS || fault == ADDRESSES_SWAPPED || fault == NEXT_FIRST || fault == IN_TURNS) return 9;
-  const int begin = argc == 5 ? atoi(argv[3]) : 0;
-  const int end = argc == 5 ? atoi(argv[4]) : fixture::FORMATS;
-  if ((argc != 5 && argc > 3) || begin < 0 || begin >= end || end > fixture::FORMATS) return 9;
-  constexpr int rows = fixture::kCubeCount * fixture::kCubeWays * (sizeof fixture::kCubeLimits / sizeof *fixture::kCubeLimits);
-  std::vector<std::string> lines((end - begin) * rows);
-  std::vector<float> selected;
-  int row = 0;
+  int number = 0;
+  for (int format = 0; format < fixture::FORMATS; format++)
     for (int shape = 0; shape < fixture::kCubeCount; shape++) {
       const fixture::CubeShape& s = fixture::kCubes[shape];
       const std::vector<fixture::CubeRead> all = fixture::cube_reads(shape);
       for (int way = 0; way < fixture::kCubeWays; way++)
         for (const unsigned limit : fixture::kCubeLimits) {
-          std::vector<std::vector<Tap>> prepared(fixture::kCubeReads);
-          std::vector<float> places;
+          std::vector<float> values(fixture::kCubeReads * 4), places;
           for (int i = 0; i < fixture::kCubeReads; i++) {
-            prepared[i] = cube_taps(s, all[i], limit, way, fault);
-            for (const Tap& tap : prepared[i])
+            const std::vector<Tap> taps = cube_taps(s, all[i], limit, way, fault);
+            std::vector<Texels> texels(taps.size());
+            for (int c = 0; c < 4; c++) {
+              for (size_t t = 0; t < taps.size(); t++)
+                for (int k = 0; k < 4; k++) {
+                  int level = taps[t].level, face = taps[t].face[k];
+                  if (fault == WRONG_LEVEL) level = taps[0].level + (level == taps[0].level);
+                  if (fault == WRONG_FACE) face ^= 1; // the opposite one
+                  texels[t].raw[k] = fixture::raw_texel(format, level, taps[t].x[k], taps[t].y[k], (s.layers ? all[i].layer * 6 : 0) + face, c);
+                }
+              values[4 * i + c] = bits<float>(blended(format, c, taps, texels, fault));
+            }
+            for (const Tap& tap : taps)
               for (int k = 0; k < 4; k++) places.insert(places.end(), {float(tap.level), float(tap.face[k]), float(tap.x[k]), float(tap.y[k]), float(tap.weight[k])});
           }
-          const auto place_digest = fixture::digest(places);
-          for (int format = begin; format < end; format++) {
-            const int number = format * rows + row;
-            std::vector<float> values(fixture::kCubeReads * 4);
-            for (int i = 0; i < fixture::kCubeReads; i++) {
-              const std::vector<Tap> taps = prepared[i];
-              std::vector<Texels> texels(taps.size());
-              for (int c = 0; c < 4; c++) {
-                for (size_t t = 0; t < taps.size(); t++)
-                  for (int k = 0; k < 4; k++) {
-                    int level = taps[t].level, face = taps[t].face[k];
-                    if (fault == WRONG_LEVEL) level = taps[0].level + (level == taps[0].level);
-                    if (fault == WRONG_FACE) face ^= 1; // the opposite one
-                    texels[t].raw[k] = fixture::raw_texel(format, level, taps[t].x[k], taps[t].y[k], (s.layers ? all[i].layer * 6 : 0) + face, c);
-                  }
-                values[4 * i + c] = bits<float>(blended(format, c, taps, texels, fault));
-              }
-            }
-            char line[256];
-            std::snprintf(line, sizeof line, "%d %s/%s/%s/%s/%s/%u %016llx %016llx\n", number, fixture::kFormats[format], s.name, way & 1 ? "linear" : "point", way & 2 ? "linear" : "point", way & 4 ? "seamless" : "apart", limit, fixture::digest(values), place_digest);
-            lines[number - begin * rows] = line;
-            if (number == only) selected = values;
-          }
-          row++;
+          if (number == only)
+            for (size_t i = 0; i < values.size(); i++) printf("%08x%c", bits<uint32_t>(values[i]), i % 4 == 3 ? '\n' : ' ');
+          printf("%d %s/%s/%s/%s/%s/%u %016llx %016llx\n", number++, fixture::kFormats[format], s.name, way & 1 ? "linear" : "point", way & 2 ? "linear" : "point", way & 4 ? "seamless" : "apart", limit, fixture::digest(values), fixture::digest(places));
         }
     }
-  for (size_t i = 0; i < lines.size(); i++) {
-    if (i + begin * rows == size_t(only))
-      for (size_t j = 0; j < selected.size(); j++)
-        printf("%08x%c", bits<uint32_t>(selected[j]), j % 4 == 3 ? '\n' : ' ');
-    fputs(lines[i].c_str(), stdout);
-  }
   return 0;
 }

@@ -9,13 +9,15 @@ CUDA or requiring a GPU.
 The SDK ABI erases kernel parameter types. This candidate obtains them from
 the typed overload in launch_ex.h or from a scoped typed binding at the
 calling thread. An unbound function pointer returns cudaErrorInvalidDeviceFunction.
-The scheduler runs a launch at once and delivers arguments by value. Nondefault stream scheduling, cluster launches, and the public
+The scheduler invokes whole warps along X synchronously and delivers arguments
+by value. Nondefault stream scheduling, cluster launches, and the public
 dynamic shared-memory opt-in API are outside this candidate.
 
 The golden file contains the 26 retained basic and attribute records from
-Spark A GB10 job 156. The replay compares 22 launch rows verbatim, four of them
-with a single thread, a part of a warp and blocks in two and three dimensions.
-The two setter records and the two launch records
+Spark A GB10 job 156. The replay compares 18 launch rows verbatim and checks
+that four other CUDA-valid shapes return cudaErrorNotSupported on the CPU
+scheduler with no writes. Those are single and partial warps and two
+multidimensional blocks. The two setter records and the two launch records
 after opt-in are outside the replay. The status, peek, consuming read, cleared
 slot, and device synchronization are compared as separate fields. Last-error
 operations use the existing internal runtime slot functions.

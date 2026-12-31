@@ -30,7 +30,6 @@ The PTX ISA shows the fragments in pictures. In words, for lane 4g + t and each 
 | `device` | 91 digests of a GB10 over 14,909,440 bytes: the registers of all lanes and the shared memory after 64 cases of each instruction, with rows in a mixed order, side by side or apart, and one row for several lanes |
 | `model` | 728 of these cases once more from the table above, written again in Python |
 | `names` | 784 spellings, taken or not as by `ptxas` 13.5, and what each needs. Only `.x8` is refused although `ptxas` takes it |
-| `idle` | the same instructions and as many cases, where the lanes that give no row bring an address as good as that of a row. Nothing is read or written there: 91 digests of a GB10, and all 5,824 cases by the table. As a control such lanes store at that address |
 | `stops` | 10 calls that must stop, each with its words, and one with addresses that nobody looks at |
 | `races` | 10 small kernels with the race check, in three orders of the lanes: a row is a load or store of the lane that gives it |
 

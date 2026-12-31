@@ -12,7 +12,6 @@
 | Declarations | Test |
 |---|---|
 | the questions in which memory an address is, the conversions back, and `syncthreads_count`, `_and` and `_or` | [address_back](../address_back/README.md), [async_pipeline](../async_pipeline/README.md) |
-| the questions and conversions of constant memory and `__grid_constant__` parameters | [constant_address](../constant_address/README.md) |
 | `atomicAdd` on FP16, BF16 | [atomics_wide](../atomics_wide/README.md) |
 | the nine loads and stores with a cache hint, on 34 types | [cache_hints](../cache_hints/device.cu) |
 | `__uni_sync` | [partial_votes](../partial_votes/README.md) |

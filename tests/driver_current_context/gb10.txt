@@ -1,9 +1,0 @@
-no_context 201 device=-1
-synchronize_no_context 201
-before_destroy 0 device=0
-synchronize_destroyed 709
-current_after_destroy 0 same=1
-pop_after_destroy 0 same=1
-restored_context 0 device=0
-synchronize_restored 0
-destroyer_context 0 device=0

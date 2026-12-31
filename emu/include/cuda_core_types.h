@@ -18,12 +18,7 @@
 #define __cluster_dims__(...) __attribute__((section(CUDA_EMU_CDIM_3(__VA_ARGS__, 1, 1))))
 #define __align__(n) __attribute__((aligned(n)))
 #define __global__ static
-#ifdef CUDA_EMU_MARK_CONSTANTS /* for tools/constant_memory.py */
-#define __grid_constant__ __cuda_emu_grid_constant__
-#define __constant__ __cuda_emu_constant__
-#else
 #define __grid_constant__ /* a parameter that each lane only reads */
-#endif
 #define __shared__ thread_local /* one block at a time per host thread, all its fibers on that thread */
 #ifndef __constant__
 #define __constant__
@@ -46,9 +41,5 @@ static inline struct float2 make_float2(float x, float y) { struct float2 v = {x
 #endif
 
 #include "dim3.h"
-#if defined(__cplusplus) && !defined(CUDA_EMU_VECTOR_TYPES_H)
-constexpr dim3::dim3(uint3 v) : x(v.x), y(v.y), z(v.z) {}
-constexpr dim3::operator uint3() const { return uint3{x, y, z}; }
-#endif
 
 #endif

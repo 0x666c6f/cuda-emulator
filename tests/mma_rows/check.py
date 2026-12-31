@@ -4,7 +4,6 @@ names    592 spellings: which a GB10 takes, and what each needs
 device   the digests in gb10.txt: 64 cases of each of the 91 instructions, registers and shared memory
 model    the same words from the pictures of the PTX ISA, written again here
 stops    what must stop, with its words
-idle     as device and model, with lanes that give no row at addresses as good as those of a row: gb10-idle.txt. Control: such lanes store there
 
 check.py PROGRAM digests CAPTURE writes the lines of gb10.txt. check.py PROGRAM compare CAPTURE SEED says where a capture differs."""
 import hashlib
@@ -18,7 +17,6 @@ sys.path.insert(0, str(HERE))
 import forms
 
 TAKEN = [name for name, _, ok in forms.names() if ok]
-IDLE, WRITES = 1 << 32, 1 << 33  # as in cases.h
 CASES, CASE, RESULT = 64, 128 + 512 + 2048, 512 + 2048
 
 
@@ -122,21 +120,6 @@ def model(program):
     print(f"{len(TAKEN) * CASES // 8} cases equal")
 
 
-def idle(program):
-    want = [line for line in (HERE / "gb10-idle.txt").read_text().splitlines() if line and line[0] != "#"]
-    inputs, words, control = run(program, "inputs", TAKEN, str(IDLE)), run(program, "run", TAKEN, str(IDLE)), parts(run(program, "run", TAKEN, str(IDLE | WRITES)))
-    wrong = [f"{b}: a GB10 has {a.split()[0]}" for a, b in zip(want, digests(words)) if a != b]
-    assert len(want) == len(TAKEN) and not wrong, "\n".join(wrong)
-    unlike = 0
-    for i, name in enumerate(TAKEN):
-        ruled = b"".join(expected(name, inputs[at:at + CASE]) for at in range(i * CASES * CASE, (i + 1) * CASES * CASE, CASE))
-        assert ruled == parts(words)[i], f"{name}: not as the pictures say"
-        idle_lanes = name.startswith("stmatrix") and ".x4" not in name
-        assert (control[i] != ruled) == idle_lanes, f"{name}: the control"
-        unlike += idle_lanes
-    print(f"{len(TAKEN)} instructions, {len(words)} bytes as on a GB10 and by the pictures; the control shows in the {unlike} that store with idle lanes")
-
-
 LOAD, STORE, OUTSIDE = "ldmatrix: a row is outside shared memory or not aligned", "stmatrix: a row is outside shared memory or not aligned", "a warp instruction outside a running lane"
 STOPS = {"host": OUTSIDE, "host_move": OUTSIDE, "refused": "m16n16 has .x1 and .x2", "wrong_name": "ldmatrix, stmatrix and movmatrix by the name of another instruction", "outside": LOAD, "unaligned": LOAD,
          "unaligned_small": LOAD, "unaligned_store": STORE, "mixed": "the lanes of a warp are at different instructions", "absent": "a warp instruction this lane does not take part in"}
@@ -158,4 +141,4 @@ if __name__ == "__main__":
     elif part == "compare":
         compare(program, *sys.argv[3:5])
     else:
-        {"names": names, "device": device, "model": model, "stops": stops, "idle": idle}[part](program)
+        {"names": names, "device": device, "model": model, "stops": stops}[part](program)

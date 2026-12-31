@@ -1,3 +1,0 @@
-dev p2p=0,0,101,101,101 atom=0,1 uuid=0,1 init=0,101 cfg=0,0 hf=0,2
-sys mc=801,801,801 ck=304,304,304 cd=1,1
-res get=0 split=0,2 desc=0 notif=0,0 logs=0,0
