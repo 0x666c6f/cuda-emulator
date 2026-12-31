@@ -49,6 +49,7 @@ CORE.add('emu/ptx_int.h')  # integer arithmetic operations from inline PTX
 CORE.add('emu/ptx_sreg.h')  # special-register reads from inline PTX
 CORE.add('emu/ptx_mem_order.h')  # memory-ordered ld/st from inline PTX
 CORE.add('emu/ptx_cvt_int.h')  # integer-to-integer conversions from inline PTX
+CORE.add('emu/ptx_video.h')  # SIMD video instructions from inline PTX
 CORE.add('emu/ptx_mov.h')  # scalar mov and vector pack/unpack from inline PTX
 CORE.add('emu/ptx_shared_ldst.h')  # shared-memory scalar and vector ld/st from inline PTX
 CORE.add('emu/ptx_atom_generic.h')  # plain generic atom/red with cas.b16 (in the file list in #750)
