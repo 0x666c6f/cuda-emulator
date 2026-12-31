@@ -3,7 +3,8 @@
 // sin(float), std::sin(float) and so on. A file has them when it includes this header, after those of the C++ library. half.h and cuda_bf16.h have to stand on
 // the same side of it. Outside API 1.
 //
-// nvcc of CUDA 13.0 compiles each into a sequence of operations that round once, some with a start from the approximate unit (approx_unit.h). Here is the same sequence, so
+// nvcc compiles each into a sequence of operations that round once, some with a start from the approximate unit (approx_unit.h). Here is the same sequence, that of
+// CUDA 13.5 where 13.0 has another (expm1f, erff and the Bessel functions) unless CUDA_EMU_MATH_TOOLKIT is 13000 (see below), so
 // a host's C library, which is often nearer to the exact answer, has no part in the values. Subnormals stay, as nvcc has it by default. Define CUDA_EMU_FTZ
 // before the include for `nvcc -ftz=true`. -use_fast_math makes other sequences of sinf and its like: see fast_math.h for those.
 //
@@ -22,6 +23,13 @@
 #include "fast_math.h"
 #include "fdiv_rn.h"
 #include "rounding.h"
+
+// CUDA_EMU_MATH_TOOLKIT is the CUDART_VERSION whose sequences the names below give where CUDA 13.0 and 13.5 differ: 13050, the CUDART_VERSION of the
+// emulator, unless the build sets 13000. Each such function also takes it as its template argument, as expm1<13000>(x).
+#ifndef CUDA_EMU_MATH_TOOLKIT
+#define CUDA_EMU_MATH_TOOLKIT 13050
+#endif
+static_assert(CUDA_EMU_MATH_TOOLKIT == 13000 || CUDA_EMU_MATH_TOOLKIT == 13050, "CUDA_EMU_MATH_TOOLKIT is 13000 or 13050");
 
 namespace emu {
 namespace device_math {
@@ -179,8 +187,8 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   static float exp(float x) { const Scaled e = exp_parts(x, 0x1.77313ap-8f, 0x1.715476p+0f, 0x1.4ae0cp-26f); return mul(e.value, e.scale); }
   static float exp10(float x) { const Scaled e = exp_parts(x, 0x1.aff4c4p-7f, 0x1.a934fp+1f, 0x1.2f346ep-24f); return mul(e.value, e.scale); }
   static float exp2(float x) { return ex2(x); }
-  // Toolkit is the CUDART_VERSION whose sequence it is, 13000 or 13050. expm1f is 13.0's.
-  template <int Toolkit = 13000> static float expm1(float x) {
+  // Toolkit is the CUDART_VERSION whose sequence it is, 13000 or 13050.
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float expm1(float x) {
     static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     if (Toolkit == 13050) {
       const float t = gt(abs(x), 88.72284f) ? signed_as(x, 88.72284f) : x;
@@ -202,7 +210,7 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     return lt(k, -25.0f) ? -1.0f : gt(k, 128.0f) ? kInf : end ? add(v, v) : v;
   }
   // The same under the name that the macro expm1 makes of it, so that Device<false>::expm1<13050>(x) works behind the header.
-  template <int Toolkit = 13000> static float cuda_emu_expm1(float x) { return expm1<Toolkit>(x); }
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float cuda_emu_expm1(float x) { return expm1<Toolkit>(x); }
   // e^x / 4 for sinh and cosh, e^x for erfc
   static float exp_near(float x, float bias) {
     float n = whole(mul(x, 0x1.715476p+0f));
@@ -318,8 +326,8 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   }
 
   // Error functions
-  // Toolkit as for expm1. erff is 13.0's.
-  template <int Toolkit = 13000> static float erf(float x) {
+  // Toolkit as for expm1.
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float erf(float x) {
     static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     const float a = abs(x);
     if (Toolkit == 13050) {
@@ -331,7 +339,7 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     const float t = fma(poly(a, {0x1.d69874p-14f, -0x1.5c00b6p-10f, 0x1.13233ep-7f, -0x1.49b334p-5f, 0x1.46aa32p-3f, 0x1.d369f2p-1f, 0x1.421428p-1f}), neg(a), neg(a));
     return signed_as(x, sub(1.0f, unit_ex2(t)));
   }
-  template <int Toolkit = 13000> static float cuda_emu_erf(float x) { return erf<Toolkit>(x); }  // behind the macro erf, as cuda_emu_expm1
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float cuda_emu_erf(float x) { return erf<Toolkit>(x); }  // behind the macro erf, as cuda_emu_expm1
   // e^(a^2) * erfc(a) for a from 0 to 10.055
   static float erfc_scaled(float a) {
     const float r = unit_rcp(add(a, 4.0f)), q = mul(add(a, -4.0f), r);
@@ -631,7 +639,7 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     const float n = from_int(k);
     return mul(mul(height, mul(rsqrt(x), 0x1.988454p-1f)), wave({fma(n, -0x1.4442dp-24f, fma(n, -0x1.921fb4p+0f, t)), k}, k + 1u));
   }
-  template <int Toolkit = 13000> static float j0(float x) {
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float j0(float x) {
     static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     const float a = abs(x);
     if (Toolkit == 13050 && le(a, 0x1.6a09e6p-12f)) return 1.0f;
@@ -656,12 +664,12 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     return swing(a, poly(s, {-0x1.05966ep+2f, 0x1.7fefd2p-1f, -0x1.8b175cp-3f, 0x1.7fff16p-3f, 1.0f}),
                  fma(poly(s, {-0x1.947744p+0f, 0x1.72295ap-2f, -0x1.4fe5d8p-3f, 0x1.7ffffap-2f}), r, a), -0x1.2d97c8p+1f);
   }
-  template <int Toolkit = 13000> static float j1(float x) {  // the same in both
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float j1(float x) {  // the same in both
     static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     const float a = abs(x), v = j1_positive(a), r = lt(x, 0.0f) ? neg(v) : v;
     return lt(a, 0x1.4484cp-100f) ? signed_as(x, r) : r;
   }
-  template <int Toolkit = 13000> static float y0(float x) {
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float y0(float x) {
     static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     const float a = abs(x);
     if (lt(x, 0.0f)) return word(0x7FFFFFFFu);
@@ -682,7 +690,7 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     const float r = unit_rcp(a), s = mul(r, r);
     return swing(a, poly(s, {-0x1.98d3e6p-2f, 0x1.a1abep-4f, -0x1.fff0aap-5f, 1.0f}), fma(poly(s, {0x1.199ac2p+0f, -0x1.a1a638p-3f, 0x1.0a8f06p-4f, -0x1.fffff6p-4f}), r, a), -0x1.2d97c8p+1f);
   }
-  template <int Toolkit = 13000> static float y1(float x) {  // the same in both
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float y1(float x) {  // the same in both
     static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     const float a = abs(x);
     if (lt(x, 0.0f)) return word(0x7FFFFFFFu);
@@ -712,7 +720,7 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     const float h = mul(a, 0.5f), e = expm1<Toolkit>(h);
     return add(mul(mul(p, e), add(e, 2.0f)), p);
   }
-  template <int Toolkit = 13000> static float cyl_bessel_i0(float x) {
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float cyl_bessel_i0(float x) {
     static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     const float a = abs(x);
     if (ge(a, 9.0f) && !eq(a, kInf)) {
@@ -721,7 +729,7 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     }
     return poly(mul(a, a), {0x1.6e5202p-63f, 0x1.0b56ecp-56f, 0x1.811024p-47f, 0x1.489db6p-39f, 0x1.041228p-31f, 0x1.231ab4p-24f, 0x1.c72338p-18f, 0x1.c71becp-12f, 0x1.000004p-6f, 0.25f, 1.0f});
   }
-  template <int Toolkit = 13000> static float cyl_bessel_i1(float x) {
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float cyl_bessel_i1(float x) {
     static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     const float a = abs(x), s = mul(x, x);
     if (ge(a, 0x1.02b852p+3f) && !eq(a, kInf)) {
@@ -806,7 +814,7 @@ template <bool FTZ> struct Device : Operations<FTZ> {
   // Bessel functions of any order
   static float zero_like(int n, float x) { return n & 1 ? signed_as(x, 0.0f) : 0.0f; }
 
-  template <int Toolkit = 13000> static float jn(int n, float x) {
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float jn(int n, float x) {
     static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     if (n == 0) return j0<Toolkit>(x);
     if (n == 1) return j1<Toolkit>(x);
@@ -851,7 +859,7 @@ template <bool FTZ> struct Device : Operations<FTZ> {
     for (int k = 1; k <= n && !eq(v, 0.0f); ++k) v = mul(v, div_rn(half, float(k)));
     return eq(v, 0.0f) ? zero_like(n, x) : v;
   }
-  template <int Toolkit = 13000> static float yn(int n, float x) {
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static float yn(int n, float x) {
     static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
     if (n == 0) return y0<Toolkit>(x);
     if (n == 1) return y1<Toolkit>(x);
@@ -1428,7 +1436,7 @@ CUDA_EMU_CLASS(finitef, float, uint32_t, a < infinity)
 #undef CUDA_EMU_CLASS
 // The long double forms. nvcc makes a long double a double in device code. CUDA 13.0 gives the class of that double. CUDA 13.5 widens it to 128 bits and its
 // functions take the low 64 bits of those as a double: the last four bits of the fraction at the top, or the bits behind a subnormal's first one.
-template <int Toolkit = 13000> static inline uint64_t cuda_emu_class_long_word(long double x) {
+template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static inline uint64_t cuda_emu_class_long_word(long double x) {
   static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
   const uint64_t w = emu::bits<uint64_t>(double(x)), f = w << 12;
   if (Toolkit == 13000) return w;
@@ -1437,7 +1445,7 @@ template <int Toolkit = 13000> static inline uint64_t cuda_emu_class_long_word(l
   return z < 64 ? f << z : 0;
 }
 #define CUDA_EMU_CLASS(name, value)                                                                                           \
-  template <int Toolkit = 13000> static inline int cuda_emu_class_##name(long double x) {                                        \
+  template <int Toolkit = CUDA_EMU_MATH_TOOLKIT> static inline int cuda_emu_class_##name(long double x) {                                        \
     const uint64_t w = cuda_emu_class_long_word<Toolkit>(x), a = w & ~(uint64_t(1) << 63), infinity = 0x7FF0000000000000u; \
     (void)a, (void)infinity;                                                                                                   \
     return int(value);                                                                                                         \
