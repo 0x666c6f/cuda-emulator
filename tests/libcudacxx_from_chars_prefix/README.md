@@ -5,6 +5,7 @@ The broad test of charconv (gate 1971) has no `0x` in base 16, no `0b` in base 2
 - **No prefix is known, as C++ asks:** "0x1f" in base 16 is 0 with one byte consumed and no error. Letters that are digits of the base count: "0b1" in base 16 is 177.
 - **Without a number** (empty, "-", "--1", "+1f", " 1", "x1"): `invalid_argument`, nothing consumed, and the number is as it was. A lone "-" is not consumed either.
 - 885 answers have an overflow that CUDA misses, the defect of its header found with gate 1971. `check.py` counts them apart; `gb10.txt` is the reference.
+- **The sign of `char`** is the host's: unsigned on AArch64 and on the GB10, signed on x86-64, where "-1" parses to -1. Where `char` is unsigned, its answers are held to those of the GB10 for `char`; where it is signed, byte for byte to those of the GB10 for `int8_t`, which has the same inputs.
 - **Control `-DFAULT_PREFIX`** takes a prefix that fits the base, as `strtol` does. **Control `-DFAULT_INVALID`** gives 0 and goes past the sign where there is no number. Each misses in all 11 types.
 - Built with the headers of main 95873d38 and the library of 4f9050ed; between them only `emu/runtime_core.cpp` changed, for the registration of memory.
 

@@ -1,6 +1,6 @@
 """check.py --inputs FILE writes the inputs. check.py FILE holds the answers of charconv.cu to gb10.txt, and to the text of CUDA's header in Python; for from_chars it also counts where that is not what C++ asks for."""
-import collections, hashlib, pathlib, random, struct, sys
-N = 2560; W = (1 << 128) - 1; TYPES = 'u8 i8 u16 i16 u32 i32 u64 i64 u128 i128 char'.split(); CASES = [(f, t) for t in TYPES for f in ('to', 'from')]; DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz'
+import collections, hashlib, pathlib, platform, random, struct, sys
+N = 2560; W = (1 << 128) - 1; TYPES = 'u8 i8 u16 i16 u32 i32 u64 i64 u128 i128 char'.split(); CASES = [(f, t) for t in TYPES + ['schar'] for f in ('to', 'from')]; DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz'
 TOO_LARGE, OUT_OF_RANGE, INVALID = 75, 34, 22
 def ends(t):
     if t == 'char': return 0, 127   # signed or not is the host's choice: only what is the same for both
@@ -10,7 +10,11 @@ def text(v, base):
     while True:
         s = DIGITS[v % base] + s; v //= base
         if not v: return s
+# char is unsigned on AArch64, as on the GB10, and signed on x86-64. The last two cases run signed char on the inputs of char: where
+# char is signed, its answers have to be those, byte for byte.
+CHAR_SIGNED = platform.machine() in ('x86_64', 'AMD64', 'i386', 'i686')
 def inputs(f, t):
+    if t == 'schar': t = 'char'
     lo, hi = ends(t); r = random.Random(f'{f} {t}'); rows = []; clip = lambda v: min(max(v, lo), hi)
     def number(b):
         if r.random() < .5: p = b ** r.randrange(0, len(text(hi, b))) + r.choice((-1, 0, 1)); return clip(p if r.random() < .5 or not lo else -p)
@@ -27,6 +31,7 @@ def inputs(f, t):
 def digit(c, b):
     d = c - 48 if 48 <= c < 58 else c - 87 if 97 <= c < 123 else c - 55 if 65 <= c < 91 else 99; return d if d < b else None
 def cuda(f, t, v, base, size, raw):  # value, ptr, ec, text: what the header does
+    if t == 'schar' or (t == 'char' and CHAR_SIGNED): t = 'i8'
     lo, hi = ends(t); keep = int.from_bytes(b'\xC3' * 16, 'little')
     if f == 'to':
         out = bytearray(b'\xC3' * 152); at = 8; end = 8 + size
@@ -43,7 +48,7 @@ def cuda(f, t, v, base, size, raw):  # value, ptr, ec, text: what the header doe
     return ((-value if neg else value) if ec == 0 else v) & W, 0 if ec == INVALID else at, ec, b'\xC3' * 152, (right[0] & W, right[1])
 if __name__ == '__main__':
     if sys.argv[1] == '--inputs': pathlib.Path(sys.argv[2]).write_bytes(b''.join((v & W).to_bytes(16, 'little') + struct.pack('<ii', b, n) + s for c in CASES for v, b, n, s in inputs(*c))); sys.exit()
-    data = open(sys.argv[1], 'rb').read(); size = N * 176; assert len(data) == 22 * size, len(data); g = pathlib.Path(__file__).with_name('gb10.txt'); other = wrong = cpp = 0; lines = []
+    data = open(sys.argv[1], 'rb').read(); size = N * 176; assert len(data) == len(CASES) * size, len(data); g = pathlib.Path(__file__).with_name('gb10.txt'); other = wrong = cpp = 0; lines = []
     gold = [l.split() for l in g.read_text().splitlines()[1:]] if g.exists() else None; codes = collections.Counter()
     for c, (f, t) in enumerate(CASES):
         part = data[c * size:][:size]; X = inputs(f, t); given = hashlib.sha256(repr(X).encode()).hexdigest(); lines.append(f'{hashlib.sha256(part).hexdigest()} {given} {f}_chars {t}'); assert not gold or gold[c][1] == given, 'other inputs than those of the GB10'
@@ -52,8 +57,12 @@ if __name__ == '__main__':
             row = part[i * 176:][:176]; got = (int.from_bytes(row[:16], 'little'), *struct.unpack('<ii', row[16:24]), row[24:]); *want, right = cuda(f, t, *x); codes[f, got[2]] += 1
             if got != tuple(want): w.append((x, got, want))
             if right and right != (got[0], got[2]): std.append((x[3][8:8 + x[2]], x[1], got[0], got[2], right))
-        miss = bool(gold) and lines[-1].split()[0] != gold[c][0]; other += miss; wrong += bool(w); cpp += len(std)
+        if t == 'char' and CHAR_SIGNED:  # signed char: the same bytes as the case of signed char, which is held to the GB10 below
+            miss = part != data[CASES.index((f, 'schar')) * size:][:size]
+        else:
+            miss = bool(gold) and lines[-1].split()[0] != gold[c][0]
+        other += miss; wrong += bool(w); cpp += len(std)
         if w or miss: print(f'{f}_chars', t, len(w), 'not as the header says', 'NOT the GB10' if miss else '', *(['first', w[0][0][:3], w[0][0][3][8:8 + w[0][0][2]] if f == 'from' else '', 'got', w[0][1][:3], 'want', w[0][2][:3]] if w else []))
         if std and '-v' in sys.argv: print(f'{f}_chars', t, len(std), 'not as C++ asks:', min(std, key=lambda s: (s[1] != 10, len(s[0]))))
     if '--digests' in sys.argv: g.write_text('# GB10, CUDA 13.5 (V13.5.79): SHA-256 of the 2,560 answers, and of the inputs, of each case\n' + '\n'.join(lines) + '\n')
-    print(f'22 cases, {22 * N} answers: {other if gold else "?"} cases are not the GB10, {wrong} are not as the header says; {cpp} answers of from_chars are not as C++ asks', dict(codes)); sys.exit(bool(other or wrong))
+    print(f'{len(CASES)} cases, {len(CASES) * N} answers (char {"signed" if CHAR_SIGNED else "unsigned"}): {other if gold else "?"} cases are not the GB10, {wrong} are not as the header says; {cpp} answers of from_chars are not as C++ asks', dict(codes)); sys.exit(bool(other or wrong))

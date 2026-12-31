@@ -44,5 +44,7 @@ struct Run { cuda::stream_ref stream; Row *in, *out; FILE *from, *to;
 int main(int argc, char** argv) {
   if (argc != 3) return 1;
   cuda::stream stream{cuda::devices[0]}; Row *in, *out; FILE *from = std::fopen(argv[1], "rb"), *to = std::fopen(argv[2], "wb"); if (!from || !to || cudaMalloc(&in, kInputs * sizeof(Row)) || cudaMalloc(&out, kInputs * sizeof(Row))) return 1;
-  Run{stream, in, out, from, to}.all<uint8_t, int8_t, uint16_t, int16_t, uint32_t, int32_t, uint64_t, int64_t, U, S, char>(); return std::fclose(to);
+  const Run run{stream, in, out, from, to}; run.all<uint8_t, int8_t, uint16_t, int16_t, uint32_t, int32_t, uint64_t, int64_t, U, S, char>();
+  run.all<signed char>();  // the inputs of char again: what char gives where it is signed, as on x86-64
+  return std::fclose(to);
 }
