@@ -97,7 +97,7 @@ See also the [269 global cache load and store opcodes](PTX_CACHE.md) emitted for
 
 See [explicit arithmetic](PTX_ARITHMETIC.md) for the underflow experiment and the 20 partial FP64 forms.
 
-See [block synchronization and asynchronous transfers](PTX_CONTROL.md) for full-block votes, waits, predicated copies and policy-qualified loads.
+Eviction priorities, cache policies and prefetch sizes on every type of global load and store: [hinted global accesses](PTX_GLOBAL_HINTS.md). See [block synchronization and asynchronous transfers](PTX_CONTROL.md) for full-block votes, waits, predicated copies and policy-qualified loads.
 
 ## Hardware evidence by instruction
 
