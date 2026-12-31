@@ -2676,6 +2676,11 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_ext.json")
   set_tests_properties(runtime_driver_gb10_parity_ext PROPERTIES TIMEOUT 60)
 
+  add_test(NAME driver_vmm_mapping_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_vmm_mapping/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_vmm_mapping_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
   # CUDA Graphs, Stream Capture, Batch Memcpy, Atomic Capabilities, and Context Affinity (PR 3).
   add_executable(runtime_api_graphs_check tests/runtime_api/check_runtime_graphs.cpp)
   target_link_libraries(runtime_api_graphs_check PRIVATE cuda_emulator::cuda_emulator -pthread)
