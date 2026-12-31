@@ -11,9 +11,13 @@
 #include "mma_gb10.h"
 #include "mma_s8.h"
 #include "ptx_bits.h"
+#include "ptx_sreg.h"
+#include "ptx_mem_order.h"
 #include "ptx_cvt_int.h"
 #include "ptx_mov.h"
 #include "ptx_shared_ldst.h"
+#include "ptx_atom_scalar.h"
+#include "ptx_local_ldst.h"
 #include "ptx_carry.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
@@ -142,6 +146,27 @@ inline uint32_t half_pair(float hi, float lo) {
   return uint32_t(half_rn(hi)) << 16 | half_rn(lo);
 }
 
+template <int Fraction>
+struct ShortLimitFormat {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = Fraction, E = 15 - M;
+};
+
+template <int Fraction, rounding::Mode Round, bool Finite, bool Relu>
+inline uint16_t narrow_fp32_limits(float x) {
+  using Format = ShortLimitFormat<Fraction>;
+  constexpr uint16_t infinity = ((1u << Format::E) - 1) << Fraction;
+  const auto value = rounding::number<rounding::F32>(x);
+  if (value.kind == rounding::Number::nan) return 0x7fffu;
+  if (Relu && value.negative) return 0;
+  auto result = value.kind == rounding::Number::infinite
+      ? rounding::special<Format>(value.negative, true)
+      : rounding::rounded<Format, Round>(value.negative, value.m, value.e);
+  if (Finite && (result & 0x7fffu) == infinity) --result;
+  return result;
+}
+
 template <bool Up, bool Sat>
 inline uint16_t ue8m0_scale(float hi, float lo) {
   return ue8m0_detail::pack(bits<uint32_t>(hi), bits<uint32_t>(lo), Up, Sat);
@@ -149,6 +174,13 @@ inline uint16_t ue8m0_scale(float hi, float lo) {
 
 inline uint16_t e4m3_pair(float hi, float lo) {
   return cvt_rn_satfinite_e4m3x2_f32(bits<uint32_t>(hi), bits<uint32_t>(lo));
+}
+
+template <class Dest, bool Bfloat, rounding::Mode Mode>
+inline Dest short_to_int64(uint16_t word) {
+  // Widening is exact for all finite inputs, including BF16 subnormals.
+  const float value = Bfloat ? bits<float>(uint32_t(word) << 16) : float_of_half(word);
+  return rounding::integer<rounding::F32, Dest, Mode>(value);
 }
 
 // device_math.h exposes the CUDA name as an object-like macro. Preserve
@@ -678,6 +710,23 @@ class Region {
     }
     return true;
   }
+  // Generic/global atom and red may only target global memory (or CTA shared
+  // memory when allow_shared is true). Local, constant, parameter, shared-guard,
+  // and out-of-bounds Region accesses fail closed.
+  static bool can_atomic_access(uint64_t a, unsigned bytes, bool allow_shared) {
+    if (!bytes) return true;
+    if (!a || bytes - 1 > UINT64_MAX - a) return false;
+    for (auto* r = list; r; r = r->next) {
+      if (r->lane != B.cur || !overlap(r->start, r->size, a, bytes)) continue;
+      return r->space == Space::global && r->size >= bytes && a - r->start <= r->size - bytes;
+    }
+    if (B.sm && B.sm_cap && overlap(uintptr_t(B.sm), B.sm_cap, a, bytes)) {
+      if (!allow_shared) return false;
+      const uint64_t sm_start = uintptr_t(B.sm);
+      return B.sm_size >= bytes && a >= sm_start && a - sm_start <= B.sm_size - bytes;
+    }
+    return true;
+  }
   static const Region* find(uint64_t addr) {
     for (auto* r = list; r; r = r->next)
       if (r->lane == B.cur && addr - r->start < r->size) return r;
@@ -685,15 +734,19 @@ class Region {
   }
   bool has(Space s) const { return s == space || (s == Space::global && space == Space::parameter); }
 
+  bool contains(uint64_t addr, unsigned bytes) const {
+    return bytes <= size && addr - start <= size - bytes;
+  }
+
   uint64_t relative(Space s, uint64_t addr, const char* invalid) const {
     if (!has(s)) stop(invalid);
     return s == Space::global ? addr : base + (addr - start);
   }
-  static uint64_t generic(Space s, uint64_t addr, const char* invalid) {
+  static uint64_t generic(Space s, uint64_t addr, const char* invalid, unsigned bytes = 1) {
     for (auto* r = list; r; r = r->next) {
       if (r->lane != B.cur || !r->has(s)) continue;
       const uint64_t delta = addr - (s == Space::global ? r->start : r->base);
-      if (delta < r->size) return r->start + delta;
+      if (delta < r->size && bytes <= r->size - delta) return r->start + delta;
     }
     stop(invalid);
   }
@@ -849,6 +902,29 @@ inline void cache_store(uint64_t addr, const Reg (&v)[N]) {
     for (unsigned i = 0; i < N; ++i) low[i] = Narrow<Width>(v[i]);
     memcpy(dst, low, sizeof(low));
   }
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed>
+inline Vector<Reg, N> load_displaced_constant(uint64_t addr) {
+  constexpr unsigned bytes = Width * N;
+  if (addr % bytes) stop("PTX displaced constant load is misaligned");
+  const auto host = Region::generic(Space::constant, addr,
+      "PTX displaced constant load outside a constant binding", bytes);
+  const auto* p = reinterpret_cast<const uint8_t*>(host);
+  Vector<Reg, N> out{};
+  if constexpr (sizeof(Reg) == Width) {
+    memcpy(out.v, p, bytes);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> raw[N];
+    memcpy(raw, p, bytes);
+    constexpr uint64_t sign = uint64_t(1) << (Width * 8 - 1);
+    for (unsigned i = 0; i < N; ++i) {
+      const uint64_t v = raw[i];
+      out.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
+    }
+  }
+  return out;
 }
 
 // Production callers may still pass the low word of the C++ shared
@@ -1232,7 +1308,82 @@ inline void wait() {
   copies_wait<(N < 0 || N > 63) ? 63 : int(N)>();  // ptxas has 63 for all that is larger, also for a number below 0
 }
 
+namespace displaced_generic {
+template <bool Write>
+inline uint8_t* resolve(uint64_t addr, unsigned bytes) {
+  running_lane();
+  if (!addr || addr % bytes || bytes - 1 > UINT64_MAX - addr)
+    stop("PTX displaced generic access is null or misaligned");
+  auto* p = reinterpret_cast<uint8_t*>(addr);
+  if (const auto* region = Region::find(addr)) {
+    if (!region->contains(addr, bytes)) stop("PTX displaced generic access crosses a binding");
+    if (Write && (region->has(Space::constant) || region->has(Space::parameter)))
+      stop("PTX displaced generic store to a read-only binding");
+    if (bytes == 32 && (!region->has(Space::global) || region->has(Space::parameter)))
+      stop("PTX 256-bit displaced generic access requires global memory");
+  } else if (addr - uintptr_t(B.sm) < B.sm_size) {
+    if (bytes == 32) stop("PTX 256-bit displaced generic access requires global memory");
+    if (bytes > B.sm_size - (addr - uintptr_t(B.sm)))
+      stop("PTX displaced generic access crosses CTA shared memory");
+  } else if (in_local(p) && in_local(reinterpret_cast<const void*>(addr + bytes - 1))) {
+    if (bytes == 32) stop("PTX 256-bit displaced generic access requires global memory");
+  } else {
+    stop("PTX displaced generic access has no known memory provenance");
+  }
+  if (Write && touches(addr, bytes, B.weights, B.weight_bytes))
+    stop("PTX displaced generic store to read-only weights");
+  return p;
+}
+
+template <bool Write, bool Volatile, unsigned Bytes>
+inline void transfer(uint8_t* memory, uint8_t* registers) {
+  constexpr unsigned chunk = Bytes == 32 ? 16 : Bytes;
+  for (unsigned i = 0; i < Bytes; i += chunk) {
+    if constexpr (Write) shared_ldst::raw_write<Volatile>(memory + i, registers + i, chunk);
+    else shared_ldst::raw_read<Volatile>(registers + i, memory + i, chunk);
+  }
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed, bool Volatile>
+inline Vector<Reg, N> load(uint64_t addr) {
+  auto* p = resolve<false>(addr, Width * N);
+  Vector<Reg, N> out{};
+  if constexpr (sizeof(Reg) == Width) {
+    transfer<false, Volatile, Width * N>(p, reinterpret_cast<uint8_t*>(out.v));
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> raw[N];
+    transfer<false, Volatile, Width * N>(p, reinterpret_cast<uint8_t*>(raw));
+    constexpr uint64_t sign = uint64_t(1) << (Width * 8 - 1);
+    for (unsigned i = 0; i < N; ++i) {
+      const uint64_t v = raw[i];
+      out.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
+    }
+  }
+  return out;
+}
+
+template <unsigned Width, bool Volatile, class Reg, unsigned N>
+inline void store(uint64_t addr, const Reg (&v)[N]) {
+  auto* p = resolve<true>(addr, Width * N);
+  if constexpr (sizeof(Reg) == Width) {
+    uint8_t raw[Width * N];
+    memcpy(raw, v, sizeof(raw));
+    transfer<true, Volatile, Width * N>(p, raw);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> raw[N];
+    for (unsigned i = 0; i < N; ++i) raw[i] = v[i];
+    transfer<true, Volatile, Width * N>(p, reinterpret_cast<uint8_t*>(raw));
+  }
+}
+}  // namespace displaced_generic
+
 }  // namespace emu::ptx
+
+#include "ptx_atom_f64.h"
+
+#include "ptx_atom_generic.h"
 
 #include "ptx_generic.h"
 #include "ptx_const_ld.h"
