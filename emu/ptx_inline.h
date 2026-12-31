@@ -176,6 +176,13 @@ inline uint16_t e4m3_pair(float hi, float lo) {
   return cvt_rn_satfinite_e4m3x2_f32(bits<uint32_t>(hi), bits<uint32_t>(lo));
 }
 
+template <class Dest, bool Bfloat, rounding::Mode Mode>
+inline Dest short_to_int64(uint16_t word) {
+  // Widening is exact for all finite inputs, including BF16 subnormals.
+  const float value = Bfloat ? bits<float>(uint32_t(word) << 16) : float_of_half(word);
+  return rounding::integer<rounding::F32, Dest, Mode>(value);
+}
+
 // device_math.h exposes the CUDA name as an object-like macro. Preserve
 // the caller's mapping, but keep the integer operation below qualified.
 #pragma push_macro("rsqrt")
