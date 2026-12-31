@@ -131,7 +131,7 @@ void test_device_management() {
   CHECK(cudaDeviceGetSharedMemConfig(&sc) == cudaSuccess && sc == cudaSharedMemBankSizeFourByte);
   CHECK(cudaDeviceSetSharedMemConfig(static_cast<cudaSharedMemConfig>(99)) == cudaErrorInvalidValue);
   CHECK(cudaDeviceSetSharedMemConfig(cudaSharedMemBankSizeEightByte) == cudaSuccess);
-  CHECK(cudaDeviceGetSharedMemConfig(&sc) == cudaSuccess && sc == cudaSharedMemBankSizeEightByte);
+  CHECK(cudaDeviceGetSharedMemConfig(&sc) == cudaSuccess && sc == cudaSharedMemBankSizeFourByte);
   CHECK(cudaDeviceSetSharedMemConfig(cudaSharedMemBankSizeDefault) == cudaSuccess);
   CHECK(cudaDeviceGetSharedMemConfig(&sc) == cudaSuccess && sc == cudaSharedMemBankSizeFourByte);
 

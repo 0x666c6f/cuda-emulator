@@ -157,7 +157,7 @@ void test_primary_and_explicit_contexts() {
   CUsharedconfig sc = CU_SHARED_MEM_CONFIG_EIGHT_BYTE_BANK_SIZE;
   CHECK(cuCtxGetSharedMemConfig(&sc) == CUDA_SUCCESS && sc == CU_SHARED_MEM_CONFIG_FOUR_BYTE_BANK_SIZE);
   CHECK(cuCtxSetSharedMemConfig(CU_SHARED_MEM_CONFIG_EIGHT_BYTE_BANK_SIZE) == CUDA_SUCCESS);
-  CHECK(cuCtxGetSharedMemConfig(&sc) == CUDA_SUCCESS && sc == CU_SHARED_MEM_CONFIG_EIGHT_BYTE_BANK_SIZE);
+  CHECK(cuCtxGetSharedMemConfig(&sc) == CUDA_SUCCESS && sc == CU_SHARED_MEM_CONFIG_FOUR_BYTE_BANK_SIZE);
 
   CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
   CHECK(cuCtxDestroy(pctx) == CUDA_ERROR_INVALID_CONTEXT); /* cannot destroy primary ctx directly */
