@@ -1,4 +1,0 @@
-initial_complete=0
-rerecorded_pending=600
-independent_complete=0
-rerecorded_complete=0

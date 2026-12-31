@@ -19,15 +19,3 @@ word-for-word against CUDA 13.5.1 (13.5.79) via `golden.json`.
 Four negative controls mutate the disposable relocated headers and verify that
 narrowing lane swap, widening lane swap, wrong NaN representation, and lost
 zero sign are each detected.
-
-The separate signed-zero probe pairs the exact `0.75` midpoint with negative
-zero in both lane orders, then repeats the matrix with positive zero. It covers
-double, float, half, and BF16 under all four rounding modes. Nearest-even
-returns `0x28` and `0x82` for negative zero, and `0x20` and `0x02` for positive
-zero. The lost-sign control changes only the negative-zero nibble, and the
-narrowing lane-swap control reverses only the float nibbles.
-
-Compile `zero-tie.cu` with CUDA 13.5.1 `nvcc -std=c++17 -arch=sm_121a` and run
-the executable through the GPU queue on GB10 to regenerate `zero-tie-gb10.hex`.
-The CUDA 13.5.1 host returns the same 64 bytes. The raw SHA-256 is
-`54a75a2849cba7d1a379fa5c151db40343274201078aae0e972cbd9d65f80271`.

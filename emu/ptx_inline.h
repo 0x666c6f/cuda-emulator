@@ -54,32 +54,6 @@ inline void output(T& x, Reg value) {
 // clobber additionally bounds compiler motion on both sides of the statement.
 template <class T>
 inline T sum(T a, T b) { return T(a + b); }
-inline uint32_t saturating_add_u32(uint32_t a, uint32_t b) {
-  const uint64_t sum = uint64_t(a) + b;
-  return sum > UINT32_MAX ? UINT32_MAX : uint32_t(sum);
-}
-
-// add.sat on Lanes lanes of Bits bits packed in one 32-bit register, as
-// add.sat.s32/u32, .s16x2/.u16x2 and .s8x4/.u8x4: each lane is summed
-// exactly and clamped to its own signed or unsigned range.
-template <unsigned Bits, bool Signed>
-inline uint32_t add_sat(uint32_t a, uint32_t b) {
-  static_assert(Bits == 8 || Bits == 16 || Bits == 32, "add.sat lanes are 8, 16 or 32 bits");
-  constexpr uint64_t mask = (uint64_t(1) << Bits) - 1;
-  constexpr int64_t lo = Signed ? -(int64_t(1) << (Bits - 1)) : 0;
-  constexpr int64_t hi = Signed ? (int64_t(1) << (Bits - 1)) - 1 : int64_t(mask);
-  auto lane = [](uint32_t word, unsigned at) {
-    const uint64_t raw = (word >> at) & mask;
-    return Signed && (raw >> (Bits - 1)) ? int64_t(raw) - int64_t(mask) - 1 : int64_t(raw);
-  };
-  uint32_t out = 0;
-  for (unsigned at = 0; at < 32; at += Bits) {
-    int64_t total = lane(a, at) + lane(b, at);
-    total = total < lo ? lo : total > hi ? hi : total;
-    out |= uint32_t(uint64_t(total) & mask) << at;
-  }
-  return out;
-}
 template <class T>
 inline void consume(T x) { __asm__ volatile("" : : "g"(x)); }
 inline void clobber() { __asm__ volatile("" ::: "memory"); }
@@ -166,16 +140,6 @@ inline float measured(float x) {
 }
 
 #pragma pop_macro("rsqrt")
-
-// PTX permits a narrow integer source to occupy a wider register.
-template <class Dest, class Source, bool Saturate>
-inline Dest narrow_int_to_float(uint16_t word) {
-  using Unsigned = std::make_unsigned_t<Source>;
-  const Source value = bits<Source>(Unsigned(word));
-  if constexpr (Saturate) return value <= 0 ? Dest(0) : Dest(1);
-  // All signed or unsigned 8- and 16-bit integers are exact in FP32 or FP64.
-  return Dest(value);
-}
 
 // Precision conversions use the integer rounding primitives. Only the FP32
 // end of a conversion may flush subnormals. A flushed value keeps its sign.

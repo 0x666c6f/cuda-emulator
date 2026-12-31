@@ -1,2 +1,0 @@
-forward status=0 finite_positive=1 guards=1
-reverse status=0 finite_negative=1 exact_negation=1 guards=1

@@ -95,30 +95,13 @@ inline R cas(const char* opcode, uint64_t address, R compare, R value) {
   });
   return same<R>(looked(at, old, changes(at, old)));
 }
-#else
-#define CUDA_EMU_GENERIC_OFF(name)                                                     \
-  template <class T, Order O, Scope S, class R>                                        \
-  [[noreturn]] inline R name(const char* opcode, uint64_t, R) { refuse(opcode, "requires CUDA_EMU_ATOMICS"); }
-CUDA_EMU_GENERIC_OFF(add)
-CUDA_EMU_GENERIC_OFF(min)
-CUDA_EMU_GENERIC_OFF(max)
-CUDA_EMU_GENERIC_OFF(inc)
-CUDA_EMU_GENERIC_OFF(dec)
-CUDA_EMU_GENERIC_OFF(bit_and)
-CUDA_EMU_GENERIC_OFF(bit_or)
-CUDA_EMU_GENERIC_OFF(bit_xor)
-CUDA_EMU_GENERIC_OFF(exch)
-#undef CUDA_EMU_GENERIC_OFF
-template <class T, Order O, Scope S, class R>
-[[noreturn]] inline R cas(const char* opcode, uint64_t, R, R) { refuse(opcode, "requires CUDA_EMU_ATOMICS"); }
 #endif
 
 /* A register may be wider than what it gets: a signed number keeps its sign, and other bits come with zeros. */
 template <class T, Order O, Scope S, class R>
 inline R load(const char* opcode, uint64_t address) {
   static_assert(sizeof(R) >= sizeof(T));
-  // 16 bytes are read with a read-modify-write, so they need memory that may be written.
-  const T* const at = word<T>(opcode, address, false, sizeof(T) == 16);
+  const T* const at = word<T>(opcode, address, false, false);
   const T v = ordered<O, S>([&] {
     T v;
     if constexpr (sizeof(T) == 16) {

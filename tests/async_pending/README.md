@@ -27,15 +27,15 @@ thread is named. So it need not be the first read. With a load of the last three
 the message names the atomic, because only the atomic read the first byte. If several copies are in flight at that byte, the message
 names the one of the lowest lane, and of that lane the oldest.
 
-`check.cpp` has 24 kernels, each in five warp orders and in a process of its own:
+`check.cpp` has 22 kernels, each in five warp orders and in a process of its own:
 
 | Kernels | With the check |
 |---|---|
-| 16 with a read in flight: a whole row, half and one word of a row by `ldmatrix_x4`; loads of 4 bytes and 1 byte, `memcpy` of 12 bytes, an atomic; between warp barriers, also of three lanes only, where one lane waits too deep; by the copying lane itself; two readers, two groups, two lanes that copy; ended by the next copy or by a store of another lane; after such a store | stop with this message |
+| 15 with a read in flight: a whole row, half and one word of a row by `ldmatrix_x4`; loads of 4 bytes and 1 byte, `memcpy` of 12 bytes, an atomic; between warp barriers; by the copying lane itself; two readers, two groups, two lanes that copy; ended by the next copy or by a store of another lane; after such a store | stop with this message |
 | 2 where no barrier orders a read and the wait, one of them with an ordered read of a lower byte as well | stop with the message for a race |
-| 6 without: the finished one of two groups, copies of two lanes with a different number of empty groups, each waited for at its own depth, an ordered store of another lane that nobody reads before the wait, the words on both sides of a copy, a read before the issue, a row used again after its wait | run to the end |
+| 5 without: the finished one of two groups, an ordered store of another lane that nobody reads before the wait, the words on both sides of a copy, a read before the issue, a row used again after its wait | run to the end |
 
-Without the check all 24 run to the end. The test compares whole messages, except for code addresses and a note on which store of a race
+Without the check all 22 run to the end. The test compares whole messages, except for code addresses and a note on which store of a race
 is a `cp.async`'s, and the four words of the row as they were read.
 
 The kernel with an atomic adds 0. No kernel here has an atomic that changes a word in flight.

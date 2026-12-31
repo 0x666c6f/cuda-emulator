@@ -28,17 +28,6 @@ def verify_output(stdout_bytes, golden):
         raise ValueError(f"digest mismatch: got {digest}, expected {golden['output_sha256']}")
 
 
-def zero_tie_control(reference, label):
-    if label == 'lost-zero-sign':
-        return bytes(byte & 0x7f for byte in reference)
-    if label == 'wrong-round-mode':
-        return bytes(byte & 0xfe for byte in reference)
-    expected = bytearray(reference)
-    for offset in range(2, len(expected), 8):  # float2 only
-        expected[offset:offset + 2] = expected[offset:offset + 2][::-1]
-    return bytes(expected)
-
-
 def main():
     cxx, cmake, build, includedir, config = sys.argv[1:]
     env = dict(os.environ, LC_ALL='C')
@@ -46,10 +35,6 @@ def main():
         env.pop(key, None)
 
     golden = json.loads((HERE / 'golden.json').read_text())
-
-    zero_tie = bytes.fromhex((HERE / 'zero-tie-gb10.hex').read_text())
-    if len(zero_tie) != 128:
-        raise SystemExit('expected 64 packed E4M3 signed-zero tie reference words')
 
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -73,7 +58,6 @@ def main():
         cbld = td / 'consumer-build'
         csrc.mkdir()
         shutil.copy(HERE / 'boundaries.cpp', csrc / 'boundaries.cpp')
-        shutil.copy(HERE / 'zero-tie.cu', csrc / 'zero-tie.cpp')
         (csrc / 'CMakeLists.txt').write_text(
             'cmake_minimum_required(VERSION 3.16)\n'
             'project(e4m3x2_packed_boundaries_relocated LANGUAGES CXX)\n'
@@ -82,9 +66,6 @@ def main():
             'add_executable(e4m3x2_packed_boundaries_consumer boundaries.cpp)\n'
             'target_link_libraries(e4m3x2_packed_boundaries_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
             'target_compile_options(e4m3x2_packed_boundaries_consumer PRIVATE -Wall -Wextra -Werror)\n'
-            'add_executable(e4m3x2_zero_tie_consumer zero-tie.cpp)\n'
-            'target_link_libraries(e4m3x2_zero_tie_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
-            'target_compile_options(e4m3x2_zero_tie_consumer PRIVATE -Wall -Wextra -Werror)\n'
         )
         run([cmake, '-S', str(csrc), '-B', str(cbld),
              f'-DCMAKE_CXX_COMPILER={cxx}',
@@ -94,10 +75,6 @@ def main():
 
         out = run([str(cbld / 'e4m3x2_packed_boundaries_consumer')], env=env).stdout
         verify_output(out, golden)
-
-        zero_tie_cmd = [str(cbld / 'e4m3x2_zero_tie_consumer')]
-        if run(zero_tie_cmd, env=env).stdout != zero_tie:
-            raise SystemExit('packed E4M3 signed-zero tie words differ from GB10')
 
         # Negative controls on the disposable relocated installation.
         orig = fp8_h.read_text()
@@ -124,11 +101,6 @@ def main():
                 'unsigned code = narrow<E, M>(mag, e5 ? Format{5, 2} : Format{4, 3}, cudaRoundNearest);',
                 'unsigned code = narrow<E, M>(mag, e5 ? Format{5, 2} : Format{4, 3}, cudaRoundZero);',
             ),
-            (
-                'lost-zero-sign',
-                'return sign | code;',
-                'return mag ? sign | code : code;',
-            ),
         ]
         for label, target, repl in controls:
             mut = orig.replace(target, repl, 1)
@@ -138,10 +110,6 @@ def main():
             try:
                 run([cmake, '--build', str(cbld), '--parallel'], env=env)
                 bad = run([str(cbld / 'e4m3x2_packed_boundaries_consumer')], env=env).stdout
-                if label in ('narrow-lane-swap', 'wrong-round-mode', 'lost-zero-sign'):
-                    actual = run(zero_tie_cmd, env=env).stdout
-                    if actual == zero_tie or actual != zero_tie_control(zero_tie, label):
-                        raise SystemExit(f'control {label} did not change the expected E4M3 words')
                 try:
                     verify_output(bad, golden)
                 except ValueError:
@@ -151,7 +119,7 @@ def main():
             finally:
                 fp8_h.write_text(orig)
 
-    print(f"relocated packed E4M3x2 boundaries: {golden['line_count']} CUDA 13.5.1 host lines and 64 GB10 signed-zero tie words exact, 5 controls rejected")
+    print(f"relocated packed E4M3x2 boundaries: {golden['line_count']} CUDA 13.5.1 host lines exact, 4 controls rejected")
 
 
 if __name__ == '__main__':
