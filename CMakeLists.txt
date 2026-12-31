@@ -870,6 +870,17 @@ if(BUILD_TESTING)
   add_test(NAME w25_replay COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/replay.py" $<TARGET_FILE:w25_replay>)
   set_tests_properties(w25_replay PROPERTIES TIMEOUT 150)
 
+  # Private CPU validation only. The public launcher continues to use its existing checks.
+  add_executable(launch_error_probe tests/launch_errors/probe.cpp)
+  add_executable(launch_error_state tests/launch_errors/state.cpp)
+  foreach(target launch_error_probe launch_error_state)
+    target_compile_features(${target} PRIVATE cxx_std_17)
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
+  endforeach()
+  add_test(NAME launch_error_state COMMAND launch_error_state)
+  add_test(NAME launch_error_replay COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/launch_errors/check.py" "$<TARGET_FILE:launch_error_probe>")
+
   # Two rows of a slot reduction as a GB10 wrote them.
   add_executable(slot_reduce_gb10 tests/slot_reduce_gb10/check.cpp)
   target_link_libraries(slot_reduce_gb10 PRIVATE cuda_emulator::cuda_emulator)
