@@ -1,0 +1,5 @@
+# GB10 gpuq job 775 (sm_121a, CUDA 13.5) frozen digests for cuda::pcg64 constexpr/runtime parity & copy-state independence
+constexpr_seq 32 203d40f61f2918f0dff475ccf2f7560c761a1b755318f590fa099b466b33f901
+copy_assign_bounds 32 b68f89dd6c59eda1ad5be8aced524e95fbe27e075ee73c030a0b536fe394c4a0
+TOTAL 64 91be0ff36204f81447d00bebdea479d444645a9e3ce33b8dba5ea7c45e4a3314
+WRONG_COPY 64 4f3572f725c76dad687654c38005005e8cf67f51c68e570ee83d23125b555a8c
