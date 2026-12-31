@@ -16,14 +16,14 @@ Measured against the headers of CUDA 13.5.1 for `sm_121a`. [What each column mea
 
 | Family | Counted | Compiles | Exercised | Equal to a GB10 | Gaps |
 |---|---|---:|---:|---:|---|
-| Runtime API, `cuda_runtime_api.h` | names | 305 / 338 (90.2%) | 304 / 338 (89.9%) | 264 / 338 (78.1%) | 33 absent, 1 not exercised, 32 without GB10 answers, 8 that the driver of the test machine lacks |
+| Runtime API, `cuda_runtime_api.h` | names | 306 / 338 (90.5%) | 306 / 338 (90.5%) | 264 / 338 (78.1%) | 32 absent, 34 without GB10 answers, 8 that the driver of the test machine lacks |
 | Driver API, `cuda.h` | names | 428 / 487 (87.8%) | 426 / 487 (87.4%) | 386 / 487 (79.2%) | 59 absent, 2 not exercised, 18 without GB10 answers, 22 that the driver of the test machine lacks |
 | Scalar functions: integers, conversions, rounding modes, FP32 and FP64 | names | 314 / 314 (100.0%) | 314 / 314 (100.0%) | 296 / 314 (94.2%) | 18 without GB10 answers |
 | Fast math and debugging: `__sinf`, `__powf`, `__brkpt` | names | 14 / 18 (77.7%) | 14 / 18 (77.7%) | 11 / 18 (61.1%) | 4 absent, 3 without GB10 answers |
 | Device math of `<math.h>`, FP32 | names | 82 / 88 (93.1%) | 82 / 88 (93.1%) | 82 / 88 (93.1%) | 6 absent |
 | Device math of `<math.h>`, FP64 | names | 0 / 88 (0.0%) | 0 / 88 (0.0%) | 0 / 88 (0.0%) | 88 absent |
 | FP16 and BF16 functions | names | 274 / 274 (100.0%) | 274 / 274 (100.0%) | 274 / 274 (100.0%) | none |
-| Warps, votes, barriers, atomics, fences, address spaces | names | 100 / 104 (96.1%) | 100 / 104 (96.1%) | 85 / 104 (81.7%) | 547 of 587 overloads, 4 absent, 15 without GB10 answers |
+| Warps, votes, barriers, atomics, fences, address spaces | names | 100 / 104 (96.1%) | 100 / 104 (96.1%) | 75 / 104 (72.1%) | 547 of 587 overloads, 4 absent, 25 without GB10 answers |
 | Clusters | names | 16 / 16 (100.0%) | 16 / 16 (100.0%) | 16 / 16 (100.0%) | none |
 | Texture functions | names | 23 / 23 (100.0%) | 23 / 23 (100.0%) | 23 / 23 (100.0%) | none |
 | Surface functions | names | 14 / 14 (100.0%) | 14 / 14 (100.0%) | 14 / 14 (100.0%) | none |
@@ -37,7 +37,7 @@ Measured against the headers of CUDA 13.5.1 for `sm_121a`. [What each column mea
 | PTX `sm_121a`: statements of `<cuda/ptx>` | statements | 672 / 1,170 (57.4%) | not counted | not counted | 498 refused |
 | PTX `sm_121a`: `tex`, `tld4` and `txq` | statements | 426 / 1,105 (38.5%) | not counted | not counted | 679 refused |
 | PTX `sm_121a`: the whole instruction set | forms | unknown | unknown | unknown | no list of all forms |
-| libcu++, `<cuda/...>` and `<cuda/std/...>` | headers | 152 / 176 (86.3%) | 26 / 176 (14.7%) | not counted | 24 do not compile, their functions are not counted |
+| libcu++, `<cuda/...>` and `<cuda/std/...>` | headers | 152 / 176 (86.3%) | 30 / 176 (17.0%) | not counted | 24 do not compile, their functions are not counted |
 
 The hardware is one GB10 with a driver of CUDA 13.0. It lacks 30 functions that 13.5 declares: they are tested on the CPU only and are not counted as equal. There is no second GPU: the 24 functions for peers, multicast and several devices that count as equal are known by their answers on one device alone. The rows count different things and have no total. cuBLAS, cuDNN and cuFFT are outside of the scope.
 <!-- coverage:end -->

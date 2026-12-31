@@ -6,7 +6,7 @@
 coverage/README.md says what each count means and what to do in a pull request. It needs g++ and no CUDA toolkit: the
 declarations of CUDA were read once by tools/coverage_inventory.py. After a merge with conflicts in the table or in
 evidence.tsv, --write alone resolves both: it reads neither side as an answer."""
-import argparse, concurrent.futures, functools, json, os, re, subprocess, sys, tempfile
+import argparse, concurrent.futures, functools, glob, hashlib, json, os, re, subprocess, sys, tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -136,15 +136,105 @@ def facts(path, size, changed):
     return used | {plain(w) for w in used}, gb10 | {plain(w) for w in gb10}, headers
 
 
+def cmake_inputs(root):
+    """A digest of every CMakeLists.txt and *.cmake of the tree: what decides which tests CTest has."""
+    h = hashlib.sha256()
+    for d, dirs, files in os.walk(root, followlinks=True):
+        dirs[:] = sorted(x for x in dirs if x not in ('.git', 'build'))
+        for f in sorted(files):
+            if f == 'CMakeLists.txt' or f.endswith('.cmake'):
+                p = os.path.join(d, f); h.update(os.path.relpath(p, root).encode() + b'\0' + Path(p).read_bytes() + b'\0')
+    return h.hexdigest()
+
+
+@functools.lru_cache(None)
+def _registered(digest, root):
+    """The tests CTest has in this tree (configured as CI does, with fixtures), and what each one runs: the folders of tests/
+    that its command, its working folder or the sources of the executable it starts lie in. A word in a CMake file is not a test."""
+    bases = {os.path.abspath(root), os.path.realpath(root)}
+    def rel(x):
+        for base in bases:
+            r = os.path.relpath(os.path.normpath(x), base)
+            if not r.startswith('..'): return r
+        return ''
+    with tempfile.TemporaryDirectory(prefix='coverage-ctest-') as b:
+        q = Path(b, '.cmake/api/v1/query'); q.mkdir(parents=True); (q / 'codemodel-v2').touch()
+        c = subprocess.run(['cmake', '-S', root, '-B', b, '-DCMAKE_BUILD_TYPE=Release', '-DCUDA_EMULATOR_FIXTURES=ON'], capture_output=True, text=True, timeout=600)
+        if c.returncode:
+            err = next((l for l in (c.stdout + c.stderr).splitlines() if 'Error' in l), 'configure failed')
+            raise Wrong(f'CMake does not configure this tree, so no test can count: {err[:200]}')
+        s = subprocess.run(['ctest', '--test-dir', b, '--show-only=json-v1'], capture_output=True, text=True, timeout=300)
+        if s.returncode: raise Wrong('ctest cannot list the tests of this tree')
+        tests = json.loads(s.stdout)['tests']
+        rep = Path(b, '.cmake/api/v1/reply'); idx = json.loads(sorted(rep.glob('index-*.json'))[-1].read_text())
+        cm = json.loads((rep / next(o['jsonFile'] for o in idx['objects'] if o['kind'] == 'codemodel')).read_text())
+        sources = {}
+        for cfg in cm['configurations']:
+            for t in cfg['targets']:
+                tj = json.loads((rep / t['jsonFile']).read_text())
+                for a in tj.get('artifacts', []):
+                    sources[os.path.normpath(os.path.join(b, a['path']))] = [x['path'] for x in tj.get('sources', [])]
+        written = {}   # CTest leaves the command out of its list while the executable is not built: read it where CMake wrote it
+        for f in Path(b).rglob('CTestTestfile.cmake'):
+            for l in f.read_text(errors='replace').splitlines():
+                if m := re.match(r'add_test\((\[(=*)\[.*?\]\2\]|\S+) (.*)\)$', l):
+                    name = re.sub(r'^\[(=*)\[(.*)\]\1\]$', r'\2', m[1])
+                    written[name] = [re.sub(r'\\(.)', r'\1', x) for x in re.findall(r'"((?:[^"\\]|\\.)*)"', m[3])]
+        for t in tests:
+            if not t.get('command'): t['command'] = written.get(t['name'], [])
+        names = [t['name'] for t in tests]
+        if len(names) != len(set(names)): raise Wrong('CTest has a test name twice')
+        folders, ran = {}, set()
+        for t in tests:
+            out = set()
+            for v in list(t.get('command') or []) + [p['value'] for p in t.get('properties') or [] if p['name'] == 'WORKING_DIRECTORY']:
+                if not isinstance(v, str): continue
+                rv = os.path.normpath(v)
+                for x in [rv] + [y if os.path.isabs(y) else os.path.join(root, y) for y in sources.get(rv, [])]:
+                    r = rel(x)
+                    if r.startswith('tests/') and '/' in r[6:]: out.add('/'.join(r.split('/')[:2]))
+                    if r.startswith('tests/'): ran.add(r)
+            folders[t['name']] = frozenset(out)
+    return folders, frozenset(ran)
+
+
+def registered(root):
+    """Configured once for each content of the CMake files: the answer holds paths relative to the tree only."""
+    return _registered(cmake_inputs(root), str(root))
+
+
+def bindings(root, folders):
+    """coverage/bindings.tsv: FILE<TAB>TESTS. A file of GB10 answers counts only through registered tests that were seen to
+    fail when the file was changed (tools/coverage_bindings.py measures it) and that still run its folder."""
+    out, f = {}, root / 'coverage/bindings.tsv'
+    for l in (f.read_text().splitlines() if f.exists() else []):
+        path, names = l.split('\t')
+        fixture = '/'.join(path.split('/')[:2])
+        names = names.split(',')
+        if names != ['-'] and all(fixture in folders.get(n, ()) for n in names): out[path] = names
+    return out
+
+
+ANSWERS = re.compile(r'(golden|gb10).*\.(txt|json)$')
+
+
 class Tests:
     """What the tests of this tree use, and what they compare with a GB10."""
     def __init__(self, root):
-        self.root, self.cmake = root, set(re.findall(r'\w+', re.sub(r'#[^\n]*', '', (root / 'CMakeLists.txt').read_text())))
+        self.root = root
+        self.folders, self.ran = registered(root)
+        self.run_by = defaultdict(set)
+        for n, fs in self.folders.items():
+            for x in fs: self.run_by[x].add(n)
+        self.bound = bindings(root, self.folders)
         self.used, self.gb10, self.headers = defaultdict(set), defaultdict(set), set()
         for d in sorted(p for p in (root / 'tests').iterdir() if p.is_dir()):
-            if d.name not in self.cmake: continue  # CTest does not run it
+            if f'tests/{d.name}' not in self.run_by: continue  # no registered test runs it
             for f in sorted(p for p in d.resolve().rglob('*') if p.is_file()):
                 used, gb10, headers = facts(str(f), f.stat().st_size, f.stat().st_mtime_ns)
+                rel = f'tests/{d.name}/{f.relative_to(d.resolve())}'
+                if gb10 and ANSWERS.match(f.name) and rel not in self.bound: gb10 = set()        # answers no registered test compares
+                if gb10 and f.name.startswith('gb10_parity_') and rel not in self.ran: gb10 = set()  # a source that no registered test runs
                 for n in used: self.used[n].add(f'tests/{d.name}')
                 for n in gb10: self.gb10[n].add(f'tests/{d.name}')
                 self.headers |= headers
@@ -155,7 +245,7 @@ class Tests:
             fixture in self.used[name[:i]] and self.has(fixture, name[i:], parts - 1) for i in range(4, len(name) - 3))
 
     def runs(self, fixture):
-        return (self.root / fixture).is_dir() and fixture.split('/')[1] in self.cmake
+        return (self.root / fixture).is_dir() and fixture in self.run_by
 
 
 def claims(root, tests, by_family):
@@ -173,13 +263,14 @@ def claims(root, tests, by_family):
         if not tests.runs(fixture): raise Wrong(f'{where}: CTest does not run {fixture}')
         if head['state'] == 'gb10' and not ('answers' in head and (root / fixture / head['answers']).is_file() and (root / fixture / head['answers']).stat().st_size):
             raise Wrong(f'{where}: {fixture} has no file {head.get("answers")} with the answers of a GB10')
+        compared = head['state'] == 'gb10' and f'{fixture}/{head["answers"]}' in tests.bound   # else no GB10 credit: nothing registered compares
         for l in body:
             hits = [e for e in entries if re.fullmatch(re.escape(l).replace(r'\*', '.*'), e)] if '*' in l else [l] * (l in entries)
             if not hits: raise Wrong(f'{where}: {l} is not in the inventory of {head["family"]}')
             for e in hits:
                 if '*' not in l and FAMILIES[head['family']][2] and not tests.has(fixture, e): raise Wrong(f'{where}: no code of {fixture} has {e}')
                 used[head['family'], e].add(fixture)
-                if head['state'] == 'gb10': gb10[head['family'], e].add(fixture)
+                if compared: gb10[head['family'], e].add(fixture)
     return used, gb10
 
 

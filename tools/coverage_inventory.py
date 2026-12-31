@@ -211,7 +211,8 @@ def against_cuda(cuda, rows, work):
     source.write_text(head + '\n'.join(coverage.line(i, r[1], r[4], set()) for i, r in enumerate(lines)) + '\n')
     r = subprocess.run([str(cuda / 'bin/nvcc'), '-std=c++17', '-arch=sm_121a', '-w', '-Xcudafe', '--error_limit=99999', '-ptx', str(source), '-o', os.devnull], capture_output=True, text=True)
     n = head.count('\n')
-    return [(lines[int(m[1]) - n - 1][:3], m[2]) for m in re.finditer(r'cuda\.cu\((\d+)\): error[^:]*: (.*)', r.stdout + r.stderr) if int(m[1]) > n], r.returncode
+    said = r.stdout + r.stderr
+    return [(lines[int(m[1]) - n - 1][:3], m[2]) for m in re.finditer(r'cuda\.cu\((\d+)\): error[^:]*: (.*)', said) if int(m[1]) > n], r.returncode, said
 
 
 def main():
@@ -228,9 +229,11 @@ def main():
         rows += [r for l in (out / 'inventory.tsv').read_text().splitlines() if (r := tuple(l.split('\t')))[0] in KEPT]
         rows = sorted(set(rows))
         if a.nvcc:
-            wrong, code = against_cuda(a.cuda, rows, Path(d))
+            wrong, code, said = against_cuda(a.cuda, rows, Path(d))
             print(f'against CUDA itself: exit {code}, {len(wrong)} errors', *wrong[:40], sep='\n  ')
-            if wrong: return 1
+            if code != 0 or wrong:   # an exit the parser does not explain (a fatal error of nvcc or of a header) fails too
+                if not wrong: print('nvcc failed with no error in the probes; its output:', *said.splitlines()[-40:], sep='\n  ')
+                return 1
     keys = [r[:3] for r in rows]
     if len(set(keys)) != len(keys): sys.exit(f'twice: {[k for k in keys if keys.count(k) > 1][:5]}')
     (out / 'inventory.tsv').write_text(''.join('\t'.join(r) + '\n' for r in rows))

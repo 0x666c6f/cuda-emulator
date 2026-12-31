@@ -93,7 +93,7 @@ class Coverage(unittest.TestCase):
         cls.has = coverage.declared(ROOT, cls.inventory)
 
     def tree(self):
-        """This tree with files that can be changed; what is only read is linked."""
+        """This tree with files that can be changed; what is only read is linked (CMake configures it, so all of it is there)."""
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         root = Path(d.name)
@@ -102,8 +102,17 @@ class Coverage(unittest.TestCase):
             shutil.copy(ROOT / f, root / f)
         (root / 'tests').mkdir()
         for f in (ROOT / 'tests').iterdir():
-            (root / 'tests' / f.name).symlink_to(f)
+            if f.name in ('wmma',): shutil.copytree(f, root / 'tests' / f.name)   # changed by the tests below
+            elif f.name in ('fixtures.cmake',) or f.suffix == '.cmake' or f.is_file(): shutil.copy(f, root / 'tests' / f.name)
+            else: (root / 'tests' / f.name).symlink_to(f)
+        for f in ROOT.iterdir():
+            if not (root / f.name).exists() and f.name not in ('.git', 'build'):
+                (root / f.name).symlink_to(f)
         return root
+
+    def gb10_rows(self, root, fixture):
+        ledger, _ = coverage.measure(root, self.has)
+        return [l for l in ledger if l.split('\t')[4] == fixture]
 
     def says(self, root, *words, has=None):
         wrong = '\n'.join(coverage.check(root, self.has if has is None else has))
@@ -178,6 +187,44 @@ class Coverage(unittest.TestCase):
         self.edit(root / 'coverage/claims/device_math.txt', 'fabsf', 'normcdfinvf')
         self.says(root, 'no code of tests/device_math has normcdfinvf')
 
+    def test_a_removed_registration_loses_its_credits(self):
+        """Review 5108263963: without the test wmma_device, which compares with gb10.txt, the 185 declarations are not equal to a
+        GB10, although check.py, gb10.txt and the executable stay, and the folder is still named in CMakeLists.txt."""
+        root = self.tree()
+        before = self.gb10_rows(root, 'tests/wmma')
+        self.assertEqual(len(before), 185)
+        self.edit(root / 'CMakeLists.txt', 'foreach(part device stops)', 'foreach(part stops)')
+        self.assertNotIn('wmma_device', coverage.registered(root)[0])
+        self.says(root, 'evidence.tsv is not', 'table of README.md is not')
+        self.assertEqual(self.gb10_rows(root, 'tests/wmma'), [])
+        coverage.write(root, self.has)
+        self.assertEqual(coverage.check(root, self.has), [])
+
+    def test_a_word_in_cmake_is_not_a_test(self):
+        """A folder whose name is only written in CMakeLists.txt, or which builds an executable that no test runs, counts nothing;
+        the same folder with a registered test counts."""
+        root = self.tree()
+        new = root / 'tests/aaa_new_test'; new.mkdir()
+        (new / 'check.cpp').write_text('int main() { return cudaFuncGetName(nullptr, nullptr) == cudaSuccess ? 0 : 1; }\n')
+        self.edit(root / 'CMakeLists.txt', 'project(', '# tests/aaa_new_test\nproject(')
+        with (root / 'CMakeLists.txt').open('a') as f:
+            f.write('add_executable(aaa_new_test tests/aaa_new_test/check.cpp)\n')
+        self.assertNotIn('tests/aaa_new_test', {x for v in coverage.registered(root)[0].values() for x in v})
+        self.assertEqual([l for l in coverage.measure(root, self.has)[0] if 'tests/aaa_new_test' in l], [])
+        with (root / 'CMakeLists.txt').open('a') as f:
+            f.write('add_test(NAME aaa_new_test COMMAND aaa_new_test)\n')
+        self.assertEqual(coverage.registered(root)[0]['aaa_new_test'], frozenset({'tests/aaa_new_test'}))
+
+    def test_answers_count_only_through_a_bound_registered_test(self):
+        """A file of GB10 answers without a measured binding, or bound to a test that is not registered, gives no GB10 credit."""
+        rows = (ROOT / 'coverage/bindings.tsv').read_text().splitlines()
+        line = next(l for l in rows if l.startswith('tests/wmma/gb10.txt\t'))
+        for new in ('', 'tests/wmma/gb10.txt\twmma_of_nobody', 'tests/wmma/gb10.txt\t-', 'tests/wmma/gb10.txt\twmma_device,wmma_of_nobody'):
+            root = self.tree()
+            self.edit(root / 'coverage/bindings.tsv', line + '\n', new + '\n' if new else '')
+            self.assertEqual(self.gb10_rows(root, 'tests/wmma'), [], new)
+            self.says(root, 'evidence.tsv is not')
+
     def test_a_change_without_coverage(self):
         root = self.tree()
         self.edit(root / 'README.md', '## License', 'Another sentence.\n\n## License')
@@ -218,6 +265,52 @@ class Coverage(unittest.TestCase):
         coverage.write(root, self.has)
         self.assertEqual(coverage.check(root, self.has), [])
         self.assertEqual((root / 'README.md').read_bytes(), (ROOT / 'README.md').read_bytes())
+
+
+class InventoryNvcc(unittest.TestCase):
+    """coverage_inventory.py --nvcc: a failed run of nvcc must never write the inventory (review 5108263970)."""
+    def setUp(self):
+        import coverage_inventory as ci
+        self.ci, d = ci, tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root, self.cuda = Path(d.name, 'root'), Path(d.name, 'cuda')
+        shutil.copytree(ROOT / 'coverage', self.root / 'coverage')
+        (self.cuda / 'bin').mkdir(parents=True); (self.cuda / 'include').mkdir()
+        (self.cuda / 'version.json').write_text(json.dumps({'cuda': {'version': '13.5.1'}, 'cuda_nvcc': {'version': '13.5.1'}}))
+        self.files = [self.root / 'coverage' / f for f in ('inventory.tsv', 'libcudacxx.tsv', 'toolkit.json')]
+        self.before = [f.read_bytes() for f in self.files]
+        class Headers:
+            def __init__(self, path): self.read = {}
+            def bytes(self, f): return b''
+        for name, value in (('Headers', Headers), ('KEPT_HEADERS', []), ('vectors', lambda h, rows, d: None), ('libcudacxx', lambda h, root: [])):
+            p = mock.patch.object(ci, name, value); p.start(); self.addCleanup(p.stop)
+        for name in ('host', 'functions', 'templates', 'classes', 'matrices', 'mathematics'):
+            p = mock.patch.object(ci, name, lambda h, rows: None); p.start(); self.addCleanup(p.stop)
+
+    def run_main(self, *args):
+        with mock.patch.object(sys, 'argv', ['coverage_inventory.py', str(self.cuda), '--root', str(self.root), *args]), redirect_stdout(io.StringIO()) as out:
+            code = self.ci.main()
+        return code, out.getvalue()
+
+    def nvcc(self, script):
+        f = self.cuda / 'bin/nvcc'; f.write_text('#!/bin/sh\n' + script); f.chmod(0o755)
+
+    def test_a_fatal_exit_without_parsed_errors_fails_and_writes_nothing(self):
+        self.nvcc('echo "nvcc fatal   : Unsupported gpu architecture \'compute_121a\'" >&2; exit 1\n')
+        code, out = self.run_main('--nvcc')
+        self.assertEqual(code, 1); self.assertIn('Unsupported gpu architecture', out)
+        self.assertEqual([f.read_bytes() for f in self.files], self.before)
+
+    def test_a_header_error_outside_the_probes_fails_and_writes_nothing(self):
+        self.nvcc('echo "/usr/local/cuda/include/crt/host_config.h(12): error: unsupported compiler" >&2; exit 2\n')
+        code, out = self.run_main('--nvcc')
+        self.assertEqual(code, 1); self.assertEqual([f.read_bytes() for f in self.files], self.before)
+
+    def test_control_a_clean_run_writes(self):
+        self.nvcc('exit 0\n')
+        code, out = self.run_main('--nvcc')
+        self.assertIsNone(code); self.assertIn('exit 0, 0 errors', out)
+        self.assertNotEqual(self.files[2].read_bytes(), self.before[2])   # toolkit.json written again from the fake toolkit
 
 
 class Manifest(unittest.TestCase):
