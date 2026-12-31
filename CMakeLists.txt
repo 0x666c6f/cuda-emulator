@@ -3315,6 +3315,12 @@ if(BUILD_TESTING)
     add_test(NAME cluster_async_peer_races COMMAND cluster_async_peer_races)
     set_tests_properties(cluster_async_peer cluster_async_peer_races PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # The layout of the Runtime's array descriptors against the numbers of CUDA 13.5, which is not needed here.
+    add_test(NAME runtime_array_descriptor_installed COMMAND python3 -IB
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_array_descriptor_hosted/check.py" "${CMAKE_CXX_COMPILER}" "${CMAKE_COMMAND}"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(runtime_array_descriptor_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90 PROCESSORS 2)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME copysign_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/copysign_edges/check.py")
     add_test(NAME copysign_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/copysign_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
