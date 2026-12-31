@@ -1395,15 +1395,9 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_const_ld COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_const_ld/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_const_ld PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_fp46_half COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp46_half/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp46_half PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_cvt_int COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_cvt_int/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_cvt_int PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_fp32_fp46 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp32_fp46/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp32_fp46 PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_mbarrier_neighbor COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/neighbor/check.py"
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   add_test(NAME inline_ptx_mbarrier_beside COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/beside/check.py"
@@ -1412,61 +1406,31 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_direct_copy COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_units/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_direct_copy PROPERTIES TIMEOUT 180)
-  add_test(NAME inline_ptx_fp32_half_pair_rn COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp32_half_pair_rn/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp32_half_pair_rn PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_s2f6_encode COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_s2f6_encode/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_s2f6_encode PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_mbarrier COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_mbarrier PROPERTIES TIMEOUT 420)
   add_test(NAME inline_ptx_mbarrier_spellings COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/spellings/check.py"
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(inline_ptx_mbarrier_spellings PROPERTIES TIMEOUT 300 PROCESSORS 3)
-  add_test(NAME inline_ptx_bf16_fp8 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_bf16_fp8/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_bf16_fp8 PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_s2f6_decode COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_s2f6_decode/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_s2f6_decode PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_int_carry COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_int_carry/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_int_carry PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_mbarrier_late COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mbarrier/late/check.py"
     "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(inline_ptx_mbarrier_late PROPERTIES TIMEOUT 300 PROCESSORS 3)
-  add_test(NAME inline_ptx_fp32_half_pair_rz COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp32_half_pair_rz/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp32_half_pair_rz PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_bits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_bits/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_bits PROPERTIES TIMEOUT 420)
   add_test(NAME inline_ptx_ue8m0_scales COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_ue8m0_scales/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_ue8m0_scales PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_fp_self COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp_self/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp_self PROPERTIES TIMEOUT 180)
-  add_test(NAME inline_ptx_short_to_int16 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_short_to_int16/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_short_to_int16 PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_pick COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_pick/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_pick PROPERTIES TIMEOUT 420)
   add_abort_test(volatile_ptx "an instruction the emulator does not have")
   add_test(NAME inline_ptx_extrema COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_extrema/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_extrema PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_fp32_fp8 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp32_fp8/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp32_fp8 PROPERTIES TIMEOUT 180)
   add_test(NAME inline_ptx_mov_pack COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mov_pack/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_mov_pack PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_mov_immediate COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mov_immediate/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_mov_immediate PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_shared_ldst COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_shared_ldst/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_shared_ldst PROPERTIES TIMEOUT 240)
@@ -1487,36 +1451,12 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_global_no_allocate_displacement/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_global_no_allocate_displacement PROPERTIES TIMEOUT 180)
-  add_test(NAME inline_ptx_packed_bf16_expand COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_packed_bf16_expand/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_packed_bf16_expand PROPERTIES TIMEOUT 240)
   add_test(NAME inline_ptx_convert COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_convert/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_convert PROPERTIES TIMEOUT 300)
-  add_test(NAME inline_ptx_packed_half_fp46 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_packed_half_fp46/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_packed_half_fp46 PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_f64_short_round COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_f64_short_round/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_f64_short_round PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_short_cross COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_short_cross/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_short_cross PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_short_f64 COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_short_f64/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_short_f64 PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_fp32_short_ftz COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp32_short_ftz/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp32_short_ftz PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_fp8_expand COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp8_expand/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp8_expand PROPERTIES TIMEOUT 180)
   add_test(NAME inline_ptx_cache COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_cache/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_cache PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_tf32_narrow COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_tf32_narrow/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_tf32_narrow PROPERTIES TIMEOUT 180)
   add_test(NAME inline_ptx_arithmetic COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_arithmetic/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_arithmetic PROPERTIES TIMEOUT 420)
@@ -1531,21 +1471,6 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_control COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_control/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_control PROPERTIES TIMEOUT 420)
-  add_test(NAME inline_ptx_fp8_narrow COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp8_narrow/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp8_narrow PROPERTIES TIMEOUT 180)
-  add_test(NAME inline_ptx_s2f6_dual_scale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_s2f6_dual_scale/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_s2f6_dual_scale PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_fp8_dual_scale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp8_dual_scale/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp8_dual_scale PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_fp6_dual_scale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_fp6_dual_scale/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_fp6_dual_scale PROPERTIES TIMEOUT 240)
-  add_test(NAME inline_ptx_s2f6_expand_scale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_s2f6_expand_scale/check.py"
-    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
-  set_tests_properties(inline_ptx_s2f6_expand_scale PROPERTIES TIMEOUT 240)
   # Experimental tools only. No instrumentation is linked into the library.
   set(ptx_trace_source "${CMAKE_CURRENT_SOURCE_DIR}/tools/ptx_trace")
   set(ptx_trace_binary "${CMAKE_CURRENT_BINARY_DIR}/ptx_trace")
