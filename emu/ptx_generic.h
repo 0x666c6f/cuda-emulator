@@ -64,6 +64,7 @@ inline bool changes(const T* at, const T& old) {  // no other lane runs in betwe
     const T v = same<T>(value), old = ordered<O, S>([&] { return atomics::call<level<S>>(opcode, at, v); }); \
     return same<R>(looked(at, old, changes(at, old)));                                           \
   }
+CUDA_EMU_GENERIC(add, add)
 CUDA_EMU_GENERIC(min, min)
 CUDA_EMU_GENERIC(max, max)
 CUDA_EMU_GENERIC(inc, inc)
@@ -72,26 +73,6 @@ CUDA_EMU_GENERIC(bit_and, bit_and)
 CUDA_EMU_GENERIC(bit_or, bit_or)
 CUDA_EMU_GENERIC(bit_xor, bit_xor)
 #undef CUDA_EMU_GENERIC
-/* A shared FP64 sum is an add and a CAS on a GB10, and the assembler may swap the operands of the add. Of two
- * NaNs whose quiet forms differ it then keeps either one, so that stops before the store. */
-template <class T, Order O, Scope S, class R>
-inline R add(const char* opcode, uint64_t address, R value) {
-  T* const at = word<T>(opcode, address, true, true);
-  const T v = same<T>(value);
-  const T old = ordered<O, S>([&] {
-    if constexpr (std::is_same_v<T, double>) {
-      if (::emu::cluster_shared(at, false))
-        return atomics::update<level<S>>(opcode, at, [&](double was) {
-          constexpr uint64_t quiet = 1ull << 51;
-          if (was != was && v != v && (same<uint64_t>(was) | quiet) != (same<uint64_t>(v) | quiet))
-            refuse(opcode, "assembler-dependent shared FP64 NaN payload");
-          return atomics::sum(true, was, v);
-        });
-    }
-    return atomics::add<level<S>>(opcode, at, v);
-  });
-  return same<R>(looked(at, old, changes(at, old)));
-}
 template <class T, Order O, Scope S, class R>
 inline R exch(const char* opcode, uint64_t address, R value) {
   T* const at = word<T>(opcode, address, true, true);

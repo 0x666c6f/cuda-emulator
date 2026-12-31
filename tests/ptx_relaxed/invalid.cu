@@ -34,13 +34,13 @@ void clash(int n, int row) {
   L v = L(t.operand);
   double arg;
   std::memcpy(&arg, &v, sizeof(v));
+  double old = 0;
   emu::run_grid(dim3(1), dim3(32), 128, [&] {
     if (threadIdx.x) return;
     const L initial = L(t.before);
     std::memcpy(p, &initial, sizeof(initial));
     // Capture after the launch has filled its own guard bytes.
     std::memcpy(static_cast<unsigned char*>(p) + 8192, p, 8192);
-    double old;
     switch (n) {
       case 0: asm volatile("atom.add.relaxed.cta.f64 %0, [%1], %2;" : "=d"(old) : "l"(p), "d"(arg) : "memory"); break;
       case 1: asm volatile("atom.add.relaxed.cluster.f64 %0, [%1], %2;" : "=d"(old) : "l"(p), "d"(arg) : "memory"); break;
@@ -48,7 +48,11 @@ void clash(int n, int row) {
       case 3: asm volatile("atom.add.relaxed.sys.f64 %0, [%1], %2;" : "=d"(old) : "l"(p), "d"(arg) : "memory"); break;
     }
   });
-  std::exit(7);
+  L word, was;
+  std::memcpy(&word, p, sizeof(word));
+  std::memcpy(&was, &old, sizeof(was));
+  std::printf("%016llx %016llx\n", static_cast<unsigned long long>(word), static_cast<unsigned long long>(was));
+  std::exit(0);
 }
 
 void access(int n) {

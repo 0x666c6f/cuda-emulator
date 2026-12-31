@@ -41,16 +41,19 @@ def run(folder, build, unstable):
     path = folder / 'shared.bin'
     image = bytes([0x42]) * 16384
     need(len(unstable) == 37, 'NaN rail')
-    for row, before in unstable:
+    quiet = 1 << 51
+    for row, before, operand in unstable:
         for i, scope in enumerate(('cta', 'cluster', 'gpu', 'sys')):
             path.write_bytes(image)
             child = subprocess.run([program, str(i), str(row)], cwd=folder,
                                    text=True, capture_output=True, timeout=20)
-            opcode = f'atom.add.relaxed.{scope}.f64: assembler-dependent shared FP64 NaN payload'
-            need(child.returncode == -signal.SIGABRT and opcode in child.stderr, (row, child))
+            need(child.returncode == 0, (row, scope, child))
+            word, old = (int(x, 16) for x in child.stdout.split())
+            # GB10 at the default ptxas level keeps the old NaN; -Xptxas=-O0 keeps the operand's.
+            need(old == before and word == before | quiet != operand | quiet, (row, scope, hex(word)))
             data = path.read_bytes()
-            need(struct.unpack_from('<Q', data)[0] == before and data[:8192] == data[8192:], 'rejected write')
-    print('148 named two-NaN stops left the original shared operand intact')
+            need(struct.unpack_from('<Q', data)[0] == word and data[8:8192] == data[8200:], 'neighbours changed')
+    print('148 two-NaN shared sums give the default-level GB10 word, not the -O0 one, and keep their neighbours')
     # Atomics need CUDA_EMU_ATOMICS. Loads and stores do not, and the race check sees all of them.
     # A 16-byte load is a read-modify-write, so it stops on read-only weights in every build.
     weights = ('ld.relaxed.sys.b128', 'read-only weights')

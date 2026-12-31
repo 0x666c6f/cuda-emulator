@@ -66,7 +66,7 @@ def unstable_rows(folder):
         x, y = words[6], words[8]
         if min(x & ((1 << 63) - 1), y & ((1 << 63) - 1)) <= 0x7ff0000000000000 or x | quiet == y | quiet:
             continue
-        rows.append((i, x))
+        rows.append((i, x, y))
         for scope in range(4):
             offset = (2 * i + 1) * 1748 + scope * 436 + 220
             need(struct.unpack_from('<QQ', answers, offset) == (x, x | quiet), (i, scope))
@@ -118,8 +118,11 @@ def check(folder, cxx, lib, opt, races, toolkit=None):
         run(folder / 'reference')
         if not headers:
             unstable = unstable_rows(folder)
-            failed = subprocess.run([binary, 'all'], cwd=folder, timeout=60, capture_output=True, text=True)
-            need(failed.returncode == -signal.SIGABRT and 'assembler-dependent shared FP64' in failed.stderr, failed)
+            # With both NaNs kept, the emulator gives the GB10 capture at the default ptxas level
+            # (the same bytes as relaxed.out), and differs from the -Xptxas=-O0 capture in the 148 fields.
+            run(binary, 'all')
+            both = digest(folder / 'relaxed.out')
+            need(both == GB10['relaxed.out'] != LOW_BOTH, 'two-NaN shared sums')
     print('all 165 clauses on global and shared words matched GB10')
     # Change one high CAS bit on the shared path. Both the digest and
     # independent reference must notice the bad old value.
