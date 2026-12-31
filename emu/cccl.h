@@ -93,6 +93,8 @@ inline void cudaTriggerProgrammaticLaunchCompletion() {
   if (!emu::cccl::in_kernel()) emu::stop("cudaTriggerProgrammaticLaunchCompletion outside a kernel");
 }
 
+#include <cuda/std/__cccl/libcu_math.h>  // the GB10's bits for cuda::std::exp and the others, in kernels
+
 // Last: the marker of the translation. From here on `asm` is PTX.
 #include "ptx_traps.h"
 

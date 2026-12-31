@@ -1269,6 +1269,13 @@ CUDA_EMU_CLASS(isinff, float, uint32_t, a == infinity)
 CUDA_EMU_CLASS(finite, double, uint64_t, a < infinity)
 CUDA_EMU_CLASS(finitef, float, uint32_t, a < infinity)
 #undef CUDA_EMU_CLASS
+
+#endif
+
+// The names. cccl.h takes the functions alone, as libcu++ declares functions of these names; a file that includes this header behind those of CCCL then gets the names too.
+#if !defined(CUDA_EMU_DEVICE_MATH_WITHOUT_NAMES) && !defined(CUDA_EMULATOR_DEVICE_MATH_NAMES)
+#define CUDA_EMULATOR_DEVICE_MATH_NAMES
+
 #undef __signbit
 #define __signbit cuda_emu_class_signbit
 #undef __signbitf
