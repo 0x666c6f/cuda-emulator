@@ -1,0 +1,12 @@
+fixture_tests(NAMES cluster_launch_preferred_3attr_permutations cluster_launch_preferred_3attr_permutations_installed NEEDS CUDA_EMULATOR_FIXTURES)
+add_executable(cluster_launch_preferred_3attr_permutations
+  tests/cluster_launch_preferred_3attr_permutations/check.cpp)
+target_link_libraries(cluster_launch_preferred_3attr_permutations PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME cluster_launch_preferred_3attr_permutations
+  COMMAND cluster_launch_preferred_3attr_permutations)
+add_test(NAME cluster_launch_preferred_3attr_permutations_installed COMMAND python3 -IB
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_launch_preferred_3attr_permutations/installed.py"
+  "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(cluster_launch_preferred_3attr_permutations
+  cluster_launch_preferred_3attr_permutations_installed
+  PROPERTIES LABELS standalone_fixture TIMEOUT 90)

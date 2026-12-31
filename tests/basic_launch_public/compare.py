@@ -3,15 +3,10 @@ import pathlib
 import subprocess
 import sys
 
-UNSUPPORTED_SHAPES = {"single", "partial", "product-max", "z-max"}
 OUTSIDE_SCOPE = {"attr-max", "attr-over", "optin-after", "optin-over"}
 
 golden = pathlib.Path(__file__).with_name("gb10.txt").read_text().splitlines()
-expected = []
-for row in golden:
-    name = row.split()[0]
-    if name not in OUTSIDE_SCOPE:
-        expected.append(f"{name} basic 801 801 801 0 0" if name in UNSUPPORTED_SHAPES else row)
+expected = [row for row in golden if row.split()[0] not in OUTSIDE_SCOPE]
 
 mode = sys.argv[2:]
 received = subprocess.check_output([sys.argv[1], *mode], text=True, timeout=15).splitlines()
@@ -26,4 +21,4 @@ if mode == ["--wrong-status"]:
 elif differences:
     sys.exit(f"launch trace mismatch: {differences}")
 else:
-    print("Matched 18 GB10 launch rows; verified four CPU scheduler refusals.")
+    print("Matched 22 GB10 launch rows.")

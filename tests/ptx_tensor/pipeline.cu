@@ -3,6 +3,7 @@
 // GB10 with nvcc (README.md) and through tools/inline_ptx.py. Two warps fill the tiles of both. Writes the registers and, by stmatrix, the shared memory of each block.
 //   pipeline OUT          every kernel: how the bytes come (COPY), how many groups stay in flight (AHEAD), what uses them (PRODUCT)
 //   pipeline OUT early    the emulator alone: waits for one group too few, which must show
+//   pipeline OUT I        with FAULTS, the emulator alone: every kernel with fault I of check.py
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +16,10 @@
 #include "ptx_traps.h"
 alignas(64) static unsigned char tiles[1 << 14];
 #define TILES
+#ifdef FAULTS  // check.py has put each fault below as `if (fault(i))` beside the right statement
+static int wrong = -1;
+static bool fault(int i) { return wrong == i; }
+#endif
 #endif
 
 typedef uint32_t U;
@@ -201,7 +206,10 @@ int main(int argc, char** argv) {
   FILE* file = argc > 1 ? std::fopen(argv[1], "wb") : nullptr;
   if (!file) return 2;
   fill(in, bytes);
-#ifndef __CUDACC__
+#ifdef FAULTS
+  if (argc != 3) return 2;
+  wrong = std::atoi(argv[2]);
+#elif !defined(__CUDACC__)
   if (argc > 2) one<3, 1, 0, 1>(in, out, file);
   else
 #endif

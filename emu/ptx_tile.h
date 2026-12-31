@@ -25,7 +25,7 @@ struct Map {
 
 /* A parameter is on the stack of the lane here, where the compiler of the host does not keep an alignment of 64. */
 inline uint64_t* descriptor(uint8_t* p) {
-  if (uintptr_t(p) % 64u && !in_local(p)) stop("a tensor map at an address that is not a multiple of 64");
+  if (uintptr_t(p) % 64u && !own_local(p)) stop("a tensor map at an address that is not a multiple of 64");
   return reinterpret_cast<uint64_t*>(p);
 }
 inline uint8_t* outside(uint64_t address, bool write) {
@@ -397,7 +397,7 @@ inline void copy_map(const char* site, uint64_t to, uint32_t from) {
   warp_barrier(site, 0xFFFFFFFFu);
   uint64_t* const target = descriptor(outside(to, true));
   const uint64_t* const source = descriptor(place<Space::cta>(from, 128));
-  if (B.cur->tid.x % 32u == 0) memcpy(target, source, 128);
+  if (lane_number() == 0) memcpy(target, source, 128);
   warp_barrier(site + 1, 0xFFFFFFFFu);
 }
 inline void acquire(uint64_t address) {
