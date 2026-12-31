@@ -143,6 +143,9 @@ In a `cudaMemcpy3D` with an array on one side, `srcPos.x` or `dstPos.x` of the m
 `cuda_runtime_api.h` says bytes. Layers of a 1D array in device memory need `cudaMemcpyDeviceToDevice` as `kind` to lie one pitch apart, as a
 GB10 has them for every `kind`. See [what was measured](../tests/texture/README.md#copies).
 
+`texCubemapLayeredGrad<short>` reads with `dPdx.y` in place of `dPdy.z`, as a GB10 does with CUDA 13.5: nvcc builds the `tex.grad.acube` instruction of that
+type, and of no other type or read, with that register. The emulator does the same. See [texture_texcubemaplayeredgrad_types](../tests/texture_texcubemaplayeredgrad_types/README.md).
+
 Results are the bits of a GB10, also where that is not what the CUDA guide's formula gives:
 
 - **Weights** have 8 bits. A coordinate that is not normalized is taken as floor(256x - 127.5). A normalized one is first cut to 21 bits,
