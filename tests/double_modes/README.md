@@ -26,6 +26,11 @@ to the GB10 measurement. It also checks 37,120 results against an independent
 fraction reference. All outputs are little-endian 64-bit words. 32-bit
 integer outputs occupy the low bits with the high bits cleared.
 
+`double_modes_device_math` builds the same calls after `device_math.h`, which
+makes `fma` a macro for CUDA's math functions, and checks the same 4,194,304
+GB10 words. Without its four-argument overload that file does not compile.
+Ignoring the mode changes 79,357 words in the three directed fma columns.
+
 To reproduce the measurement with CUDA 13.5 on a single GB10 and compare
 every word, use a fresh output directory and run from the repository root
 
