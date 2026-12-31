@@ -883,7 +883,7 @@ if(BUILD_TESTING)
 
   add_executable(mma_rows tests/mma_rows/check.cpp)
   target_link_libraries(mma_rows PRIVATE cuda_emulator::cuda_emulator)
-  foreach(part names device model stops)
+  foreach(part names device model stops idle)
     add_test(NAME mma_rows_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/mma_rows/check.py" "$<TARGET_FILE:mma_rows>" ${part})
     set_tests_properties(mma_rows_${part} PROPERTIES TIMEOUT 120)
   endforeach()
@@ -1550,9 +1550,9 @@ if(BUILD_TESTING)
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
     set_tests_properties(cuda_ptx_${part} PROPERTIES TIMEOUT 420)
   endforeach()
-  foreach(part products rows pipeline races operands names) # matrix products, row instructions and copies as nvcc's source has them
+  foreach(part products rows pipeline races loads operands names) # matrix products, row instructions and copies as nvcc's source has them
     set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
-    if(part STREQUAL "races")
+    if(part MATCHES "^(races|loads)$")
       set(libraries "$<TARGET_FILE:cuda_emulator_races>" "$<TARGET_FILE:cuda_emulator_sim>")
     endif()
     add_test(NAME inline_ptx_tensor_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_tensor/check.py" ${part}
