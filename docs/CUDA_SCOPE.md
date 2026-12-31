@@ -58,13 +58,6 @@ conversions in `cuda_fp4.h`, `cuda_fp6.h` and `cuda_fp8.h`, plus paired add,
 multiply and fused multiply-add in `fp32_pairs.h`. These follow CUDA 13.5
 and are outside API 1. Include the relevant header explicitly.
 
-## libcu++
-
-A kernel can include `cuda/std/...` and `cuda/...` with the libcu++ of a toolkit or of CCCL on the include path behind the emulator's
-headers. All public headers of CUDA 13.5 compile, and 65 cases over containers, views, algorithms, bits, integers, random numbers,
-atomics, text and time have the answers of a GB10. A lane that waits for another one in a
-`barrier`, `latch`, `counting_semaphore` or `atomic` of libcu++ stops with a message: that is not supported. See the [tests and the differences](../tests/libcudacxx/README.md). Outside API 1.
-
 ## Registered vector loads
 
 `__ldg` first checks that every byte belongs to the range passed to `emu::weights`.

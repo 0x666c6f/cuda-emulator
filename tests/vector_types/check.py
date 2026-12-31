@@ -4,7 +4,7 @@ python3 -IB check.py --freeze OUTPUT       prints golden.txt from the output of 
 
 golden.txt has a line for each type: size, alignment, places of x, y, z and w, the place behind a char in a struct and the size of that struct with a char at the end,
 and the SHA-256 of the bytes that its make_ function gave for 4,096 inputs."""
-import concurrent.futures, hashlib, os, pathlib, shutil, struct, subprocess, sys, tempfile
+import concurrent.futures, hashlib, os, pathlib, struct, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 CORE = HERE.parents[1] / "emu"
 COUNT, TYPES = 4096, 59
@@ -49,7 +49,8 @@ def switches(cxx, tmp):
 
     def fault(at, name, old, new):
         """The same program with one thing wrong. The static_asserts of cases.h go, so that the GPU's answers have to tell."""
-        core = tmp / str(at); shutil.copytree(CORE, core)
+        core = tmp / str(at); (core / "include").mkdir(parents=True)
+        for p in CORE.rglob("*.*"): (core / p.relative_to(CORE)).write_text(p.read_text())
         text = (core / "include" / name).read_text()
         if text.count(old) != 1: return f"{old} is {text.count(old)} times in {name}"
         (core / "include" / name).write_text(text.replace(old, new))
