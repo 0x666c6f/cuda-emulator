@@ -76,6 +76,7 @@ CORE |= {'emu/ptx_wmma.h', 'emu/wmma_tile.h'}  # wmma.load, wmma.store and wmma.
 SYSTEM.add('time.h')  # clock_t, for clock()
 SYSTEM.add('dlfcn.h')  # dlopen and dlsym, before driver_api.h of libcu++ gets the emulator's
 SYSTEM.add('new')  # std::bad_alloc when storing compiler launch configurations
+SYSTEM.update({'cxxabi.h', 'fcntl.h'})  # the names and sizes of `__shared__` variables, from the program's symbol table
 SYSTEM.update({'pthread.h', 'sched.h', 'semaphore.h'})  # those of libcu++'s threading_support.h, before the emulator gives sched_yield another meaning
 
 
