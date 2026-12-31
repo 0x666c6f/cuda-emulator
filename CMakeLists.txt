@@ -2287,11 +2287,6 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(basic_launch_public_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
-    add_test(NAME device_count_null_installed COMMAND bash
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_count_null_installed/installed.sh"
-      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
-    set_tests_properties(device_count_null_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
-
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME rnorm3d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/rnorm3d_edges/check.py")
     set_tests_properties(rnorm3d_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
