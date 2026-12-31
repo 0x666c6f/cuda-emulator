@@ -17,7 +17,6 @@ CORE = set("""
     emu/fp16_class.h emu/fp16_raw.h
     emu/device_math.h
     emu/include/vector_functions.h emu/include/vector_types.h
-    emu/cccl_memcpy_async.h emu/include/cuda/__memcpy_async/memcpy_async.h emu/include/cuda/__memcpy_async/memcpy_async_barrier.h emu/include/cuda/std/__barrier/poll_tester.h
     emu/cluster.h
     emu/nvcc.h
     emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/driver_types.h
