@@ -122,7 +122,7 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32` | `mma_s8` | T12–15 |
 | `mma.sync.aligned.m16n8k32.row.col.s32.u8.s8.s32` | `mma_u8s8` | T16–19 |
 | `mma.sync.aligned.m16n8k64.row.col.s32.u4.s4.s32` | `mma_u4s4` | T20–23 |
-| `createpolicy.fractional.L2::evict_first.b64`, `createpolicy.fractional.L2::evict_last.b64` | Fraction `1.0` only. Opaque policy words `0x12f0000000000000` and `0x14f0000000000000` measured on GB10 | M0–3, invalid policy control |
+| `createpolicy.fractional`, `createpolicy.range{,.global}` with every primary and secondary priority, `createpolicy.cvt.L2.b64` | The GB10's word for every operand; loads take only words createpolicy makes. See [cache policies](PTX_CREATEPOLICY.md) | M0–3, `tests/ptx_createpolicy`, invalid policy control |
 | `ld.global.u32` | Aligned scalar read | M4 |
 | `ld.global.nc.L1::no_allocate.L2::cache_hint.L2::256B.{b32,b64,v4.u32}` | Check policy and full registered weight range before load | M5–11 |
 | `ld.global.L1::no_allocate.L2::cache_hint.L2::256B.v4.u32` | Checked policy, 16-byte read | M12–15 |

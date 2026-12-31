@@ -760,12 +760,71 @@ inline U pair(U x) {
 #pragma pop_macro("fma")
 #pragma pop_macro("tanh")
 
-// Opaque b64 values captured on GB10 for createpolicy.fractional with 1.0.
-// No model of L2 residency or of load latency.
-constexpr uint64_t evict_first = 0x12f0000000000000ull;
-constexpr uint64_t evict_last = 0x14f0000000000000ull;
+// The cache-policy words of createpolicy, as a GB10 computes them (gpuq 2272 and 2276,
+// docs/PTX_CREATEPOLICY.md). ptxas 13.5 lowers the instruction to ordinary arithmetic,
+// so the word is a pure function of its operands. No model of L2 residency or of load
+// latency: a load or store with a policy only checks the word.
+namespace createpolicy {
+
+// Bits 59 to 63 of the word, then the primary (bits 57 and 58) and secondary (bit 56) priority.
+constexpr uint32_t fractional_mode = 0x100u, range_mode = 0x180u;
+constexpr uint32_t evict_unchanged = 0u, evict_first = 1u, evict_last = 2u, evict_normal = 3u;
+constexpr uint32_t hint(uint32_t mode, uint32_t primary, uint32_t secondary) {
+  return mode | primary << 5 | secondary << 4;
+}
+
+// Fraction: the product with the FP32 constant 15.99 rounded to nearest, its integer part
+// (NaN and negatives give 0, values past 32 bits saturate), of which the low 4 bits are kept.
+// Every one of the 2^32 inputs of each of the 12 forms matched this on a GB10.
+inline uint64_t fractional(uint32_t base, uint32_t fraction_bits) {
+  const float product = bits<float>(fraction_bits) * 15.99f;
+  uint32_t n = 0;
+  if (product >= 4294967296.0f) n = 0xffffffffu;
+  else if (product >= 1.0f) n = uint32_t(product);
+  return uint64_t(base | (n & 15u)) << 52;
+}
+
+// Range: the block size is 2^(12 + c), where c counts the steps that the total reaches. At
+// run time ptxas takes ceil(lg2) of the total by MUFU.LG2, so each class begins a few bytes
+// past its power of two (all 2^32 totals measured). When ptxas knows the total it takes the
+// logarithm itself and the classes begin elsewhere (ptxas 13.5, every total near a step).
+constexpr uint32_t run_steps[13] = {0x80001u,    0x100002u,   0x200003u,   0x400006u,  0x80000bu,
+                                    0x1000016u,  0x200002bu,  0x4000055u,  0x80000a9u, 0x10000151u,
+                                    0x200002a1u, 0x40000541u, 0x80000a81u};
+constexpr uint32_t fold_steps[13] = {0x80001u,    0x100001u,   0x200002u,   0x400003u,  0x800006u,
+                                     0x100000bu,  0x2000016u,  0x400002cu,  0x8000058u, 0x100000b0u,
+                                     0x20000160u, 0x400002c0u, 0x80000580u};
+inline uint32_t size_class(const uint32_t (&steps)[13], uint32_t total) {
+  uint32_t c = 0;
+  for (uint32_t step : steps) c += total >= step;
+  return c;
+}
+
+// The block start keeps 7 bits; the count is min(end - start, 127) in 64 bits, where the end
+// adds the primary size and the block size less one in 32 bits first, as the GB10 does.
+// A total of 0 gives the same word in every form.
+inline uint64_t range(uint32_t base, uint64_t address, uint32_t primary, uint32_t total, bool known) {
+  if (total == 0) return 0x1800000000000000ull;
+  const uint32_t c = size_class(known ? fold_steps : run_steps, total);
+  if (!known && c != size_class(fold_steps, total))
+    stop("PTX createpolicy.range: the block size of this total differs on a GB10 when ptxas knows it");
+  const uint32_t shift = 12u + c;
+  const uint64_t start = address >> shift;
+  const uint64_t end = (address + uint32_t(primary + (1u << shift) - 1u)) >> shift;
+  const uint64_t count = end - start < 127u ? end - start : 127u;
+  return uint64_t(base | c) << 52 | (start & 0x7fu) << 44 | count << 37;
+}
+
+}  // namespace createpolicy
+
+// A load, store or copy takes only a word that createpolicy makes. A GB10 stops some others
+// with an illegal instruction (715) and ignores the rest; the emulator stops all others.
 inline void policy(uint64_t value) {
-  if (value != evict_first && value != evict_last) stop("PTX L2::cache_hint: unsupported cache policy");
+  const uint32_t top = uint32_t(value >> 52);
+  const bool fractional = (top >> 7) == 2u && (value << 12) == 0;
+  const bool range = (top >> 7) == 3u && (top & 15u) <= 13u && (value & ((uint64_t(1) << 37) - 1)) == 0;
+  if (!fractional && !range && value != 0x1800000000000000ull)
+    stop("PTX L2::cache_hint: unsupported cache policy");
 }
 
 // Device math exposes these CUDA names as macros. The generated PTX

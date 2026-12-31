@@ -13,6 +13,7 @@ import dataclasses
 import json
 import pathlib
 import re
+import struct
 import sys
 
 
@@ -672,8 +673,15 @@ for _pick in ('min', 'max'):
                        f'{str(_pick == "max").lower()}, {str(bool(_relu)).lower()}>')
 
 
-POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
-            'createpolicy.fractional.L2::evict_last.b64': 'evict_last'}
+# Every createpolicy spelling that ptxas 13.5 takes for sm_121a: the kind and the top bits of the word.
+POLICIES = {'createpolicy.cvt.L2.b64': ('cvt', None)}
+for _kind, _spaces, _mode in (('fractional', ('',), 'fractional_mode'), ('range', ('', '.global'), 'range_mode')):
+    for _space in _spaces:
+        for _primary in ('evict_last', 'evict_normal', 'evict_first', 'evict_unchanged'):
+            for _secondary in ('', 'evict_first', 'evict_unchanged'):
+                _ns = '::emu::ptx::createpolicy::'
+                POLICIES[f'createpolicy.{_kind}{_space}.L2::{_primary}{".L2::" * bool(_secondary)}{_secondary}.b64'] = (
+                    _kind, f'{_ns}hint({_ns}{_mode}, {_ns}{_primary}, {_ns}{_secondary or "evict_unchanged"})')
 # Round either 16-bit floating format to a signed or unsigned int64.
 for source, bf in (('f16', 'false'), ('bf16', 'true')):
     for dest, ctype in (('s64', '::int64_t'), ('u64', '::uint64_t')):
@@ -2778,6 +2786,43 @@ class Program:
                     self.write(name, kind, 'false' if kind == 'p' else '::uint8_t(0)')
         return True
 
+    def createpolicy(self, op, args):
+        """A cache-policy word as a GB10 computes it. ptxas folds what it knows, so a literal size takes its classes."""
+        kind, base = POLICIES[op]
+        ns = '::emu::ptx::createpolicy::'
+        if kind == 'cvt':
+            require(len(args) == 2, 'expected destination and access property')
+            self.write(args[0], 'l', self.read(args[1], 'l'))  # the GB10 keeps the word
+            return
+        if kind == 'fractional':
+            require(len(args) in (1, 2), 'expected destination and fraction')
+            fraction = '0x3f800000u' if len(args) == 1 else None
+            if fraction is None and (re.fullmatch(r'0[fF][0-9a-fA-F]{8}', args[1]) or
+                                     re.fullmatch(r'[0-9]+\.[0-9]*([eE][-+]?[0-9]+)?|[0-9]+[eE][-+]?[0-9]+', args[1])):
+                bits = int(args[1][2:], 16) if args[1][1] in 'fF' and args[1][0] == '0' else \
+                    struct.unpack('<I', struct.pack('<f', float(args[1])))[0]
+                value = struct.unpack('<f', struct.pack('<I', bits))[0]
+                require(0 < value <= 1, 'fraction outside (0, 1]')  # ptxas refuses it
+                fraction = f'0x{bits:08x}u'
+            if fraction is None:
+                fraction = f'::emu::bits<::uint32_t>({self.read(args[1], "f")})'
+            self.write(args[0], 'l', f'{ns}fractional({base}, {fraction})')
+            return
+        require(len(args) == 4, 'expected destination, address, primary and total size')
+        m = re.fullmatch(r'\[\s*(%\w+)\s*\]', args[1])
+        require(m, 'expected [register] address')
+        address = self.read(m[1], 'l')
+        sizes = []
+        for token in args[2:]:
+            literal = re.fullmatch(r'0|[1-9][0-9]{0,9}|0[xX][0-9a-fA-F]{1,8}', token)
+            reg = self.regs.get(token)
+            sizes.append((int(token, 0) if literal else None, bool(literal) or bool(reg and reg.kind == 'n'),
+                          self.word(token)))
+        (primary, _, primary_code), (total, known, total_code) = sizes
+        if primary is not None and total is not None:
+            require(primary <= total, 'primary size above total size')  # ptxas refuses it
+        self.write(args[0], 'l', f'{ns}range({base}, {address}, {primary_code}, {total_code}, {str(known).lower()})')
+
     def raw(self, token, allowed):
         """The bits of a register, or of a constant 0f… where a register may be FP32."""
         if 'f' in allowed and re.fullmatch('0f[0-9a-fA-F]{8}', token):
@@ -3204,8 +3249,7 @@ class Program:
             msg = f'{op}: invalid, unbound or unavailable address space or rank'
             self.write(args[0], kinds[0], f'{fn}("{msg}", {src})')
         elif op in POLICIES:
-            require(len(args) == 2 and args[1] == '1.0', 'expected fraction 1.0')
-            self.write(args[0], 'l', '::emu::ptx::' + POLICIES[op])
+            self.createpolicy(op, args)
         elif op in LOADS or op in COPIES:
             if '.L2::cache_hint' in op:
                 require(args, 'expected a cache policy')
