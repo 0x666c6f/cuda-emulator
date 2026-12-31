@@ -2663,6 +2663,12 @@ if(BUILD_TESTING)
 
   option(CUDA_EMULATOR_FIXTURES "Run additional standalone CPU fixtures in CTest" OFF)
   if(CUDA_EMULATOR_FIXTURES)
+    add_test(NAME w25_contraction_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/w25/check-package.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(w25_contraction_installed PROPERTIES
+      LABELS standalone_fixture TIMEOUT 240 RUN_SERIAL TRUE)
+
     add_test(NAME float2ll_job1251_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/float2ll_job1251_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
