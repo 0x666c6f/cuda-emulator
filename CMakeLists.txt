@@ -107,6 +107,13 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/approx_ftz/gb10.py" "$<TARGET_FILE:approx_gb10>")
   set_tests_properties(approx_ftz_gb10 PROPERTIES TIMEOUT 240)
 
+  add_executable(gb10_cycles tests/cycles/check.cpp)
+  target_link_libraries(gb10_cycles PRIVATE cuda_emulator::cuda_emulator)
+  target_compile_options(gb10_cycles PRIVATE -O3)
+  add_test(NAME gb10_cycles COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/cycles/check.py" "$<TARGET_FILE:gb10_cycles>")
+  set_tests_properties(gb10_cycles PROPERTIES TIMEOUT 240)
+
   foreach(part IN ITEMS finite pairs expand narrow specials)
     add_executable(small_${part} tests/small_float/${part}.cpp)
     target_link_libraries(small_${part} PRIVATE cuda_emulator::cuda_emulator)
