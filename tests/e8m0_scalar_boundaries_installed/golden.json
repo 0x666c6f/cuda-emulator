@@ -7,5 +7,6 @@
     "__nv_cvt_double_to_e8m0",
     "__nv_cvt_bfloat16raw_to_e8m0",
     "__nv_cvt_e8m0_to_bf16raw"
-  ]
+  ],
+  "rounding_fallback_gb10_hex": "7f7f7f7ffe7ffe7ffe7f7f7f7ffe7ffe7ffe7f7f7f7ffe7ffe7ffe7f7f7f7ffe7ffe7ffe80808080ff80ff80ff80808080fe80fe80fe7f7f7f7ffe7ffe7ffe7f7f7f7ffe7ffe7ffe80808080ff80ff80ff80808080fe80fe80fe80808080ff80ff80ff80808080fe80fe80fe80808080ff80ff80ff80808080fe80fe80fe80808080ff80ff80ff80808080fe80fe80fe"
 }
