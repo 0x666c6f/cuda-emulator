@@ -243,6 +243,9 @@ void named_barrier_count(uint32_t id, uint32_t threads);
 
 /* The running lane waits for what another lane, block or copy does, and looks again when others had a turn. A launch stops when all that its lanes do is look. Outside API 1. */
 void look_again();
+/* A lane that loads the same words again and again, and finds the same there, waits for another one: after 33 equal answers the next lane gets its turn. A wait that
+ * takes a hundred thousand turns is one for something that never comes, and stops. Inline PTX loads and the __nv_atomic functions both use it. Outside API 1. */
+void polled(uint64_t address, uint64_t value);
 /* A clock that no device has: it goes up at each look at it, and when a lane looks again. Outside API 1. */
 uint64_t clock_cycles();
 void sleep_lane(uint32_t nanoseconds);

@@ -2105,6 +2105,8 @@ if(BUILD_TESTING)
   set_tests_properties(nv_atomics nv_atomics_races PROPERTIES TIMEOUT 240)
   set_tests_properties(nv_atomics_expected PROPERTIES TIMEOUT 300 PROCESSORS 3)
   set_tests_properties(nv_atomics_faults PROPERTIES TIMEOUT 600 PROCESSORS 4)
+  add_test(NAME nv_atomics_waits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/nv_atomics/check.py" waits "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim>)
+  set_tests_properties(nv_atomics_waits PROPERTIES TIMEOUT 240 PROCESSORS 3)
 
   # Loads and stores with a cache hint.
   add_executable(cache_hints tests/cache_hints/check.cpp)
