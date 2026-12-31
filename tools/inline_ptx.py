@@ -653,6 +653,7 @@ CONST_LD = const_ld_forms()
 
 # Explicit modes prevent contraction across instructions. The default-mode
 # multiply and add are not in this allowlist.
+# Explicit modes prevent contraction across instructions.
 def arithmetic_forms():
     for name in ('add', 'sub', 'mul', 'fma', 'mad', 'div', 'rcp', 'sqrt'):
         arity = 1 if name in ('rcp', 'sqrt') else 3 if name in ('fma', 'mad') else 2
@@ -670,9 +671,18 @@ def arithmetic_forms():
 
 
 ARITHMETIC = dict(arithmetic_forms())
-# Other names of the same instructions. A sum without a rounding is one the compiler may join with a product before it, and CUB has it without one.
-SPELLINGS = {'vote.ballot.sync.b32': 'vote.sync.ballot.b32', 'selp.s32': 'selp.b32', 'add.f32': 'add.rn.f32', 'add.f64': 'add.rn.f64'}
+# Other names of the same instructions.
+SPELLINGS = {'vote.ballot.sync.b32': 'vote.sync.ballot.b32', 'selp.s32': 'selp.b32'}
 SCALAR.update(ARITHMETIC)
+
+# PTX defines add, sub and mul without a rounding modifier as nearest-even, but
+# ptxas may fuse an unqualified product into an unqualified sum, across asm
+# statements and C++ code too (docs/PTX_DEFAULT_ROUNDING.md). The sums CUB writes,
+# add.f32 and add.f64, are lowered as before; the others need --fmad-off.
+DEFAULT_ROUNDING = {name.replace('.rn', '', 1): form for name, form in ARITHMETIC.items()
+                    if name.startswith(('add.rn.', 'sub.rn.', 'mul.rn.'))}
+SCALAR.update(DEFAULT_ROUNDING)
+CUB_SUMS = {'add.f32', 'add.f64'}
 
 
 def integer_conversions():
@@ -960,8 +970,9 @@ for bits, lanes in ((32, ''), (16, 'x2'), (8, 'x4')):
 
 
 class Program:
-    def __init__(self, asm):
+    def __init__(self, asm, *, fmad_off=False):
         self.asm = asm
+        self.fmad_off = fmad_off
         self.regs = {}
         self.code = []
         self.outputs = []
@@ -2256,11 +2267,13 @@ class Program:
             self.displaced_const(args)
         elif op in SCALAR:
             kinds, fn = SCALAR[op]
+            if op in DEFAULT_ROUNDING and op not in CUB_SUMS:
+                require(self.fmad_off, 'default rounding requires --fmad-off and CUDA --fmad=false')
             require(len(args) == len(kinds), 'wrong scalar operand count')
             if op in MIXED_SAT_BYTE and self.mixed_sat_byte(args, kinds, fn):
                 return
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
-            if op in ARITHMETIC:
+            if op in ARITHMETIC or op in DEFAULT_ROUNDING:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
             self.write(args[0], kinds[0], f'{fn}({src})')
         elif op in BIT_OPS:
@@ -2451,7 +2464,7 @@ class Program:
         return 'do { ' + fence + ' '.join(self.code) + fence + ' } while (false)'
 
 
-def translate(source, strict=False):
+def translate(source, strict=False, *, fmad_off=False):
     """Return GNU C++ preprocessed source and counts of lowered or refused opcodes."""
     # Search lexically: a raw string can contain the marker on its own line.
     # Before the marker only the statements of <cuda/ptx> are of PTX, and the others belong to the host.
@@ -2478,7 +2491,7 @@ def translate(source, strict=False):
         if not statement.operands and re.fullmatch(r'\.globl \w+', statement.template):
             out.append('__asm__(' + json.dumps(statement.template) + ')')  # not PTX: libstdc++'s <iostream> links its start with this
             continue
-        program = Program(statement)
+        program = Program(statement, fmad_off=fmad_off)
         try:
             code = program.compile()
         except Refuse as error:
@@ -2501,12 +2514,14 @@ def main():
     parser.add_argument('input', type=pathlib.Path, help='marked g++ -E -P output')
     parser.add_argument('-o', '--output', type=pathlib.Path, required=True, help='translated .ii file')
     parser.add_argument('--strict', action='store_true', help='fail translation instead of trapping an unsupported opcode at use')
+    parser.add_argument('--fmad-off', action='store_true',
+                        help='declare CUDA --fmad=false: lower default-rounding add, sub and mul')
     parser.add_argument('--report', type=pathlib.Path, help='write JSON instruction counts')
     args = parser.parse_args()
     try:
         paths = [args.input, args.output] + ([args.report] if args.report else [])
         require(len({p.resolve() for p in paths}) == len(paths), 'use separate input, output and report files')
-        result, report = translate(args.input.read_text(), args.strict)
+        result, report = translate(args.input.read_text(), args.strict, fmad_off=args.fmad_off)
         args.output.write_text(result)
         if args.report:
             args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
