@@ -2706,7 +2706,14 @@ cudaError_t CUDARTAPI cudaHostGetFlags(unsigned int* pFlags, void* pHost) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  return s.host_flags_locked(reinterpret_cast<uintptr_t>(pHost), pFlags) ? cudaSuccess : rt_ret(cudaErrorInvalidValue);
+  const uintptr_t addr = reinterpret_cast<uintptr_t>(pHost);
+  unsigned int flags = 0u;
+  if (!s.host_flags_locked(addr, &flags)) return rt_ret(cudaErrorInvalidValue);
+  /* GB10 (GPU gate 2518): the runtime keeps cudaHostAllocPortable of pinned allocations, which cuMemHostGetFlags leaves out. */
+  const AllocRecord* rec = s.find_alloc_locked(addr);
+  if (rec && rec->kind == AllocKind::HostPinned) flags |= rec->flags & static_cast<unsigned int>(cudaHostAllocPortable);
+  *pFlags = flags;
+  return cudaSuccess;
 }
 
 cudaError_t CUDARTAPI cudaMemGetInfo(size_t* free_bytes, size_t* total_bytes) {
