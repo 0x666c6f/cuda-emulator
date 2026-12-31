@@ -3,6 +3,9 @@
 
 #include "cuda_builtins.h"
 
+struct __half2;
+struct __nv_bfloat162;
+
 namespace cooperative_groups {
 namespace details {
 
@@ -66,8 +69,18 @@ unsigned match(unsigned mask, T value) {
 
 // For a partial warp, broadcast one source at a time. Every caller executes
 // the same sequence even if every destination chooses a different source.
+// CUDA 13.5 rejects group shuffles, reductions and scans of the paired
+// 16-bit types: they are not trivially copyable in its headers.
+template <class T>
+inline constexpr bool paired_half = false;
+template <>
+inline constexpr bool paired_half<::__half2> = true;
+template <>
+inline constexpr bool paired_half<::__nv_bfloat162> = true;
+
 template <class T>
 T exchange(unsigned mask, T value, unsigned src) {
+  static_assert(!paired_half<T>, "Type is not compatible with device shuffle (CUDA rejects __half2 and __nv_bfloat162)");
   static_assert(std::is_trivially_copyable_v<T> && sizeof(T) <= 32,
                 "group shuffle requires a trivially copyable value of at most 32 bytes");
   if (src >= count(mask)) emu::stop("group shuffle source is outside the group");
