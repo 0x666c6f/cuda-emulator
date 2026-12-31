@@ -628,6 +628,32 @@ for _packed_op, _width in (('add', 8), ('add', 16), ('sub', 8)):
 
 
 GENERIC = {name: how for name, how in generic_forms() if name not in ATOM128 and name not in FLOAT_ADDS}
+
+# Eviction priorities, an L2 cache policy and prefetch sizes on global loads and stores. They change where
+# a GB10 keeps the line, not the bytes, so a spelling that ptxas 13.5 takes for sm_121a is lowered as the
+# same access without them, where that access is lowered at all; .weak is the default order. ptxas's rules, exact over 179,520 spellings
+# (tests/ptx_global_hints): a store takes no prefetch size, .volatile takes no .L1:: and no cache hint, and
+# .L2::evict_* goes only with v4 of a 64-bit type. Spellings with a lowering of their own keep it.
+HINTED = re.compile(r'(ld|st)(\.weak|\.volatile|\.(?:relaxed|acquire|release)\.(?:cta|cluster|gpu|sys))?\.global'
+                    r'(\.L1::(?:evict_normal|evict_unchanged|evict_first|evict_last|no_allocate))?'
+                    r'(\.L2::evict_(?:normal|first|last))?(\.L2::cache_hint)?(\.L2::(?:64|128|256)B)?'
+                    r'\.((?:v[24]\.)?(?:[bsu](?:8|16|32|64)|f32|f64|b128))')
+
+
+def hinted_base(op):
+    """The access that a hinted global load or store makes, or None."""
+    m = HINTED.fullmatch(op)
+    if not m or not (m[2] == '.weak' or any(m.group(i) for i in (3, 4, 5, 6))):
+        return None
+    load, order, l1, l2, hint, size, field = m[1] == 'ld', m[2] or '', m[3], m[4], m[5], m[6], m[7]
+    if order.startswith('.acquire') and not load or order.startswith('.release') and load:
+        return None
+    if (size and not load) or (order == '.volatile' and (l1 or hint)):
+        return None
+    if l2 and not re.fullmatch(r'v4\.[bsuf]64', field):
+        return None
+    return f'{m[1]}{"" if order == ".weak" else order}.global.{field}'
+
 LOCAL['.b128'] = 'q'
 
 # A scalar FP16 conversion zero-extends its bits when the destination
@@ -3111,6 +3137,19 @@ class Program:
 
     def instruction(self, args):
         op = self.op
+        base = None if op in CACHE or op in LOADS or op in GLOBAL_LDST or op in GENERIC else hinted_base(op)
+        if base:
+            if '.L2::cache_hint' in op:
+                require(args, 'expected a cache policy')
+                self.code.append(f'::emu::ptx::policy({self.read(args.pop(), "l")});')
+            self.op = base
+            try:
+                self.instruction(args)
+            except Refuse:
+                self.op = op
+                raise
+            self.op = op
+            return
         wide_fp16 = self.regs.get(args[0]) if op in WIDE_FP16_DEST and len(args) == 2 else None
         if wide_fp16 and wide_fp16.kind in ('r', 'l'):
             source = self.read(args[1], 'f')
