@@ -1,8 +1,0 @@
-cmake_minimum_required(VERSION 3.19)
-project(dadd_installed LANGUAGES CXX)
-find_package(cuda_emulator CONFIG REQUIRED)
-add_executable(dadd_replay replay.cpp)
-target_compile_features(dadd_replay PRIVATE cxx_std_17)
-target_compile_options(dadd_replay PRIVATE -ffp-contract=off)
-target_link_libraries(dadd_replay PRIVATE cuda_emulator::cuda_emulator)
-install(TARGETS dadd_replay RUNTIME DESTINATION bin)

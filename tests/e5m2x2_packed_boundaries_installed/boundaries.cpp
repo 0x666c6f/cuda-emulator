@@ -47,8 +47,6 @@ constexpr Pair32 kF32Pairs[] = {
     {0x7FC00000u, 0xC7700000u},  // (+qNaN, -61440.0)
     {0xFFC00000u, 0x80000000u},  // (-qNaN, -0.0)
     {0xFF800001u, 0x7F800000u},  // (-sNaN, +Inf)
-    {0x38600000u, 0xB8600000u},  // Opposite signs of the 7*2^-17 normal-boundary midpoint
-    {0xB8600000u, 0x38600000u},
 };
 
 constexpr Pair64 kF64Pairs[] = {
@@ -67,8 +65,6 @@ constexpr Pair64 kF64Pairs[] = {
     {0x7FF8000000000000ull, 0xFFF8000000000000ull},  // (+qNaN bit50=0, -qNaN bit50=0)
     {0x7FFC000000000000ull, 0xFFFC000000000000ull},  // (+qNaN bit50=1, -qNaN bit50=1)
     {0xFFF0000000000001ull, 0x7FF0000000000000ull},  // (-sNaN, +Inf)
-    {0x3F0C000000000000ull, 0xBF0C000000000000ull},  // Opposite signs of the 7*2^-17 normal-boundary midpoint
-    {0xBF0C000000000000ull, 0x3F0C000000000000ull},
 };
 
 constexpr Pair16 kF16Pairs[] = {
@@ -86,8 +82,6 @@ constexpr Pair16 kF16Pairs[] = {
     {0x7E00u, 0xFB80u},  // (+qNaN, -61440.0)
     {0xFE00u, 0x8000u},  // (-qNaN, -0.0)
     {0xFC01u, 0x7C00u},  // (-sNaN, +Inf)
-    {0x0380u, 0x8380u},  // Opposite signs of the 7*2^-17 normal-boundary midpoint
-    {0x8380u, 0x0380u},
 };
 
 constexpr Pair16 kBf16Pairs[] = {
@@ -106,8 +100,6 @@ constexpr Pair16 kBf16Pairs[] = {
     {0x7FC0u, 0xC770u},  // (+qNaN, -61440.0)
     {0xFFC0u, 0x8000u},  // (-qNaN, -0.0)
     {0xFF81u, 0x7F80u},  // (-sNaN, +Inf)
-    {0x3860u, 0xB860u},  // Opposite signs of the 7*2^-17 normal-boundary midpoint
-    {0xB860u, 0x3860u},
 };
 
 constexpr uint16_t kSpecialPacked[] = {

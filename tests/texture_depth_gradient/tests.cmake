@@ -1,7 +1,0 @@
-fixture_tests(NAMES texture_depth_gradient texture_depth_gradient_installed)
-add_executable(texture_depth_gradient_replay tests/texture_depth_gradient/replay.cpp)
-target_link_libraries(texture_depth_gradient_replay PRIVATE cuda_emulator::cuda_emulator)
-add_test(NAME texture_depth_gradient COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_depth_gradient/check.py" "$<TARGET_FILE:texture_depth_gradient_replay>")
-add_test(NAME texture_depth_gradient_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_depth_gradient/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
-set_tests_properties(texture_depth_gradient PROPERTIES TIMEOUT 120)
-set_tests_properties(texture_depth_gradient_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)

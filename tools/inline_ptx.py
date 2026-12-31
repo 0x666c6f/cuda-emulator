@@ -616,15 +616,6 @@ def integer_conversions():
                 yield op, (dk + sk, fn)
 
 
-# Byte and short integers use the low bits of the 16-bit inline register.
-for dest, reg, dtype in (('f32', 'f', 'float'), ('f64', 'd', 'double')):
-    for source, stype in (('s8', '::int8_t'), ('u8', '::uint8_t'),
-                          ('s16', '::int16_t'), ('u16', '::uint16_t')):
-        for suffix, sat in (('', 'false'), ('.sat', 'true')):
-            op = f'cvt.rn{suffix}.{dest}.{source}'
-            SCALAR[op] = (reg + 'h', f'::emu::ptx::narrow_int_to_float<{dtype}, {stype}, {sat}>')
-
-
 SCALAR.update(integer_conversions())
 
 
@@ -637,17 +628,6 @@ for dest, bfloat in (('f16', 'false'), ('bf16', 'true')):
                 op = f'cvt.{ptx}{suffix}.{dest}.{source}'
                 fn = f'::emu::ptx::int16_to_short<{ctype}, {bfloat}, ::emu::rounding::{mode}, {sat}>'
                 SCALAR[op] = ('hh', fn)
-
-
-# Physical register bindings used by CUDA's saturated byte conversions
-# that are not covered by the word-source or word-destination families.
-MIXED_SAT_BYTE = {
-    f'cvt.sat.{dest}.{src}': ('r' + physical, dest == 's8')
-    for src, physical in (('s8', 'r'), ('u8', 'r'), ('s16', 'h'), ('u16', 'h'),
-                          ('s64', 'l'), ('u64', 'l'))
-    for dest in ('s8', 'u8') if dest != src
-}
-MIXED_SAT_BYTE['cvt.sat.u16.s8'] = ('hr', False)
 
 
 def shared_conversion(expr):
@@ -777,14 +757,8 @@ CARRY_OPS = carry_operations()
 for sign in 'us':
     SCALAR.setdefault(f'add.{sign}32', ('rrr', '::emu::ptx::sum<::uint32_t>'))
     SCALAR.setdefault(f'add.{sign}64', ('lll', '::emu::ptx::sum<::uint64_t>'))
-SCALAR['add.sat.u32'] = ('rrr', '::emu::ptx::saturating_add_u32')
 SCALAR.setdefault('cvt.u16.u8', ('hb', '::uint16_t'))
 SCALAR.setdefault('cvt.u8.u16', ('bh', '::uint8_t'))
-# The add.sat forms accepted by ptxas for sm_121a: s32 and u32 (u32 above), and per lane
-# for s16x2/u16x2 and s8x4/u8x4, which libcu++ uses for cuda::std::saturating_add.
-for bits, lanes in ((32, ''), (16, 'x2'), (8, 'x4')):
-    for sign in 'su':
-        SCALAR.setdefault(f'add.sat.{sign}{bits}{lanes}', ('rrr', f'::emu::ptx::add_sat<{bits}, {str(sign == "s").lower()}>'))
 
 
 class Program:
@@ -1905,18 +1879,6 @@ class Program:
         if combine:
             self.write(dest[1], 'p', f'({name} != 0) {combine} {q}')
 
-    def mixed_sat_byte(self, args, kinds, fn):
-        physical, signed = MIXED_SAT_BYTE[self.op]
-        regs = [self.regs.get(arg) for arg in args]
-        if not all(reg and reg.kind == kind for reg, kind in zip(regs, physical)):
-            return False
-        source = self.read(args[1], physical[1])
-        result = f'{fn}({TYPES[kinds[1]]}({source}))'
-        if signed:
-            result = f'::uint32_t(::int8_t({result}))'
-        self.write(args[0], physical[0], result)
-        return True
-
     def instruction(self, args):
         op = self.op
         # An explicit barrier update retires local states. An async data
@@ -1929,8 +1891,6 @@ class Program:
         if op in SCALAR:
             kinds, fn = SCALAR[op]
             require(len(args) == len(kinds), 'wrong scalar operand count')
-            if op in MIXED_SAT_BYTE and self.mixed_sat_byte(args, kinds, fn):
-                return
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
             if op in ARITHMETIC:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
@@ -1947,8 +1907,7 @@ class Program:
             if not self.cc_declared:
                 self.code.append(f'::uint32_t {cc} = 0u;')
                 self.cc_declared = True
-            # A 32-bit source can be an immediate, as in libcu++'s `addc.u32 %1, 0, 0;`.
-            src = ', '.join(self.word(x) if k == 'r' else self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
             self.write(args[0], kinds[0], f'{fn}({src}, {cc})')
             if writes_cc:
                 self.has_cc = True

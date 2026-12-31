@@ -10,6 +10,7 @@ dsa_window: not in CTest, its owner gives the reason
 e5m2x2: named by a variable in CMakeLists.txt
 ex2_rcp_installed: not in CTest, its owner gives the reason
 fixed_digits: not in CTest, its owner gives the reason
+float_bits_installed: not in CTest, its owner gives the reason
 fmad_explicit: not in CTest, its owner gives the reason
 fp32_pair_fused: not in CTest, its owner gives the reason
 fp32_pair_nonfused: not in CTest, its owner gives the reason
