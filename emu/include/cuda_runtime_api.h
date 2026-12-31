@@ -29,6 +29,8 @@ extern const char* CUDARTAPI cudaGetErrorString(cudaError_t error);
 
 /* ---- Device and version management -------------------------------------------------------- */
 extern cudaError_t CUDARTAPI cudaGetDeviceCount(int* count);
+struct cudaDeviceProp;
+extern cudaError_t CUDARTAPI cudaChooseDevice(int* device, const struct cudaDeviceProp* prop);
 extern cudaError_t CUDARTAPI cudaGetDevice(int* device);
 extern cudaError_t CUDARTAPI cudaSetDevice(int device);
 extern cudaError_t CUDARTAPI cudaInitDevice(int device, unsigned int deviceFlags, unsigned int flags);

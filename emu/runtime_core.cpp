@@ -1893,6 +1893,14 @@ cudaError_t CUDARTAPI cudaGetDeviceCount(int* count) {
   return cudaSuccess;
 }
 
+// A GB10 answers device 0 for every non-null description, even one no device has, and also inside a host
+// callback; a null output or description is cudaErrorInvalidValue and leaves the output alone (tests/runtime_choose_device).
+cudaError_t CUDARTAPI cudaChooseDevice(int* device, const struct cudaDeviceProp* prop) {
+  if (!device || !prop) return rt_ret(cudaErrorInvalidValue);
+  *device = 0;
+  return cudaSuccess;
+}
+
 cudaError_t CUDARTAPI cudaGetDevice(int* device) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!device) return rt_ret(cudaErrorInvalidValue);
