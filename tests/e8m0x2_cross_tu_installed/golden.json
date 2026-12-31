@@ -1,0 +1,7 @@
+{
+  "reference": "CUDA 13.5.1 (13.5.79) host cuda_fp8.h",
+  "evidence_kind": "toolkit_host_reference",
+  "line_count": 128,
+  "output_sha256": "cc0c86aca4453e5befba154529e0eda637c4359d5cc2dc2bab3842e089b8817f",
+  "storage_type": "__nv_fp8x2_storage_t"
+}
