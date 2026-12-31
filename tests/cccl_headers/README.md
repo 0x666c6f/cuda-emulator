@@ -1,6 +1,6 @@
 # The libcu++ headers for the tests
 
-`cccl-3.5.0.tar.xz` has headers and licenses of [NVIDIA/cccl](https://github.com/NVIDIA/cccl), unchanged:
+`cccl-3.5.0.tar.xz` has headers and licenses of [NVIDIA/cccl](https://github.com/NVIDIA/cccl), unchanged. Its SHA-256, which CMake checks before it unpacks the file, is `35322b6cb6518c861782e5f71f41258c793a40e4effcf0d315f911f007a65d3f`:
 
 - `libcudacxx/include` of tag v3.5.0, commit 28101b07413743e1dcca8ca8af1cfc63e8cff2d1, the version that CUDA 13.5 has;
 - in it `cuda/ptx`, `cuda/ptxs` and `cuda/__ptx` of tag v3.6.1, commit 51ff67e003ddce4f4e54250fb18b3b4906bfc7ef. CUDA 13.5 has these newer than its version says: with those of v3.5.0
