@@ -471,6 +471,30 @@ typedef enum cudaSharedMemoryMode {
   cudaSharedMemoryModePreferOversizedSharedMemory = 4
 } cudaSharedMemoryMode;
 
+/* What cudaFuncGetAttributes reports about a kernel, in CUDA 13.5's layout. */
+#define CUDA_EMU_FUNC_ATTRIBUTES 1
+struct cudaFuncAttributes {
+  size_t sharedSizeBytes;
+  size_t constSizeBytes;
+  size_t localSizeBytes;
+  int maxThreadsPerBlock;
+  int numRegs;
+  int ptxVersion;
+  int binaryVersion;
+  int cacheModeCA;
+  int maxDynamicSharedSizeBytes;
+  int preferredShmemCarveout;
+  int clusterDimMustBeSet;
+  int requiredClusterWidth;
+  int requiredClusterHeight;
+  int requiredClusterDepth;
+  int clusterSchedulingPolicyPreference;
+  int nonPortableClusterSizeAllowed;
+  int deviceNodeUpdateStatus;
+  cudaSharedMemoryMode sharedMemoryMode;
+  int reserved[14];
+};
+
 typedef struct CUgraphDeviceUpdatableNode_st* cudaGraphDeviceNode_t;
 
 typedef enum cudaLaunchAttributeID {

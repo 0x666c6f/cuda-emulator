@@ -19,10 +19,12 @@ enum cudaDeviceNumaConfig { cudaDeviceNumaConfigNone = 0, cudaDeviceNumaConfigNu
 inline cudaError_t cudaDeviceGetAttribute(int* value, cudaDeviceAttr attribute, int device) { return emu::rt::record_error(cudaError_t(emu::gb10::get_attribute(value, attribute, device))); }
 inline cudaError_t cudaGetDeviceProperties(cudaDeviceProp* to, int device) { return emu::rt::record_error(cudaError_t(emu::gb10::get_properties(to, device))); }
 
+#ifndef CUDA_EMU_FUNC_ATTRIBUTES  // the installed driver_types.h has the full struct
 struct cudaFuncAttributes {
   size_t sharedSizeBytes, constSizeBytes, localSizeBytes;
   int maxThreadsPerBlock, numRegs, ptxVersion, binaryVersion, cacheModeCA, maxDynamicSharedSizeBytes, preferredShmemCarveout;
 };
+#endif
 
 namespace emu::occupancy {
 constexpr int kProcessors = 48, kWarps = 48, kBlocks = 24, kMostShared = 101376;
@@ -54,14 +56,15 @@ void potential(const void* kernel, Bytes bytes_of, int limit, int* block, int* g
 }
 }  // namespace emu::occupancy
 
-template <class F>
-cudaError_t cudaFuncGetAttributes(cudaFuncAttributes* to, F* kernel) {
+/* For a kernel by its own type these two are more special than the forms of cuda_runtime.h, which go to the installed library. */
+template <class... P>
+cudaError_t cudaFuncGetAttributes(cudaFuncAttributes* to, void (*kernel)(P...)) {
   if (!to) return emu::rt::record_error(cudaErrorInvalidValue);
   *to = {0, 0, 0, 1024, 0, 121, 121, 0, emu::occupancy::most_shared(reinterpret_cast<const void*>(kernel)), -1};
   return cudaSuccess;
 }
-template <class F>
-cudaError_t cudaFuncSetAttribute(F* kernel, cudaFuncAttribute attribute, int value) {
+template <class... P>
+cudaError_t cudaFuncSetAttribute(void (*kernel)(P...), cudaFuncAttribute attribute, int value) {
   if (attribute != cudaFuncAttributeMaxDynamicSharedMemorySize || value < 0 || value > emu::occupancy::kMostShared) return emu::rt::record_error(cudaErrorInvalidValue);
   emu::occupancy::most_shared(reinterpret_cast<const void*>(kernel), &value);
   emu::rt::take_last_error();  // on a GB10 cudaGetLastError() then has forgotten an earlier error
