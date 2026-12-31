@@ -16,6 +16,9 @@ enum cudaFlushGPUDirectRDMAWritesOptions { cudaFlushGPUDirectRDMAWritesOptionHos
 enum cudaGPUDirectRDMAWritesOrdering { cudaGPUDirectRDMAWritesOrderingNone = 0, cudaGPUDirectRDMAWritesOrderingOwner = 100, cudaGPUDirectRDMAWritesOrderingAllDevices = 200 };
 enum cudaDeviceNumaConfig { cudaDeviceNumaConfigNone = 0, cudaDeviceNumaConfigNumaNode };
 
+/* Header-only, as before the installed library had these names: a program that includes this header gets these, by the names below. */
+#define cudaDeviceGetAttribute cuda_emu_names_device_attribute
+#define cudaGetDeviceProperties cuda_emu_names_device_properties
 inline cudaError_t cudaDeviceGetAttribute(int* value, cudaDeviceAttr attribute, int device) { return emu::rt::record_error(cudaError_t(emu::gb10::get_attribute(value, attribute, device))); }
 inline cudaError_t cudaGetDeviceProperties(cudaDeviceProp* to, int device) { return emu::rt::record_error(cudaError_t(emu::gb10::get_properties(to, device))); }
 

@@ -45,6 +45,11 @@ extern cudaError_t CUDARTAPI cudaDeviceGetSharedMemConfig(enum cudaSharedMemConf
 extern cudaError_t CUDARTAPI cudaDeviceSetSharedMemConfig(enum cudaSharedMemConfig config);
 extern cudaError_t CUDARTAPI cudaRuntimeGetVersion(int* runtimeVersion);
 extern cudaError_t CUDARTAPI cudaDriverGetVersion(int* driverVersion);
+/* The last error of this host thread, and in a kernel of the GPU thread (emu/last_error.cpp); the GB10's device answers (emu/device_queries.cpp). */
+extern cudaError_t CUDARTAPI cudaGetLastError(void);
+extern cudaError_t CUDARTAPI cudaPeekAtLastError(void);
+extern cudaError_t CUDARTAPI cudaGetDeviceProperties(struct cudaDeviceProp* prop, int device);
+extern cudaError_t CUDARTAPI cudaDeviceGetAttribute(int* value, enum cudaDeviceAttr attr, int device);
 extern cudaError_t CUDARTAPI cudaDeviceCanAccessPeer(int* canAccessPeer, int device, int peerDevice);
 extern cudaError_t CUDARTAPI cudaDeviceGetPCIBusId(char* pciBusId, int len, int device);
 extern cudaError_t CUDARTAPI cudaDeviceGetByPCIBusId(int* device, const char* pciBusId);
