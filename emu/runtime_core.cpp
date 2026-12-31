@@ -1343,7 +1343,7 @@ static RuntimeState& state() {
 
 static cudaError_t check_capture_sync_locked(RuntimeState& s, CUstream stream);
 static cudaError_t check_capture_global_sync_locked(RuntimeState& s);
-static cudaError_t check_capture_context_sync_locked(RuntimeState& s);
+static cudaError_t check_capture_context_sync_locked(RuntimeState& s, CUcontext only = nullptr);
 static StreamRecord* active_capture_stream_locked(RuntimeState& s, CUstream stream, cudaError_t* out_err);
 static cudaError_t capture_record_memcpy1d_locked(RuntimeState& s, StreamRecord& sr, void* dst, const void* src,
                                                   size_t count, enum cudaMemcpyKind kind);
@@ -3455,7 +3455,7 @@ CUresult CUDAAPI cuCtxSynchronize(void) {
     }
     return err;
   }
-  return rt_to_cu(check_capture_context_sync_locked(s));
+  return rt_to_cu(check_capture_context_sync_locked(s, g_tls.ctx_stack.back()));
 }
 
 CUresult CUDAAPI cuCtxGetFlags(unsigned int* flags) {
@@ -3711,6 +3711,10 @@ CUresult CUDAAPI cuMemHostGetFlags(unsigned int* pFlags, void* p) {
 CUresult CUDAAPI cuMemHostRegister_v2(void* p, size_t bytesize, unsigned int Flags) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3726,6 +3730,10 @@ CUresult CUDAAPI cuMemHostRegister_v2(void* p, size_t bytesize, unsigned int Fla
 CUresult CUDAAPI cuMemHostUnregister(void* p) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -5631,6 +5639,10 @@ CUresult CUDAAPI cuDeviceSetMemPool(CUdevice dev, CUmemoryPool pool) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
   (void)s.ensure_default_pool_locked();
@@ -5665,6 +5677,10 @@ CUresult CUDAAPI cuMemPoolCreate(CUmemoryPool* pool, const CUmemPoolProps* poolP
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!pool || !poolProps) return CUDA_ERROR_INVALID_VALUE;
   if (poolProps->allocType != CU_MEM_ALLOCATION_TYPE_PINNED && poolProps->allocType != CU_MEM_ALLOCATION_TYPE_MANAGED) {
@@ -5703,6 +5719,10 @@ CUresult CUDAAPI cuMemPoolDestroy(CUmemoryPool pool) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   auto it = pool ? s.mempools.find(pool) : s.mempools.end();
   if (it == s.mempools.end() || it->second.is_default) return CUDA_ERROR_INVALID_VALUE;
@@ -5720,6 +5740,10 @@ CUresult CUDAAPI cuMemPoolTrimTo(CUmemoryPool pool, size_t minBytesToKeep) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   auto it = pool ? s.mempools.find(pool) : s.mempools.end();
   if (it == s.mempools.end()) return CUDA_ERROR_INVALID_VALUE;
@@ -5732,6 +5756,10 @@ CUresult CUDAAPI cuMemPoolGetAttribute(CUmemoryPool pool, CUmemPool_attribute at
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   auto it = pool ? s.mempools.find(pool) : s.mempools.end();
   if (it == s.mempools.end()) return CUDA_ERROR_INVALID_VALUE;
@@ -5742,6 +5770,10 @@ CUresult CUDAAPI cuMemPoolSetAttribute(CUmemoryPool pool, CUmemPool_attribute at
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   auto it = pool ? s.mempools.find(pool) : s.mempools.end();
   if (it == s.mempools.end()) return CUDA_ERROR_INVALID_VALUE;
@@ -6113,6 +6145,10 @@ CUresult CUDAAPI cuMemRetainAllocationHandle(CUmemGenericAllocationHandle* handl
 CUresult CUDAAPI cuMemAdvise_v2(CUdeviceptr devPtr, size_t count, CUmem_advise advice, CUmemLocation location) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -6163,6 +6199,10 @@ CUresult CUDAAPI cuStreamAttachMemAsync(CUstream hStream, CUdeviceptr dptr, size
   (void)length;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -6647,11 +6687,13 @@ static cudaError_t check_capture_global_sync_locked(RuntimeState& s) {
   return r;
 }
 
-// A wait for all work of the context ends each recording, whatever its mode and thread.
-static cudaError_t check_capture_context_sync_locked(RuntimeState& s) {
+// A wait for all work of the context ends each recording, whatever its mode and thread. With a context, only the
+// recordings of that context: cuCtxSynchronize leaves those of another context (gpuq job 2577).
+static cudaError_t check_capture_context_sync_locked(RuntimeState& s, CUcontext only) {
   cudaError_t r = cudaSuccess;
   for (auto& kv : s.streams) {
     if (kv.second.capture_status == cudaStreamCaptureStatusNone) continue;
+    if (only && kv.second.ctx != only) continue;
     invalidate_capture_id_locked(s, kv.second.capture_id);
     r = cudaErrorStreamCaptureUnsupported;
   }
@@ -10676,6 +10718,12 @@ CUresult CUDAAPI cuGraphLaunch(CUgraphExec hGraphExec, CUstream hStream) {
 CUresult CUDAAPI cuGraphExecDestroy(CUgraphExec hGraphExec) {
   const CUresult ic = cu_check_init_only();
   if (ic != CUDA_SUCCESS) return ic;
+  {  // beside a recording it is refused and ends it, before the handle is looked at (gpuq job 2577)
+    RuntimeState& s = state();
+    std::lock_guard<std::mutex> lock(s.mu);
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   return rt_to_cu(cudaGraphExecDestroy(hGraphExec));
 }
 
@@ -14354,6 +14402,10 @@ CUresult CUDAAPI cuModuleUnload(CUmodule hmod) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
