@@ -201,6 +201,16 @@ inline thread_block this_thread_block() {
   return thread_block();
 }
 
+// CUDA 13.5 on sm_80 and later keeps the scratch of multi-warp tiles in reserved shared memory, so the caller's
+// block_tile_memory holds no bytes and only names the largest block. Defining _CG_USER_PROVIDED_SHARED_MEMORY is not supported.
+template <unsigned MaxBlockSize = 1024>
+struct alignas(8) block_tile_memory {};
+
+template <unsigned MaxBlockSize>
+thread_block this_thread_block(block_tile_memory<MaxBlockSize>&) {
+  return this_thread_block();
+}
+
 // The whole grid. Only a cooperative launch can synchronize it; is_valid()
 // says whether this launch is one, and sync() stops in any other launch,
 // where CUDA traps. CUDA 13.5 stores the grid workspace pointer over the
@@ -398,6 +408,7 @@ class thread_block_tile : public details::static_tile<N> {
  public:
   static unsigned meta_group_rank() { return Parent::thread_rank() / N; }
   static unsigned meta_group_size() { return (Parent::size() + N - 1) / N; }
+  operator thread_block_tile<N, void>() const { return thread_block_tile<N, void>(*this); }
 };
 
 template <unsigned N>
