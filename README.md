@@ -28,7 +28,7 @@ Measured against the headers of CUDA 13.5.1 for `sm_121a`. [What each column mea
 | Texture functions | names | 23 / 23 (100.0%) | 23 / 23 (100.0%) | 23 / 23 (100.0%) | none |
 | Surface functions | names | 14 / 14 (100.0%) | 14 / 14 (100.0%) | 14 / 14 (100.0%) | none |
 | FP4, FP6 and FP8 conversions | names | 56 / 56 (100.0%) | 56 / 56 (100.0%) | 56 / 56 (100.0%) | none |
-| FP4, FP6 and FP8 classes: constructors, conversions, assignments | declarations | 315 / 315 (100.0%) | 231 / 315 (73.3%) | 231 / 315 (73.3%) | 84 not exercised |
+| FP4, FP6 and FP8 classes: constructors, conversions, assignments | declarations | 315 / 315 (100.0%) | 308 / 315 (97.7%) | 308 / 315 (97.7%) | 7 not exercised |
 | FP16 and BF16 classes and operators | declarations | 174 / 174 (100.0%) | 168 / 174 (96.5%) | 168 / 174 (96.5%) | 6 not exercised |
 | Vector types and `make_` functions | declarations | 120 / 120 (100.0%) | 120 / 120 (100.0%) | 120 / 120 (100.0%) | none |
 | WMMA, `nvcuda::wmma` of `mma.h` | declarations | 185 / 185 (100.0%) | 185 / 185 (100.0%) | 185 / 185 (100.0%) | none |

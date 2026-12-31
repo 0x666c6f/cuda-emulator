@@ -2097,28 +2097,28 @@ small-float-classes	__nv_fp4_e2m1::operator unsigned long int() const	1/1	tests/
 small-float-classes	__nv_fp4_e2m1::operator unsigned long long int() const	1/1	tests/fp4_scalar	tests/fp4_scalar
 small-float-classes	__nv_fp4_e2m1::operator unsigned short int() const	1/1	tests/fp4_scalar	tests/fp4_scalar
 small-float-classes	__nv_fp4x2_e2m1()	1/1	-	-
-small-float-classes	__nv_fp4x2_e2m1::operator __half2() const	1/1	-	-
-small-float-classes	__nv_fp4x2_e2m1::operator __nv_bfloat162() const	1/1	-	-
-small-float-classes	__nv_fp4x2_e2m1::operator float2() const	1/1	-	-
+small-float-classes	__nv_fp4x2_e2m1::operator __half2() const	1/1	tests/fp4x2_packed	tests/fp4x2_packed
+small-float-classes	__nv_fp4x2_e2m1::operator __nv_bfloat162() const	1/1	tests/fp4x2_packed	tests/fp4x2_packed
+small-float-classes	__nv_fp4x2_e2m1::operator float2() const	1/1	tests/fp4x2_packed	tests/fp4x2_packed
 small-float-classes	__nv_fp4x4_e2m1()	1/1	tests/fp4x4_packed	tests/fp4x4_packed
 small-float-classes	__nv_fp4x4_e2m1::operator float4() const	1/1	tests/fp4x4_packed	tests/fp4x4_packed
 small-float-classes	__nv_fp6_e2m3()	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator __half() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator __nv_bfloat16() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator bool() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator char() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator double() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator float() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator int() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator long int() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator long long int() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator short int() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator signed char() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator unsigned char() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator unsigned int() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator unsigned long int() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator unsigned long long int() const	1/1	-	-
-small-float-classes	__nv_fp6_e2m3::operator unsigned short int() const	1/1	-	-
+small-float-classes	__nv_fp6_e2m3::operator __half() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator __nv_bfloat16() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator bool() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator char() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator double() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator float() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator int() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator long int() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator long long int() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator short int() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator signed char() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator unsigned char() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator unsigned int() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator unsigned long int() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator unsigned long long int() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	__nv_fp6_e2m3::operator unsigned short int() const	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
 small-float-classes	__nv_fp6_e3m2()	1/1	tests/fp6_e3m2_scalar	tests/fp6_e3m2_scalar
 small-float-classes	__nv_fp6_e3m2::operator __half() const	1/1	tests/fp6_e3m2_scalar	tests/fp6_e3m2_scalar
 small-float-classes	__nv_fp6_e3m2::operator __nv_bfloat16() const	1/1	tests/fp6_e3m2_scalar	tests/fp6_e3m2_scalar
@@ -2141,9 +2141,9 @@ small-float-classes	__nv_fp6x2_e2m3::operator __half2() const	1/1	tests/fp6x2_e2
 small-float-classes	__nv_fp6x2_e2m3::operator __nv_bfloat162() const	1/1	tests/fp6x2_e2m3_packed	tests/fp6x2_e2m3_packed
 small-float-classes	__nv_fp6x2_e2m3::operator float2() const	1/1	tests/fp6x2_e2m3_packed	tests/fp6x2_e2m3_packed
 small-float-classes	__nv_fp6x2_e3m2()	1/1	-	-
-small-float-classes	__nv_fp6x2_e3m2::operator __half2() const	1/1	-	-
-small-float-classes	__nv_fp6x2_e3m2::operator __nv_bfloat162() const	1/1	-	-
-small-float-classes	__nv_fp6x2_e3m2::operator float2() const	1/1	-	-
+small-float-classes	__nv_fp6x2_e3m2::operator __half2() const	1/1	tests/fp6x2_e3m2_packed	tests/fp6x2_e3m2_packed
+small-float-classes	__nv_fp6x2_e3m2::operator __nv_bfloat162() const	1/1	tests/fp6x2_e3m2_packed	tests/fp6x2_e3m2_packed
+small-float-classes	__nv_fp6x2_e3m2::operator float2() const	1/1	tests/fp6x2_e3m2_packed	tests/fp6x2_e3m2_packed
 small-float-classes	__nv_fp6x4_e2m3()	1/1	-	-
 small-float-classes	__nv_fp6x4_e2m3::operator float4() const	1/1	tests/fp6x4_packed	tests/fp6x4_packed
 small-float-classes	__nv_fp6x4_e3m2()	1/1	-	-
@@ -2166,22 +2166,22 @@ small-float-classes	__nv_fp8_e4m3::operator unsigned long int() const	1/1	tests/
 small-float-classes	__nv_fp8_e4m3::operator unsigned long long int() const	1/1	tests/fp8_e4m3_scalar	tests/fp8_e4m3_scalar
 small-float-classes	__nv_fp8_e4m3::operator unsigned short int() const	1/1	tests/fp8_e4m3_scalar	tests/fp8_e4m3_scalar
 small-float-classes	__nv_fp8_e5m2()	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator __half() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator __nv_bfloat16() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator bool() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator char() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator double() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator float() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator int() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator long int() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator long long int() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator short int() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator signed char() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator unsigned char() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator unsigned int() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator unsigned long int() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator unsigned long long int() const	1/1	-	-
-small-float-classes	__nv_fp8_e5m2::operator unsigned short int() const	1/1	-	-
+small-float-classes	__nv_fp8_e5m2::operator __half() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator __nv_bfloat16() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator bool() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator char() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator double() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator float() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator int() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator long int() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator long long int() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator short int() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator signed char() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator unsigned char() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator unsigned int() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator unsigned long int() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator unsigned long long int() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	__nv_fp8_e5m2::operator unsigned short int() const	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
 small-float-classes	__nv_fp8_e8m0()	1/1	tests/fp8_e8m0_scalar	tests/fp8_e8m0_scalar
 small-float-classes	__nv_fp8_e8m0::operator __half() const	1/1	tests/fp8_e8m0_scalar	tests/fp8_e8m0_scalar
 small-float-classes	__nv_fp8_e8m0::operator __nv_bfloat16() const	1/1	tests/fp8_e8m0_scalar	tests/fp8_e8m0_scalar
@@ -2221,9 +2221,9 @@ small-float-classes	__nv_fp8x2_e4m3::operator __half2() const	1/1	tests/fp8x2_e4
 small-float-classes	__nv_fp8x2_e4m3::operator __nv_bfloat162() const	1/1	tests/fp8x2_e4m3_packed	tests/fp8x2_e4m3_packed
 small-float-classes	__nv_fp8x2_e4m3::operator float2() const	1/1	tests/fp8x2_e4m3_packed	tests/fp8x2_e4m3_packed
 small-float-classes	__nv_fp8x2_e5m2()	1/1	-	-
-small-float-classes	__nv_fp8x2_e5m2::operator __half2() const	1/1	-	-
-small-float-classes	__nv_fp8x2_e5m2::operator __nv_bfloat162() const	1/1	-	-
-small-float-classes	__nv_fp8x2_e5m2::operator float2() const	1/1	-	-
+small-float-classes	__nv_fp8x2_e5m2::operator __half2() const	1/1	tests/fp8x2_e5m2_packed	tests/fp8x2_e5m2_packed
+small-float-classes	__nv_fp8x2_e5m2::operator __nv_bfloat162() const	1/1	tests/fp8x2_e5m2_packed	tests/fp8x2_e5m2_packed
+small-float-classes	__nv_fp8x2_e5m2::operator float2() const	1/1	tests/fp8x2_e5m2_packed	tests/fp8x2_e5m2_packed
 small-float-classes	__nv_fp8x2_e8m0()	1/1	tests/fp8x2_e8m0_packed	tests/fp8x2_e8m0_packed
 small-float-classes	__nv_fp8x2_e8m0::operator __half2() const	1/1	tests/fp8x2_e8m0_packed	tests/fp8x2_e8m0_packed
 small-float-classes	__nv_fp8x2_e8m0::operator __nv_bfloat162() const	1/1	tests/fp8x2_e8m0_packed	tests/fp8x2_e8m0_packed
@@ -2252,28 +2252,28 @@ small-float-classes	explicit __nv_fp4_e2m1(unsigned int)	1/1	tests/fp4_scalar	te
 small-float-classes	explicit __nv_fp4_e2m1(unsigned long int)	1/1	tests/fp4_scalar	tests/fp4_scalar
 small-float-classes	explicit __nv_fp4_e2m1(unsigned long long int)	1/1	tests/fp4_scalar	tests/fp4_scalar
 small-float-classes	explicit __nv_fp4_e2m1(unsigned short int)	1/1	tests/fp4_scalar	tests/fp4_scalar
-small-float-classes	explicit __nv_fp4x2_e2m1(__half2)	1/1	-	-
-small-float-classes	explicit __nv_fp4x2_e2m1(__nv_bfloat162)	1/1	-	-
-small-float-classes	explicit __nv_fp4x2_e2m1(double2)	1/1	-	-
-small-float-classes	explicit __nv_fp4x2_e2m1(float2)	1/1	-	-
+small-float-classes	explicit __nv_fp4x2_e2m1(__half2)	1/1	tests/fp4x2_packed	tests/fp4x2_packed
+small-float-classes	explicit __nv_fp4x2_e2m1(__nv_bfloat162)	1/1	tests/fp4x2_packed	tests/fp4x2_packed
+small-float-classes	explicit __nv_fp4x2_e2m1(double2)	1/1	tests/fp4x2_packed	tests/fp4x2_packed
+small-float-classes	explicit __nv_fp4x2_e2m1(float2)	1/1	tests/fp4x2_packed	tests/fp4x2_packed
 small-float-classes	explicit __nv_fp4x4_e2m1(__half2, __half2)	1/1	tests/fp4x4_packed	tests/fp4x4_packed
 small-float-classes	explicit __nv_fp4x4_e2m1(__nv_bfloat162, __nv_bfloat162)	1/1	tests/fp4x4_packed	tests/fp4x4_packed
 small-float-classes	explicit __nv_fp4x4_e2m1(double4)	1/1	tests/fp4x4_packed	tests/fp4x4_packed
 small-float-classes	explicit __nv_fp4x4_e2m1(double4_16a)	1/1	tests/fp4x4_packed	tests/fp4x4_packed
 small-float-classes	explicit __nv_fp4x4_e2m1(double4_32a)	1/1	tests/fp4x4_packed	tests/fp4x4_packed
 small-float-classes	explicit __nv_fp4x4_e2m1(float4)	1/1	tests/fp4x4_packed	tests/fp4x4_packed
-small-float-classes	explicit __nv_fp6_e2m3(__half)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(__nv_bfloat16)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(double)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(float)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(int)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(long int)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(long long int)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(short int)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(unsigned int)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(unsigned long int)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(unsigned long long int)	1/1	-	-
-small-float-classes	explicit __nv_fp6_e2m3(unsigned short int)	1/1	-	-
+small-float-classes	explicit __nv_fp6_e2m3(__half)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(__nv_bfloat16)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(double)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(float)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(int)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(long int)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(long long int)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(short int)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(unsigned int)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(unsigned long int)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(unsigned long long int)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
+small-float-classes	explicit __nv_fp6_e2m3(unsigned short int)	1/1	tests/fp6_e2m3_scalar	tests/fp6_e2m3_scalar
 small-float-classes	explicit __nv_fp6_e3m2(__half)	1/1	tests/fp6_e3m2_scalar	tests/fp6_e3m2_scalar
 small-float-classes	explicit __nv_fp6_e3m2(__nv_bfloat16)	1/1	tests/fp6_e3m2_scalar	tests/fp6_e3m2_scalar
 small-float-classes	explicit __nv_fp6_e3m2(double)	1/1	tests/fp6_e3m2_scalar	tests/fp6_e3m2_scalar
@@ -2290,10 +2290,10 @@ small-float-classes	explicit __nv_fp6x2_e2m3(__half2)	1/1	tests/fp6x2_e2m3_packe
 small-float-classes	explicit __nv_fp6x2_e2m3(__nv_bfloat162)	1/1	tests/fp6x2_e2m3_packed	tests/fp6x2_e2m3_packed
 small-float-classes	explicit __nv_fp6x2_e2m3(double2)	1/1	tests/fp6x2_e2m3_packed	tests/fp6x2_e2m3_packed
 small-float-classes	explicit __nv_fp6x2_e2m3(float2)	1/1	tests/fp6x2_e2m3_packed	tests/fp6x2_e2m3_packed
-small-float-classes	explicit __nv_fp6x2_e3m2(__half2)	1/1	-	-
-small-float-classes	explicit __nv_fp6x2_e3m2(__nv_bfloat162)	1/1	-	-
-small-float-classes	explicit __nv_fp6x2_e3m2(double2)	1/1	-	-
-small-float-classes	explicit __nv_fp6x2_e3m2(float2)	1/1	-	-
+small-float-classes	explicit __nv_fp6x2_e3m2(__half2)	1/1	tests/fp6x2_e3m2_packed	tests/fp6x2_e3m2_packed
+small-float-classes	explicit __nv_fp6x2_e3m2(__nv_bfloat162)	1/1	tests/fp6x2_e3m2_packed	tests/fp6x2_e3m2_packed
+small-float-classes	explicit __nv_fp6x2_e3m2(double2)	1/1	tests/fp6x2_e3m2_packed	tests/fp6x2_e3m2_packed
+small-float-classes	explicit __nv_fp6x2_e3m2(float2)	1/1	tests/fp6x2_e3m2_packed	tests/fp6x2_e3m2_packed
 small-float-classes	explicit __nv_fp6x4_e2m3(__half2, __half2)	1/1	tests/fp6x4_packed	tests/fp6x4_packed
 small-float-classes	explicit __nv_fp6x4_e2m3(__nv_bfloat162, __nv_bfloat162)	1/1	tests/fp6x4_packed	tests/fp6x4_packed
 small-float-classes	explicit __nv_fp6x4_e2m3(double4)	1/1	tests/fp6x4_packed	tests/fp6x4_packed
@@ -2318,18 +2318,18 @@ small-float-classes	explicit __nv_fp8_e4m3(unsigned int)	1/1	tests/fp8_e4m3_scal
 small-float-classes	explicit __nv_fp8_e4m3(unsigned long int)	1/1	tests/fp8_e4m3_scalar	tests/fp8_e4m3_scalar
 small-float-classes	explicit __nv_fp8_e4m3(unsigned long long int)	1/1	tests/fp8_e4m3_scalar	tests/fp8_e4m3_scalar
 small-float-classes	explicit __nv_fp8_e4m3(unsigned short int)	1/1	tests/fp8_e4m3_scalar	tests/fp8_e4m3_scalar
-small-float-classes	explicit __nv_fp8_e5m2(__half)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(__nv_bfloat16)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(double)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(float)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(int)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(long int)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(long long int)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(short int)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(unsigned int)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(unsigned long int)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(unsigned long long int)	1/1	-	-
-small-float-classes	explicit __nv_fp8_e5m2(unsigned short int)	1/1	-	-
+small-float-classes	explicit __nv_fp8_e5m2(__half)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(__nv_bfloat16)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(double)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(float)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(int)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(long int)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(long long int)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(short int)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(unsigned int)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(unsigned long int)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(unsigned long long int)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
+small-float-classes	explicit __nv_fp8_e5m2(unsigned short int)	1/1	tests/fp8_e5m2_scalar	tests/fp8_e5m2_scalar
 small-float-classes	explicit __nv_fp8_e8m0(__half)	1/1	tests/fp8_e8m0_scalar	tests/fp8_e8m0_scalar
 small-float-classes	explicit __nv_fp8_e8m0(__nv_bfloat16)	1/1	tests/fp8_e8m0_scalar	tests/fp8_e8m0_scalar
 small-float-classes	explicit __nv_fp8_e8m0(double)	1/1	tests/fp8_e8m0_scalar	tests/fp8_e8m0_scalar
@@ -2358,10 +2358,10 @@ small-float-classes	explicit __nv_fp8x2_e4m3(__half2)	1/1	tests/fp8x2_e4m3_packe
 small-float-classes	explicit __nv_fp8x2_e4m3(__nv_bfloat162)	1/1	tests/fp8x2_e4m3_packed	tests/fp8x2_e4m3_packed
 small-float-classes	explicit __nv_fp8x2_e4m3(double2)	1/1	tests/fp8x2_e4m3_packed	tests/fp8x2_e4m3_packed
 small-float-classes	explicit __nv_fp8x2_e4m3(float2)	1/1	tests/fp8x2_e4m3_packed	tests/fp8x2_e4m3_packed
-small-float-classes	explicit __nv_fp8x2_e5m2(__half2)	1/1	-	-
-small-float-classes	explicit __nv_fp8x2_e5m2(__nv_bfloat162)	1/1	-	-
-small-float-classes	explicit __nv_fp8x2_e5m2(double2)	1/1	-	-
-small-float-classes	explicit __nv_fp8x2_e5m2(float2)	1/1	-	-
+small-float-classes	explicit __nv_fp8x2_e5m2(__half2)	1/1	tests/fp8x2_e5m2_packed	tests/fp8x2_e5m2_packed
+small-float-classes	explicit __nv_fp8x2_e5m2(__nv_bfloat162)	1/1	tests/fp8x2_e5m2_packed	tests/fp8x2_e5m2_packed
+small-float-classes	explicit __nv_fp8x2_e5m2(double2)	1/1	tests/fp8x2_e5m2_packed	tests/fp8x2_e5m2_packed
+small-float-classes	explicit __nv_fp8x2_e5m2(float2)	1/1	tests/fp8x2_e5m2_packed	tests/fp8x2_e5m2_packed
 small-float-classes	explicit __nv_fp8x2_e8m0(__half2)	1/1	tests/fp8x2_e8m0_packed	tests/fp8x2_e8m0_packed
 small-float-classes	explicit __nv_fp8x2_e8m0(__nv_bfloat162)	1/1	tests/fp8x2_e8m0_packed	tests/fp8x2_e8m0_packed
 small-float-classes	explicit __nv_fp8x2_e8m0(double2)	1/1	tests/fp8x2_e8m0_packed	tests/fp8x2_e8m0_packed
