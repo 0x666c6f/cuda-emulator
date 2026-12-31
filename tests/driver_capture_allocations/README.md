@@ -14,3 +14,5 @@ read or written.
 The base knew this for waits in global mode only, and forgot it after the first call.
 
 Not here: allocations on the stream that records, which become nodes, registration of host memory, pools, arrays and modules.
+
+Rechecked on main 01a03b07 (31 Dec): merged there together with #1254, #1289, #1300, #1313 and #1324, this folder's tests and all of this pull request's named tests passed in Release, with 270 of the 275 driver_, runtime_, cu_, inline_ptx_, ptx_, kernel-name, libcu++ and CCCL tests (the 5 others are heavy PTX tests that hit their time limit at machine load 140 and are rerun on their own). The earlier hosted jobs were cancelled at the 30 minute limit of that time; this head reruns both checks on the repaired main.
