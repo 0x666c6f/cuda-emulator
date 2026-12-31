@@ -93,7 +93,7 @@ class BasicLaunchBinding {
 
 template <class... K, size_t... I>
 cudaError_t invoke_basic(const void* address, dim3 grid, dim3 block, size_t shared,
-                         void** args, std::index_sequence<I...>) {
+                         void** args, std::index_sequence<I...>, bool cooperative = false) {
   if constexpr (sizeof...(K) != 0) {
     if (!args || ((args[I] == nullptr) || ...)) return cudaErrorInvalidValue;
   }
@@ -101,7 +101,10 @@ cudaError_t invoke_basic(const void* address, dim3 grid, dim3 block, size_t shar
   dim3 declared{};
   if (declared_cluster_dims(address, declared)) return cudaErrorNotSupported;
   [&](K... values) {
-    run_grid(grid, block, shared, [=] { kernel(values...); });
+    if (cooperative)
+      run_cooperative_grid(grid, block, shared, [=] { kernel(values...); });
+    else
+      run_grid(grid, block, shared, [=] { kernel(values...); });
   }(*static_cast<const K*>(args[I])...);
   return cudaSuccess;
 }
@@ -116,6 +119,33 @@ BasicLaunchBinding bind_basic_launch(void (*kernel)(K...)) {
           }};
 }
 
+
+// The same for cudaLaunchCooperativeKernel: the host entry and how to run all its blocks together (emu/launch_memory.cpp).
+class CooperativeLaunchBinding {
+ public:
+  using Invoke = BasicLaunchBinding::Invoke;
+  CooperativeLaunchBinding(const void* kernel, Invoke invoke);
+  ~CooperativeLaunchBinding();
+  CooperativeLaunchBinding(const CooperativeLaunchBinding&) = delete;
+  CooperativeLaunchBinding& operator=(const CooperativeLaunchBinding&) = delete;
+  static Invoke find(const void* kernel);
+
+ private:
+  const void* kernel_;
+  Invoke invoke_;
+  CooperativeLaunchBinding* previous_;
+  static thread_local CooperativeLaunchBinding* current_;
+};
+
+template <class... K>
+CooperativeLaunchBinding bind_cooperative_launch(void (*kernel)(K...)) {
+  static_assert((std::is_trivially_copyable_v<K> && ...), "kernel parameters must be plain values");
+  return {reinterpret_cast<const void*>(kernel),
+          [](const void* address, dim3 grid, dim3 block, size_t shared, void** args) {
+            return invoke_basic<K...>(address, grid, block, shared, args, std::index_sequence_for<K...>{}, true);
+          }};
+}
+
 }  // namespace emu
 
 template <class... K>
@@ -123,6 +153,13 @@ inline cudaError_t cudaLaunchKernel(void (*kernel)(K...), dim3 grid, dim3 block,
                                    void** args, size_t shared = 0, cudaStream_t stream = nullptr) {
   const auto binding = emu::bind_basic_launch(kernel);
   return ::cudaLaunchKernel(reinterpret_cast<const void*>(kernel), grid, block, args, shared, stream);
+}
+
+template <class... K>
+inline cudaError_t cudaLaunchCooperativeKernel(void (*kernel)(K...), dim3 grid, dim3 block, void** args, size_t shared = 0,
+                                               cudaStream_t stream = nullptr) {
+  const auto binding = emu::bind_cooperative_launch(kernel);
+  return ::cudaLaunchCooperativeKernel(reinterpret_cast<const void*>(kernel), grid, block, args, shared, stream);
 }
 
 template <class... K, class... A>
