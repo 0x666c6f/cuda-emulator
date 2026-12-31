@@ -1056,6 +1056,13 @@ WIDE_INT_DESTS = {
     for sat in ('', '.sat') for dest in ('s8', 'u8', 's16', 'u16') for source in ('s32', 'u32')
 }
 
+# Integer cvt with an 8-bit source or destination type takes any register at least as wide as each
+# type (tests/ptx_cvt_byte_regs: all 288 such register shapes on GB10). The source is the low bits
+# of its register; the destination is extended to its register by the signedness of its type.
+BYTE_INT_CVT = {op: dest.startswith('s') for op in dict(integer_conversions())
+                for dest, source in [op.split('.')[-2:]] if '8' in (dest[1:], source[1:])}
+REG_WIDTH = {'b': 8, 'h': 16, 'r': 32, 'l': 64}
+
 
 
 # Scalar signed or unsigned 16-bit integers to FP16/BF16.
@@ -1600,6 +1607,9 @@ class Program:
         reg = self.regs.get(token)
         if (reg and reg.readable and kind in ('b', 'h') and reg.kind in ('r', 'l')
                 and self.op in WIDE_INT_SOURCES):
+            return f'{TYPES[kind]}({reg.name})'
+        if (reg and reg.readable and self.op in BYTE_INT_CVT and kind in REG_WIDTH and reg.kind in REG_WIDTH
+                and REG_WIDTH[reg.kind] > REG_WIDTH[kind]):
             return f'{TYPES[kind]}({reg.name})'
         require(reg and reg.kind == kind and reg.readable, f'expected initialized {kind} register, got {token}')
         return reg.name
@@ -3204,6 +3214,10 @@ class Program:
                 kind = dest.kind
                 signed = str(WIDE_INT_DESTS[op]).lower()
                 value = f'::emu::ptx::cvtint::extend<{TYPES[kind]}, {signed}>({value})'
+            elif (op in BYTE_INT_CVT and dest and dest.kind in REG_WIDTH and kind in REG_WIDTH
+                  and REG_WIDTH[dest.kind] > REG_WIDTH[kind]):
+                kind = dest.kind
+                value = f'::emu::ptx::cvtint::extend<{TYPES[kind]}, {str(BYTE_INT_CVT[op]).lower()}>({value})'
             self.write(args[0], kind, value)
         elif op in BIT_OPS:
             self.bit_operation(args)
