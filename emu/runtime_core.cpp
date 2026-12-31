@@ -12,9 +12,9 @@
 #include <cfenv>
 #include <charconv>
 #include <chrono>
-#include <future>
+#include <condition_variable>
 #include <map>
-#include <optional>
+#include <memory>
 #include <mutex>
 #include <stdint.h>
 #include <stdio.h>
@@ -522,7 +522,14 @@ struct StreamRecord {
 };
 
 struct ActiveHostWork;
-using HostCompletions = std::vector<std::shared_future<int64_t>>;
+/* When a host function that a stream runs has returned. */
+struct HostCompletion {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool done = false;
+  int64_t stamp = 0;
+};
+using HostCompletions = std::vector<std::shared_ptr<HostCompletion>>;
 
 struct EventRecord {
   unsigned int flags = 0;
@@ -1298,8 +1305,7 @@ static StreamIdentity stream_identity(CUstream stream) {
 struct ActiveHostWork {
   RuntimeState& runtime;
   const StreamIdentity identity;
-  std::promise<int64_t> promise;
-  const std::shared_future<int64_t> completion = promise.get_future().share();
+  const std::shared_ptr<HostCompletion> completion = std::make_shared<HostCompletion>();
 
   // Constructed under the runtime lock before entering user code.
   ActiveHostWork(RuntimeState& s, CUstream stream) : runtime(s), identity(stream_identity(stream)) {
@@ -1308,7 +1314,12 @@ struct ActiveHostWork {
 
   ~ActiveHostWork() {
     std::lock_guard<std::mutex> lock(runtime.mu);
-    promise.set_value(now_ns());
+    {
+      std::lock_guard<std::mutex> done(completion->mu);
+      completion->stamp = now_ns();
+      completion->done = true;
+    }
+    completion->cv.notify_all();
     auto& active = runtime.active_host_work;
     active.erase(std::find(active.begin(), active.end(), this));
   }
@@ -1328,17 +1339,24 @@ static HostCompletions stream_prerequisites_locked(const RuntimeState& s, CUstre
 
 static bool event_pending(const EventRecord& event) {
   for (const auto& work : event.prerequisites)
-    if (work.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return true;
+    if (std::lock_guard<std::mutex> lock(work->mu); !work->done) return true;
   return false;
 }
 
 static void wait_for_host_work(const HostCompletions& work) {
-  for (const auto& completion : work) completion.wait();
+  for (const auto& completion : work) {
+    std::unique_lock<std::mutex> lock(completion->mu);
+    completion->cv.wait(lock, [&] { return completion->done; });
+  }
 }
 
 static int64_t event_timestamp(const EventRecord& event) {
   auto stamp = event.timestamp_ns;
-  for (const auto& work : event.prerequisites) stamp = std::max(stamp, work.get());
+  for (const auto& work : event.prerequisites) {
+    std::unique_lock<std::mutex> lock(work->mu);
+    work->cv.wait(lock, [&] { return work->done; });
+    stamp = std::max(stamp, work->stamp);
+  }
   return stamp;
 }
 
@@ -2085,13 +2103,13 @@ cudaError_t CUDARTAPI cudaStreamGetDevice(cudaStream_t hStream, int* device) {
 cudaError_t CUDARTAPI cudaStreamAddCallback(cudaStream_t stream, cudaStreamCallback_t callback, void* userData, unsigned int flags) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!callback || flags != 0) return rt_ret(cudaErrorInvalidValue);
-  std::optional<ActiveHostWork> work;
+  std::unique_ptr<ActiveHostWork> work;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
     (void)s.ensure_rt_ctx_locked();
     if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
-    work.emplace(s, stream);
+    work = std::make_unique<ActiveHostWork>(s, stream);
   }
   CallbackGuard guard;
   callback(stream, cudaSuccess, userData);
@@ -2101,7 +2119,7 @@ cudaError_t CUDARTAPI cudaStreamAddCallback(cudaStream_t stream, cudaStreamCallb
 cudaError_t CUDARTAPI cudaLaunchHostFunc(cudaStream_t stream, cudaHostFn_t fn, void* userData) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!fn) return rt_ret(cudaErrorInvalidValue);
-  std::optional<ActiveHostWork> work;
+  std::unique_ptr<ActiveHostWork> work;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -2112,7 +2130,7 @@ cudaError_t CUDARTAPI cudaLaunchHostFunc(cudaStream_t stream, cudaHostFn_t fn, v
       return rt_ret(capture_record_host_locked(s, *cap, fn, userData, 0u));
     }
     if (cerr != cudaSuccess) return rt_ret(cerr);
-    work.emplace(s, stream);
+    work = std::make_unique<ActiveHostWork>(s, stream);
   }
   CallbackGuard guard;
   fn(userData);
@@ -4039,7 +4057,7 @@ CUresult CUDAAPI cuStreamGetId(CUstream hStream, unsigned long long* streamId) {
 
 CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback, void* userData, unsigned int flags) {
   if (!callback || flags != 0) return CUDA_ERROR_INVALID_VALUE;
-  std::optional<ActiveHostWork> work;
+  std::unique_ptr<ActiveHostWork> work;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -4047,7 +4065,7 @@ CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback
     CUresult err = CUDA_SUCCESS;
     if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
     if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
-    work.emplace(s, hStream);
+    work = std::make_unique<ActiveHostWork>(s, hStream);
   }
   CallbackGuard guard;
   callback(hStream, CUDA_SUCCESS, userData);
@@ -4057,7 +4075,7 @@ CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback
 CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData) {
   if (!fn) return CUDA_ERROR_INVALID_VALUE;
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
-  std::optional<ActiveHostWork> work;
+  std::unique_ptr<ActiveHostWork> work;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -4070,7 +4088,7 @@ CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData)
       return rt_to_cu(capture_record_host_locked(s, *cap, fn, userData, 0u));
     }
     if (cerr != cudaSuccess) return rt_to_cu(cerr);
-    work.emplace(s, hStream);
+    work = std::make_unique<ActiveHostWork>(s, hStream);
   }
   CallbackGuard guard;
   fn(userData);
@@ -4084,7 +4102,7 @@ CUresult CUDAAPI cuLaunchHostFunc_ptsz(CUstream hStream, CUhostFn fn, void* user
 CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   if (!fn || (syncMode != CU_HOST_TASK_BLOCKING && syncMode != CU_HOST_TASK_SPINWAIT)) return CUDA_ERROR_INVALID_VALUE;
-  std::optional<ActiveHostWork> work;
+  std::unique_ptr<ActiveHostWork> work;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -4097,7 +4115,7 @@ CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userDa
       return rt_to_cu(capture_record_host_locked(s, *cap, fn, userData, syncMode));
     }
     if (cerr != cudaSuccess) return rt_to_cu(cerr);
-    work.emplace(s, hStream);
+    work = std::make_unique<ActiveHostWork>(s, hStream);
   }
   CallbackGuard guard;
   fn(userData);
