@@ -1,4 +1,4 @@
-# With the libcu++ of a CUDA toolkit: CUDA_EMULATOR_LIBCUDACXX, such as include/cccl of CUDA 13.5. Moved here from CMakeLists.txt as it was in #415.
+# Needs libcu++ in CUDA_EMULATOR_LIBCUDACXX: a toolkit's include/cccl, such as that of CUDA 13.5, or, with CUDA_EMULATOR_FIXTURES, the archive in tests/cccl_headers, as in hosted CI. Moved here from CMakeLists.txt as it was in #415.
 fixture_tests(NAMES libcudacxx_lane_mask_replay libcudacxx_lane_mask_wrong_group libcudacxx_lane_mask_host_reject libcudacxx_lane_mask_installed NEEDS CUDA_EMULATOR_LIBCUDACXX)
 set(libcudacxx_lane_mask_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_lane_mask/check.py")
 foreach(target libcudacxx_lane_mask libcudacxx_lane_mask_wrong_group)
