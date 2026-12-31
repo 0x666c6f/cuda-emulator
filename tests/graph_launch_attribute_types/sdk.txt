@@ -1,0 +1,91 @@
+ID 4 4
+LayoutValue 64 8
+LayoutAttribute 72 8
+LayoutAttribute.id 0 4
+LayoutAttribute.pad 4 4
+LayoutAttribute.val 8 64
+cudaLaunchConfig_t 56 8
+cudaLaunchConfig_t.gridDim 0 12
+cudaLaunchConfig_t.blockDim 12 12
+cudaLaunchConfig_t.dynamicSmemBytes 24 8
+cudaLaunchConfig_t.stream 32 8
+cudaLaunchConfig_t.attrs 40 8
+cudaLaunchConfig_t.numAttrs 48 4
+Value.pad 0 64
+Value.accessPolicyWindow 0 32
+Value.accessPolicyWindow.base_ptr 0 8
+Value.accessPolicyWindow.num_bytes 8 8
+Value.accessPolicyWindow.hitRatio 16 4
+Value.accessPolicyWindow.hitProp 20 4
+Value.accessPolicyWindow.missProp 24 4
+Value.cooperative 0 4
+Value.syncPolicy 0 4
+Value.clusterDim 0 12
+Value.clusterDim.x 0 4
+Value.clusterDim.y 4 4
+Value.clusterDim.z 8 4
+Value.clusterSchedulingPolicyPreference 0 4
+Value.programmaticStreamSerializationAllowed 0 4
+Value.programmaticEvent 0 16
+Value.programmaticEvent.event 0 8
+Value.programmaticEvent.flags 8 4
+Value.programmaticEvent.triggerAtBlockStart 12 4
+Value.priority 0 4
+Value.memSyncDomainMap 0 2
+Value.memSyncDomainMap.default_ 0 1
+Value.memSyncDomainMap.remote 1 1
+Value.memSyncDomain 0 4
+Value.preferredClusterDim 0 12
+Value.preferredClusterDim.x 0 4
+Value.preferredClusterDim.y 4 4
+Value.preferredClusterDim.z 8 4
+Value.launchCompletionEvent 0 16
+Value.launchCompletionEvent.event 0 8
+Value.launchCompletionEvent.flags 8 4
+Value.deviceUpdatableKernelNode 0 16
+Value.deviceUpdatableKernelNode.deviceUpdatable 0 4
+Value.deviceUpdatableKernelNode.devNode 8 8
+Value.sharedMemCarveout 0 4
+Value.nvlinkUtilCentricScheduling 0 4
+Value.portableClusterSizeMode 0 4
+Value.sharedMemoryMode 0 4
+cudaLaunchAttributeIgnore 0
+cudaLaunchAttributeAccessPolicyWindow 1
+cudaLaunchAttributeCooperative 2
+cudaLaunchAttributeSynchronizationPolicy 3
+cudaLaunchAttributeClusterDimension 4
+cudaLaunchAttributeClusterSchedulingPolicyPreference 5
+cudaLaunchAttributeProgrammaticStreamSerialization 6
+cudaLaunchAttributeProgrammaticEvent 7
+cudaLaunchAttributePriority 8
+cudaLaunchAttributeMemSyncDomainMap 9
+cudaLaunchAttributeMemSyncDomain 10
+cudaLaunchAttributePreferredClusterDimension 11
+cudaLaunchAttributeLaunchCompletionEvent 12
+cudaLaunchAttributeDeviceUpdatableKernelNode 13
+cudaLaunchAttributePreferredSharedMemoryCarveout 14
+cudaLaunchAttributeNvlinkUtilCentricScheduling 16
+cudaLaunchAttributePortableClusterSizeMode 17
+cudaLaunchAttributeSharedMemoryMode 18
+cudaLaunchPortableClusterModeDefault 0
+cudaLaunchPortableClusterModeRequirePortable 1
+cudaLaunchPortableClusterModeAllowNonPortable 2
+cudaClusterSchedulingPolicyDefault 0
+cudaClusterSchedulingPolicySpread 1
+cudaClusterSchedulingPolicyLoadBalancing 2
+cudaClusterSchedulingPolicyRubinDsmemLocality 3
+cudaSharedMemoryModeDefault 0
+cudaSharedMemoryModeRequirePortable 1
+cudaSharedMemoryModeAllowNonPortable 2
+cudaSharedMemoryModeAllowOversizedSharedMemory 3
+cudaSharedMemoryModePreferOversizedSharedMemory 4
+cudaKernelNodeAttributeAccessPolicyWindow 1
+cudaKernelNodeAttributeCooperative 2
+cudaKernelNodeAttributePriority 8
+cudaKernelNodeAttributeClusterDimension 4
+cudaKernelNodeAttributeClusterSchedulingPolicyPreference 5
+cudaKernelNodeAttributeMemSyncDomainMap 9
+cudaKernelNodeAttributeMemSyncDomain 10
+cudaKernelNodeAttributePreferredSharedMemoryCarveout 14
+cudaKernelNodeAttributeDeviceUpdatableKernelNode 13
+cudaKernelNodeAttributeNvlinkUtilCentricScheduling 16

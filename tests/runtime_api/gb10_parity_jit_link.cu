@@ -5,6 +5,8 @@
 #include <cstring>
 #include <unistd.h>
 
+#include "own_folder.h"
+
 static __device__ uint32_t g_gparam_sym[16];
 
 namespace {
@@ -24,7 +26,8 @@ void write_text_file(const char* path, const char* text) {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  const OwnFolder folder(argc, argv);
   CUdevice dev = 0;
   CUcontext ctx = nullptr;
   if (cuInit(0) != CUDA_SUCCESS || cuDeviceGet(&dev, 0) != CUDA_SUCCESS ||
@@ -43,11 +46,13 @@ int main() {
       ".visible .entry noop_k(.param .u32 a) {\n"
       "  ret;\n"
       "}\n";
-  const char* f_ok = "/tmp/gb10_jit_link_ok.ptx";
-  const char* f_bad = "/tmp/gb10_jit_link_bad.ptx";
-  const char* f_miss = "/tmp/gb10_jit_link_does_not_exist_999.ptx";
+  const std::string ok_file = folder.file("ok.ptx"), bad_file = folder.file("bad.ptx"), miss_file = folder.file("does_not_exist.ptx");
+  const char* f_ok = ok_file.c_str();
+  const char* f_bad = bad_file.c_str();
+  const char* f_miss = miss_file.c_str();
   write_text_file(f_ok, ptx_ok);
   write_text_file(f_bad, "not valid ptx @@@");
+  folder.written();
 
   CUlinkState ls = nullptr;
   (void)cuLinkCreate(0, nullptr, nullptr, &ls);

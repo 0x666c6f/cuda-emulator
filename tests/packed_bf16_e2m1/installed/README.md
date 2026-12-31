@@ -37,3 +37,5 @@ To reproduce the raw input for CUDA, run `python3 -IB oracle.py freeze data`.
 Compile `replay.cu` with CUDA 13.5 and
 `-std=c++17 -O2 -gencode arch=compute_121a,code=sm_121a`. In a bounded GPU
 queue job, pass `data/operands.bin` and a new output file to the executable.
+
+CTest runs this replay with the package of the build, by [installed_replay.py](../../installed_replay.py).

@@ -25,6 +25,12 @@ launch-completion event ID now that id is an enum. The emulator
 still rejects that attribute. Stream attribute types are outside
 this dependency.
 
+## In CTest
+
+sdk.txt has what layout.cpp writes with the headers of CUDA 13.5. CTest compares
+the installed package with it in both orders, and needs no SDK. The SDK-only probe
+of the two accessors stays with the script below.
+
 ## Reproduce
 
 Build the package archives with a local Release configuration and
