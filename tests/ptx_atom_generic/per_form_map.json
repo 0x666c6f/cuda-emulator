@@ -1,0 +1,986 @@
+{
+  "family": "PTX-ATOM-GENERIC-CAS16-01",
+  "target": "sm_121a",
+  "ptx_isa_section": "9.7.12",
+  "gpuq_job": 1157,
+  "golden_sha256": "0072ed6f34dd925bf950e0115cdce5b58b82b31750a8a4059764e9081b64b78b",
+  "golden_bytes": 52224,
+  "accepted_count": 94,
+  "rejected_count": 56,
+  "contended_and_provenance_slots": [
+    {
+      "slot_index": 94,
+      "check": "contended_32lane_global_atom_add_u32"
+    },
+    {
+      "slot_index": 95,
+      "check": "contended_32lane_shared_generic_atom_add_u32"
+    },
+    {
+      "slot_index": 96,
+      "check": "contended_32lane_shared_generic_red_xor_b32_or_b64"
+    },
+    {
+      "slot_index": 97,
+      "check": "contended_32lane_global_atom_add_f64"
+    },
+    {
+      "slot_index": 98,
+      "check": "contended_32lane_global_cas_b16_loop_with_guards"
+    },
+    {
+      "slot_index": 99,
+      "check": "contended_32lane_shared_generic_cas_b32_loop"
+    },
+    {
+      "slot_index": 100,
+      "check": "cta_release_acquire_global_cas_b16_handoff"
+    },
+    {
+      "slot_index": 101,
+      "check": "contended_32lane_shared_generic_min_max_s64"
+    }
+  ],
+  "accepted_forms": [
+    {
+      "form": "atom.add.u32",
+      "category": "plain_generic_atom",
+      "slot_index": 0,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.add.s32",
+      "category": "plain_generic_atom",
+      "slot_index": 1,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.add.u64",
+      "category": "plain_generic_atom",
+      "slot_index": 2,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.add.f64",
+      "category": "plain_generic_atom",
+      "slot_index": 3,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.min.u32",
+      "category": "plain_generic_atom",
+      "slot_index": 4,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.min.s32",
+      "category": "plain_generic_atom",
+      "slot_index": 5,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.min.u64",
+      "category": "plain_generic_atom",
+      "slot_index": 6,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.min.s64",
+      "category": "plain_generic_atom",
+      "slot_index": 7,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.max.u32",
+      "category": "plain_generic_atom",
+      "slot_index": 8,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.max.s32",
+      "category": "plain_generic_atom",
+      "slot_index": 9,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.max.u64",
+      "category": "plain_generic_atom",
+      "slot_index": 10,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.max.s64",
+      "category": "plain_generic_atom",
+      "slot_index": 11,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.inc.u32",
+      "category": "plain_generic_atom",
+      "slot_index": 12,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.dec.u32",
+      "category": "plain_generic_atom",
+      "slot_index": 13,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.and.b32",
+      "category": "plain_generic_atom",
+      "slot_index": 14,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.and.b64",
+      "category": "plain_generic_atom",
+      "slot_index": 15,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.or.b32",
+      "category": "plain_generic_atom",
+      "slot_index": 16,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.or.b64",
+      "category": "plain_generic_atom",
+      "slot_index": 17,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.xor.b32",
+      "category": "plain_generic_atom",
+      "slot_index": 18,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.xor.b64",
+      "category": "plain_generic_atom",
+      "slot_index": 19,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.exch.b32",
+      "category": "plain_generic_atom",
+      "slot_index": 20,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.exch.b64",
+      "category": "plain_generic_atom",
+      "slot_index": 21,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.cas.b32",
+      "category": "plain_generic_atom",
+      "slot_index": 22,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.cas.b64",
+      "category": "plain_generic_atom",
+      "slot_index": 23,
+      "gb10_oracle": "non_aliased_rec128_old_new",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.add.u32",
+      "category": "plain_generic_red",
+      "slot_index": 24,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.add.s32",
+      "category": "plain_generic_red",
+      "slot_index": 25,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.add.u64",
+      "category": "plain_generic_red",
+      "slot_index": 26,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.add.f64",
+      "category": "plain_generic_red",
+      "slot_index": 27,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.min.u32",
+      "category": "plain_generic_red",
+      "slot_index": 28,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.min.s32",
+      "category": "plain_generic_red",
+      "slot_index": 29,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.min.u64",
+      "category": "plain_generic_red",
+      "slot_index": 30,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.min.s64",
+      "category": "plain_generic_red",
+      "slot_index": 31,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.max.u32",
+      "category": "plain_generic_red",
+      "slot_index": 32,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.max.s32",
+      "category": "plain_generic_red",
+      "slot_index": 33,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.max.u64",
+      "category": "plain_generic_red",
+      "slot_index": 34,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.max.s64",
+      "category": "plain_generic_red",
+      "slot_index": 35,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.inc.u32",
+      "category": "plain_generic_red",
+      "slot_index": 36,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.dec.u32",
+      "category": "plain_generic_red",
+      "slot_index": 37,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.and.b32",
+      "category": "plain_generic_red",
+      "slot_index": 38,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.and.b64",
+      "category": "plain_generic_red",
+      "slot_index": 39,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.or.b32",
+      "category": "plain_generic_red",
+      "slot_index": 40,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.or.b64",
+      "category": "plain_generic_red",
+      "slot_index": 41,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.xor.b32",
+      "category": "plain_generic_red",
+      "slot_index": 42,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "red.xor.b64",
+      "category": "plain_generic_red",
+      "slot_index": 43,
+      "gb10_oracle": "non_aliased_rec128_init_after",
+      "ordering_level": "atomic_rmw_and_provenance_only"
+    },
+    {
+      "form": "atom.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 44,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "atomic_rmw_and_subword_isolation"
+    },
+    {
+      "form": "atom.relaxed.cta.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 45,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "value_and_subword_isolation_only"
+    },
+    {
+      "form": "atom.cas.relaxed.cta.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 46,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "value_and_subword_isolation_only"
+    },
+    {
+      "form": "atom.relaxed.gpu.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 47,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.relaxed.gpu.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 48,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.relaxed.sys.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 49,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.relaxed.sys.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 50,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acquire.cta.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 51,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.cas.acquire.cta.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 52,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.acquire.gpu.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 53,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.acquire.gpu.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 54,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acquire.sys.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 55,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.acquire.sys.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 56,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.release.cta.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 57,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.cas.release.cta.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 58,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.release.gpu.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 59,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.release.gpu.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 60,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.release.sys.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 61,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.release.sys.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 62,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acq_rel.cta.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 63,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.cas.acq_rel.cta.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 64,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.acq_rel.gpu.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 65,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.acq_rel.gpu.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 66,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acq_rel.sys.cas.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 67,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.acq_rel.sys.b16",
+      "category": "generic_cas_b16",
+      "slot_index": 68,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 69,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "atomic_rmw_and_subword_isolation"
+    },
+    {
+      "form": "atom.relaxed.cta.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 70,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "value_and_subword_isolation_only"
+    },
+    {
+      "form": "atom.cas.relaxed.cta.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 71,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "value_and_subword_isolation_only"
+    },
+    {
+      "form": "atom.relaxed.gpu.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 72,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.relaxed.gpu.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 73,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.relaxed.sys.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 74,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.relaxed.sys.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 75,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acquire.cta.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 76,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.cas.acquire.cta.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 77,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.acquire.gpu.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 78,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.acquire.gpu.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 79,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acquire.sys.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 80,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.acquire.sys.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 81,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.release.cta.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 82,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.cas.release.cta.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 83,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.release.gpu.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 84,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.release.gpu.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 85,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.release.sys.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 86,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.release.sys.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 87,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acq_rel.cta.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 88,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.cas.acq_rel.cta.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 89,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "cta_ordering_verified"
+    },
+    {
+      "form": "atom.acq_rel.gpu.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 90,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.acq_rel.gpu.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 91,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.acq_rel.sys.global.cas.b16",
+      "category": "global_cas_b16",
+      "slot_index": 92,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    },
+    {
+      "form": "atom.cas.acq_rel.sys.global.b16",
+      "category": "global_cas_b16",
+      "slot_index": 93,
+      "gb10_oracle": "non_aliased_rec128_subword_isolated",
+      "ordering_level": "single_gpu_scope_unfalsifiable"
+    }
+  ],
+  "rejected_forms": [
+    {
+      "form": "atom.add.s64",
+      "reason": "ptxas_sm121a_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.inc.u64",
+      "reason": "ptxas_sm121a_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.dec.u64",
+      "reason": "ptxas_sm121a_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.add.s64",
+      "reason": "ptxas_sm121a_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.inc.u64",
+      "reason": "ptxas_sm121a_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "red.dec.u64",
+      "reason": "ptxas_sm121a_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.relaxed.cta.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.relaxed.cta.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.relaxed.gpu.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.relaxed.gpu.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.relaxed.sys.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.relaxed.sys.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acquire.cta.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acquire.cta.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acquire.gpu.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acquire.gpu.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acquire.sys.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acquire.sys.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.release.cta.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.release.cta.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.release.gpu.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.release.gpu.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.release.sys.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.release.sys.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acq_rel.cta.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acq_rel.cta.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acq_rel.gpu.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acq_rel.gpu.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acq_rel.sys.shared.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acq_rel.sys.shared.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.relaxed.cta.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.relaxed.cta.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.relaxed.gpu.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.relaxed.gpu.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.relaxed.sys.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.relaxed.sys.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acquire.cta.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acquire.cta.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acquire.gpu.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acquire.gpu.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acquire.sys.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acquire.sys.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.release.cta.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.release.cta.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.release.gpu.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.release.gpu.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.release.sys.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.release.sys.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acq_rel.cta.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acq_rel.cta.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acq_rel.gpu.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acq_rel.gpu.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.acq_rel.sys.shared::cta.cas.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    },
+    {
+      "form": "atom.cas.acq_rel.sys.shared::cta.b16",
+      "reason": "ptxas_sm121a_shared_cas_b16_rejected",
+      "emulator_behavior": "fail_closed_refuse"
+    }
+  ]
+}
