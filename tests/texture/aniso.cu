@@ -50,8 +50,8 @@ const Kind kFlat[] = {{"grad1dflat", G1D, 64, 0, 0, 1, 0, true}, {"grad2dflat", 
                       {"grad1dtexels", G1D, 64, 0, 0, 1, 0}, {"grad2dtexels", G2D, 64, 64, 0, 1, 0}, {"grad2dlayeredtexels", G2DL, 64, 64, 3, 1, kLayers},
                       {"grad1dlinear", G1D, 64, 0, 0, 1, 0}, {"grad2dpitch", G2D, 64, 64, 0, 1, 0, true}, {"grad2dpitchtexels", G2D, 64, 64, 0, 1, 0}};
 constexpr int kFlatLinear = 10; // and pitched memory after it
-// Reads with several samples that the emulator has: in planes and on cubes, with normalized coordinates.
-static bool served(const Kind& k) { return k.flags & cudaArrayCubemap || ((k.op == G2D || k.op == G2DL) && (k.normalized || k.levels > 1)); }
+// Reads with several samples that the emulator has: in planes and on cubes.
+static bool served(const Kind& k) { return k.flags & cudaArrayCubemap || k.op == G2D || k.op == G2DL; }
 static bool is_normalized(const Kind& k) { return k.normalized || k.levels > 1 || k.flags & kCube; }
 static int side(int n, int l) { return n >> l ? n >> l : 1; }
 
