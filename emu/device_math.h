@@ -32,7 +32,6 @@ template <bool FTZ> struct Operations {
   static float word(uint32_t w) { return bits<float>(w); }
   static uint32_t code(float v) { return bits<uint32_t>(v); }
   static float in(float v) { return FTZ && (code(v) & 0x7FFFFFFFu) < 0x00800000u ? word(code(v) & 0x80000000u) : v; }
-  static double wide(float v) { return double(FTZ && v != v ? word(0x7FFFFFFFu) : in(v)); }
   static float add(float a, float b) { return in(add_rn(in(a), in(b))); }
   static float sub(float a, float b) { return in(add_rn(in(a), -in(b))); }
   static float mul(float a, float b) { return fast_math::mul<FTZ>(a, b); }
@@ -927,47 +926,12 @@ CUDA_EMU_MATH_ONE(erfc)
 CUDA_EMU_MATH_ONE(lgamma)
 CUDA_EMU_MATH_ONE(tgamma)
 CUDA_EMU_MATH_ONE(sqrt)
-// The whole numbers of an FP64 number, as in CUDA 13.0 and 13.5, on its word: the rounding mode of the host has no part in them, nor has -ftz=true. A result of 0 has the sign of x, and a NaN keeps its
-// sign and payload and gets quiet. As an integer, the nearest end of the range past it, and for a NaN the least number.
-namespace emu {
-namespace device_math {
-enum Whole { kCut, kDown, kUp, kEven, kAway };
-template <Whole HOW> static inline double whole_fp64(double x) {
-  const uint64_t w = bits<uint64_t>(x), a = w & 0x7FFFFFFFFFFFFFFFu, sign = w ^ a, e = a >> 52, half = 0x3FE0000000000000u;
-  if (a > 0x7FF0000000000000u) return bits<double>(w | 0x0008000000000000u);
-  if (e >= 1075u) return x;
-  if (e < 1023u) {
-    const bool up = HOW == kDown ? sign && a : HOW == kUp ? !sign && a : HOW == kEven ? a > half : HOW == kAway && a >= half;
-    return bits<double>(sign | (up ? 0x3FF0000000000000u : 0u));
-  }
-  const uint64_t one = uint64_t(1) << (1075u - e), rest = w & (one - 1u), tie = one >> 1;
-  const bool up = HOW == kDown ? sign && rest : HOW == kUp ? !sign && rest : HOW == kEven ? rest > tie || (rest == tie && (w & one)) : HOW == kAway && rest >= tie;
-  return bits<double>(w - rest + (up ? one : 0u));  // a carry goes to the exponent
-}
-template <Whole HOW> static inline int64_t int64_fp64(double x) {
-  const double v = whole_fp64<HOW>(x);
-  return v >= 0x1p63 ? 9223372036854775807ll : v >= -0x1p63 ? int64_t(v) : -9223372036854775807ll - 1;
-}
-namespace fp64 {
-using ::ilogb;
-static inline long lround(double x) { return int64_fp64<kAway>(x); }
-static inline long long llround(double x) { return int64_fp64<kAway>(x); }
-static inline long lrint(double x) { return int64_fp64<kEven>(x); }
-static inline long long llrint(double x) { return int64_fp64<kEven>(x); }
-}  // namespace fp64
-}  // namespace device_math
-}  // namespace emu
-#define CUDA_EMU_MATH_ROUND(name, how)                                                                       \
-  CUDA_EMU_MATH_FLOAT(name)                                                                                  \
-  template <class T> static inline emu::device_math::Doubles<T> cuda_emu_##name(T x) { return emu::device_math::whole_fp64<emu::device_math::how>(double(x)); } \
-  namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
-CUDA_EMU_MATH_ROUND(floor, kDown)
-CUDA_EMU_MATH_ROUND(ceil, kUp)
-CUDA_EMU_MATH_ROUND(trunc, kCut)
-CUDA_EMU_MATH_ROUND(rint, kEven)
-CUDA_EMU_MATH_ROUND(nearbyint, kEven)
-CUDA_EMU_MATH_ROUND(round, kAway)
-#undef CUDA_EMU_MATH_ROUND
+CUDA_EMU_MATH_ONE(floor)
+CUDA_EMU_MATH_ONE(ceil)
+CUDA_EMU_MATH_ONE(trunc)
+CUDA_EMU_MATH_ONE(rint)
+CUDA_EMU_MATH_ONE(nearbyint)
+CUDA_EMU_MATH_ONE(round)
 CUDA_EMU_MATH_OWN(exp10)
 CUDA_EMU_MATH_OWN(sinpi)
 CUDA_EMU_MATH_OWN(cospi)
@@ -983,42 +947,11 @@ CUDA_EMU_MATH_TWO(atan2)
 CUDA_EMU_MATH_TWO(fmod)
 CUDA_EMU_MATH_TWO(remainder)
 CUDA_EMU_MATH_TWO(hypot)
-// fdim, copysign, nextafter, fmax and fmin of FP64 numbers, as in CUDA 13.0 and 13.5. -ftz=true has no part in them. For fmax and fmin a NaN of any kind gives the other number, and -0 lies below 0.
-// Else a NaN comes out quiet with its sign and payload, and of two NaNs the second. copysign changes the sign bit alone.
-namespace emu {
-namespace device_math {
-static inline double one_nan_fp64(double x, double y) { return bits<double>(bits<uint64_t>(y != y ? y : x) | 0x0008000000000000u); }
-static inline double fdim_fp64(double x, double y) { return x != x || y != y ? one_nan_fp64(x, y) : x <= y ? 0.0 : x - y; }
-static inline double copysign_fp64(double x, double y) {
-  return bits<double>((bits<uint64_t>(x) & 0x7FFFFFFFFFFFFFFFu) | (bits<uint64_t>(y) & 0x8000000000000000u));
-}
-static inline double nextafter_fp64(double x, double y) {
-  if (x != x || y != y) return one_nan_fp64(x, y);
-  if (x == y) return y;  // of two zeros the second
-  if (x == 0.0) return copysign_fp64(bits<double>(uint64_t(1)), y);
-  return bits<double>(bits<uint64_t>(x) + ((x < y) == (x > 0.0) ? uint64_t(1) : ~uint64_t(0)));
-}
-static inline double fmax_fp64(double x, double y) {
-  if (x != x) return y != y ? one_nan_fp64(x, y) : y;
-  return y != y || x > y || (x == y && !(bits<uint64_t>(x) >> 63)) ? x : y;
-}
-static inline double fmin_fp64(double x, double y) {
-  if (x != x) return y != y ? one_nan_fp64(x, y) : y;
-  return y != y || x < y || (x == y && bits<uint64_t>(x) >> 63) ? x : y;
-}
-}  // namespace device_math
-}  // namespace emu
-#define CUDA_EMU_MATH_TWO_FP64(name)                                                                         \
-  static inline float cuda_emu_##name##f(float x, float y) { return emu::device_math::Functions::name(x, y); } \
-  static inline float cuda_emu_##name(float x, float y) { return emu::device_math::Functions::name(x, y); }  \
-  template <class T, class U> static inline emu::device_math::Doubles<T, U> cuda_emu_##name(T x, U y) { return emu::device_math::name##_fp64(double(x), double(y)); } \
-  namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
-CUDA_EMU_MATH_TWO_FP64(fdim)
-CUDA_EMU_MATH_TWO_FP64(copysign)
-CUDA_EMU_MATH_TWO_FP64(nextafter)
-CUDA_EMU_MATH_TWO_FP64(fmax)
-CUDA_EMU_MATH_TWO_FP64(fmin)
-#undef CUDA_EMU_MATH_TWO_FP64
+CUDA_EMU_MATH_TWO(fdim)
+CUDA_EMU_MATH_TWO(copysign)
+CUDA_EMU_MATH_TWO(nextafter)
+CUDA_EMU_MATH_TWO(fmax)
+CUDA_EMU_MATH_TWO(fmin)
 #undef CUDA_EMU_MATH_TWO
 #undef CUDA_EMU_MATH_OWN
 #undef CUDA_EMU_MATH_ONE
@@ -1098,33 +1031,6 @@ static inline float cuda_emu_rnorm4df(float x, float y, float z, float w) { retu
 
 static inline float normf(int dim, float const* p) { return emu::device_math::Functions::norm(dim, p); }
 static inline float rnormf(int dim, float const* p) { return emu::device_math::Functions::rnorm(dim, p); }
-
-// CUDA's overloads of min and max, and the six functions with names of their own, as in CUDA 13.0 and 13.5. For numbers they are fmin and fmax: a NaN gives the other number and -0 lies below 0. A float beside a
-// double becomes a double, with -ftz=true a subnormal one as 0 and a NaN as 7FFFFFFF; if both are NaN the answer is that of the float, which nvcc makes the second operand. A signed number beside an unsigned
-// one of its size becomes unsigned. Behind cuda_emu.h they stand before its template for two of a type.
-#define CUDA_EMU_MATH_ORDER(f, before)                                                                                                         \
-  static inline int f(int a, int b) { return b before a ? b : a; }                                                                             \
-  static inline unsigned u##f(unsigned a, unsigned b) { return b before a ? b : a; }                                                           \
-  static inline long long ll##f(long long a, long long b) { return b before a ? b : a; }                                                       \
-  static inline unsigned long long ull##f(unsigned long long a, unsigned long long b) { return b before a ? b : a; }                           \
-  static inline unsigned f(unsigned a, unsigned b) { return u##f(a, b); }                                                                      \
-  static inline unsigned f(int a, unsigned b) { return u##f(unsigned(a), b); }                                                                 \
-  static inline unsigned f(unsigned a, int b) { return u##f(a, unsigned(b)); }                                                                 \
-  static inline long f(long a, long b) { return b before a ? b : a; }                                                                          \
-  static inline unsigned long f(unsigned long a, unsigned long b) { return b before a ? b : a; }                                               \
-  static inline unsigned long f(long a, unsigned long b) { return f((unsigned long)a, b); }                                                    \
-  static inline unsigned long f(unsigned long a, long b) { return f(a, (unsigned long)b); }                                                    \
-  static inline long long f(long long a, long long b) { return ll##f(a, b); }                                                                  \
-  static inline unsigned long long f(unsigned long long a, unsigned long long b) { return ull##f(a, b); }                                      \
-  static inline unsigned long long f(long long a, unsigned long long b) { return ull##f((unsigned long long)a, b); }                           \
-  static inline unsigned long long f(unsigned long long a, long long b) { return ull##f(a, (unsigned long long)b); }                           \
-  static inline float f(float a, float b) { return cuda_emu_f##f(a, b); }                                                                      \
-  static inline double f(double a, double b) { return cuda_emu_f##f(a, b); }                                                                   \
-  static inline double f(float a, double b) { return cuda_emu_f##f(b, emu::device_math::Functions::wide(a)); }                                 \
-  static inline double f(double a, float b) { return cuda_emu_f##f(a, emu::device_math::Functions::wide(b)); }
-CUDA_EMU_MATH_ORDER(min, <)
-CUDA_EMU_MATH_ORDER(max, >)
-#undef CUDA_EMU_MATH_ORDER
 // CUDA's headers for libstdc++ do not declare powif: a program does, as extern "C" __device__ float powif(float, int). pow(float, int) is a double there.
 extern "C" {
 static inline float cuda_emu_powif(float x, int n) { return emu::device_math::Functions::powi(x, n); }
@@ -1136,7 +1042,7 @@ static_assert(sizeof(long) == 8, "long has 64 bits, as for CUDA on Linux");
 #define CUDA_EMU_MATH_WHOLE(name, T, value)                                                                  \
   static inline T cuda_emu_##name##f(float x) { return static_cast<T>(emu::device_math::Functions::value(x)); } \
   static inline T cuda_emu_##name(float x) { return cuda_emu_##name##f(x); }                                 \
-  template <class U, class = emu::device_math::Doubles<U>> static inline T cuda_emu_##name(U x) { return emu::device_math::fp64::name(double(x)); } \
+  template <class U, class = emu::device_math::Doubles<U>> static inline T cuda_emu_##name(U x) { return ::name(double(x)); } \
   namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
 static inline int cuda_emu_ilogbf(float x) { return emu::device_math::Functions::ilogb(x); }
 static inline int cuda_emu_ilogb(float x) { return cuda_emu_ilogbf(x); }

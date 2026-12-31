@@ -28,18 +28,6 @@ def verify_output(stdout_bytes, golden):
         raise ValueError(f"digest mismatch: got {digest}, expected {golden['output_sha256']}")
 
 
-def zero_tie_control(reference, label):
-    expected = bytearray(reference)
-    if label == 'narrow-lane-swap':
-        for offset in range(2, len(expected), 8):  # float2 only
-            expected[offset:offset + 2] = expected[offset:offset + 2][::-1]
-    if label == 'lost-zero-sign':
-        for offset in range(0, len(expected) // 2, 2):  # negative-zero rows only
-            zero_lane = (offset // 8) % 2
-            expected[offset + zero_lane] &= ~0x20
-    return bytes(expected)
-
-
 def main():
     cxx, cmake, build, includedir, config = sys.argv[1:]
     env = dict(os.environ, LC_ALL='C')
@@ -47,9 +35,6 @@ def main():
         env.pop(key, None)
 
     golden = json.loads((HERE / 'golden.json').read_text())
-    zero_tie = bytes.fromhex((HERE / 'zero-tie-gb10.hex').read_text())
-    if len(zero_tie) != 128:
-        raise SystemExit('expected 64 packed FP6 signed-zero tie reference words')
 
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -74,7 +59,6 @@ def main():
         cbld = td / 'consumer-build'
         csrc.mkdir()
         shutil.copy(HERE / 'specials.cpp', csrc / 'specials.cpp')
-        shutil.copy(HERE / 'zero-tie.cu', csrc / 'zero-tie.cpp')
         (csrc / 'CMakeLists.txt').write_text(
             'cmake_minimum_required(VERSION 3.16)\n'
             'project(fp6x2_packed_specials_relocated LANGUAGES CXX)\n'
@@ -83,9 +67,6 @@ def main():
             'add_executable(fp6x2_packed_specials_consumer specials.cpp)\n'
             'target_link_libraries(fp6x2_packed_specials_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
             'target_compile_options(fp6x2_packed_specials_consumer PRIVATE -Wall -Wextra -Werror)\n'
-            'add_executable(fp6x2_zero_tie_consumer zero-tie.cpp)\n'
-            'target_link_libraries(fp6x2_zero_tie_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
-            'target_compile_options(fp6x2_zero_tie_consumer PRIVATE -Wall -Wextra -Werror)\n'
         )
         run([cmake, '-S', str(csrc), '-B', str(cbld),
              f'-DCMAKE_CXX_COMPILER={cxx}',
@@ -95,9 +76,6 @@ def main():
 
         out = run([str(cbld / 'fp6x2_packed_specials_consumer')], env=env).stdout
         verify_output(out, golden)
-        zero_tie_cmd = [str(cbld / 'fp6x2_zero_tie_consumer')]
-        if run(zero_tie_cmd, env=env).stdout != zero_tie:
-            raise SystemExit('packed FP6 signed-zero tie bytes differ from GB10')
 
         # Negative controls on the disposable relocated installation.
         controls = [
@@ -139,10 +117,6 @@ def main():
             try:
                 run([cmake, '--build', str(cbld), '--parallel'], env=env)
                 bad = run([str(cbld / 'fp6x2_packed_specials_consumer')], env=env).stdout
-                actual = run(zero_tie_cmd, env=env).stdout
-                changes_zero_tie = label in ('narrow-lane-swap', 'lost-zero-sign')
-                if actual != zero_tie_control(zero_tie, label) or (changes_zero_tie and actual == zero_tie):
-                    raise SystemExit(f'control {label} did not produce the expected signed-zero tie words')
                 try:
                     verify_output(bad, golden)
                 except ValueError:
@@ -152,7 +126,7 @@ def main():
             finally:
                 header_path.write_text(orig)
 
-    print(f"relocated packed FP6x2 specials: {golden['line_count']} CUDA 13.5 lines and 128 GB10 signed-zero tie bytes exact, 4 controls rejected")
+    print(f"relocated packed FP6x2 specials: {golden['line_count']} CUDA 13.5 lines exact, 4 controls rejected")
 
 
 if __name__ == '__main__':

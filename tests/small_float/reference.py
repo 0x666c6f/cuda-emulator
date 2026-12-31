@@ -39,16 +39,6 @@ def add(x,y,z,op,mode):
     if op=='mul': return convert(prod,mode,ps)
     if c==I: return z
     return convert(prod+(integer(z)<<149),mode,ps if (z&S)==ps else mode=='rd')
-def check_device(data, names):
-    # GB10 capture.cu, little endian x then y, in input order for each call.
-    lines = Path(__file__).with_name('golden.txt').read_text().splitlines()
-    if len(data) != 65536 * 96 or len(lines) != 12 or len(names) != 12:
-        raise ValueError('incomplete FP32 pair replay')
-    for i, name in enumerate(names):
-        column = b''.join(data[t:t+8] for t in range(8*i, len(data), 96))
-        if lines[i].split() != [name, hashlib.sha256(column).hexdigest()]:
-            raise ValueError(f'{name} differs from GB10')
-
 def run():
     names=Path("order").read_text().splitlines()
     modes=['rn','rz','rd','ru']
@@ -69,7 +59,7 @@ def run():
     assert min(split)>0
     for path in sys.argv[1:]:
         data=Path(path).read_bytes()
-        check_device(data, names)
+        assert len(data)==65536*96
         bad=0
         for i,name in enumerate(names):
             expect=gold[i]

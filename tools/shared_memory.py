@@ -7,7 +7,7 @@
 A kernel names that memory as `extern __shared__ T s[];`, and nothing defines s. This prints a flag of the linker for each such name, which makes it the memory
 that the emulator has for the launch, and one that tells the launch. Then no emu::shared_region() is needed.
 
-It refuses a function that uses two of these names. For CUDA they are one address. g++ takes them for two arrays, keeps old values and says nothing. It leaves the emulator's own names of this kind alone, and those of the C++ library, which std::call_once uses."""
+It refuses a function that uses two of these names. For CUDA they are one address. g++ takes them for two arrays, keeps old values and says nothing."""
 import re
 import subprocess
 import sys
@@ -31,7 +31,7 @@ def names(file):
         w = line.split()
         if len(w) != 8 or not w[0].endswith(":") or not w[0][:-1].isdigit():
             continue
-        if w[3] == "TLS" and w[6] == "UND" and not w[7].startswith(("_ZN3emu", "_ZSt")) and w[7] != MEMORY:
+        if w[3] == "TLS" and w[6] == "UND" and not w[7].startswith("_ZN3emu") and w[7] != MEMORY:
             arrays.add(w[7])
         if w[3] == "FUNC" and w[6].isdigit():
             functions.append((int(w[6]), int(w[1], 16), int(w[2], 0), w[7]))

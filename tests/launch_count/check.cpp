@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
       cudaLaunchKernelEx(&config, unexpected);
     } else {
       const dim3 grid = !strcmp(argv[1], "overflow") ? dim3(UINT32_MAX, UINT32_MAX, 2) : dim3(2);
-      emu::run_grid(grid, !strcmp(argv[1], "threads") ? 0 : 32, 0, unexpected);
+      emu::run_grid(grid, !strcmp(argv[1], "threads") ? 33 : 32, 0, unexpected);
     }
     return 5;
   }

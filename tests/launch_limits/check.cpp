@@ -40,7 +40,7 @@ alignas(128) uint8_t region[kShared + 4096];
 const char* const kEmpty = "a launch of an empty grid";
 const char* const kGrid = "a larger grid than a device takes";
 const char* const kBlock = "a larger block than a device takes";
-const char* const kNone = "a launch of empty blocks";
+const char* const kWarps = "blocks are whole warps in x";
 
 enum Route { kDirect, kWrapped };
 const char* const kRoutes[] = {"run_grid", "cudaLaunchKernelEx"};
@@ -206,12 +206,13 @@ int main() {
 
   // With a second fault run_grid keeps to that one, as before it knew these sizes. The configuration's own check comes before all of run_grid.
   for (const Bad& bad : kBad) {
+    const uint32_t part = bad.threads == 32 ? 48 : 1040;
     const struct {
       const char* says;
       Set set;
       Size size;
     } kSecond[] = {
-        {kNone, {kBlockOrder, "ascending"}, {bad.grid, dim3(bad.threads, 0), 0}},
+        {kWarps, {kBlockOrder, "ascending"}, {bad.grid, part, 0}},
         {"more shared memory than a block of the device may have", {kBlockOrder, "ascending"}, {bad.grid, bad.threads, 101377}},
         {"the test's shared region is too small", {kBlockOrder, "ascending"}, {bad.grid, bad.threads, kShared + 1}},
         {"invalid block order", {kBlockOrder, "reverse"}, {bad.grid, bad.threads, 0}},

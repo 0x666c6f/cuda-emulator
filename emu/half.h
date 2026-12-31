@@ -27,8 +27,6 @@ struct alignas(4) half2 {
 typedef half __half;
 typedef half2 __half2;
 #endif
-#define CUDA_EMU_HAS_HALF2
-#include "cache_hints.h"
 
 namespace emu {
 namespace half_detail {

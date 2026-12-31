@@ -10,10 +10,7 @@ typedef __nv_bfloat16 nv_bfloat16;
 typedef __nv_bfloat162 nv_bfloat162;
 #else
 struct __nv_bfloat16 {
-  union {
-    unsigned short __x;
-    unsigned short code;
-  };
+  unsigned short code;
 };
 struct alignas(4) __nv_bfloat162 {
   __nv_bfloat16 x, y;  // x is the low half of a register
@@ -21,8 +18,6 @@ struct alignas(4) __nv_bfloat162 {
 #endif
 
 #include "../half.h"
-#define CUDA_EMU_HAS_BF16
-#include "../cache_hints.h"
 
 namespace emu {
 namespace half_detail {

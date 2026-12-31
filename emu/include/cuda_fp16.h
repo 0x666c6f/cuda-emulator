@@ -13,14 +13,9 @@ typedef __half_raw __nv_half_raw;
 typedef __half2_raw __nv_half2_raw;
 #else
 struct half {
-  union {
-    uint16_t __x;
-    uint16_t code;
-  };
+  uint16_t code;
 };
 #endif
-#define CUDA_EMU_HAS_HALF
-#include "../cache_hints.h"
 namespace emu {
 // The number with this word. T{word} is that only where T is a plain struct: the class makes a number of that value.
 template <class T> inline T of_word(uint16_t word) {

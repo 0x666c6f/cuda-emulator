@@ -1,7 +1,5 @@
 # Async copy groups
 
-[depths](depths/README.md) has the same question for waits of every depth in the spellings of CUDA and PTX, with the words of a GB10.
-
 CPU fixture (CTest `async_groups`) for `emu::copy_async`, `emu::copies_commit` and
 `emu::copies_wait`. It is synthetic.
 

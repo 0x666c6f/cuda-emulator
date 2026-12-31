@@ -24,7 +24,7 @@ inline void group(float (&total)[4], const uint32_t (&codes)[2][4], const uint16
                   const uint32_t (&activation)[4][2]) {
   static_assert(mode == Rounding::fused || mode == Rounding::separate, "unknown W25 rounding");
   running_lane();
-  const uint32_t shift = 2 * (lane_number() & 3);
+  const uint32_t shift = 2 * (B.cur->tid.x & 3);
   float c[4] = {};
   for (int k = 0; k < 4; ++k) {
     const uint32_t lo = codes[0][k] >> shift, hi = codes[1][k] >> shift;

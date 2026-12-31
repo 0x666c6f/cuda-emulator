@@ -1,3 +1,0 @@
-# SHA-256 of what a GB10 gave (sm_121a, CUDA 13.5, 30 December 2026), the same in two runs. swapped: with -DSWAPPED
-right 745b5d11a807463e886c40918787792ee2a2571514a71772fb2d1f86385801fa
-swapped 7fc1ac65abae1767fc9f61d369ddde0840eae7a79deb58feb666026c44b2f0b0

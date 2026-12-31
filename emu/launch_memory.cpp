@@ -96,6 +96,8 @@ cudaError_t launch_basic(const void* func, dim3 grid, dim3 block, void** args,
     return record_error(cudaErrorNotPermitted);
   if (!valid_basic_launch(grid, block, shared))
     return record_error(cudaErrorInvalidValue);
+  if (block.x % 32 || block.y != 1 || block.z != 1)
+    return record_error(cudaErrorNotSupported);
   if (stream && stream != cudaStreamLegacy && stream != cudaStreamPerThread) {
     const auto status = emu::rt::validate_stream(stream);
     return record_error(status == cudaSuccess ? cudaErrorNotSupported : status);
