@@ -59,3 +59,16 @@ e7bc4632f9f1d145 maps shared
 80f346aa152d3f19 maps global
 04c23a3e2dbc9b45 maps rank
 011a8fdb0e35d6c9 tiles_cluster all
+592254baea3adec7 packed b4x16/in
+fc197b846b3c15fe packed b4x16_p64/in
+ac90545bd8f972c4 packed b6x16_p32/in
+6eaa7d24d43b0dd8 packed b4x16/gather4
+31c6bd0eeb414371 packed b4x16_p64/gather4
+15b62ed185dbeeeb packed b6x16_p32/gather4
+bce32d953160d7ce packed cluster/own
+28223b9505b543f7 packed multicast/own
+f14dac558b7f88a7 packed b4x16/out
+ca0d91daca5c987b packed b6p2x16/out
+b9b0f63cc80528f8 packed 64B_atoms/copy
+0ca34e066ca6ba2d packed 64B_atoms/add
+10cf85c7b98a44bd packed maps

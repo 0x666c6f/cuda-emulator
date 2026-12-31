@@ -35,7 +35,7 @@ struct Random {
   __host__ __device__ U below(U n) { return U((next() >> 32) * n >> 32); }
 };
 
-/* ---- launches ---- */
+/* ---- launches. 0 clusters: one without a cluster dimension ---- */
 
 #if defined(__CUDACC__) && !defined(CUDA_EMU_NVCC)
 void ok(cudaError_t e) {
@@ -55,7 +55,7 @@ void launch(dim3 blocks, U threads, U clusters, size_t bytes, void (*kernel)(P..
   cudaLaunchAttribute a = {};
   a.id = cudaLaunchAttributeClusterDimension;
   a.val.clusterDim.x = clusters, a.val.clusterDim.y = a.val.clusterDim.z = 1;
-  c.gridDim = blocks, c.blockDim = threads, c.dynamicSmemBytes = bytes, c.attrs = &a, c.numAttrs = 1;
+  c.gridDim = blocks, c.blockDim = threads, c.dynamicSmemBytes = bytes, c.attrs = &a, c.numAttrs = clusters > 0;
   ok(cudaLaunchKernelEx(&c, kernel, P(args)...)), ok(cudaDeviceSynchronize());
 }
 #else
@@ -77,7 +77,7 @@ void launch(dim3 blocks, U threads, U clusters, size_t bytes, void (*kernel)(P..
   };
   ready();
   emu::blocks_together(clusters > 1 ? 2 * clusters : 1, ready, 1u << 18);
-  emu::run_grid(blocks, dim3(threads), dim3(clusters), bytes, [&] { kernel(P(args)...); });
+  emu::run_grid(blocks, dim3(threads), clusters ? dim3(clusters) : dim3(0, 0, 0), bytes, [&] { kernel(P(args)...); });
 }
 #endif
 
