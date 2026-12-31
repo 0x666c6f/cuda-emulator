@@ -11,9 +11,12 @@
 #include "mma_gb10.h"
 #include "mma_s8.h"
 #include "ptx_bits.h"
+#include "ptx_int.h"
 #include "ptx_cvt_int.h"
 #include "ptx_mov.h"
 #include "ptx_shared_ldst.h"
+#include "ptx_atom_order.h"
+#include "ptx_global_ldst.h"
 #include "ptx_carry.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
@@ -652,6 +655,25 @@ class Region {
     }
     return true;
   }
+  // Generic ld/st may address global, local, shared (within B.sm_size), and
+  // read-only constant/parameter regions; writing to constant or parameter
+  // memory, crossing a bound Region, or touching shared guard memory fails closed.
+  static bool can_generic_access(uint64_t a, unsigned bytes, bool write) {
+    if (!bytes) return true;
+    if (!a || bytes - 1 > UINT64_MAX - a) return false;
+    for (auto* r = list; r; r = r->next) {
+      if (r->lane != B.cur || !overlap(r->start, r->size, a, bytes)) continue;
+      const bool ok_space =
+          r->space == Space::global || r->space == Space::local ||
+          ((r->space == Space::constant || r->space == Space::parameter) && !write);
+      return ok_space && r->size >= bytes && a - r->start <= r->size - bytes;
+    }
+    if (B.sm && B.sm_cap && overlap(uintptr_t(B.sm), B.sm_cap, a, bytes)) {
+      const uint64_t sm_start = uintptr_t(B.sm);
+      return B.sm_size >= bytes && a >= sm_start && a - sm_start <= B.sm_size - bytes;
+    }
+    return true;
+  }
   static const Region* find(uint64_t addr) {
     for (auto* r = list; r; r = r->next)
       if (r->lane == B.cur && addr - r->start < r->size) return r;
@@ -663,11 +685,11 @@ class Region {
     if (!has(s)) stop(invalid);
     return s == Space::global ? addr : base + (addr - start);
   }
-  static uint64_t generic(Space s, uint64_t addr, const char* invalid) {
+  static uint64_t generic(Space s, uint64_t addr, const char* invalid, unsigned bytes = 1) {
     for (auto* r = list; r; r = r->next) {
       if (r->lane != B.cur || !r->has(s)) continue;
       const uint64_t delta = addr - (s == Space::global ? r->start : r->base);
-      if (delta < r->size) return r->start + delta;
+      if (r->size >= bytes && delta <= r->size - bytes) return r->start + delta;
     }
     stop(invalid);
   }
@@ -784,21 +806,41 @@ inline Vector<T, N> load(uint64_t addr) {
 template <unsigned Width>
 using Narrow = std::conditional_t<Width == 1, uint8_t, std::conditional_t<Width == 2, uint16_t, uint32_t>>;
 
-template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
-inline Vector<Reg, N> cache_load(uint64_t addr) {
+template <class Reg, unsigned Width, unsigned N, bool Signed>
+inline Vector<Reg, N> read_memory_elements(const void* ptr) {
+  Vector<Reg, N> result;
   if constexpr (Width == sizeof(Reg)) {
-    return load<Reg, N, Weights>(addr);
+    memcpy(result.v, ptr, Width * N);
   } else {
     static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
-    const auto src = load<Narrow<Width>, N, Weights>(addr);
-    Vector<Reg, N> result;
+    Narrow<Width> src[N];
+    memcpy(src, ptr, Width * N);
     for (unsigned i = 0; i < N; ++i) {
-      const uint64_t v = src.v[i];
+      const uint64_t v = src[i];
       constexpr uint64_t sign = uint64_t(1) << (8 * Width - 1);
       result.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
     }
-    return result;
   }
+  return result;
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
+inline Vector<Reg, N> cache_load(uint64_t addr) {
+  constexpr unsigned bytes = Width * N;
+  global_address<false>(addr, bytes);
+  const void* ptr = reinterpret_cast<const void*>(addr);
+  if constexpr (Weights) check_weight(ptr, bytes);
+  return read_memory_elements<Reg, Width, N, Signed>(ptr);
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed>
+inline Vector<Reg, N> entry_param_load(uint64_t offset) {
+  running_lane();
+  constexpr unsigned bytes = Width * N;
+  if (offset % bytes != 0) stop("ld.param: misaligned address");
+  const auto addr = Region::generic(Space::parameter, offset,
+                                    "ld.param: address outside an entry parameter binding", bytes);
+  return read_memory_elements<Reg, Width, N, Signed>(reinterpret_cast<const void*>(addr));
 }
 
 /* A lane that loads the same words again and again, and finds the same there, waits for another one: that one gets its turn here. Nothing of what is waited for in a block can
@@ -841,6 +883,60 @@ inline void cache_store(uint64_t addr, const Reg (&v)[N]) {
     memcpy(dst, low, sizeof(low));
   }
 }
+
+namespace displaced_local {
+inline uint8_t* resolve(uint64_t addr, unsigned bytes) {
+  auto* p = static_cast<uint8_t*>(from_local(addr));
+  const auto raw = uintptr_t(p);
+  if (raw % bytes) stop("PTX displaced local access is misaligned");
+  if (bytes - 1 > UINTPTR_MAX - raw || !in_local(p) ||
+      !in_local(reinterpret_cast<const void*>(raw + bytes - 1)))
+    stop("PTX displaced local access extends outside the running lane");
+  return p;
+}
+
+template <bool Volatile, class Dst, class Src>
+inline void transfer(Dst* dst, Src* src, unsigned bytes) {
+  if constexpr (Volatile) {
+    for (unsigned i = 0; i < bytes; ++i) dst[i] = src[i];
+  } else {
+    memcpy(const_cast<uint8_t*>(dst), const_cast<const uint8_t*>(src), bytes);
+  }
+}
+
+template <class Reg, unsigned Width, unsigned N, bool Signed, bool Volatile>
+inline Vector<Reg, N> load(uint64_t addr) {
+  const volatile uint8_t* p = resolve(addr, Width * N);
+  Vector<Reg, N> out{};
+  using Elem = shared_ldst::Elem<Width>;
+  if constexpr (sizeof(Reg) == Width) {
+    transfer<Volatile>(reinterpret_cast<uint8_t*>(out.v), p, Width * N);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    Elem bytes[N];
+    transfer<Volatile>(reinterpret_cast<uint8_t*>(bytes), p, Width * N);
+    constexpr uint64_t sign = uint64_t(1) << (Width * 8 - 1);
+    for (unsigned i = 0; i < N; ++i) {
+      const uint64_t v = bytes[i];
+      out.v[i] = Reg(Signed ? (v ^ sign) - sign : v);
+    }
+  }
+  return out;
+}
+
+template <unsigned Width, bool Volatile, class Reg, unsigned N>
+inline void store(uint64_t addr, const Reg (&v)[N]) {
+  volatile uint8_t* p = resolve(addr, Width * N);
+  if constexpr (sizeof(Reg) == Width) {
+    transfer<Volatile>(p, reinterpret_cast<const uint8_t*>(v), Width * N);
+  } else {
+    static_assert(std::is_unsigned_v<Reg> && Width < sizeof(Reg));
+    shared_ldst::Elem<Width> bytes[N];
+    for (unsigned i = 0; i < N; ++i) bytes[i] = v[i];
+    transfer<Volatile>(p, reinterpret_cast<const uint8_t*>(bytes), Width * N);
+  }
+}
+}  // namespace displaced_local
 
 // Production callers may still pass the low word of the C++ shared
 // conversion. Inline cvta uses the GB10 dynamic window. Reject an
@@ -1222,6 +1318,8 @@ inline void wait() {
 }
 
 }  // namespace emu::ptx
+
+#include "ptx_generic_ldst.h"
 
 #include "ptx_generic.h"
 #include "ptx_const_ld.h"
