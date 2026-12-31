@@ -290,6 +290,17 @@ nearest-even division with gradual underflow, signed zero and infinity.
 A NaN operand comes out quiet, with its sign and other bits, and of two the first. Zero over zero and infinity
 over infinity give fff8000000000000, as on a GB10. See the [division checks](../tests/ddiv_rn/README.md).
 
+## Packed integer set on GB10
+
+[PTX ISA 9.5 on `set`](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#comparison-and-selection-instructions-set)
+requires the `sm_107f` family for packed integer `set`. The [assembler
+probe](../tests/ptx_pick/unsupported.py) builds all 32 tested spellings
+for `sm_107f` with CUDA 13.5.79 and rejects each for `sm_121a`. They
+cover the six signed and ten unsigned comparison relations at both
+16x2 and 8x4. Inline PTX refuses them by name. Keep them in coverage
+counts as unsupported. This restriction does not apply to the measured
+[packed integer add, minimum and maximum](PTX_PICK.md).
+
 ## Inline warp reductions on GB10
 
 [PTX warp operations](PTX_WARP.md) include integer reductions. For the

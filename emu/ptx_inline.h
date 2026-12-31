@@ -3,25 +3,50 @@
 #ifndef CUDA_EMULATOR_PTX_INLINE_H
 #define CUDA_EMULATOR_PTX_INLINE_H
 
+#include "ptx_fp_self.h"
+#include "ptx_packed_wrap.h"
 #include "add_bf16x2.h"
 #include "e2m1x2.h"
 #include "e4m3x2.h"
+#include "e5m2x2.h"
 #include "approx_unit.h"
+#include "ptx_fp32_fp46.h"
+#include "ptx_packed_extrema.h"
 #include "bulk.h"
+#include "ptx_fp32_fp8.h"
+#include "ptx_fp32_half_pair_rn.h"
 #include "mma_gb10.h"
+#include "ptx_fp46_half.h"
 #include "mma_s8.h"
+#include "ptx_packed_half_fp46.h"
 #include "ptx_bits.h"
+#include "ptx_packed_bf16_expand.h"
 #include "ptx_cvt_int.h"
+#include "ptx_cvt_f64_short.h"
+#include "ptx_cvt_short_cross.h"
+#include "ptx_cvt_short_f64.h"
+#include "ptx_cvt_fp32_short.h"
+#include "ptx_fp8_narrow.h"
 #include "ptx_mov.h"
+#include "ptx_fp32_half_pair_rz.h"
 #include "ptx_shared_ldst.h"
+#include "ptx_gb10_smem.h"
 #include "ptx_carry.h"
 #include "rounding.h"
 #include "sqrt_bf16_rn.h"
 #include "ue8m0x2.h"
+#include "ptx_packed_integer.h"
+#include "ptx_tf32_narrow.h"
+#include "ptx_cvt_s2f6_scaled.h"
+#include "ptx_cvt_fp8_scaled.h"
+#include "ptx_cvt_fp6_scaled.h"
+#include "ptx_cvt_s2f6_expand_scale.h"
 
 #ifdef CUDA_EMU_ATOMICS
 #include "atomics.h"
 #endif
+
+#include "ptx_bf16_fp8.h"
 
 namespace emu::ptx {
 
@@ -52,6 +77,29 @@ inline void output(T& x, Reg value) {
 
 // Preserve an asm volatile even when the caller ignores the output. A memory
 // clobber additionally bounds compiler motion on both sides of the statement.
+struct WideDoubleToHalf {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 10, E = 5;
+};
+
+template <rounding::Mode Mode, bool Saturate>
+inline uint16_t narrow_double_to_wide_half(double source) {
+  const auto n = rounding::number<rounding::F64>(source);
+  const uint64_t word = bits<uint64_t>(source);
+  if (n.kind == rounding::Number::nan) {
+    if constexpr (Saturate) return 0u;
+    return (uint16_t(n.negative) << 15) | 0x7e00u | ((word >> 42) & 0x3ffu);
+  }
+  if constexpr (Saturate) {
+    if (n.negative) return 0u;
+    if (word >= 0x3ff0000000000000ull) return 0x3c00u;
+  }
+  if (n.kind == rounding::Number::infinite)
+    return rounding::special<WideDoubleToHalf>(n.negative, true);
+  return rounding::rounded<WideDoubleToHalf, Mode>(n.negative, n.m, n.e);
+}
+
 template <class T>
 inline T sum(T a, T b) { return T(a + b); }
 inline uint32_t saturating_add_u32(uint32_t a, uint32_t b) {
@@ -121,13 +169,98 @@ inline uint32_t half_pair(float hi, float lo) {
   return uint32_t(half_rn(hi)) << 16 | half_rn(lo);
 }
 
+template <bool Bfloat, bool Flush, bool Saturate>
+inline float short_to_float(uint16_t word) {
+  uint32_t raw;
+  if constexpr (Bfloat) {
+    raw = uint32_t(word) << 16;
+    if constexpr (Flush) {
+      // The FTZ conversion also canonicalizes NaNs. Plain widening
+      // preserves their payloads and sign, including signaling encodings.
+      const uint16_t magnitude = word & 0x7fff;
+      if (magnitude > 0x7f80) return rounding::nan<rounding::F32>();
+      if (magnitude < 0x80) raw &= 0x80000000u;
+    }
+  } else {
+    // All nonzero finite binary16 inputs widen to normal FP32 values.
+    raw = bits<uint32_t>(float_of_half(word));
+  }
+  if constexpr (Saturate) {
+    if (raw > 0x7f800000u) return 0.0f;
+    if (raw >= 0x3f800000u) return 1.0f;
+  }
+  return bits<float>(raw);
+}
+
+template <int Fraction>
+struct ShortLimitFormat {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = Fraction, E = 15 - M;
+};
+
+template <int Fraction, rounding::Mode Round, bool Finite, bool Relu>
+inline uint16_t narrow_fp32_limits(float x) {
+  using Format = ShortLimitFormat<Fraction>;
+  constexpr uint16_t infinity = ((1u << Format::E) - 1) << Fraction;
+  const auto value = rounding::number<rounding::F32>(x);
+  if (value.kind == rounding::Number::nan) return 0x7fffu;
+  if (Relu && value.negative) return 0;
+  auto result = value.kind == rounding::Number::infinite
+      ? rounding::special<Format>(value.negative, true)
+      : rounding::rounded<Format, Round>(value.negative, value.m, value.e);
+  if (Finite && (result & 0x7fffu) == infinity) --result;
+  return result;
+}
+
 template <bool Up, bool Sat>
 inline uint16_t ue8m0_scale(float hi, float lo) {
   return ue8m0_detail::pack(bits<uint32_t>(hi), bits<uint32_t>(lo), Up, Sat);
 }
 
+// Both FP8 decoders canonicalize NaNs to positive FP16 NaNs. ReLU
+// therefore clears any remaining sign-bit value, including negative zero.
+template <bool E5M2>
+constexpr uint32_t fp8_pair_relu(uint16_t input) {
+  const uint32_t bits = E5M2 ? cvt_rn_f16x2_e5m2x2(input) : cvt_rn_f16x2_e4m3x2(input);
+  const uint32_t high = (bits & 0x80000000u) ? 0u : (bits & 0xffff0000u);
+  const uint32_t low = (bits & 0x8000u) ? 0u : (bits & 0xffffu);
+  return high | low;
+}
+
+template <class Dest, bool Bfloat, rounding::Mode Mode>
+inline Dest short_to_int32(uint16_t word) {
+  const float value = Bfloat ? bits<float>(uint32_t(word) << 16) : float_of_half(word);
+  return rounding::integer<rounding::F32, Dest, Mode>(value);
+}
+
+// A wider PTX register supplies binary16 in its low halfword.
+template <class Dest, bool Sat>
+inline Dest widen_fp16_register(uint16_t source) {
+  const uint16_t magnitude = source & 0x7fffu;
+  if constexpr (Sat) {
+    if ((source & 0x8000u) || magnitude > 0x7c00u) return Dest(0);
+    if (magnitude >= 0x3c00u) return Dest(1);
+  }
+  if constexpr (std::is_same_v<Dest, double>) {
+    if (magnitude > 0x7c00u) {
+      const auto sign = uint64_t(source >> 15) << 63;
+      const auto payload = uint64_t(source & 0x3ffu) << 42;
+      return bits<double>(sign | 0x7ff8000000000000ull | payload);
+    }
+  }
+  return static_cast<Dest>(float_of_half(source));
+}
+
 inline uint16_t e4m3_pair(float hi, float lo) {
   return cvt_rn_satfinite_e4m3x2_f32(bits<uint32_t>(hi), bits<uint32_t>(lo));
+}
+
+template <class Dest, bool Bfloat, rounding::Mode Mode>
+inline Dest short_to_int64(uint16_t word) {
+  // Widening is exact for all finite inputs, including BF16 subnormals.
+  const float value = Bfloat ? bits<float>(uint32_t(word) << 16) : float_of_half(word);
+  return rounding::integer<rounding::F32, Dest, Mode>(value);
 }
 
 // device_math.h exposes the CUDA name as an object-like macro. Preserve
@@ -163,6 +296,30 @@ inline float flush_float(float x) {
   return bits<float>((v & 0x7f800000u) ? v : v & 0x80000000u);
 }
 
+// Floating conversion clips before extending the byte to its PTX register.
+template <class Dest, rounding::Mode Mode>
+inline uint16_t half_to_int8(uint16_t word) {
+  return uint16_t(rounding::integer<rounding::F32, Dest, Mode>(float_of_half(word)));
+}
+
+struct WideFp16Result {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 10, E = 5;
+};
+
+template <rounding::Mode Mode, bool Unit, bool Relu, bool Finite>
+inline uint16_t fp16_wide_destination(float x) {
+  const auto value = rounding::number<rounding::F32>(x);
+  if (value.kind == rounding::Number::nan) return Unit ? 0u : 0x7fffu;
+  if ((Unit || Relu) && value.negative) return 0u;
+  if (Unit && bits<uint32_t>(x) >= 0x3f800000u) return 0x3c00u;
+  const uint16_t result = value.kind == rounding::Number::infinite
+      ? rounding::special<WideFp16Result>(value.negative, true)
+      : rounding::rounded<WideFp16Result, Mode>(value.negative, value.m, value.e);
+  return Finite && (result & 0x7fffu) == 0x7c00u ? result - 1u : result;
+}
+
 inline double widen(float x) {
   const auto a = rounding::number<rounding::F32>(x);
   if (a.kind == rounding::Number::nan) {
@@ -175,6 +332,20 @@ inline double widen(float x) {
   return rounding::rounded<rounding::F64, rounding::rn>(a.negative, a.m, a.e);
 }
 
+struct WideIntHalf {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 10;
+  static constexpr int E = 5;
+};
+
+// Round before encoding overflow: directed modes can return the largest
+// finite FP16 value even when an integer is far beyond the FP16 range.
+template <class Source, rounding::Mode Mode, class Reg>
+inline uint16_t wide_integer_to_half(Reg word) {
+  return rounding::from<WideIntHalf, Source, Mode>(bits<Source>(word));
+}
+
 template <class F, rounding::Mode Mode>
 inline typename F::Value integral_value(typename F::Value x) {
   const auto a = rounding::number<F>(x);
@@ -185,6 +356,14 @@ inline typename F::Value integral_value(typename F::Value x) {
   const int64_t i = rounding::integer<F, int64_t, Mode>(x);
   if (!i) return rounding::special<F>(a.negative, false);
   return rounding::from<F, int64_t, rounding::rn>(i);
+}
+
+// Both 16-bit formats widen exactly to FP32. Integer rounding clips to the
+// destination range even without a .sat qualifier, and NaNs become zero.
+template <class Dest, bool Bfloat, rounding::Mode Mode>
+inline uint16_t short_to_int16(uint16_t word) {
+  const float value = Bfloat ? bits<float>(uint32_t(word) << 16) : float_of_half(word);
+  return bits<uint16_t>(rounding::integer<rounding::F32, Dest, Mode>(value));
 }
 
 template <class T>
@@ -229,6 +408,27 @@ inline float narrow_ftz(double x) {
   return bits<float>(sign | (carry ? 0x00800000u : 0u));
 }
 
+struct WideIntBfloat {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 7;
+  static constexpr int E = 8;
+};
+
+// Round the original integer directly. An FP32 intermediate can erase the
+// distinction between a BF16 midpoint and the integer on either side.
+template <class Source, rounding::Mode Mode, class Reg>
+inline uint16_t wide_int_to_bfloat(Reg word) {
+  return rounding::from<WideIntBfloat, Source, Mode>(bits<Source>(word));
+}
+
+// Clip to a byte before extending to the 16-bit inline PTX register.
+template <class Dest, rounding::Mode Mode, bool Flush>
+inline uint16_t float_to_byte(float value) {
+  if constexpr (Flush) value = flush_float(value);
+  return uint16_t(rounding::integer<rounding::F32, Dest, Mode>(value));
+}
+
 template <class Dest, class Source, rounding::Mode Mode, bool Flush>
 inline Dest convert_value(Source x) {
   if constexpr (std::is_integral_v<Dest>) return rounding::integer<Layout<Source>, Dest, Mode>(x);
@@ -237,6 +437,19 @@ inline Dest convert_value(Source x) {
   else if constexpr (sizeof(Dest) == 4 && Flush) return narrow_ftz<Mode>(x);
   else if constexpr (sizeof(Dest) == 4) return rounding::narrow<Mode>(x);
   else return widen(x);
+}
+
+// Clip to the instruction's integer width, then extend to the h register.
+template <class Dest, rounding::Mode Mode>
+inline uint16_t double_to_short_integer(double value) {
+  const uint64_t magnitude = bits<uint64_t>(value) & 0x7fffffffffffffffull;
+  if (magnitude > 0x7ff0000000000000ull) {
+    // FP64 NaNs set the high bit of the instruction's destination width.
+    // They extend as a negative number only for signed destinations.
+    constexpr unsigned sentinel = 1u << (sizeof(Dest) * 8 - 1);
+    return uint16_t(std::is_signed_v<Dest> ? 0u - sentinel : sentinel);
+  }
+  return uint16_t(rounding::integer<rounding::F64, Dest, Mode>(value));
 }
 
 template <class Dest, class Source, rounding::Mode Mode, bool Flush, bool Saturate, class Reg>
@@ -275,6 +488,32 @@ inline uint16_t int16_to_short(uint16_t word) {
   Source value = bits<Source>(word);
   if constexpr (Saturate) value = value <= 0 ? 0 : 1;
   return rounding::from<Int16FloatResult<Bfloat>, Source, Mode>(value);
+}
+
+struct ScaledFp4Bfloat {
+  using Value = uint16_t;
+  using Bits = uint16_t;
+  static constexpr int M = 7;
+  static constexpr int E = 8;
+};
+
+template <bool Relu, bool Satfinite>
+inline uint16_t scale_fp4_lane(unsigned code, unsigned scale) {
+  constexpr uint8_t twice_value[] = {0, 1, 2, 3, 4, 6, 8, 12};
+  if (scale == 255) return 0x7fff;
+  const bool negative = (code & 8u) != 0;
+  if (Relu && negative) return 0;
+  const uint16_t word = rounding::rounded<ScaledFp4Bfloat, rounding::rn>(
+      negative, twice_value[code & 7u], int(scale) - 128);
+  if (Satfinite && (word & 0x7fff) == 0x7f80) return (word & 0x8000) | 0x7f7f;
+  return word;
+}
+
+template <bool Relu, bool Satfinite>
+inline uint32_t scale_fp4_to_bfloat_pair(uint8_t packed, uint16_t scales) {
+  const uint32_t lo = scale_fp4_lane<Relu, Satfinite>(packed & 15u, scales & 255u);
+  const uint32_t hi = scale_fp4_lane<Relu, Satfinite>(packed >> 4, scales >> 8);
+  return lo | (hi << 16);
 }
 
 // GB10 approximate operations. The underlying integer unit consumes raw
@@ -872,10 +1111,31 @@ static inline uint8_t* shared(uint32_t addr, uint32_t size,
   return B.sm + offset;
 }
 
-inline Register128 pack128(uint64_t lo, uint64_t hi) { return (Register128(hi) << 64) | lo; }
+// Add, min and max on a single integer or on independent packed lanes.
+// Compare signed words in unsigned order after reversing the sign bit.
+// All additions wrap at the width of one lane, including 64-bit inputs.
+enum class LaneOp { add, min, max };
 
-inline Vector<uint64_t, 2> split128(Register128 v) {
-  return {{uint64_t(v), uint64_t(v >> 64)}};
+template <int Width, LaneOp Op, bool Signed, bool Relu, class T>
+inline T integer_lanes(T a, T b) {
+  static_assert(std::is_unsigned_v<T> && sizeof(T) <= sizeof(uint64_t));
+  static_assert(Width >= 8 && Width <= 64 && sizeof(T) * 8 % Width == 0);
+  constexpr uint64_t mask = UINT64_MAX >> (64 - Width);
+  constexpr uint64_t flip = Signed ? uint64_t(1) << (Width - 1) : 0;
+  uint64_t result = 0;
+  for (unsigned i = 0; i < sizeof(T) * 8; i += Width) {
+    const uint64_t x = (uint64_t(a) >> i) & mask, y = (uint64_t(b) >> i) & mask;
+    uint64_t z;
+    if constexpr (Op == LaneOp::add)
+      z = (x + y) & mask;
+    else if constexpr (Op == LaneOp::max)
+      z = (x ^ flip) < (y ^ flip) ? y : x;
+    else
+      z = (x ^ flip) < (y ^ flip) ? x : y;
+    if (Relu && (z & flip)) z = 0;
+    result |= z << i;
+  }
+  return T(result);
 }
 
 enum class AtomicSpace { generic, global, shared };

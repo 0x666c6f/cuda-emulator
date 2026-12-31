@@ -181,11 +181,28 @@ SCALAR = {
     'add.rn.bf16x2': ('rrr', '::emu::add_rn_bf16x2'),
     'cvt.rn.satfinite.e4m3x2.f32': ('hff', '::emu::ptx::e4m3_pair'),
     'cvt.rn.f16x2.e4m3x2': ('rh', '::emu::cvt_rn_f16x2_e4m3x2'),
+    'cvt.rn.relu.f16x2.e4m3x2': ('rh', '::emu::ptx::fp8_pair_relu<false>'),
+    'cvt.rn.f16x2.e5m2x2': ('rh', '::emu::cvt_rn_f16x2_e5m2x2'),
+    'cvt.rn.relu.f16x2.e5m2x2': ('rh', '::emu::ptx::fp8_pair_relu<true>'),
     'cvt.rn.f16x2.e2m1x2': ('rb', '::emu::cvt_rn_f16x2_e2m1x2'),
+    'cvt.rn.satfinite.e4m3x2.f16x2': ('hr', '::emu::cvt_rn_satfinite_e4m3x2_f16x2'),
+    'cvt.rn.satfinite.relu.e4m3x2.f16x2': ('hr', '::emu::ptx::fp8_pair_narrow_relu<false>'),
+    'cvt.rn.satfinite.e5m2x2.f16x2': ('hr', '::emu::cvt_rn_satfinite_e5m2x2_f16x2'),
+    'cvt.rn.satfinite.relu.e5m2x2.f16x2': ('hr', '::emu::ptx::fp8_pair_narrow_relu<true>'),
     'cvt.u8.u32': ('br', '::uint8_t'),
     'cvt.u32.u16': ('rh', '::uint32_t'),
     'cvt.u32.u8': ('rb', '::uint32_t'),
 }
+# TF32 operands hold binary32-layout bits. The assembler permits ReLU for
+# nearest-even and toward-zero, and finite saturation for all three modes.
+for rnd, mode in (('rn', 'even'), ('rna', 'away'), ('rz', 'zero')):
+    for sat in ('', '.satfinite'):
+        for relu in (('',) if rnd == 'rna' else ('', '.relu')):
+            flags = f'{str(bool(sat)).lower()}, {str(bool(relu)).lower()}'
+            SCALAR[f'cvt.{rnd}{sat}{relu}.tf32.f32'] = (
+                'rf', f'::emu::ptx::tf32_narrow<::emu::ptx::Tf32Round::{mode}, {flags}>')
+
+
 # Two- and three-source FP32 forms share a mnemonic. Keep arity in
 # the key so the absolute and XOR-sign modifiers cannot be interchanged.
 EXTREMA = {}
@@ -215,6 +232,14 @@ for kind, bf in (('f16', 'false'), ('bf16', 'true')):
             op = f'cvt.{ptx}{suffix}.{kind}.{kind}'
             fn = f'::emu::ptx::round_short_integral<{bf}, ::emu::rounding::{mode}, {sat}>'
             SCALAR[op] = ('hh', fn)
+
+
+# The signed and unsigned wrapping forms have the same encoded result.
+for _wrap_sign in ('s', 'u'):
+    SCALAR[f'add.{_wrap_sign}8x4'] = ('rrr', '::emu::ptx::packed_wrap<8, false>')
+    SCALAR[f'add.{_wrap_sign}16x2'] = ('rrr', '::emu::ptx::packed_wrap<16, false>')
+    SCALAR[f'sub.{_wrap_sign}8x4'] = ('rrr', '::emu::ptx::packed_wrap<8, true>')
+SCALAR['neg.s8x4'] = ('rr', '::emu::ptx::packed_negate_s8')
 
 
 def approximate_ops():
@@ -247,6 +272,14 @@ def approximate_ops():
 
 SCALAR.update(approximate_ops())
 
+for dtype, exponent, fraction, source in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h'),
+        ('e4m3x2', 4, 3, 'h'), ('e5m2x2', 5, 2, 'h')):
+    for relu_modifier, relu in (('', 'false'), ('.relu', 'true')):
+        for sat_modifier, sat in (('', 'false'), ('.satfinite', 'true')):
+            SCALAR[f'cvt.rn{relu_modifier}{sat_modifier}.bf16x2.{dtype}'] = (
+                'r' + source, f'::emu::ptx::expand_to_bf16_pair<{exponent}, {fraction}, {relu}, {sat}>')
+
 MMA = {
     'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': ('f', 'mma_fp16'),
     'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': ('f', 'mma_k16<8, 7>'),
@@ -257,6 +290,14 @@ MMA = {
         ('f', 'mma_gb10::e4m3<>'),
 }
 MATRIX = {'ldmatrix.sync.aligned.m8n8.x2.shared.b16': 2, 'ldmatrix.sync.aligned.m8n8.x4.shared.b16': 4}
+
+# Direct integer-to-BF16 rounding for the two wide register classes.
+for source, reg, ctype in (('s32', 'r', '::int32_t'), ('u32', 'r', '::uint32_t'),
+                           ('s64', 'l', '::int64_t'), ('u64', 'l', '::uint64_t')):
+    for ptx, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        op = f'cvt.{ptx}.bf16.{source}'
+        SCALAR[op] = ('h' + reg, f'::emu::ptx::wide_int_to_bfloat<{ctype}, ::emu::rounding::{mode}>')
+
 
 def tensor_names():
     """The matrix products and row instructions of an sm_121a, as emu/mma_forms.h spells them."""
@@ -348,6 +389,14 @@ OUTWARD = set(BULK_OPS) - {'add.s64', 'add.f16', 'add.bf16', 'min.f32', 'max.f32
 IN_CLUSTER = {f'{op}.{t}' for op in ('add', 'min', 'max') for t in ('u32', 's32')} | {'add.u64', 'inc.u32', 'dec.u32', 'and.b32', 'or.b32', 'xor.b32'}
 STORES = {vector + t: (n, 'r' if t[1:] == '32' else 'l') for vector, n in (('', 1), ('v2.', 2), ('v4.', 4))
           for t in ('b32', 'u32', 's32', 'f32', 'b64', 'u64', 's64', 'f64') if n < 4 or t[1:] == '32'}
+
+for dtype, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
+    for modifier, relu, sat in (('.relu', 'true', 'false'),
+                                ('.satfinite', 'false', 'true'),
+                                ('.relu.satfinite', 'true', 'true')):
+        SCALAR[f'cvt.rn{modifier}.{dtype}.f32'] = (
+            'rff', f'::emu::ptx::fp32_half_pair_rn<{bfloat}, {relu}, {sat}>')
+
 # Without operands
 PLAIN = {'trap': '::emu::stop("the kernel ran trap")', 'exit': '::emu::bulk::exit_lane()',
          **{'barrier.cluster.arrive' + x: f'::emu::bulk::cluster_arrive({str(x == ".relaxed").lower()})' for x in ('', '.release', '.relaxed')},
@@ -366,10 +415,42 @@ for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
                       if source == 'f32' else '::emu::' + opcode.replace('.', '_'))
             SCALAR[opcode] = (signature, helper)
 
+# Scalar FP32 narrowing with finite saturation and rectification.
+for _dest, _fraction in (('f16', 10), ('bf16', 7)):
+    for _round in ('rn', 'rz'):
+        for _policy in ('relu', 'satfinite', 'satfinite.relu'):
+            _finite = str('satfinite' in _policy).lower()
+            _relu = str(_policy.endswith('relu')).lower()
+            SCALAR[f'cvt.{_round}.{_policy}.{_dest}.f32'] = (
+                'hf', f'::emu::ptx::narrow_fp32_limits<{_fraction}, ::emu::rounding::{_round}, {_finite}, {_relu}>')
+
+
+# FP16 encoded in the low word of a 32- or 64-bit bit register.
+WIDE_HALF_WIDEN = {
+    f'cvt{mode}.{dest}.f16': (kind, f'::emu::ptx::widen_fp16_register<{ty}, {str(mode.endswith(".sat")).lower()}>')
+    for dest, kind, ty, modes in (('f32', 'f', 'float', ('', '.sat', '.ftz', '.ftz.sat')),
+                                  ('f64', 'd', 'double', ('', '.sat')))
+    for mode in modes
+}
+
+
+# These quantities describe the GB10 device model and the running launch.
+GB10_SMEM_SPECIAL = {
+    '%%nsmid': '48u',
+    '%%total_smem_size': '::emu::ptx::gb10_total_shared_bytes()',
+    '%%aggr_smem_size': '::emu::ptx::gb10_aggregate_shared_bytes()',
+}
+
 PREFETCH = {'prefetch.global.' + x for x in ('L1', 'L2', 'L1::32B.valid_addr', 'L2::evict_last', 'L2::evict_normal')}
 # The fields of a tensor map: a dimension first where there are several (n), and the new value as a register of 32 or 64 bits or as an immediate
 MAP_FIELDS = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr',
               **dict.fromkeys(('elemtype', 'interleave_layout', 'swizzle_mode', 'fill_mode', 'swizzle_atomicity'), 'n')}
+
+for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
+    for mod, relu in (('', 'false'), ('.relu', 'true')):
+        SCALAR[f'cvt.rn.satfinite{mod}.s2f6x2.{source}'] = (
+            signature, f'::emu::ptx::s2f6_encode<{relu}>')
+
 FENCES = {'fence.proxy.' + x for x in (
     'alias', 'alias.acquire.sys', 'alias.release.sys', 'async', 'async.global', 'async.shared::cta', 'async.shared::cluster', 'async::generic.acquire.sync_restrict::shared::cluster.cluster',
     'async::generic.release.sync_restrict::shared::cta.cluster', 'async::generic.release.sync_restrict::shared::cluster::read.cta',
@@ -378,6 +459,13 @@ FENCES = {'fence.proxy.' + x for x in (
 
 # Only ordinary implicit/explicit relaxed access. CUDA 13.5 emits the
 # space-first order for its block and system variants.
+# E2M1 widening with two independent UE8M0 scale bytes.
+for relu, r in (('', 'false'), ('.relu', 'true')):
+    for sat, s in (('', 'false'), ('.satfinite', 'true')):
+        op = f'cvt.rn{relu}{sat}.scaled::n2::ue8m0.bf16x2.e2m1x2'
+        SCALAR[op] = ('rbh', f'::emu::ptx::scale_fp4_to_bfloat_pair<{r}, {s}>')
+
+
 def floating_forms():
     for field in ('f16', 'bf16', 'f16x2', 'bf16x2', 'f32'):
         kind = 'h' if field in ('f16', 'bf16') else 'r'
@@ -398,7 +486,20 @@ def floating_forms():
                                 yield op + space + scope + tail, (mode, level, n, field, kind, False)
 
 
+for mod, relu in (('', 'false'), ('.relu', 'true')):
+    for sat in ('', '.satfinite'):
+        # Every S2F6 value is finite and exactly representable in BF16.
+        SCALAR[f'cvt.rn{mod}{sat}.bf16x2.s2f6x2'] = ('rh', f'::emu::ptx::s2f6_decode<{relu}>')
+
 FLOAT_ADDS = dict(floating_forms())
+
+
+# Scalar FP16/BF16 to FP32 widening and its measured modifiers.
+for source, bf in (('f16', 'false'), ('bf16', 'true')):
+    for ftz, f in (('', 'false'), ('.ftz', 'true')):
+        for sat, s in (('', 'false'), ('.sat', 'true')) if source == 'f16' else (('', 'false'),):
+            op = f'cvt{ftz}{sat}.f32.{source}'
+            SCALAR[op] = ('fh', f'::emu::ptx::short_to_float<{bf}, {f}, {s}>')
 
 
 def atomic_forms():
@@ -445,8 +546,29 @@ def generic_forms():
                 yield f'{"ld" if op == "load" else "st"}{how}.{t}', (op, of, f'::emu::ptx::generic::Order::{order}, ::emu::ptx::generic::Scope::{scope}')
 
 
+# PTX ISA packed saturating integer arithmetic accepted on sm_121a.
+for _packed_op, _width in (('add', 8), ('add', 16), ('sub', 8)):
+    for _signedness in ('s', 'u'):
+        _packed_name = f'{_packed_op}.sat.{_signedness}{_width}x{32 // _width}'
+        SCALAR[_packed_name] = (
+            'rrr', f'::emu::ptx::packed_integer_saturate<{_width}, '
+                   f'{str(_signedness == "s").lower()}, {str(_packed_op == "sub").lower()}>')
+
+
 GENERIC = {name: how for name, how in generic_forms() if name not in ATOM128 and name not in FLOAT_ADDS}
 LOCAL['.b128'] = 'q'
+
+# A scalar FP16 conversion zero-extends its bits when the destination
+# is a 32- or 64-bit bit register.
+WIDE_FP16_DEST = {
+    f'cvt.{rnd}{policy}.f16.f32': (
+        f'::emu::ptx::fp16_wide_destination<::emu::rounding::{mode}, '
+        f'{str(policy == ".sat").lower()}, {str(policy == ".relu").lower()}, '
+        f'{str(policy == ".satfinite").lower()}>')
+    for rnd, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru'))
+    for policy in (('', '.sat', '.relu', '.satfinite') if rnd in ('rn', 'rz') else ('', '.sat'))
+}
+
 
 LOADS = {'ld.global.u32': ('r', 1),
          'ld.global.nc.L1::no_allocate.L2::evict_first.L2::256B.v8.b32': ('r', 8),
@@ -470,9 +592,34 @@ for suffix, kind, generic in [('.u64', 'l', True), ('.shared::cluster.u32', 'r',
     ADDRESS['getctarank' + suffix] = ('rank', 'cluster', 'r' + kind, generic)
 
 
+# Each packed extremum selects an integer lane independently.
+for _pick in ('min', 'max'):
+    for _width in (8, 16):
+        for _sign, _relu in (('s', ''), ('u', ''), ('s', '.relu')):
+            SCALAR[f'{_pick}{_relu}.{_sign}{_width}x{32 // _width}'] = (
+                'rrr', f'::emu::ptx::packed_extrema<{_width}, {str(_sign == "s").lower()}, '
+                       f'{str(_pick == "max").lower()}, {str(bool(_relu)).lower()}>')
+
+
 POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
             'createpolicy.fractional.L2::evict_last.b64': 'evict_last'}
+# Round either 16-bit floating format to a signed or unsigned int64.
+for source, bf in (('f16', 'false'), ('bf16', 'true')):
+    for dest, ctype in (('s64', '::int64_t'), ('u64', '::uint64_t')):
+        for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+            op = f'cvt.{ptx}.{dest}.{source}'
+            fn = f'::emu::ptx::short_to_int64<{ctype}, {bf}, ::emu::rounding::{mode}>'
+            SCALAR[op] = ('lh', fn)
+
+
 # Full-CTA barrier, optionally with a voting predicate.
+SCALAR.update({
+    'cvt.rn.satfinite.relu.e4m3x2.f32': ('hff', '::emu::ptx::fp32_to_fp8_pair<false, true>'),
+    'cvt.rn.satfinite.e5m2x2.f32': ('hff', '::emu::ptx::fp32_to_fp8_pair<true, false>'),
+    'cvt.rn.satfinite.relu.e5m2x2.f32': ('hff', '::emu::ptx::fp32_to_fp8_pair<true, true>'),
+})
+
+
 BARRIER = {}
 for family in ('bar', 'bar.cta', 'barrier', 'barrier.cta'):
     for align in (('', '.aligned') if family.startswith('barrier') else ('',)):
@@ -488,6 +635,14 @@ COPIES = {f'cp.async.{mode}.shared{scope}.global{hint}{size}': widths
           for size in ('', '.L2::64B', '.L2::128B', '.L2::256B')}
 
 
+
+
+# Wide signed and unsigned integers to FP16 with directed overflow.
+for source, reg, ctype in (('s32', 'r', '::int32_t'), ('u32', 'r', '::uint32_t'),
+                           ('s64', 'l', '::int64_t'), ('u64', 'l', '::uint64_t')):
+    for ptx, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        op = f'cvt.{ptx}.f16.{source}'
+        SCALAR[op] = ('h' + reg, f'::emu::ptx::wide_integer_to_half<{ctype}, ::emu::rounding::{mode}>')
 
 
 # Precision conversions between FP32/64 and 32/64-bit integers. Each form
@@ -514,6 +669,53 @@ def conversions():
 
 
 SCALAR.update(conversions())
+
+for dtype, exponent, fraction, target in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h')):
+    for source, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
+        for modifier, relu in (('', 'false'), ('.relu', 'true')):
+            SCALAR[f'cvt.rn.satfinite{modifier}.{dtype}.{source}'] = (
+                target + 'r', f'::emu::ptx::pack_half_fp46<{exponent}, {fraction}, {bfloat}, {relu}>')
+
+# FP64 narrowing uses a bit register for the two short destinations.
+for _dest, _fraction in (('f16', 10), ('bf16', 7)):
+    for _suffix, _mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        for _policy in (('', '.sat') if _dest == 'f16' else ('',)):
+            _op = f'cvt.{_suffix}{_policy}.{_dest}.f64'
+            _saturate = 'true' if _policy else 'false'
+            _fn = f'::emu::ptx::narrow_double<{_fraction}, ::emu::rounding::{_mode}, {_saturate}>'
+            SCALAR[_op] = ('hd', _fn)
+
+
+# Scalar FP16 and BF16 use 16-bit registers in both directions.
+for _dest, _source, _fraction in (('f16', 'bf16', 10), ('bf16', 'f16', 7)):
+    for _suffix, _mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        _name = f'cvt.{_suffix}.{_dest}.{_source}'
+        SCALAR[_name] = ('hh', f'::emu::ptx::cross_short<{_fraction}, ::emu::rounding::{_mode}>')
+
+
+SCALAR.update({
+    'cvt.f64.f16': ('dh', '::emu::ptx::widen_short_f64<10, false>'),
+    'cvt.sat.f64.f16': ('dh', '::emu::ptx::widen_short_f64<10, true>'),
+    'cvt.f64.bf16': ('dh', '::emu::ptx::widen_short_f64<7, false>'),
+})
+
+
+# FP32 narrowing to short scalar bit registers.
+for _dest, _fraction in (('f16', 10), ('bf16', 7)):
+    for _suffix, _mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        for _ftz, _flush in (('', 'false'), ('.ftz', 'true')):
+            _name = f'cvt.{_suffix}{_ftz}.{_dest}.f32'
+            _fn = f'::emu::ptx::narrow_fp32_short<{_fraction}, ::emu::rounding::{_mode}, {_flush}>'
+            SCALAR[_name] = ('hf', _fn)
+
+
+
+for dtype, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
+    for relu_modifier, relu in (('', 'false'), ('.relu', 'true')):
+        for sat_modifier, sat in (('', 'false'), ('.satfinite', 'true')):
+            SCALAR[f'cvt.rz{relu_modifier}{sat_modifier}.{dtype}.f32'] = (
+                'rff', f'::emu::ptx::fp32_half_pair_rz<{bfloat}, {relu}, {sat}>')
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}
@@ -538,6 +740,15 @@ for direction, orders in (('ld', ('relaxed', 'acquire')), ('st', ('relaxed', 're
         for scope in ('cta', 'cluster', 'gpu', 'sys'):
             for n, field in [(1, 'u8'), (1, 'u16'), (1, 'u32'), (1, 'u64'), (1, 'b8'), (1, 'b16'), (1, 'b32'), (1, 'b64'), (1, 'f32'), (1, 'f64'), (1, 'b128'), (2, 'u32'), (2, 'u64'), (4, 'u16'), (4, 'u32')]:
                 CACHE[f'{direction}.{order}.{scope}.{"" if n == 1 else f"v{n}."}{field}'] = (n, field)
+# FP32 to signed and unsigned 16-bit integers, including input FTZ.
+for dest, ctype in (('s16', '::int16_t'), ('u16', '::uint16_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        for suffix, ftz in (('', 'false'), ('.ftz', 'true')):
+            op = f'cvt.{ptx}{suffix}.{dest}.f32'
+            fn = f'::emu::ptx::convert<{ctype}, float, ::emu::rounding::{mode}, {ftz}, false>'
+            SCALAR[op] = ('hf', fn)
+
+
 # As <cuda/ptx> of CUDA 13.5 has them: which cache keeps the line changes no value here.
 for head in ('ld.global', 'ld.global.nc', 'st.global'):
     for keep in ('', '.L1::evict_first', '.L1::evict_last', '.L1::no_allocate'):
@@ -547,6 +758,13 @@ for head in ('ld.global', 'ld.global.nc', 'st.global'):
                     name = f'{head}{keep}{hint}{more}{".v4" if size == 4 else ""}.{field}'
                     if name not in LOADS:
                         CACHE.setdefault(name, (size, field))
+
+
+# FP16 quantization to bytes held in 16-bit registers.
+for dest, ctype in (('s8', '::int8_t'), ('u8', '::uint8_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        op = f'cvt.{ptx}.{dest}.f16'
+        SCALAR[op] = ('hh', f'::emu::ptx::half_to_int8<{ctype}, ::emu::rounding::{mode}>')
 
 
 def const_ld_forms():
@@ -568,6 +786,15 @@ def const_ld_forms():
 
 
 CONST_LD = const_ld_forms()
+
+
+# Scalar FP16/BF16 to signed or unsigned 16-bit integers.
+for source, bfloat in (('f16', 'false'), ('bf16', 'true')):
+    for dest, ctype in (('s16', '::int16_t'), ('u16', '::uint16_t')):
+        for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+            op = f'cvt.{ptx}.{dest}.{source}'
+            fn = f'::emu::ptx::short_to_int16<{ctype}, {bfloat}, ::emu::rounding::{mode}>'
+            SCALAR[op] = ('hh', fn)
 
 
 # Explicit modes prevent contraction across instructions. The default-mode
@@ -592,6 +819,34 @@ ARITHMETIC = dict(arithmetic_forms())
 # Other names of the same instructions. A sum without a rounding is one the compiler may join with a product before it, and CUB has it without one.
 SPELLINGS = {'vote.ballot.sync.b32': 'vote.sync.ballot.b32', 'selp.s32': 'selp.b32', 'add.f32': 'add.rn.f32', 'add.f64': 'add.rn.f64'}
 SCALAR.update(ARITHMETIC)
+
+for dtype, exponent, fraction, source in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h')):
+    for modifier, relu in (('', 'false'), ('.relu', 'true')):
+        if source == 'b' and not modifier:
+            continue  # The plain E2M1 form is already in SCALAR.
+        SCALAR[f'cvt.rn{modifier}.f16x2.{dtype}'] = (
+            'r' + source, f'::emu::ptx::expand_fp46_to_half<{exponent}, {fraction}, {relu}>')
+
+
+
+# FP64 to signed and unsigned 8- and 16-bit integers in an h register.
+for dest, ctype in (('s8', '::int8_t'), ('u8', '::uint8_t'),
+                    ('s16', '::int16_t'), ('u16', '::uint16_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        op = f'cvt.{ptx}.{dest}.f64'
+        SCALAR[op] = ('hd', f'::emu::ptx::double_to_short_integer<{ctype}, ::emu::rounding::{mode}>')
+
+
+# Wide physical sources are verified for narrow integer inputs widened to
+# a word or doubleword. The instruction's source type still selects the
+# low byte or halfword and its signedness.
+WIDE_INT_SOURCES = {
+    f'cvt{sat}.{dest}.{source}'
+    for dest in ('s32', 'u32', 's64', 'u64') for source in ('s8', 'u8', 's16', 'u16')
+    for sat in (('', '.sat') if dest.startswith('u') and source.startswith('s') else ('',))
+}
+
 
 
 def integer_conversions():
@@ -626,6 +881,20 @@ for dest, reg, dtype in (('f32', 'f', 'float'), ('f64', 'd', 'double')):
 
 
 SCALAR.update(integer_conversions())
+
+for dtype, exponent, fraction, reg in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h')):
+    for modifier, relu in (('', 'false'), ('.relu', 'true')):
+        SCALAR[f'cvt.rn.satfinite{modifier}.{dtype}.f32'] = (
+            reg + 'ff', f'::emu::ptx::fp32_to_fp46_pair<{exponent}, {fraction}, {relu}>')
+
+
+# Register widths explicitly verified for a byte or halfword conversion
+# from a word-sized source. Other scalar instructions still match exactly.
+WIDE_INT_DESTS = {
+    f'cvt{sat}.{dest}.{source}': dest.startswith('s')
+    for sat in ('', '.sat') for dest in ('s8', 'u8', 's16', 'u16') for source in ('s32', 'u32')
+}
 
 
 
@@ -676,6 +945,88 @@ MB_WAIT = {f'mbarrier.{name}{parity}{order}{space}.b64': (name == 'try_wait', bo
            for name in ('test_wait', 'try_wait') for parity in ('', '.parity')
            for order in ('', '.acquire.cta') for space in MB_SPACE}
 MB_OPS = set(MB_ARRIVE) | set(MB_WAIT) | MB_INIT | MB_INVAL | MB_COPY | {'mbarrier.pending_count.b64'}
+
+
+# The scale register has one UE8M0 byte per output byte.
+for _source, _args in (('f32', 'hffh'), ('bf16x2', 'hrh')):
+    for _relu, _flag in (('', 'false'), ('.relu', 'true')):
+        _op = f'cvt.rn.satfinite{_relu}.scaled::n2::ue8m0.s2f6x2.{_source}'
+        SCALAR[_op] = (_args, f'::emu::ptx::scaled_s2f6<{_flag}>')
+
+
+# FP8 pairs expand with an independent UE8M0 scale in each lane.
+for _fmt, _fraction in (('e4m3', 3), ('e5m2', 2)):
+    for _policy in ('', '.relu', '.satfinite', '.relu.satfinite'):
+        _name = f'cvt.rn{_policy}.scaled::n2::ue8m0.bf16x2.{_fmt}x2'
+        _flags = ', '.join(str(mod in _policy).lower() for mod in ('.relu', '.satfinite'))
+        SCALAR[_name] = ('rhh', f'::emu::ptx::expand_scaled_fp8<{_fraction}, {_flags}>')
+
+# FP6 lanes have zero padding and each has its own UE8M0 scale.
+for _fmt, _fraction in (('e2m3', 3), ('e3m2', 2)):
+    for _policy in ('', '.relu', '.satfinite', '.relu.satfinite'):
+        _name = f'cvt.rn{_policy}.scaled::n2::ue8m0.bf16x2.{_fmt}x2'
+        _flags = ', '.join(str(mod in _policy).lower() for mod in ('.relu', '.satfinite'))
+        SCALAR[_name] = ('rhh', f'::emu::ptx::expand_scaled_fp6<{_fraction}, {_flags}>')
+
+# S2F6 pairs decode with separate UE8M0 multiplication in each lane.
+for _policy in ('', '.relu', '.satfinite', '.satfinite.relu'):
+    _name = f'cvt.rn{_policy}.scaled::n2::ue8m0.bf16x2.s2f6x2'
+    _flags = ', '.join(str(mod in _policy).lower() for mod in ('.relu', '.satfinite'))
+    SCALAR[_name] = ('rhh', f'::emu::ptx::expand_scaled_s2f6<{_flags}>')
+
+# FP32 to signed and unsigned 8-bit integers, including input FTZ.
+for dest, ctype in (('s8', '::int8_t'), ('u8', '::uint8_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        for suffix, ftz in (('', 'false'), ('.ftz', 'true')):
+            op = f'cvt.{ptx}{suffix}.{dest}.f32'
+            fn = f'::emu::ptx::float_to_byte<{ctype}, ::emu::rounding::{mode}, {ftz}>'
+            SCALAR[op] = ('hf', fn)
+
+
+# Moves, lane-wise integer arithmetic and comparisons. A bit type can
+# transport a float without any numeric conversion. Use unsigned storage
+# for signed lanes and compare after flipping their sign bit.
+BY_WIDTH = {8: 'b', 16: 'h', 32: 'r', 64: 'l', 128: 'q'}
+for sign in 'su':
+    for width in (16, 32, 64):
+        LOCAL[f'.{sign}{width}'] = BY_WIDTH[width]
+SELECT_TYPES = {f'{sign}{width}' for sign in 'bsu' for width in (16, 32, 64)} | {'f32', 'f64'}
+SELECT = {'selp.' + t: t for t in SELECT_TYPES}
+MOVES = {'mov.' + t: t for t in SELECT_TYPES | {'b128', 'pred'}}
+INTEGER_RELATIONS = {
+    'eq': '==', 'ne': '!=', 'lt': '<', 'le': '<=', 'gt': '>', 'ge': '>=',
+    'lo': '<', 'ls': '<=', 'hi': '>', 'hs': '>='}
+
+
+def integer_tests():
+    table = {}
+    for w in (16, 32, 64):
+        for sign, cmp in [('s', 'eq ne lt le gt ge'), ('b', 'eq ne'), ('u', 'eq ne lt le gt ge lo ls hi hs')]:
+            t = f'{sign}{w}'
+            for relation in cmp.split():
+                for op in ('', '.and', '.or', '.xor'):
+                    for dest in ('pred', 'u32', 's32', 'f32'):
+                        name = 'setp.' + relation + op if dest == 'pred' else 'set.' + relation + op + '.' + dest
+                        table[name + '.' + t] = t, relation, op, dest
+    return table
+
+
+def integer_lanes():
+    table = {}
+    for t, w, kind in [('16', 16, 'h'), ('32', 32, 'r'), ('64', 64, 'l'),
+                       ('16x2', 16, 'r'), ('8x4', 8, 'r')]:
+        for op in ('min', 'max', 'add'):
+            for sign in 'su':
+                table[op + '.' + sign + t] = kind, w, op, sign == 's', False
+            if op != 'add' and t in ('32', '16x2', '8x4'):
+                for spelling in (f'{op}.relu.s{t}', f'{op}.s{t}.relu'):
+                    table[spelling] = kind, w, op, True, True
+    return table
+
+
+INTEGER_TESTS = integer_tests()
+# Keep any scalar implementation already present on the main branch.
+INTEGER_LANES = {op: desc for op, desc in integer_lanes().items() if op not in SCALAR}
 
 
 def bit_operations():
@@ -747,7 +1098,29 @@ def shared_ldst_forms():
     return table
 
 
+WIDE_DOUBLE_TO_HALF = {
+    f'cvt.{rnd}{policy}.f16.f64': (
+        f'::emu::ptx::narrow_double_to_wide_half<::emu::rounding::{mode}, {str(bool(policy)).lower()}>')
+    for rnd, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru'))
+    for policy in ('', '.sat')
+}
+
+
 SHARED_LDST = shared_ldst_forms()
+
+for dtype, e5 in (('e4m3x2', 'false'), ('e5m2x2', 'true')):
+    for modifier, relu in (('', 'false'), ('.relu', 'true')):
+        SCALAR[f'cvt.rn.satfinite{modifier}.{dtype}.bf16x2'] = (
+            'hr', f'::emu::ptx::bf16_to_fp8_pair<{e5}, {relu}>')
+
+
+
+# Round either 16-bit floating format to a signed or unsigned int32.
+for source, bf in (('f16', 'false'), ('bf16', 'true')):
+    for dest, ctype in (('s32', '::int32_t'), ('u32', '::uint32_t')):
+        for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+            op = f'cvt.{ptx}.{dest}.{source}'
+            SCALAR[op] = ('rh', f'::emu::ptx::short_to_int32<{ctype}, {bf}, ::emu::rounding::{mode}>')
 
 
 def carry_operations():
@@ -780,6 +1153,23 @@ for sign in 'us':
 SCALAR['add.sat.u32'] = ('rrr', '::emu::ptx::saturating_add_u32')
 SCALAR.setdefault('cvt.u16.u8', ('hb', '::uint16_t'))
 SCALAR.setdefault('cvt.u8.u16', ('bh', '::uint8_t'))
+# The scalar sums above take their own route; the lane table keeps only the others.
+for op in INTEGER_LANES.keys() & SCALAR.keys():
+    del INTEGER_LANES[op]
+
+
+# Same-format floating conversions without integer rounding. Bare FP32
+# and FP64 are absent: their NaN bits vary with ptxas optimization.
+for op, reg, dtype, uint, fraction, flush, sat in (
+    ('f16.f16', 'h', '::uint16_t', '::uint16_t', 10, 'false', 'false'),
+    ('sat.f16.f16', 'h', '::uint16_t', '::uint16_t', 10, 'false', 'true'),
+    ('bf16.bf16', 'h', '::uint16_t', '::uint16_t', 7, 'false', 'false'),
+    ('ftz.f32.f32', 'f', 'float', '::uint32_t', 23, 'true', 'false'),
+    ('sat.f32.f32', 'f', 'float', '::uint32_t', 23, 'false', 'true'),
+    ('ftz.sat.f32.f32', 'f', 'float', '::uint32_t', 23, 'true', 'true'),
+    ('sat.f64.f64', 'd', 'double', '::uint64_t', 52, 'false', 'true'),
+):
+    SCALAR[f'cvt.{op}'] = (reg * 2, f'::emu::ptx::fp_self_convert<{dtype}, {uint}, {fraction}, {flush}, {sat}>')
 
 
 class Program:
@@ -825,6 +1215,9 @@ class Program:
 
     def read(self, token, kind):
         reg = self.regs.get(token)
+        if (reg and reg.readable and kind in ('b', 'h') and reg.kind in ('r', 'l')
+                and self.op in WIDE_INT_SOURCES):
+            return f'{TYPES[kind]}({reg.name})'
         require(reg and reg.kind == kind and reg.readable, f'expected initialized {kind} register, got {token}')
         return reg.name
 
@@ -855,14 +1248,6 @@ class Program:
             else:
                 require(not args[1].startswith('%%'), f'unsupported special register or operand {args[1:]}')
                 self.write(args[0], 'r', self.read(args[1], 'r'))
-            return
-        if op == 'setp.ne.u32':
-            require(len(args) == 3, 'expected predicate and two words')
-            self.write(args[0], 'p', f'{self.word(args[1])} != {self.word(args[2])}')
-            return
-        if op in ('selp.u32', 'selp.b32'):
-            require(len(args) == 4, 'expected destination, two words and predicate')
-            self.write(args[0], 'r', f'{self.read(args[3], "p")} ? {self.word(args[1])} : {self.word(args[2])}')
             return
         site = self.prefix + 'site' + str(len(self.opcodes))
         self.code.append(f'static char {site};')
@@ -1186,15 +1571,178 @@ class Program:
         else:
             self.result(args[0], kind, n, call)
 
-    def move128(self, args):
-        require(len(args) == 2, 'expected a pair of operands')
+    def declare(self, text):
+        pair = text.split(None, 1)
+        require(len(pair) == 2 and pair[0] in LOCAL, 'expected a register type and names')
+        kind = LOCAL[pair[0]]
+        for part in pair[1].split(','):
+            m = re.fullmatch(r'((?:%%)?[a-zA-Z_$][a-zA-Z_0-9$]*)(?:<([1-9][0-9]?)>)?', part.strip())
+            require(m and m[1] != '_' and (not m[2] or int(m[2]) <= 64), 'invalid local register declaration')
+            for token in ([m[1] + str(i) for i in range(int(m[2]))] if m[2] else [m[1]]):
+                require(token not in self.regs and token not in SPECIAL,
+                        f'duplicate or reserved register {token}')
+                name = self.prefix + str(len(self.regs))
+                self.regs[token] = Register(kind, name, False, True)
+                # A register vector or list may define spare lanes.
+                attr = '[[maybe_unused]] ' if m[2] or ',' in pair[1] else ''
+                self.code.append(f'{attr}{TYPES[kind]} {name};')
+
+    def predicate(self, token):
+        if token.startswith('!'):
+            return '!' + self.read(token[1:], 'p')
+        return self.read(token, 'p')
+
+    @staticmethod
+    def allowed(t):
+        kind = BY_WIDTH[int(t[1:])]
+        if t[0] == 'f':
+            return LOCAL['.' + t]
+        return kind + ({'b32': 'f', 'b64': 'd'}.get(t, ''))
+
+    def bits_in(self, token, t):
+        width = int(t[1:])
+        ty = TYPES[BY_WIDTH[width]]
+        allowed = self.allowed(t)
+        if ('f' in allowed and re.fullmatch('0f[0-9a-fA-F]{8}', token) or
+                'd' in allowed and re.fullmatch('0d[0-9a-fA-F]{16}', token)):
+            return f'{ty}(0x{token[2:]}ull)'
+        if t[0] != 'f' and width <= 64 and re.fullmatch(r'-?(0|[1-9][0-9]{0,19}|0[xX][0-9a-fA-F]{1,16})', token):
+            value = int(token, 0)
+            require(-(1 << (width - 1)) <= value < (1 << width), f'immediate outside {width} bits')
+            return f'{ty}({value % (1 << width)}ull)'
+        reg = self.regs.get(token)
+        if reg and reg.kind == 'n' and t[0] != 'f' and width == 32:
+            return self.word(token)
+        require(reg and reg.kind in allowed, f'expected {t} operand, got {token}')
+        value = self.read(token, reg.kind)
+        return f'::emu::bits<{ty}>({value})' if reg.kind in 'fd' else value
+
+    def bits_out(self, dest, t, value):
+        reg = self.regs.get(dest)
+        require(reg and reg.kind in self.allowed(t), f'expected {t} destination, got {dest}')
+        ty = TYPES[BY_WIDTH[int(t[1:])]]
+        value = f'{ty}({value})'
+        if reg.kind in 'fd':
+            value = f'::emu::bits<{TYPES[reg.kind]}>({value})'
+        self.write(dest, reg.kind, value)
+
+    def move(self, args):
+        require(len(args) == 2, 'expected two move operands')
         dst, src = args
-        if dst.startswith('{'):
-            value = self.read(src, 'q')
-            self.result(dst, 'l', 2, f'::emu::ptx::split128({value})')
+        t = MOVES[self.op]
+        if self.op == 'mov.u32' and src in SPECIAL:
+            self.warp(args)
+        elif src.startswith('%%') and src not in self.regs:
+            # Delegate special registers to their current handlers. A closed
+            # list of supported names here could shadow a newer handler.
+            require(self.bulk(args), 'unavailable special register')
+        elif self.basic_move(dst, src) or self.immediate_pack(dst, src):
+            self.mov_pack(args)
+        elif t == 'pred':
+            value = {'0': 'false', '1': 'true'}.get(src)
+            self.write(dst, 'p', value or self.predicate(src))
+        elif src.startswith('{') or dst.startswith('{'):
+            require(t[0] == 'b' and (src.startswith('{') != dst.startswith('{')),
+                    'a bit move can have one operand in braces')
+            pack = src.startswith('{')
+            group = self.group(src if pack else dst)
+            width = int(t[1:])
+            require(len(group) in (2, 4) and width // len(group) >= 8, 'invalid register group size')
+            step = width // len(group)
+            part = f'b{step}'
+            if pack:
+                ty = TYPES[BY_WIDTH[width]]
+                terms = [f'({ty}({self.bits_in(r, part)}) << {i * step})' for i, r in enumerate(group)]
+                self.bits_out(dst, t, ' | '.join(terms))
+            else:
+                outputs = [r for r in group if r != '_']
+                require(outputs and len(set(outputs)) == len(outputs), 'empty or duplicate move destination')
+                value = self.bits_in(src, t)
+                for i, r in enumerate(group):
+                    if r != '_':
+                        self.bits_out(r, part, f'({value} >> {i * step})')
         else:
-            lo, hi = (self.read(x, 'l') for x in self.vector(src, 2))
-            self.write(dst, 'q', f'::emu::ptx::pack128({lo}, {hi})')
+            self.bits_out(dst, t, self.bits_in(src, t))
+
+    def immediate_pack(self, dst, src):
+        """A pack of mov.b16/b32/b64 with an immediate lane takes the vector route, which truncates it as a GB10 does."""
+        if self.op not in ('mov.b16', 'mov.b32', 'mov.b64') or not src.startswith('{') or dst.startswith('{'):
+            return False
+        lanes = self.group(src)
+        return '_' not in lanes and any(r not in self.regs or self.regs[r].kind == 'n' for r in lanes)
+
+    def basic_move(self, dst, src):
+        # Keep the existing register-only paths. The extended forms below
+        # include immediates, sink operands, escaped locals and wider groups.
+        if self.op in ('mov.u32', 'mov.b128') or any(r.startswith('%%') for r in (src, dst)):
+            return False
+        if dst in self.regs and src in self.regs and self.regs[src].kind != 'n':
+            return True
+        if self.op not in ('mov.b16', 'mov.b32', 'mov.b64'):
+            return False
+        group, scalar = (src, dst) if src.startswith('{') else (dst, src)
+        if scalar not in self.regs or self.regs[scalar].kind == 'n' or not group.startswith('{'):
+            return False
+        lanes = self.group(group)
+        return (len(lanes) == 2 or self.op == 'mov.b64' and len(lanes) == 4) and all(
+            r in self.regs and self.regs[r].kind != 'n' for r in lanes)
+
+    def select(self, args):
+        require(len(args) == 4, 'expected destination, two sources and predicate')
+        dst, a, b, control = args
+        t = SELECT[self.op]
+        v = f'{self.predicate(control)} ? {self.bits_in(a, t)} : {self.bits_in(b, t)}'
+        self.bits_out(dst, t, v)
+
+    def emit_test(self, dst, dest_type, result, combine, extra):
+        # setp gives BoolOp(condition, c) and BoolOp(!condition, c).
+        # Neither the condition nor c may change between target writes.
+        name = self.prefix + 'cond' + str(len(self.opcodes))
+        self.code.append(f'const bool {name} = {result};')
+        if combine:
+            gate = name + '_input'
+            self.code.append(f'const bool {gate} = {self.predicate(extra[0])};')
+            op = {'.or': '||', '.and': '&&', '.xor': '!='}[combine]
+
+        def joined(expr):
+            return f'(({expr}) {op} {gate})' if combine else expr
+
+        if dest_type == 'pred':
+            parts = dst.split('|')
+            require(len(parts) <= 2 and len(set(parts)) == len(parts) and parts != ['_'],
+                    'expected one or two distinct predicate outputs')
+            for r, expr in zip(parts, [name, '!' + name]):
+                if r != '_':
+                    self.write(r, 'p', joined(expr))
+        elif dest_type == 'f32':
+            self.write(dst, 'f', joined(name) + ' ? 1.0f : 0.0f')
+        else:
+            self.write(dst, 'r', joined(name) + ' ? 0xffffffffu : 0u')
+
+    def integer_test(self, args):
+        t, relation, combine, dest_type = INTEGER_TESTS[self.op]
+        require(len(args) == 3 + bool(combine), 'wrong comparison operand count')
+        a, b = [self.bits_in(x, t) for x in args[1:3]]
+        if t[0] == 's' and relation not in ('eq', 'ne'):
+            sign = str(1 << (int(t[1:]) - 1)) + 'ull'
+            a, b = f'({a} ^ {sign})', f'({b} ^ {sign})'
+        # Self-comparison is legal in PTX, including the case where
+        # both operands alias one output. Snapshot before emitting C++.
+        if a == b:
+            saved = self.prefix + 'rhs' + str(len(self.opcodes))
+            self.code.append(f'const auto {saved} = {b};')
+            b = saved
+        result = f'{a} {INTEGER_RELATIONS[relation]} {b}'
+        self.emit_test(args[0], dest_type, result, combine, args[3:])
+
+    def integer_lane(self, args):
+        require(len(args) == 3, 'expected one destination and two integer sources')
+        k, width, operation, signed, clamp = INTEGER_LANES[self.op]
+        t = 'b' + {'h': '16', 'r': '32', 'l': '64'}[k]
+        src = ', '.join(self.bits_in(x, 'u' + t[1:]) for x in args[1:])
+        ns = '::emu::ptx::'
+        flags = f'{str(signed).lower()}, {str(clamp).lower()}'
+        self.write(args[0], k, f'{ns}integer_lanes<{width}, {ns}LaneOp::{operation}, {flags}>({src})')
 
     def mma(self, args):
         kind, fn = MMA[self.op]
@@ -1239,6 +1787,28 @@ class Program:
         self.code.append('}')
         return True
 
+    def pack_lane(self, token, width):
+        reg = self.regs.get(token)
+        kind = {8: 'b', 16: 'h', 32: 'r'}[width]
+        ty = TYPES[kind]
+        ns = '::emu::ptx::movops::'
+        if reg and reg.kind == 'n':
+            return f'{ns}pack_immediate<{ty}, {self.read(token, "n")}>()', 'integer'
+        if width == 32 and re.fullmatch(r'0[fF][0-9a-fA-F]{8}', token):
+            return f'0x{token[2:]}u', 'float'
+        literal = re.fullmatch(
+            r'([+-]?)(0[xX][0-9a-fA-F]+|0[bB][01]+|0[0-7]*|[1-9][0-9]*)U?', token)
+        if literal:
+            sign, digits = literal.groups()
+            base = 0 if digits.lower().startswith(('0x', '0b')) else (8 if digits.startswith('0') else 10)
+            value = int(digits, base)
+            require(value < (1 << 64), 'pack integer literal exceeds 64 bits')
+            value = (-value if sign == '-' else value) & ((1 << width) - 1)
+            return f'{ty}({value}u)', 'integer'
+        if width == 32 and reg and reg.kind == 'f':
+            return f'{ns}copy_bits<::uint32_t>({self.read(token, "f")})', None
+        return self.read(token, kind), None
+
     def mov_pack(self, args):
         """Scalar register mov and vector pack/unpack mov.b16/b32/b64 (PTX ISA 9.5 Section 9.7.8)."""
         op = self.op
@@ -1269,28 +1839,22 @@ class Program:
             dk = self.regs[dst].kind if dst in self.regs else ''
             require(dk in allowed, f'invalid pack destination for {op}')
             items = [x.strip() for x in src[1:-1].split(',') if x.strip()]
-            if op == 'mov.b16':
-                require(len(items) == 2, 'mov.b16 pack expects 2 8-bit registers')
-                v = f'{ns}pack16_2x8({self.read(items[0], "b")}, {self.read(items[1], "b")})'
-                self.write(dst, 'h', v)
-            elif op == 'mov.b32':
-                require(len(items) == 2, 'mov.b32 pack expects 2 16-bit registers')
-                raw = f'{ns}pack32_2x16({self.read(items[0], "h")}, {self.read(items[1], "h")})'
-                self.write(dst, dk, raw if dk == 'r' else f'{ns}copy_bits<float>({raw})')
-            else:
-                if len(items) == 2:
-                    raws = []
-                    for it in items:
-                        ik = self.regs[it].kind if it in self.regs else ''
-                        require(ik in ('r', 'f'), 'mov.b64 2-way pack expects 32-bit registers')
-                        rval = self.read(it, ik)
-                        raws.append(rval if ik == 'r' else f'{ns}copy_bits<::uint32_t>({rval})')
-                    raw = f'{ns}pack64_2x32({raws[0]}, {raws[1]})'
-                elif len(items) == 4:
-                    raw = f'{ns}pack64_4x16(' + ', '.join(self.read(it, 'h') for it in items) + ')'
-                else:
-                    require(False, 'mov.b64 pack expects 2x32-bit or 4x16-bit registers')
-                self.write(dst, dk, raw if dk == 'l' else f'{ns}copy_bits<double>({raw})')
+            shapes = {'mov.b16': {2: (8, 'pack16_2x8')},
+                      'mov.b32': {2: (16, 'pack32_2x16')},
+                      'mov.b64': {2: (32, 'pack64_2x32'), 4: (16, 'pack64_4x16')}}
+            shape = shapes[op].get(len(items))
+            require(shape, {
+                'mov.b16': 'mov.b16 pack expects 2 8-bit registers',
+                'mov.b32': 'mov.b32 pack expects 2 16-bit registers',
+                'mov.b64': 'mov.b64 pack expects 2x32-bit or 4x16-bit registers',
+            }[op])
+            width, helper = shape
+            lanes, types = zip(*(self.pack_lane(item, width) for item in items))
+            require(not ('integer' in types and 'float' in types), 'mixed pack immediate types')
+            raw = f'{ns}{helper}(' + ', '.join(lanes) + ')'
+            if dk in ('f', 'd'):
+                raw = f'{ns}copy_bits<{TYPES[dk]}>({raw})'
+            self.write(dst, dk, raw)
             return True
         # Unpack
         sk = self.regs[src].kind if src in self.regs else ''
@@ -1358,8 +1922,6 @@ class Program:
         if op == 'mov.pred' and args[1:] == ['%%is_explicit_cluster']:
             self.write(args[0], 'p', '::emu::bulk::here().given')
             return True
-        if op in ('mov.pred', 'mov.b16', 'mov.b32', 'mov.b64', 'mov.u16', 'mov.s16', 'mov.s32', 'mov.u64', 'mov.s64', 'mov.f32', 'mov.f64'):
-            return self.mov_pack(args)
         if op == 'elect.sync':
             require(len(args) == 2 and args[0].startswith('_|'), 'expected _|predicate and a mask')
             site, mask = self.prefix + 'site' + str(len(self.opcodes)), self.word(args[1])
@@ -1914,6 +2476,11 @@ class Program:
 
     def instruction(self, args):
         op = self.op
+        wide_fp16 = self.regs.get(args[0]) if op in WIDE_FP16_DEST and len(args) == 2 else None
+        if wide_fp16 and wide_fp16.kind in ('r', 'l'):
+            source = self.read(args[1], 'f')
+            self.write(args[0], wide_fp16.kind, f'{WIDE_FP16_DEST[op]}({source})')
+            return
         # An explicit barrier update retires local states. An async data
         # operation with implicit byte completion does not overwrite the
         # saved pre-arrival count or the phase named by a local state.
@@ -1921,7 +2488,12 @@ class Program:
                                            'mbarrier.expect_tx.', 'mbarrier.complete_tx.'))
                             or op in MB_COPY):
             self.tokens.clear()
-        if op in SCALAR:
+        wide_half = self.regs.get(args[1]) if op in WIDE_HALF_WIDEN and len(args) == 2 else None
+        if wide_half and wide_half.kind in ('r', 'l'):
+            kind, fn = WIDE_HALF_WIDEN[op]
+            value = self.read(args[1], wide_half.kind)
+            self.write(args[0], kind, f'{fn}(::uint16_t({value}))')
+        elif op in SCALAR:
             kinds, fn = SCALAR[op]
             require(len(args) == len(kinds), 'wrong scalar operand count')
             if op in MIXED_SAT_BYTE and self.mixed_sat_byte(args, kinds, fn):
@@ -1929,7 +2501,14 @@ class Program:
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
             if op in ARITHMETIC:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
-            self.write(args[0], kinds[0], f'{fn}({src})')
+            value = f'{fn}({src})'
+            kind = kinds[0]
+            dest = self.regs.get(args[0])
+            if op in WIDE_INT_DESTS and dest and dest.kind in ('r', 'l'):
+                kind = dest.kind
+                signed = str(WIDE_INT_DESTS[op]).lower()
+                value = f'::emu::ptx::cvtint::extend<{TYPES[kind]}, {signed}>({value})'
+            self.write(args[0], kind, value)
         elif op in BIT_OPS:
             self.bit_operation(args)
         elif op in SHARED_LDST:
@@ -1942,7 +2521,10 @@ class Program:
             if not self.cc_declared:
                 self.code.append(f'::uint32_t {cc} = 0u;')
                 self.cc_declared = True
-            src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            # CCCL materializes carry and borrow with two literal zero words.
+            allow_zero = op in ('addc.u32', 'subc.u32')
+            src = ', '.join('::uint32_t(0)' if allow_zero and x == '0' else self.read(x, k)
+                            for x, k in zip(args[1:], kinds[1:]))
             self.write(args[0], kinds[0], f'{fn}({src}, {cc})')
             if writes_cc:
                 self.has_cc = True
@@ -1954,8 +2536,17 @@ class Program:
             self.atomic(args)
         elif op in GENERIC:
             self.generic(args)
-        elif op == 'mov.b128':
-            self.move128(args)
+        elif op in ('mov.u32', 'mov.b32') and len(args) == 2 and args[1] in GB10_SMEM_SPECIAL:
+            self.code.append('::emu::running_lane();')
+            self.write(args[0], 'r', GB10_SMEM_SPECIAL[args[1]])
+        elif op in MOVES:
+            self.move(args)
+        elif op in SELECT:
+            self.select(args)
+        elif op in INTEGER_TESTS:
+            self.integer_test(args)
+        elif op in INTEGER_LANES:
+            self.integer_lane(args)
         elif op in CACHE:
             self.cache(args)
         elif op in CONST_LD:
@@ -2040,7 +2631,7 @@ class Program:
         fields = rest.split(None, 1)
         self.op = SPELLINGS.get(fields[0], fields[0])
         truth = self.read(guard[2], 'p')
-        require(self.op in SCALAR or self.op in BIT_OPS or self.op.startswith('mov.'), 'a predicate before this instruction is not supported')
+        require(self.op in SCALAR or self.op in WIDE_HALF_WIDEN or self.op in BIT_OPS or self.op.startswith('mov.'), 'a predicate before this instruction is not supported')
         self.opcodes.append(self.op)
         before = {name: (reg.readable, reg.written) for name, reg in self.regs.items()}
         self.code.append(f'if ({guard[1]}{truth}) {{')
@@ -2048,6 +2639,14 @@ class Program:
         self.code.append('}')
         for name, reg in self.regs.items():
             reg.readable, reg.written = before[name]
+
+    def wide_double_to_half(self, args):
+        dest = self.regs.get(args[0]) if len(args) == 2 else None
+        if not dest or dest.kind not in ('r', 'l'):
+            return False
+        source = self.read(args[1], 'd')
+        self.write(args[0], dest.kind, f'{WIDE_DOUBLE_TO_HALF[self.op]}({source})')
+        return True
 
     def compile(self):
         text = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', self.asm.template, flags=re.S).strip()
@@ -2071,19 +2670,20 @@ class Program:
                 self.op = line.strip()
                 raise Refuse('predicates and labels are not supported')
             if self.op == '.reg':
-                pair = args.split()
-                require(scoped and not self.opcodes and len(pair) == 2 and pair[0] in LOCAL and
-                        (re.fullmatch(r'[a-zA-Z_]\w*', pair[1]) or
-                         (pair[0] == '.pred' and re.fullmatch(r'%%[a-zA-Z_]\w*', pair[1]))) and
-                        pair[1] not in self.regs and pair[1] not in SPECIAL,
-                        'invalid or duplicate local register')
-                name, kind = self.prefix + str(len(self.regs)), LOCAL[pair[0]]
-                self.regs[pair[1]] = Register(kind, name, False, True)
-                self.code.append(f'{TYPES[kind]} {name};')
+                require(scoped and not self.opcodes, 'expected local register declarations at block start')
+                self.declare(args)
             else:
                 self.opcodes.append(self.op)
-                self.instruction(operands(args))
+                operands_list = operands(args)
+                if self.op not in WIDE_DOUBLE_TO_HALF or not self.wide_double_to_half(operands_list):
+                    self.instruction(operands_list)
         require(self.opcodes, 'asm without instructions')
+        # An escaped name may mask a special register. Only an initialized
+        # local may do so, even in a template that also writes other outputs.
+        for name, reg in self.regs.items():
+            if name.startswith('%%') and not reg.written:
+                self.op = '.reg'
+                raise Refuse(f'uninitialized escaped register {name}')
         for i, name in enumerate(self.outputs):
             require(self.regs['%' + str(i)].written, f'output %{i} never written')
             if self.asm.volatile:

@@ -7,6 +7,7 @@ the production census, which groups several cache modifiers together and stops a
 letters. No CUDA intrinsic name, API number or launch ABI changes.
 
 See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and ternary forms.
+[Register groups and selection](PTX_PICK.md) covers integer comparisons, packed choices, register moves and shuffle assembly.
 [Integer bit operations](PTX_BITS.md) covers field limits, offsets, shifts, permutations, truth tables and packed dot products.
 [CTA barrier states](PTX_MBARRIER.md) lists the supported private arrival tokens, waits and copy completion forms.
 
