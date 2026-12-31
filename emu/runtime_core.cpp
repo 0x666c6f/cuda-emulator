@@ -485,6 +485,7 @@ struct AllocRecord {
   bool is_imported_pool_alias = false;
   bool is_ext_mem_view = false;
   bool is_library_managed = false;
+  bool is_graph_memory = false;  // the storage is in graph_memory
 };
 
 struct HostRegRecord {
@@ -515,6 +516,7 @@ struct StreamRecord {
   cudaGraphRecaptureCallback_t recapture_rt_cb = nullptr;
   void* recapture_ud = nullptr;
   enum cudaStreamCaptureMode capture_mode = cudaStreamCaptureModeGlobal;
+  const void* capture_thread = nullptr;  // where the capture began
   std::vector<CUgraphNode> capture_deps;
   std::vector<CUgraphEdgeData> capture_edge_data;
 };
@@ -590,16 +592,10 @@ struct GraphNodeRecord {
   CUgraph child_graph = nullptr;
   CUevent event = nullptr;
   CUDA_MEM_ALLOC_NODE_PARAMS alloc_params = {};
-  bool alloc_live = false;
   CUdeviceptr free_dptr = 0;
   CUcontext memop_ctx = nullptr;
   unsigned int memop_flags = 0;
   std::vector<CUstreamBatchMemOpParams> memops;
-  std::vector<void*> batch_dsts;
-  std::vector<const void*> batch_srcs;
-  std::vector<size_t> batch_sizes;
-  std::vector<struct cudaMemcpyAttributes> batch_attrs;
-  std::vector<size_t> batch_attrs_idxs;
   std::vector<CUexternalSemaphore> ext_sems;
   std::vector<CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS> ext_sem_signal_params;
   std::vector<CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS> ext_sem_wait_params;
@@ -623,7 +619,7 @@ struct GraphExecRecord {
   CUgraph snapshot_graph = nullptr;
   std::map<CUgraphNode, CUgraphNode> orig_to_exec;
   std::vector<CUgraphNode> topo_order;
-  std::vector<CUdeviceptr> live_graph_allocs;
+  CUgraph source_graph = nullptr;  // not dereferenced: the graph can go first
 };
 
 struct MemPoolRecord {
@@ -898,6 +894,9 @@ struct RuntimeState {
   uint64_t next_node_tools_id = 1u;
   uint64_t next_capture_id = 1u;
   size_t allocated_bytes = 0;
+  // The storage of allocation nodes, by address. It stays as long as a node of a graph or of an executable graph has the address. It is an
+  // allocation (an entry of allocs) only from the launch that makes it to the call or node that frees it.
+  std::map<uintptr_t, size_t> graph_memory;
   uint64_t graph_mem_used_cur = 0;
   uint64_t graph_mem_used_high = 0;
   uint64_t graph_mem_reserved_cur = 0;
@@ -1140,7 +1139,9 @@ struct RuntimeState {
   }
 
   void release_alloc_storage(AllocRecord& rec) {
-    if (rec.is_mmap) {
+    if (rec.is_graph_memory) {
+      // see graph_memory
+    } else if (rec.is_mmap) {
       if (rec.mmap_base && rec.mmap_len) munmap(rec.mmap_base, rec.mmap_len);
       if (rec.owns_fd && rec.mmap_fd >= 0) close(rec.mmap_fd);
       rec.mmap_base = nullptr;
@@ -1215,6 +1216,8 @@ struct RuntimeState {
   void reset_everything_locked() {
     for (auto& kv : allocs) release_alloc_storage(kv.second);
     allocs.clear();
+    for (const auto& kv : graph_memory) free(reinterpret_cast<void*>(kv.first));
+    graph_memory.clear();
     host_regs.clear();
     streams.clear();
     events.clear();
@@ -1283,8 +1286,10 @@ static RuntimeState& state() {
 }
 
 static cudaError_t check_capture_sync_locked(RuntimeState& s, CUstream stream);
+static cudaError_t check_default_stream_locked(RuntimeState& s, CUstream stream);
 static cudaError_t check_capture_global_sync_locked(RuntimeState& s);
 static StreamRecord* active_capture_stream_locked(RuntimeState& s, CUstream stream, cudaError_t* out_err);
+static cudaError_t check_synchronous_copy_locked(RuntimeState& s);
 static cudaError_t capture_record_memcpy1d_locked(RuntimeState& s, StreamRecord& sr, void* dst, const void* src,
                                                   size_t count, enum cudaMemcpyKind kind);
 static cudaError_t capture_record_memcpy2d_locked(RuntimeState& s, StreamRecord& sr, void* dst, size_t dpitch,
@@ -1308,6 +1313,8 @@ static CUresult exec_batch_memop_array_locked(unsigned int count, const CUstream
 
 // Peer copies, prefetches and discards cannot be recorded. On GB10 they end the capture of the stream, before a look at the other arguments.
 static bool capture_refuses(CUstream stream, cudaError_t* rc);
+static cudaError_t check_capture_event_locked(RuntimeState& s, CUevent event);
+static cudaError_t check_capture_event(CUevent event);
 
 static cudaError_t capture_record_memset3d_locked(RuntimeState& s, StreamRecord& sr, const struct cudaPitchedPtr& to, int value,
                                                   const struct cudaExtent& e);
@@ -1386,7 +1393,9 @@ static bool valid_memcpy_kind(enum cudaMemcpyKind kind) {
          kind == cudaMemcpyDefault;
 }
 
-static bool range_within_tracked_locked(const RuntimeState& s, uintptr_t addr, size_t bytes) {
+enum class RangeUse { Read, Write };
+
+static bool range_within_tracked_locked(const RuntimeState& s, uintptr_t addr, size_t bytes, RangeUse use) {
   if (bytes == 0) return true;
   if (addr + bytes < addr) return false;
   if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
@@ -1397,8 +1406,15 @@ static bool range_within_tracked_locked(const RuntimeState& s, uintptr_t addr, s
     const uintptr_t base = reinterpret_cast<uintptr_t>(reg->ptr);
     return (addr - base) + bytes <= reg->size;
   }
-  if (const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr)) {
-    return (addr - vm->base) + bytes <= vm->size;
+  if (s.find_vmm_reservation_locked(addr, 1u)) {
+    // A transfer may cross adjacent mappings. Each one has to allow the access, and a hole allows none.
+    const unsigned need = use == RangeUse::Write ? CU_MEM_ACCESS_FLAGS_PROT_READWRITE : CU_MEM_ACCESS_FLAGS_PROT_READ;
+    const uintptr_t end = addr + bytes;
+    for (uintptr_t cur = addr; cur < end;) {
+      const VmmMappingRecord* vm = s.find_vmm_mapping_locked(cur);
+      if (!vm || (static_cast<unsigned>(vm->access) & need) != need) return false;
+      cur = vm->base + vm->size;
+    }
   }
   return true;
 }
@@ -1483,6 +1499,50 @@ static cudaError_t do_alloc_locked(RuntimeState& s, void** out, size_t size, All
   return cudaSuccess;
 }
 
+static void graph_mem_account_alloc_locked(RuntimeState& s, size_t bytes);
+static void graph_mem_account_free_locked(RuntimeState& s, size_t bytes);
+
+static cudaError_t graph_memory_reserve_locked(RuntimeState& s, size_t size, void** out) {
+  if (size > kDeviceTotalMem) return cudaErrorMemoryAllocation;
+  *out = alloc_aligned(kDeviceAllocAlignment, size);
+  if (!*out) return cudaErrorMemoryAllocation;
+  s.graph_memory.emplace(reinterpret_cast<uintptr_t>(*out), size);
+  return cudaSuccess;
+}
+
+static bool graph_memory_live_locked(const RuntimeState& s, CUdeviceptr ptr) { return s.allocs.count(static_cast<uintptr_t>(ptr)) != 0; }
+
+static void graph_memory_begin_locked(RuntimeState& s, CUdeviceptr ptr) {
+  const uintptr_t addr = static_cast<uintptr_t>(ptr);
+  AllocRecord rec;
+  rec.ptr = reinterpret_cast<void*>(addr);
+  rec.size = s.graph_memory.at(addr);
+  rec.device = g_tls.current_device;
+  rec.buffer_id = s.next_buffer_id++;
+  rec.ctx = g_tls.ctx_stack.empty() ? s.primary_ctx_handle() : g_tls.ctx_stack.back();
+  rec.is_graph_memory = true;
+  s.allocated_bytes += rec.size;
+  graph_mem_account_alloc_locked(s, rec.size);
+  s.allocs.emplace(addr, rec);
+}
+
+// Give back storage that is no allocation now and that no node can make one again.
+static void graph_memory_collect_locked(RuntimeState& s) {
+  if (s.graph_memory.empty()) return;
+  std::map<uintptr_t, bool> named;
+  for (const auto& kv : s.graph_nodes) {
+    if (kv.second.type == CU_GRAPH_NODE_TYPE_MEM_ALLOC) named[static_cast<uintptr_t>(kv.second.alloc_params.dptr)] = true;
+  }
+  for (auto it = s.graph_memory.begin(); it != s.graph_memory.end();) {
+    if (named.count(it->first) || s.allocs.count(it->first)) {
+      ++it;
+    } else {
+      free(reinterpret_cast<void*>(it->first));
+      it = s.graph_memory.erase(it);
+    }
+  }
+}
+
 static cudaError_t do_free_locked(RuntimeState& s, void* ptr, bool host_only) {
   if (!ptr) return cudaSuccess;
   const uintptr_t addr = reinterpret_cast<uintptr_t>(ptr);
@@ -1500,20 +1560,24 @@ static cudaError_t do_free_locked(RuntimeState& s, void* ptr, bool host_only) {
     }
     if (s.allocated_bytes >= it->second.size) s.allocated_bytes -= it->second.size;
   }
+  const bool of_graph = it->second.is_graph_memory;
+  if (of_graph) graph_mem_account_free_locked(s, it->second.size);
   s.release_alloc_storage(it->second);
   s.allocs.erase(it);
+  if (of_graph) graph_memory_collect_locked(s);
   return cudaSuccess;
 }
 
 static void unload_context_modules_locked(RuntimeState& s, CUcontext context);
 
+static bool memcpy_1d_allowed_locked(const RuntimeState& s, const void* dst, const void* src, size_t count) {
+  return dst && src && range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), count, RangeUse::Write) &&
+         range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), count, RangeUse::Read);
+}
+
 static cudaError_t do_memcpy_1d_locked(const RuntimeState& s, void* dst, const void* src, size_t count) {
   if (count == 0) return cudaSuccess;
-  if (!dst || !src) return cudaErrorInvalidValue;
-  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), count) ||
-      !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), count)) {
-    return cudaErrorInvalidValue;
-  }
+  if (!memcpy_1d_allowed_locked(s, dst, src, count)) return cudaErrorInvalidValue;
   memmove(dst, src, count);
   return cudaSuccess;
 }
@@ -1525,8 +1589,8 @@ static cudaError_t do_memcpy_2d_locked(const RuntimeState& s, void* dst, size_t 
   if (!dst || !src) return cudaErrorInvalidValue;
   const size_t dspan = (height - 1u) * dpitch + width;
   const size_t sspan = (height - 1u) * spitch + width;
-  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), dspan) ||
-      !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), sspan)) {
+  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), dspan, RangeUse::Write) ||
+      !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), sspan, RangeUse::Read)) {
     return cudaErrorInvalidValue;
   }
   uint8_t* d = static_cast<uint8_t*>(dst);
@@ -1542,7 +1606,7 @@ static cudaError_t do_memset_2d_locked(const RuntimeState& s, void* dst, size_t 
   if (width == 0 || height == 0) return cudaSuccess;
   if (!dst) return cudaErrorInvalidValue;
   const size_t span = (height - 1u) * pitch + width;
-  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), span)) return cudaErrorInvalidValue;
+  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), span, RangeUse::Write)) return cudaErrorInvalidValue;
   uint8_t* d = static_cast<uint8_t*>(dst);
   for (size_t y = 0; y < height; ++y) {
     memset(d + y * pitch, value & 0xFF, width);
@@ -1614,6 +1678,11 @@ static bool cu_require_init_and_ctx(RuntimeState& s, ContextRecord** out_ctx, CU
   }
   *out_ctx = ctx;
   return true;
+}
+
+/* A row has to end within a pitch that is given, and the rows of a layer within its height. */
+static bool cu_box_fits(size_t x, size_t width, size_t pitch, size_t y, size_t rows, size_t height) {
+  return (pitch == 0 || (width <= pitch && x <= pitch - width)) && (height == 0 || (rows <= height && y <= height - rows));
 }
 
 static const void* cu_src_ptr(CUmemorytype mt, const void* host, CUdeviceptr dev, size_t x, size_t y, size_t z, size_t pitch, size_t height) {
@@ -1971,9 +2040,11 @@ cudaError_t CUDARTAPI cudaStreamWaitEvent(cudaStream_t stream, cudaEvent_t event
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   auto eit = event ? s.events.find(event) : s.events.end();
   if (eit == s.events.end()) return rt_ret(cudaErrorInvalidResourceHandle);
+  const cudaError_t implicit = check_default_stream_locked(s, stream);
+  if (implicit != cudaSuccess) return rt_ret(implicit);
   auto sit = s.streams.find(stream);
   if (sit != s.streams.end() &&
-      (sit->second.capture_status != cudaStreamCaptureStatusNone || eit->second.captured_graph != nullptr)) {
+      (sit->second.capture_status != cudaStreamCaptureStatusNone || eit->second.captured_id != 0)) {
     return rt_ret(capture_record_event_wait_locked(s, sit->second, event, flags));
   }
   return cudaSuccess;
@@ -2058,6 +2129,8 @@ cudaError_t CUDARTAPI cudaStreamAddCallback(cudaStream_t stream, cudaStreamCallb
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
     (void)s.ensure_rt_ctx_locked();
+    const cudaError_t implicit = check_default_stream_locked(s, stream);
+    if (implicit != cudaSuccess) return rt_ret(implicit);
     if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   }
   CallbackGuard guard;
@@ -2168,6 +2241,8 @@ cudaError_t CUDARTAPI cudaEventRecord(cudaEvent_t event, cudaStream_t stream) {
 
 cudaError_t CUDARTAPI cudaEventSynchronize(cudaEvent_t event) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  const cudaError_t refused = check_capture_event(event);
+  if (refused != cudaSuccess) return rt_ret(refused);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -2177,6 +2252,8 @@ cudaError_t CUDARTAPI cudaEventSynchronize(cudaEvent_t event) {
 
 cudaError_t CUDARTAPI cudaEventQuery(cudaEvent_t event) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
+  const cudaError_t refused = check_capture_event(event);
+  if (refused != cudaSuccess) return rt_ret(refused);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -2443,6 +2520,9 @@ cudaError_t CUDARTAPI cudaMemcpy(void* dst, const void* src, size_t count, enum 
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = count != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memcpy_1d_locked(s, dst, src, count));
 }
@@ -2467,6 +2547,9 @@ cudaError_t CUDARTAPI cudaMemcpy2D(void* dst, size_t dpitch, const void* src, si
   if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = width != 0 && height != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memcpy_2d_locked(s, dst, dpitch, src, spitch, width, height, true));
 }
@@ -2517,15 +2600,18 @@ static cudaError_t do_memcpy_3d_rt_locked(const RuntimeState& s, const struct cu
   const size_t d_slice = p->dstPtr.pitch * p->dstPtr.ysize;
   const uint8_t* src_base = static_cast<const uint8_t*>(p->srcPtr.ptr);
   uint8_t* dst_base = static_cast<uint8_t*>(p->dstPtr.ptr);
-  for (size_t z = 0; z < p->extent.depth; ++z) {
-    for (size_t y = 0; y < p->extent.height; ++y) {
-      const uint8_t* sp = src_base + (p->srcPos.z + z) * s_slice + (p->srcPos.y + y) * p->srcPtr.pitch + p->srcPos.x;
-      uint8_t* dp = dst_base + (p->dstPos.z + z) * d_slice + (p->dstPos.y + y) * p->dstPtr.pitch + p->dstPos.x;
-      if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dp), p->extent.width) ||
-          !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(sp), p->extent.width)) {
-        return cudaErrorInvalidValue;
+  // Check every row before the first one moves: a refused copy leaves the destination as it was.
+  for (const bool move : {false, true}) {
+    for (size_t z = 0; z < p->extent.depth; ++z) {
+      for (size_t y = 0; y < p->extent.height; ++y) {
+        const uint8_t* sp = src_base + (p->srcPos.z + z) * s_slice + (p->srcPos.y + y) * p->srcPtr.pitch + p->srcPos.x;
+        uint8_t* dp = dst_base + (p->dstPos.z + z) * d_slice + (p->dstPos.y + y) * p->dstPtr.pitch + p->dstPos.x;
+        if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dp), p->extent.width, RangeUse::Write) ||
+            !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(sp), p->extent.width, RangeUse::Read)) {
+          return cudaErrorInvalidValue;
+        }
+        if (move) memmove(dp, sp, p->extent.width);
       }
-      memmove(dp, sp, p->extent.width);
     }
   }
   return cudaSuccess;
@@ -2535,6 +2621,9 @@ cudaError_t CUDARTAPI cudaMemcpy3D(const struct cudaMemcpy3DParms* p) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = p && p->extent.width != 0 && p->extent.height != 0 && p->extent.depth != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memcpy_3d_rt_locked(s, p));
 }
@@ -2557,9 +2646,12 @@ cudaError_t CUDARTAPI cudaMemset(void* devPtr, int value, size_t count) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = count != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   if (count == 0) return cudaSuccess;
-  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count)) return rt_ret(cudaErrorInvalidValue);
+  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count, RangeUse::Write)) return rt_ret(cudaErrorInvalidValue);
   memset(devPtr, value & 0xFF, count);
   return cudaSuccess;
 }
@@ -2577,7 +2669,7 @@ cudaError_t CUDARTAPI cudaMemsetAsync(void* devPtr, int value, size_t count, cud
   }
   if (cerr != cudaSuccess) return rt_ret(cerr);
   if (count == 0) return cudaSuccess;
-  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count)) return rt_ret(cudaErrorInvalidValue);
+  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count, RangeUse::Write)) return rt_ret(cudaErrorInvalidValue);
   memset(devPtr, value & 0xFF, count);
   return cudaSuccess;
 }
@@ -2586,6 +2678,9 @@ cudaError_t CUDARTAPI cudaMemset2D(void* devPtr, size_t pitch, int value, size_t
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = width != 0 && height != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memset_2d_locked(s, devPtr, pitch, value, width, height));
 }
@@ -2611,11 +2706,14 @@ static cudaError_t do_memset_3d_locked(const RuntimeState& s, struct cudaPitched
   if (!pp.ptr) return cudaErrorInvalidValue;
   const size_t slice = pp.pitch * pp.ysize;
   uint8_t* base = static_cast<uint8_t*>(pp.ptr);
-  for (size_t z = 0; z < ext.depth; ++z) {
-    for (size_t y = 0; y < ext.height; ++y) {
-      uint8_t* row = base + z * slice + y * pp.pitch;
-      if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(row), ext.width)) return cudaErrorInvalidValue;
-      memset(row, value & 0xFF, ext.width);
+  // Check every row before the first one moves: a refused set leaves the destination as it was.
+  for (const bool move : {false, true}) {
+    for (size_t z = 0; z < ext.depth; ++z) {
+      for (size_t y = 0; y < ext.height; ++y) {
+        uint8_t* row = base + z * slice + y * pp.pitch;
+        if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(row), ext.width, RangeUse::Write)) return cudaErrorInvalidValue;
+        if (move) memset(row, value & 0xFF, ext.width);
+      }
     }
   }
   return cudaSuccess;
@@ -2625,6 +2723,9 @@ cudaError_t CUDARTAPI cudaMemset3D(struct cudaPitchedPtr pitchedDevPtr, int valu
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = extent.width != 0 && extent.height != 0 && extent.depth != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memset_3d_locked(s, pitchedDevPtr, value, extent));
 }
@@ -3338,6 +3439,8 @@ CUresult CUDAAPI cuMemFreeAsync(CUdeviceptr dptr, CUstream hStream) {
 CUresult CUDAAPI cuMemcpy(CUdeviceptr dst, CUdeviceptr src, size_t ByteCount) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3366,6 +3469,8 @@ CUresult CUDAAPI cuMemcpyAsync(CUdeviceptr dst, CUdeviceptr src, size_t ByteCoun
 CUresult CUDAAPI cuMemcpyHtoD_v2(CUdeviceptr dstDevice, const void* srcHost, size_t ByteCount) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3391,6 +3496,8 @@ CUresult CUDAAPI cuMemcpyHtoDAsync_v2(CUdeviceptr dstDevice, const void* srcHost
 CUresult CUDAAPI cuMemcpyDtoH_v2(void* dstHost, CUdeviceptr srcDevice, size_t ByteCount) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3439,6 +3546,8 @@ static CUresult do_cu_memcpy_2d_locked(const RuntimeState& s, const CUDA_MEMCPY2
 CUresult CUDAAPI cuMemcpy2D_v2(const CUDA_MEMCPY2D* pCopy) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3474,12 +3583,15 @@ static CUresult do_cu_memcpy_3d_locked(const RuntimeState& s, const CUDA_MEMCPY3
   const size_t sh = p->srcHeight ? p->srcHeight : p->Height;
   const size_t dh = p->dstHeight ? p->dstHeight : p->Height;
   if (p->WidthInBytes > spitch || p->WidthInBytes > dpitch) return CUDA_ERROR_INVALID_VALUE;
-  for (size_t z = 0; z < p->Depth; ++z) {
-    for (size_t y = 0; y < p->Height; ++y) {
-      const void* sp = cu_src_ptr(p->srcMemoryType, p->srcHost, p->srcDevice, p->srcXInBytes, p->srcY + y, p->srcZ + z, spitch, sh);
-      void* dp = cu_dst_ptr(p->dstMemoryType, p->dstHost, p->dstDevice, p->dstXInBytes, p->dstY + y, p->dstZ + z, dpitch, dh);
-      const cudaError_t r = do_memcpy_1d_locked(s, dp, sp, p->WidthInBytes);
-      if (r != cudaSuccess) return rt_to_cu(r);
+  // Check every row before the first one moves: a refused copy leaves the destination as it was.
+  for (const bool move : {false, true}) {
+    for (size_t z = 0; z < p->Depth; ++z) {
+      for (size_t y = 0; y < p->Height; ++y) {
+        const void* sp = cu_src_ptr(p->srcMemoryType, p->srcHost, p->srcDevice, p->srcXInBytes, p->srcY + y, p->srcZ + z, spitch, sh);
+        void* dp = cu_dst_ptr(p->dstMemoryType, p->dstHost, p->dstDevice, p->dstXInBytes, p->dstY + y, p->dstZ + z, dpitch, dh);
+        if (!memcpy_1d_allowed_locked(s, dp, sp, p->WidthInBytes)) return CUDA_ERROR_INVALID_VALUE;
+        if (move) memmove(dp, sp, p->WidthInBytes);
+      }
     }
   }
   return CUDA_SUCCESS;
@@ -3488,6 +3600,8 @@ static CUresult do_cu_memcpy_3d_locked(const RuntimeState& s, const CUDA_MEMCPY3
 CUresult CUDAAPI cuMemcpy3D_v2(const CUDA_MEMCPY3D* pCopy) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3517,17 +3631,18 @@ static CUresult do_memset_elem_locked(const RuntimeState& s, CUdeviceptr dst, si
   if (height > 1u && (pitch < row_bytes || (pitch & (elem_bytes - 1u)) != 0)) return CUDA_ERROR_INVALID_VALUE;
   const size_t eff_pitch = (height > 1u) ? pitch : row_bytes;
   const size_t span = (height - 1u) * eff_pitch + row_bytes;
-  if (!range_within_tracked_locked(s, static_cast<uintptr_t>(dst), span)) return CUDA_ERROR_INVALID_VALUE;
+  if (!range_within_tracked_locked(s, static_cast<uintptr_t>(dst), span, RangeUse::Write)) return CUDA_ERROR_INVALID_VALUE;
   uint8_t* base = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(dst));
   for (size_t y = 0; y < height; ++y) {
     uint8_t* row = base + y * eff_pitch;
-    if (elem_bytes == 1u) {
-      memset(row, static_cast<int>(val & 0xFFu), width);
-    } else if (elem_bytes == 2u) {
-      const uint16_t u16 = static_cast<uint16_t>(val & 0xFFFFu);
-      for (size_t x = 0; x < width; ++x) memcpy(row + x * 2u, &u16, 2u);
+    if (elem_bytes == 1u && val <= 0xFFu) {
+      memset(row, static_cast<int>(val), width);
     } else {
-      for (size_t x = 0; x < width; ++x) memcpy(row + x * 4u, &val, 4u);
+      /* GB10 spreads a value over four bytes with OR, so one that is too large shows in the elements after the first. */
+      uint32_t word = val;
+      if (elem_bytes == 1u) word |= word << 8;
+      if (elem_bytes <= 2u) word |= word << 16;
+      for (size_t x = 0; x < row_bytes; x += 4u) memcpy(row + x, &word, row_bytes - x < 4u ? row_bytes - x : 4u);
     }
   }
   return CUDA_SUCCESS;
@@ -3536,6 +3651,8 @@ static CUresult do_memset_elem_locked(const RuntimeState& s, CUdeviceptr dst, si
 CUresult CUDAAPI cuMemsetD8_v2(CUdeviceptr dstDevice, unsigned char uc, size_t N) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3545,6 +3662,8 @@ CUresult CUDAAPI cuMemsetD8_v2(CUdeviceptr dstDevice, unsigned char uc, size_t N
 CUresult CUDAAPI cuMemsetD16_v2(CUdeviceptr dstDevice, unsigned short us, size_t N) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3554,6 +3673,8 @@ CUresult CUDAAPI cuMemsetD16_v2(CUdeviceptr dstDevice, unsigned short us, size_t
 CUresult CUDAAPI cuMemsetD32_v2(CUdeviceptr dstDevice, unsigned int ui, size_t N) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3563,6 +3684,8 @@ CUresult CUDAAPI cuMemsetD32_v2(CUdeviceptr dstDevice, unsigned int ui, size_t N
 CUresult CUDAAPI cuMemsetD2D8_v2(CUdeviceptr dstDevice, size_t dstPitch, unsigned char uc, size_t Width, size_t Height) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3573,6 +3696,8 @@ CUresult CUDAAPI cuMemsetD2D8_v2(CUdeviceptr dstDevice, size_t dstPitch, unsigne
 CUresult CUDAAPI cuMemsetD2D16_v2(CUdeviceptr dstDevice, size_t dstPitch, unsigned short us, size_t Width, size_t Height) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3583,6 +3708,8 @@ CUresult CUDAAPI cuMemsetD2D16_v2(CUdeviceptr dstDevice, size_t dstPitch, unsign
 CUresult CUDAAPI cuMemsetD2D32_v2(CUdeviceptr dstDevice, size_t dstPitch, unsigned int ui, size_t Width, size_t Height) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3897,9 +4024,11 @@ CUresult CUDAAPI cuStreamWaitEvent(CUstream hStream, CUevent hEvent, unsigned in
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   auto eit = hEvent ? s.events.find(hEvent) : s.events.end();
   if (eit == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
+  const cudaError_t implicit = check_default_stream_locked(s, hStream);
+  if (implicit != cudaSuccess) return rt_to_cu(implicit);
   auto sit = s.streams.find(hStream);
   if (sit != s.streams.end() &&
-      (sit->second.capture_status != cudaStreamCaptureStatusNone || eit->second.captured_graph != nullptr)) {
+      (sit->second.capture_status != cudaStreamCaptureStatusNone || eit->second.captured_id != 0)) {
     return rt_to_cu(capture_record_event_wait_locked(s, sit->second, hEvent, Flags));
   }
   return CUDA_SUCCESS;
@@ -3978,6 +4107,8 @@ CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback
     ContextRecord* ctx = nullptr;
     CUresult err = CUDA_SUCCESS;
     if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+    const cudaError_t implicit = check_default_stream_locked(s, hStream);
+    if (implicit != cudaSuccess) return rt_to_cu(implicit);
     if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   }
   CallbackGuard guard;
@@ -4120,6 +4251,8 @@ CUresult CUDAAPI cuEventSynchronize(CUevent hEvent) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
+  const cudaError_t refused = check_capture_event_locked(s, hEvent);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!hEvent || s.events.find(hEvent) == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
@@ -4130,6 +4263,8 @@ CUresult CUDAAPI cuEventQuery(CUevent hEvent) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
+  const cudaError_t refused = check_capture_event_locked(s, hEvent);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!hEvent || s.events.find(hEvent) == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
@@ -4890,6 +5025,9 @@ cudaError_t CUDARTAPI cudaMemcpyPeer(void* dst, int dstDevice, const void* src, 
   }
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const bool some = count != 0;
+  const cudaError_t refused = some ? check_synchronous_copy_locked(s) : cudaSuccess;
+  if (refused != cudaSuccess) return rt_ret(refused);
   (void)s.ensure_rt_ctx_locked();
   return rt_ret(do_memcpy_1d_locked(s, dst, src, count));
 }
@@ -5767,6 +5905,8 @@ CUresult CUDAAPI cuMemcpyPeer(CUdeviceptr dstDevice, CUcontext dstContext, CUdev
                               size_t ByteCount) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  const cudaError_t refused = check_synchronous_copy_locked(s);
+  if (refused != cudaSuccess) return rt_to_cu(refused);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -5932,6 +6072,18 @@ static void invalidate_capture_id_locked(RuntimeState& s, uint64_t cap_id) {
   }
 }
 
+// Synchronous copies and sets use the default stream, which waits for all streams that are not CU_STREAM_NON_BLOCKING.
+// While such a stream records, they are refused and end the recording. It stays an error until cuStreamEndCapture.
+static cudaError_t check_synchronous_copy_locked(RuntimeState& s) {
+  cudaError_t r = cudaSuccess;
+  for (auto& kv : s.streams) {
+    if (kv.second.capture_status == cudaStreamCaptureStatusNone || (kv.second.flags & CU_STREAM_NON_BLOCKING) != 0) continue;
+    invalidate_capture_id_locked(s, kv.second.capture_id);
+    r = cudaErrorStreamCaptureImplicit;
+  }
+  return r;
+}
+
 static cudaError_t check_capture_global_sync_locked(RuntimeState& s) {
   for (auto& kv : s.streams) {
     if (kv.second.capture_status == cudaStreamCaptureStatusActive &&
@@ -5943,7 +6095,22 @@ static cudaError_t check_capture_global_sync_locked(RuntimeState& s) {
   return cudaSuccess;
 }
 
+// The default stream waits for all streams that are not CU_STREAM_NON_BLOCKING. While such a stream records, no call can
+// use the default stream, and one that tries ends the recording. The error stays until cuStreamEndCapture.
+static cudaError_t check_default_stream_locked(RuntimeState& s, CUstream stream) {
+  if (stream != nullptr && stream != CU_STREAM_LEGACY) return cudaSuccess;
+  cudaError_t r = cudaSuccess;
+  for (auto& kv : s.streams) {
+    if (kv.second.capture_status == cudaStreamCaptureStatusNone || (kv.second.flags & CU_STREAM_NON_BLOCKING) != 0) continue;
+    invalidate_capture_id_locked(s, kv.second.capture_id);
+    r = cudaErrorStreamCaptureImplicit;
+  }
+  return r;
+}
+
 static cudaError_t check_capture_sync_locked(RuntimeState& s, CUstream stream) {
+  const cudaError_t implicit = check_default_stream_locked(s, stream);
+  if (implicit != cudaSuccess) return implicit;
   auto it = s.streams.find(stream);
   if (it != s.streams.end()) {
     if (it->second.capture_status == cudaStreamCaptureStatusActive) {
@@ -5958,7 +6125,8 @@ static cudaError_t check_capture_sync_locked(RuntimeState& s, CUstream stream) {
 }
 
 static StreamRecord* active_capture_stream_locked(RuntimeState& s, CUstream stream, cudaError_t* out_err) {
-  *out_err = cudaSuccess;
+  *out_err = check_default_stream_locked(s, stream);
+  if (*out_err != cudaSuccess) return nullptr;
   auto it = s.streams.find(stream);
   if (it == s.streams.end()) return nullptr;
   if (it->second.capture_status == cudaStreamCaptureStatusActive) return &it->second;
@@ -5977,6 +6145,118 @@ static bool capture_refuses(CUstream stream, cudaError_t* rc) {
     *rc = cudaErrorStreamCaptureUnsupported;
   }
   return *rc != cudaSuccess;
+}
+
+/* Whether bytes that start in an allocation also end in it. Other memory is left to the launch. */
+static bool graph_range_fits_locked(const RuntimeState& s, uintptr_t addr, size_t bytes) {
+  const AllocRecord* rec = s.find_alloc_locked(addr);
+  return !rec || bytes <= rec->size - (addr - reinterpret_cast<uintptr_t>(rec->ptr));
+}
+
+/* What GB10 looks at when a set or a copy goes into a graph. */
+static bool graph_memset_fits_locked(const RuntimeState& s, const CUDA_MEMSET_NODE_PARAMS& p) {
+  const size_t e = p.elementSize;
+  if ((e != 1u && e != 2u && e != 4u) || p.dst == 0 || p.dst % e != 0 || p.width == 0 || p.height == 0) return false;
+  size_t row = 0, span = 0;
+  if (__builtin_mul_overflow(p.width, e, &row)) return false;
+  if (p.height > 1u && (p.pitch < row || p.pitch % e != 0)) return false;
+  if (__builtin_mul_overflow(p.height - 1u, p.height > 1u ? p.pitch : 0u, &span) || __builtin_add_overflow(span, row, &span)) return false;
+  return graph_range_fits_locked(s, static_cast<uintptr_t>(p.dst), span);
+}
+
+static CUresult graph_copy_check_locked(const RuntimeState& s, const CUDA_MEMCPY3D& p) {
+  if (p.WidthInBytes == 0 || p.Height == 0 || p.Depth == 0) return CUDA_ERROR_INVALID_VALUE;
+  bool array = false;
+  auto side = [&](CUmemorytype type, const void* host, CUdeviceptr dev, CUarray arr, size_t x, size_t y, size_t z, size_t pitch, size_t height) {
+    if (type == CU_MEMORYTYPE_ARRAY) {
+      array = true;
+      return arr != nullptr;
+    }
+    if (type != CU_MEMORYTYPE_HOST && type != CU_MEMORYTYPE_DEVICE && type != CU_MEMORYTYPE_UNIFIED) return false;
+    const uintptr_t base = type == CU_MEMORYTYPE_HOST ? reinterpret_cast<uintptr_t>(host) : static_cast<uintptr_t>(dev);
+    if (base == 0 || !cu_box_fits(x, p.WidthInBytes, pitch, y, p.Height, height)) return false;
+    if (pitch == 0) pitch = x + p.WidthInBytes;
+    if (height == 0) height = y + p.Height;
+    size_t rows = 0, end = 0;  // rows before the last one
+    if (__builtin_mul_overflow(z + p.Depth - 1u, height, &rows) || __builtin_add_overflow(rows, y + p.Height - 1u, &rows) ||
+        __builtin_mul_overflow(rows, pitch, &end) || __builtin_add_overflow(end, x + p.WidthInBytes, &end)) {
+      return false;
+    }
+    return graph_range_fits_locked(s, base, end);
+  };
+  if (!side(p.srcMemoryType, p.srcHost, p.srcDevice, p.srcArray, p.srcXInBytes, p.srcY, p.srcZ, p.srcPitch, p.srcHeight) ||
+      !side(p.dstMemoryType, p.dstHost, p.dstDevice, p.dstArray, p.dstXInBytes, p.dstY, p.dstZ, p.dstPitch, p.dstHeight)) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  return array ? CUDA_ERROR_NOT_SUPPORTED : CUDA_SUCCESS;
+}
+
+/* The Driver's view of a copy of the Runtime. The kind gives the types of memory, whatever the pointers are. */
+static CUDA_MEMCPY3D graph_copy_from_rt(const struct cudaMemcpy3DParms& p) {
+  CUDA_MEMCPY3D c;
+  memset(&c, 0, sizeof(c));
+  const bool any = p.kind == cudaMemcpyDefault;
+  const bool from_host = p.kind == cudaMemcpyHostToHost || p.kind == cudaMemcpyHostToDevice;
+  const bool to_host = p.kind == cudaMemcpyHostToHost || p.kind == cudaMemcpyDeviceToHost;
+  c.srcMemoryType = any ? CU_MEMORYTYPE_UNIFIED : from_host ? CU_MEMORYTYPE_HOST : CU_MEMORYTYPE_DEVICE;
+  c.dstMemoryType = any ? CU_MEMORYTYPE_UNIFIED : to_host ? CU_MEMORYTYPE_HOST : CU_MEMORYTYPE_DEVICE;
+  if (from_host) c.srcHost = p.srcPtr.ptr; else c.srcDevice = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(p.srcPtr.ptr));
+  if (to_host) c.dstHost = p.dstPtr.ptr; else c.dstDevice = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(p.dstPtr.ptr));
+  c.srcXInBytes = p.srcPos.x;
+  c.srcY = p.srcPos.y;
+  c.srcZ = p.srcPos.z;
+  c.srcPitch = p.srcPtr.pitch;
+  c.srcHeight = p.srcPtr.ysize;
+  c.dstXInBytes = p.dstPos.x;
+  c.dstY = p.dstPos.y;
+  c.dstZ = p.dstPos.z;
+  c.dstPitch = p.dstPtr.pitch;
+  c.dstHeight = p.dstPtr.ysize;
+  c.WidthInBytes = p.extent.width;
+  c.Height = p.extent.height;
+  c.Depth = p.extent.depth;
+  return c;
+}
+
+static struct cudaMemcpy3DParms graph_copy_1d(void* dst, const void* src, size_t count, enum cudaMemcpyKind kind) {
+  struct cudaMemcpy3DParms p;
+  memset(&p, 0, sizeof(p));
+  p.srcPtr.ptr = const_cast<void*>(src);
+  p.dstPtr.ptr = dst;
+  p.extent = make_cudaExtent(count, 1u, 1u);
+  p.kind = kind;
+  return p;
+}
+
+/* The Runtime looks at the size, the kind, and the pointer and pitch of the source and then of the destination.
+   The Driver looks at the rest. */
+static cudaError_t graph_copy_check_rt_locked(const RuntimeState& s, const struct cudaMemcpy3DParms& p) {
+  if (p.extent.width == 0 || p.extent.height == 0 || p.extent.depth == 0) return cudaErrorInvalidValue;
+  if (!valid_memcpy_kind(p.kind)) return cudaErrorInvalidMemcpyDirection;
+  if (p.srcArray || p.dstArray) return cudaErrorNotSupported;
+  for (const struct cudaPitchedPtr* m : {&p.srcPtr, &p.dstPtr}) {
+    if (!m->ptr) return cudaErrorInvalidValue;
+    if ((p.extent.height > 1u || p.extent.depth > 1u) && m->pitch < p.extent.width) return cudaErrorInvalidPitchValue;
+    if (p.extent.depth > 1u && m->ysize < p.extent.height) return cudaErrorInvalidPitchValue;
+  }
+  return static_cast<cudaError_t>(static_cast<int>(graph_copy_check_locked(s, graph_copy_from_rt(p))));
+}
+
+static CUDA_MEMSET_NODE_PARAMS graph_memset_from_rt(const struct cudaMemsetParams& p) {
+  CUDA_MEMSET_NODE_PARAMS m;
+  memset(&m, 0, sizeof(m));
+  m.dst = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(p.dst));
+  m.pitch = p.pitch;
+  m.value = p.value;
+  m.elementSize = p.elementSize;
+  m.width = p.width;
+  m.height = p.height;
+  return m;
+}
+
+static CUDA_MEMCPY3D graph_copy_params(const GraphNodeRecord& n) {
+  if (!n.memcpy_is_rt) return n.memcpy_drv;
+  return graph_copy_from_rt(n.memcpy_is_1d ? graph_copy_1d(n.memcpy_dst1d, n.memcpy_src1d, n.memcpy_count1d, n.memcpy_kind1d) : n.memcpy_rt);
 }
 
 static CUgraph graph_alloc_handle_locked(RuntimeState& s) {
@@ -6058,6 +6338,7 @@ static void graph_destroy_locked(RuntimeState& s, CUgraph g, std::vector<std::pa
       if (cg) graph_destroy_locked(s, cg, pending_destroy);
     }
   }
+  graph_memory_collect_locked(s);
   for (const auto& kv : uos) {
     uo_collect_release_locked(s, kv.first, kv.second, pending_destroy);
   }
@@ -6186,16 +6467,10 @@ static cudaError_t graph_clone_locked(RuntimeState& s, CUgraph orig, CUgraph* ou
     dst->host_sync_mode = src.host_sync_mode;
     dst->event = src.event;
     dst->alloc_params = src.alloc_params;
-    dst->alloc_live = src.alloc_live;
     dst->free_dptr = src.free_dptr;
     dst->memop_ctx = src.memop_ctx;
     dst->memop_flags = src.memop_flags;
     dst->memops = src.memops;
-    dst->batch_dsts = src.batch_dsts;
-    dst->batch_srcs = src.batch_srcs;
-    dst->batch_sizes = src.batch_sizes;
-    dst->batch_attrs = src.batch_attrs;
-    dst->batch_attrs_idxs = src.batch_attrs_idxs;
     dst->ext_sems = src.ext_sems;
     dst->ext_sem_signal_params = src.ext_sem_signal_params;
     dst->ext_sem_wait_params = src.ext_sem_wait_params;
@@ -6463,6 +6738,46 @@ static cudaError_t capture_record_event_record_locked(RuntimeState& s, StreamRec
   return cudaSuccess;
 }
 
+// The stream where the capture of an event began, while it records. The id of the capture stays with the event later.
+static const StreamRecord* capture_of_event_locked(const RuntimeState& s, const EventRecord& ev) {
+  for (const auto& kv : s.streams) {
+    const StreamRecord& sr = kv.second;
+    if (ev.captured_id != 0 && sr.capture_id == ev.captured_id && sr.capture_origin &&
+        sr.capture_status == cudaStreamCaptureStatusActive) {
+      return &sr;
+    }
+  }
+  return nullptr;
+}
+
+// A query of an event, or a wait for it. While a stream records, the program must not wait for the device: nowhere if
+// the mode is global, not in the same thread if it is thread-local.
+static cudaError_t check_capture_event_locked(RuntimeState& s, CUevent event) {
+  const auto it = s.events.find(event);
+  if (it == s.events.end()) return cudaSuccess;
+  const EventRecord& ev = it->second;
+  if (ev.captured_id != 0) {
+    if (!capture_of_event_locked(s, ev)) return cudaErrorInvalidValue;
+    invalidate_capture_id_locked(s, ev.captured_id);
+    return cudaErrorCapturedEvent;
+  }
+  cudaError_t r = cudaSuccess;
+  for (auto& kv : s.streams) {
+    const StreamRecord& sr = kv.second;
+    if (sr.capture_status == cudaStreamCaptureStatusNone || sr.capture_mode == cudaStreamCaptureModeRelaxed) continue;
+    if (sr.capture_mode == cudaStreamCaptureModeThreadLocal && sr.capture_thread != &g_tls) continue;
+    invalidate_capture_id_locked(s, sr.capture_id);
+    r = cudaErrorStreamCaptureUnsupported;
+  }
+  return r;
+}
+
+static cudaError_t check_capture_event(CUevent event) {
+  RuntimeState& s = state();
+  std::lock_guard<std::mutex> lock(s.mu);
+  return check_capture_event_locked(s, event);
+}
+
 static cudaError_t capture_record_event_wait_locked(RuntimeState& s, StreamRecord& sr, CUevent ev, unsigned int flags) {
   auto eit = s.events.find(ev);
   if (eit == s.events.end()) return cudaErrorInvalidResourceHandle;
@@ -6478,8 +6793,19 @@ static cudaError_t capture_record_event_wait_locked(RuntimeState& s, StreamRecor
     capture_attach_node_locked(sr, nr->handle);
     return cudaSuccess;
   }
-  if (eit->second.captured_graph != nullptr) {
+  const StreamRecord* const origin = capture_of_event_locked(s, eit->second);
+  if (eit->second.captured_id != 0 && !origin) {  // of a capture that has ended or has an error
+    invalidate_capture_id_locked(s, sr.capture_id);
+    return cudaErrorInvalidValue;
+  }
+  if (eit->second.captured_id == 0 && eit->second.recorded) {  // the capture cannot wait for work outside of it
+    invalidate_capture_id_locked(s, sr.capture_id);
+    return cudaErrorStreamCaptureIsolation;
+  }
+  if (origin) {
     if (sr.capture_status == cudaStreamCaptureStatusNone) {
+      sr.capture_mode = origin->capture_mode;
+      sr.capture_thread = origin->capture_thread;
       sr.capture_status = cudaStreamCaptureStatusActive;
       sr.capture_id = eit->second.captured_id;
       sr.capture_graph = eit->second.captured_graph;
@@ -6521,33 +6847,69 @@ static void graph_mem_account_free_locked(RuntimeState& s, size_t bytes) {
   else s.graph_mem_used_cur = 0;
 }
 
+// A graph can free the memory of an allocation node, of its own or of another graph, once.
+static bool graph_can_free_locked(const RuntimeState& s, CUgraph g, const void* ptr) {
+  const auto graph = s.graphs.find(g);
+  if (graph == s.graphs.end() || !s.graph_memory.count(reinterpret_cast<uintptr_t>(ptr))) return false;
+  for (const CUgraphNode n : graph->second.nodes) {
+    const GraphNodeRecord& nr = s.graph_nodes.at(n);
+    if (nr.type == CU_GRAPH_NODE_TYPE_MEM_FREE && nr.free_dptr == static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(ptr))) return false;
+  }
+  return true;
+}
+
+// Before anything of a launch runs. Memory that the last launch made has to be free again, by the program or by the flag, and memory of
+// another graph that this one frees has to be there.
+static cudaError_t graph_prepare_memory_locked(RuntimeState& s, const GraphExecRecord& exec) {
+  std::vector<CUdeviceptr> made, freed;
+  for (const CUgraphNode n : s.graphs.at(exec.snapshot_graph).nodes) {
+    const GraphNodeRecord& nr = s.graph_nodes.at(n);
+    if (nr.type == CU_GRAPH_NODE_TYPE_MEM_ALLOC) made.push_back(nr.alloc_params.dptr);
+    if (nr.type == CU_GRAPH_NODE_TYPE_MEM_FREE) freed.push_back(nr.free_dptr);
+  }
+  const bool auto_free = (exec.flags & cudaGraphInstantiateFlagAutoFreeOnLaunch) != 0;
+  for (const CUdeviceptr p : freed) {
+    if (std::find(made.begin(), made.end(), p) == made.end() && !graph_memory_live_locked(s, p)) return cudaErrorInvalidValue;
+  }
+  for (const CUdeviceptr p : made) {
+    if (graph_memory_live_locked(s, p) && !auto_free) return cudaErrorInvalidValue;
+  }
+  for (const CUdeviceptr p : made) {
+    if (graph_memory_live_locked(s, p)) (void)do_free_locked(s, reinterpret_cast<void*>(static_cast<uintptr_t>(p)), false);
+  }
+  return cudaSuccess;
+}
+
 static cudaError_t capture_record_mem_alloc_locked(RuntimeState& s, StreamRecord& sr, void** out, size_t size,
                                                    CUmemoryPool pool) {
   (void)pool;
   if (!out) return cudaErrorInvalidValue;
   void* p = nullptr;
-  const cudaError_t ar = do_alloc_locked(s, &p, size, AllocKind::Device, 0u, g_tls.ctx_stack.back(), nullptr);
+  if (size == 0) return cudaErrorInvalidValue;
+  const cudaError_t ar = graph_memory_reserve_locked(s, size, &p);
   if (ar != cudaSuccess) return ar;
-  graph_mem_account_alloc_locked(s, size);
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(
       s, sr.capture_graph, sr.capture_deps.empty() ? nullptr : sr.capture_deps.data(),
       sr.capture_edge_data.empty() ? nullptr : sr.capture_edge_data.data(), sr.capture_deps.size(),
       CU_GRAPH_NODE_TYPE_MEM_ALLOC, &nr);
-  if (r != cudaSuccess) return r;
+  if (r != cudaSuccess) {
+    graph_memory_collect_locked(s);
+    return r;
+  }
   memset(&nr->alloc_params, 0, sizeof(nr->alloc_params));
   nr->alloc_params.poolProps.allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
   nr->alloc_params.poolProps.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
   nr->alloc_params.poolProps.location.id = 0;
   nr->alloc_params.bytesize = size;
   nr->alloc_params.dptr = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(p));
-  nr->alloc_live = true;
   *out = p;
   capture_attach_node_locked(sr, nr->handle);
   return cudaSuccess;
 }
 
 static cudaError_t capture_record_mem_free_locked(RuntimeState& s, StreamRecord& sr, void* dptr) {
+  if (!graph_can_free_locked(s, sr.capture_graph, dptr)) return cudaErrorInvalidValue;
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(
       s, sr.capture_graph, sr.capture_deps.empty() ? nullptr : sr.capture_deps.data(),
@@ -6590,9 +6952,12 @@ static cudaError_t graph_execute_graph_locked(RuntimeState& s, std::unique_lock<
         break;
       case CU_GRAPH_NODE_TYPE_MEMCPY: {
         if (nr.memcpy_is_rt) {
+          struct cudaMemcpy3DParms p = nr.memcpy_rt;
+          if (p.srcPtr.pitch == 0) p.srcPtr.pitch = p.srcPos.x + p.extent.width;
+          if (p.dstPtr.pitch == 0) p.dstPtr.pitch = p.dstPos.x + p.extent.width;
           const cudaError_t r = nr.memcpy_is_1d
                                     ? do_memcpy_1d_locked(s, nr.memcpy_dst1d, nr.memcpy_src1d, nr.memcpy_count1d)
-                                    : do_memcpy_3d_rt_locked(s, &nr.memcpy_rt);
+                                    : do_memcpy_3d_rt_locked(s, &p);
           if (r != cudaSuccess) return r;
         } else {
           const CUresult cr = do_cu_memcpy_3d_locked(s, &nr.memcpy_drv);
@@ -6637,32 +7002,18 @@ static cudaError_t graph_execute_graph_locked(RuntimeState& s, std::unique_lock<
         if (!nr.event || s.events.find(nr.event) == s.events.end()) return cudaErrorInvalidResourceHandle;
         break;
       }
-      case CU_GRAPH_NODE_TYPE_MEM_ALLOC: {
-        if (!nr.alloc_live && nr.alloc_params.bytesize > 0) {
-          graph_mem_account_alloc_locked(s, nr.alloc_params.bytesize);
-          nr.alloc_live = true;
-        }
+      case CU_GRAPH_NODE_TYPE_MEM_ALLOC:
+        graph_memory_begin_locked(s, nr.alloc_params.dptr);
         break;
-      }
       case CU_GRAPH_NODE_TYPE_MEM_FREE: {
-        if (nr.free_dptr != 0) {
-          if (const AllocRecord* rec = s.find_alloc_locked(static_cast<uintptr_t>(nr.free_dptr))) {
-            graph_mem_account_free_locked(s, rec->size);
-          }
-        }
+        const cudaError_t r = do_free_locked(s, reinterpret_cast<void*>(static_cast<uintptr_t>(nr.free_dptr)), false);
+        if (r != cudaSuccess) return r;
         break;
       }
       case CU_GRAPH_NODE_TYPE_BATCH_MEM_OP: {
         const CUresult cr = exec_batch_memop_array_locked(
             static_cast<unsigned int>(nr.memops.size()), nr.memops.empty() ? nullptr : nr.memops.data(), nr.memop_flags);
         if (cr != CUDA_SUCCESS) return static_cast<cudaError_t>(static_cast<int>(cr));
-        break;
-      }
-      case CU_GRAPH_NODE_TYPE_MEMCPY_BATCH: {
-        for (size_t i = 0; i < nr.batch_sizes.size(); ++i) {
-          const cudaError_t r = do_memcpy_1d_locked(s, nr.batch_dsts[i], nr.batch_srcs[i], nr.batch_sizes[i]);
-          if (r != cudaSuccess) return r;
-        }
         break;
       }
       case CU_GRAPH_NODE_TYPE_EXT_SEMAS_SIGNAL: {
@@ -6712,7 +7063,42 @@ static const char* graph_node_type_label(CUgraphNodeType t) {
   }
 }
 
+/* An executable graph keeps the shape of a set or copy. Only one with a single row can change its size. */
+static bool graph_memset_change_ok(const CUDA_MEMSET_NODE_PARAMS& o, const CUDA_MEMSET_NODE_PARAMS& n) {
+  if (o.height == 1u) return n.height == 1u;
+  return o.elementSize == n.elementSize && o.width == n.width && o.height == n.height && o.pitch == n.pitch;
+}
+
+static bool graph_copy_change_ok(const CUDA_MEMCPY3D& o, const CUDA_MEMCPY3D& n) {
+  if (o.srcMemoryType != n.srcMemoryType || o.dstMemoryType != n.dstMemoryType) return false;
+  if (o.Height == 1u && o.Depth == 1u) return n.Height == 1u && n.Depth == 1u;
+  /* A copy with rows cannot change at all */
+  const bool from_host = o.srcMemoryType == CU_MEMORYTYPE_HOST, to_host = o.dstMemoryType == CU_MEMORYTYPE_HOST;
+  return (from_host ? o.srcHost == n.srcHost : o.srcDevice == n.srcDevice) && (to_host ? o.dstHost == n.dstHost : o.dstDevice == n.dstDevice) &&
+         o.srcXInBytes == n.srcXInBytes && o.srcY == n.srcY && o.srcZ == n.srcZ && o.srcPitch == n.srcPitch && o.srcHeight == n.srcHeight &&
+         o.dstXInBytes == n.dstXInBytes && o.dstY == n.dstY && o.dstZ == n.dstZ && o.dstPitch == n.dstPitch && o.dstHeight == n.dstHeight &&
+         o.WidthInBytes == n.WidthInBytes && o.Height == n.Height && o.Depth == n.Depth;
+}
+
+/* The first node that the executable graph cannot take over, also in graphs inside, or null */
+static CUgraphNode graph_node_change_refused_locked(const RuntimeState& s, const GraphNodeRecord& o, const GraphNodeRecord& n) {
+  if (o.type == CU_GRAPH_NODE_TYPE_MEMSET) return graph_memset_change_ok(o.memset_params, n.memset_params) ? nullptr : n.handle;
+  if (o.type == CU_GRAPH_NODE_TYPE_MEMCPY) return graph_copy_change_ok(graph_copy_params(o), graph_copy_params(n)) ? nullptr : n.handle;
+  if (o.type != CU_GRAPH_NODE_TYPE_GRAPH || !o.child_graph || !n.child_graph) return nullptr;
+  const auto& from = s.graphs.at(o.child_graph).nodes;
+  const auto& to = s.graphs.at(n.child_graph).nodes;
+  for (size_t i = 0; i < from.size() && i < to.size(); ++i) {
+    const GraphNodeRecord& a = s.graph_nodes.at(from[i]);
+    const GraphNodeRecord& b = s.graph_nodes.at(to[i]);
+    if (a.type != b.type) return nullptr;  // the comparison of the graphs reports this
+    if (CUgraphNode bad = graph_node_change_refused_locked(s, a, b)) return bad;
+  }
+  return nullptr;
+}
+
+/* A node leads to the executable graph as long as it is in the graph that this was made from. */
 static CUgraphNode graph_exec_resolve_node_locked(const GraphExecRecord& ge, CUgraphNode user_node) {
+  if (!state().graph_nodes.count(user_node)) return nullptr;
   auto it = ge.orig_to_exec.find(user_node);
   if (it != ge.orig_to_exec.end()) return it->second;
   return nullptr;
@@ -6766,6 +7152,10 @@ static cudaError_t graph_exec_update_impl_locked(RuntimeState& s, GraphExecRecor
       set_res(CU_GRAPH_EXEC_UPDATE_ERROR_NODE_TYPE_CHANGED, new_nodes[i], nullptr);
       return cudaErrorGraphExecUpdateFailure;
     }
+    if (CUgraphNode bad = graph_node_change_refused_locked(s, o, n)) {
+      set_res(CU_GRAPH_EXEC_UPDATE_ERROR_PARAMETERS_CHANGED, bad, nullptr);
+      return cudaErrorGraphExecUpdateFailure;
+    }
   }
   /* Topology and node types match: apply in-place parameter updates (including child graphs). */
   for (size_t i = 0; i < old_nodes.size(); ++i) {
@@ -6792,11 +7182,6 @@ static cudaError_t graph_exec_update_impl_locked(RuntimeState& s, GraphExecRecor
     o.memop_ctx = n.memop_ctx;
     o.memop_flags = n.memop_flags;
     o.memops = n.memops;
-    o.batch_dsts = n.batch_dsts;
-    o.batch_srcs = n.batch_srcs;
-    o.batch_sizes = n.batch_sizes;
-    o.batch_attrs = n.batch_attrs;
-    o.batch_attrs_idxs = n.batch_attrs_idxs;
     ge.orig_to_exec[new_nodes[i]] = old_nodes[i];
   }
   set_res(CU_GRAPH_EXEC_UPDATE_SUCCESS, nullptr, nullptr);
@@ -6826,60 +7211,70 @@ static cudaError_t graph_dot_print_locked(const RuntimeState& s, CUgraph g, cons
   return cudaSuccess;
 }
 
-static cudaError_t do_memcpy_3d_batch_op_rt_locked(const RuntimeState& s, const struct cudaMemcpy3DBatchOp* op) {
-  if (!op) return cudaErrorInvalidValue;
-  if (op->src.type == cudaMemcpyOperandTypeArray || op->dst.type == cudaMemcpyOperandTypeArray) {
-    return cudaErrorNotSupported;
+static bool batch_copy_order_ok(int order, unsigned int flags) {
+  return order >= cudaMemcpySrcAccessOrderStream && order <= cudaMemcpySrcAccessOrderAny &&
+         (flags & ~static_cast<unsigned int>(cudaMemcpyFlagPreferOverlapWithCompute)) == 0u;
+}
+
+// Batch copies on GB10 have two steps. First the arguments of the whole batch: if one is wrong, nothing moves. Then the entries in order: the
+// first whose memory is wrong ends the call, and those before it have moved. Attributes are needed, and the first one is for entry 0.
+template <class Attributes>
+static bool batch_copy_attributes_ok(const Attributes* attrs, const size_t* idxs, size_t num, size_t count) {
+  if (num == 0 || num > count || !attrs || !idxs || idxs[0] != 0) return false;
+  for (size_t i = 0; i < num; ++i) {
+    if (idxs[i] >= count || (i > 0 && idxs[i] <= idxs[i - 1])) return false;
+    if (!batch_copy_order_ok(static_cast<int>(attrs[i].srcAccessOrder), attrs[i].flags)) return false;
   }
-  if (op->src.type != cudaMemcpyOperandTypePointer || op->dst.type != cudaMemcpyOperandTypePointer) {
-    return cudaErrorInvalidValue;
+  return true;
+}
+
+struct BatchCopyLayout {
+  size_t row, layer, span;
+  template <class Operand, class Extent>
+  BatchCopyLayout(const Operand& o, const Extent& e)
+      : row(o.op.ptr.rowLength ? o.op.ptr.rowLength : e.width),
+        layer(o.op.ptr.layerHeight ? o.op.ptr.layerHeight : e.height),
+        span(((e.depth - 1u) * layer + e.height - 1u) * row + e.width) {}
+};
+
+// Op is cudaMemcpy3DBatchOp or CUDA_MEMCPY3D_BATCH_OP. The operand types have the same values in both.
+template <class Op>
+static cudaError_t batch_copy_3d_locked(RuntimeState& s, CUstream stream, const Op* ops, size_t count) {
+  static_assert(static_cast<int>(cudaMemcpyOperandTypePointer) == CU_MEMCPY_OPERAND_TYPE_POINTER &&
+                static_cast<int>(cudaMemcpyOperandTypeArray) == CU_MEMCPY_OPERAND_TYPE_ARRAY, "operand types");
+  if (count == 0) return cudaErrorInvalidValue;
+  for (size_t i = 0; i < count; ++i) {
+    const Op& op = ops[i];
+    const int from = static_cast<int>(op.src.type), to = static_cast<int>(op.dst.type);
+    if (from == cudaMemcpyOperandTypeArray || to == cudaMemcpyOperandTypeArray) return cudaErrorNotSupported;
+    if (from != cudaMemcpyOperandTypePointer || to != cudaMemcpyOperandTypePointer) return cudaErrorInvalidValue;
+    if (op.extent.width == 0 || op.extent.height == 0 || op.extent.depth == 0) return cudaErrorInvalidValue;
+    const BatchCopyLayout src(op.src, op.extent), dst(op.dst, op.extent);
+    if (op.extent.width > src.row || op.extent.width > dst.row || op.extent.height > src.layer || op.extent.height > dst.layer ||
+        !batch_copy_order_ok(static_cast<int>(op.srcAccessOrder), op.flags)) {
+      return cudaErrorInvalidValue;
+    }
   }
-  if (op->extent.width == 0 || op->extent.height == 0 || op->extent.depth == 0) return cudaErrorInvalidValue;
-  if (!op->src.op.ptr.ptr || !op->dst.op.ptr.ptr) return cudaErrorInvalidValue;
-  const size_t s_row = op->src.op.ptr.rowLength ? op->src.op.ptr.rowLength : op->extent.width;
-  const size_t d_row = op->dst.op.ptr.rowLength ? op->dst.op.ptr.rowLength : op->extent.width;
-  const size_t s_lh = op->src.op.ptr.layerHeight ? op->src.op.ptr.layerHeight : op->extent.height;
-  const size_t d_lh = op->dst.op.ptr.layerHeight ? op->dst.op.ptr.layerHeight : op->extent.height;
-  if (op->extent.width > s_row || op->extent.width > d_row) return cudaErrorInvalidValue;
-  const uint8_t* sb = static_cast<const uint8_t*>(op->src.op.ptr.ptr);
-  uint8_t* db = static_cast<uint8_t*>(op->dst.op.ptr.ptr);
-  for (size_t z = 0; z < op->extent.depth; ++z) {
-    for (size_t y = 0; y < op->extent.height; ++y) {
-      const uint8_t* sp = sb + (z * s_lh + y) * s_row;
-      uint8_t* dp = db + (z * d_lh + y) * d_row;
-      const cudaError_t r = do_memcpy_1d_locked(s, dp, sp, op->extent.width);
-      if (r != cudaSuccess) return r;
+  cudaError_t cerr = cudaSuccess;
+  if (active_capture_stream_locked(s, stream, &cerr)) return cudaErrorStreamCaptureUnsupported;  // the capture goes on
+  if (cerr != cudaSuccess) return cerr;
+  for (size_t i = 0; i < count; ++i) {
+    const Op& op = ops[i];
+    const BatchCopyLayout src(op.src, op.extent), dst(op.dst, op.extent);
+    const uintptr_t from = (uintptr_t)op.src.op.ptr.ptr, to = (uintptr_t)op.dst.op.ptr.ptr;
+    // The span from the first to the last byte has to be there, with the bytes between the rows.
+    if (from == 0 || to == 0 || !range_within_tracked_locked(s, to, dst.span, RangeUse::Write) ||
+        !range_within_tracked_locked(s, from, src.span, RangeUse::Read)) {
+      return cudaErrorInvalidValue;
+    }
+    for (size_t z = 0; z < op.extent.depth; ++z) {
+      for (size_t y = 0; y < op.extent.height; ++y) {
+        memmove(reinterpret_cast<void*>(to + (z * dst.layer + y) * dst.row),
+                reinterpret_cast<const void*>(from + (z * src.layer + y) * src.row), op.extent.width);
+      }
     }
   }
   return cudaSuccess;
-}
-
-static CUresult do_memcpy_3d_batch_op_cu_locked(const RuntimeState& s, const CUDA_MEMCPY3D_BATCH_OP* op) {
-  if (!op) return CUDA_ERROR_INVALID_VALUE;
-  if (op->src.type == CU_MEMCPY_OPERAND_TYPE_ARRAY || op->dst.type == CU_MEMCPY_OPERAND_TYPE_ARRAY) {
-    return CUDA_ERROR_NOT_SUPPORTED;
-  }
-  if (op->src.type != CU_MEMCPY_OPERAND_TYPE_POINTER || op->dst.type != CU_MEMCPY_OPERAND_TYPE_POINTER) {
-    return CUDA_ERROR_INVALID_VALUE;
-  }
-  if (op->extent.width == 0 || op->extent.height == 0 || op->extent.depth == 0) return CUDA_ERROR_INVALID_VALUE;
-  if (op->src.op.ptr.ptr == 0 || op->dst.op.ptr.ptr == 0) return CUDA_ERROR_INVALID_VALUE;
-  const size_t s_row = op->src.op.ptr.rowLength ? op->src.op.ptr.rowLength : op->extent.width;
-  const size_t d_row = op->dst.op.ptr.rowLength ? op->dst.op.ptr.rowLength : op->extent.width;
-  const size_t s_lh = op->src.op.ptr.layerHeight ? op->src.op.ptr.layerHeight : op->extent.height;
-  const size_t d_lh = op->dst.op.ptr.layerHeight ? op->dst.op.ptr.layerHeight : op->extent.height;
-  if (op->extent.width > s_row || op->extent.width > d_row) return CUDA_ERROR_INVALID_VALUE;
-  const uint8_t* sb = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(op->src.op.ptr.ptr));
-  uint8_t* db = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(op->dst.op.ptr.ptr));
-  for (size_t z = 0; z < op->extent.depth; ++z) {
-    for (size_t y = 0; y < op->extent.height; ++y) {
-      const uint8_t* sp = sb + (z * s_lh + y) * s_row;
-      uint8_t* dp = db + (z * d_lh + y) * d_row;
-      const cudaError_t r = do_memcpy_1d_locked(s, dp, sp, op->extent.width);
-      if (r != cudaSuccess) return rt_to_cu(r);
-    }
-  }
-  return CUDA_SUCCESS;
 }
 
 static cudaError_t graph_mem_get_attr_locked(const RuntimeState& s, int dev, int attr, void* value) {
@@ -7028,37 +7423,17 @@ cudaError_t CUDARTAPI cudaMemcpyBatchAsync(void* const* dsts, const void* const*
                                            struct cudaMemcpyAttributes* attrs, size_t* attrsIdxs, size_t numAttrs,
                                            cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (count > 0 && (!dsts || !srcs || !sizes)) return rt_ret(cudaErrorInvalidValue);
-  if (numAttrs > 0 && (!attrs || !attrsIdxs)) return rt_ret(cudaErrorInvalidValue);
-  if (numAttrs > count) return rt_ret(cudaErrorInvalidValue);
-  for (size_t i = 0; i < numAttrs; ++i) {
-    if (attrsIdxs[i] >= count || (i > 0 && attrsIdxs[i] <= attrsIdxs[i - 1])) return rt_ret(cudaErrorInvalidValue);
-  }
+  if (!dsts || !srcs || !sizes || !batch_copy_attributes_ok(attrs, attrsIdxs, numAttrs, count)) return rt_ret(cudaErrorInvalidValue);
   if (stream == nullptr || stream == cudaStreamLegacy) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   cudaError_t cerr = cudaSuccess;
-  if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) {
-    GraphNodeRecord* nr = nullptr;
-    const cudaError_t r = graph_create_node_locked(
-        s, cap->capture_graph, cap->capture_deps.empty() ? nullptr : cap->capture_deps.data(),
-        cap->capture_edge_data.empty() ? nullptr : cap->capture_edge_data.data(), cap->capture_deps.size(),
-        CU_GRAPH_NODE_TYPE_MEMCPY_BATCH, &nr);
-    if (r != cudaSuccess) return rt_ret(r);
-    nr->batch_dsts.assign(dsts, dsts + count);
-    nr->batch_srcs.assign(srcs, srcs + count);
-    nr->batch_sizes.assign(sizes, sizes + count);
-    if (numAttrs > 0) {
-      nr->batch_attrs.assign(attrs, attrs + numAttrs);
-      nr->batch_attrs_idxs.assign(attrsIdxs, attrsIdxs + numAttrs);
-    }
-    capture_attach_node_locked(*cap, nr->handle);
-    return cudaSuccess;
-  }
+  if (active_capture_stream_locked(s, stream, &cerr)) return rt_ret(cudaErrorStreamCaptureUnsupported);  // the capture goes on
   if (cerr != cudaSuccess) return rt_ret(cerr);
   for (size_t i = 0; i < count; ++i) {
+    if (sizes[i] == 0) return rt_ret(cudaErrorInvalidValue);
     const cudaError_t r = do_memcpy_1d_locked(s, dsts[i], srcs[i], sizes[i]);
     if (r != cudaSuccess) return rt_ret(r);
   }
@@ -7082,11 +7457,7 @@ cudaError_t CUDARTAPI cudaMemcpy3DBatchAsync(size_t numOps, struct cudaMemcpy3DB
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
-  for (size_t i = 0; i < numOps; ++i) {
-    const cudaError_t r = do_memcpy_3d_batch_op_rt_locked(s, &opList[i]);
-    if (r != cudaSuccess) return rt_ret(r);
-  }
-  return cudaSuccess;
+  return rt_ret(batch_copy_3d_locked(s, stream, opList, numOps));
 }
 
 cudaError_t CUDARTAPI cudaMemcpy3DWithAttributesAsync(struct cudaMemcpy3DBatchOp* op, unsigned long long flags,
@@ -7225,6 +7596,7 @@ cudaError_t CUDARTAPI cudaStreamBeginCaptureToGraph(cudaStream_t stream, cudaGra
   sr.capture_origin = true;
   sr.capture_external_graph = true;
   sr.capture_mode = mode;
+  sr.capture_thread = &g_tls;
   sr.capture_deps.assign(dependencies, dependencies + numDependencies);
   sr.capture_edge_data.resize(numDependencies);
   for (size_t i = 0; i < numDependencies; ++i) {
@@ -7258,14 +7630,36 @@ cudaError_t CUDARTAPI cudaStreamBeginCapture(cudaStream_t stream, enum cudaStrea
   sr.capture_origin = true;
   sr.capture_external_graph = false;
   sr.capture_mode = mode;
+  sr.capture_thread = &g_tls;
   sr.capture_deps.clear();
   sr.capture_edge_data.clear();
   return cudaSuccess;
 }
 
+// Whether the stream where the capture began waits, directly or not, for the last work of all other streams in it.
+static bool capture_joined_locked(const RuntimeState& s, const StreamRecord& origin) {
+  std::map<CUgraphNode, bool> before;
+  std::vector<CUgraphNode> todo = origin.capture_deps;
+  while (!todo.empty()) {
+    const CUgraphNode n = todo.back();
+    todo.pop_back();
+    const auto it = s.graph_nodes.find(n);
+    if (it == s.graph_nodes.end() || !before.emplace(n, true).second) continue;
+    todo.insert(todo.end(), it->second.deps.begin(), it->second.deps.end());
+  }
+  for (const auto& kv : s.streams) {
+    if (kv.second.capture_id != origin.capture_id) continue;
+    for (const CUgraphNode n : kv.second.capture_deps) {
+      if (before.count(n) == 0) return false;
+    }
+  }
+  return true;
+}
+
 cudaError_t CUDARTAPI cudaStreamEndCapture(cudaStream_t stream, cudaGraph_t* pGraph) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!pGraph) return rt_ret(cudaErrorInvalidValue);
+  *pGraph = nullptr;
   std::vector<std::pair<CUhostFn, void*>> pending_destroy;
   cudaError_t ret = cudaSuccess;
   {
@@ -7277,8 +7671,17 @@ cudaError_t CUDARTAPI cudaStreamEndCapture(cudaStream_t stream, cudaGraph_t* pGr
     if (sit == s.streams.end() || sit->second.capture_status == cudaStreamCaptureStatusNone) {
       return rt_ret(cudaErrorIllegalState);  /* GB10 measured: 401 */
     }
-    const bool was_inv = (sit->second.capture_status == cudaStreamCaptureStatusInvalidated);
-    const bool is_origin = sit->second.capture_origin;
+    if (!sit->second.capture_origin) {
+      invalidate_capture_id_locked(s, sit->second.capture_id);
+      return rt_ret(cudaErrorStreamCaptureUnmatched);
+    }
+    if (sit->second.capture_status == cudaStreamCaptureStatusInvalidated) {
+      ret = cudaErrorStreamCaptureInvalidated;
+    } else if (!capture_joined_locked(s, sit->second)) {
+      ret = cudaErrorStreamCaptureUnjoined;
+    } else if (sit->second.capture_mode != cudaStreamCaptureModeRelaxed && sit->second.capture_thread != &g_tls) {
+      ret = cudaErrorStreamCaptureWrongThread;
+    }
     const bool ext_graph = sit->second.capture_external_graph;
     const uint64_t cap_id = sit->second.capture_id;
     const CUgraph g = sit->second.capture_graph;
@@ -7295,23 +7698,15 @@ cudaError_t CUDARTAPI cudaStreamEndCapture(cudaStream_t stream, cudaGraph_t* pGr
     }
     for (auto& kv : s.events) {
       if (kv.second.captured_id == cap_id) {
-        kv.second.captured_id = 0;
         kv.second.captured_graph = nullptr;
         kv.second.captured_deps.clear();
         kv.second.captured_edge_data.clear();
       }
     }
-    if (!is_origin) {
-      if (!ext_graph && g) graph_destroy_locked(s, g, pending_destroy);
-      *pGraph = nullptr;
-      ret = cudaErrorStreamCaptureUnmatched;
-    } else if (was_inv) {
-      if (!ext_graph && g) graph_destroy_locked(s, g, pending_destroy);
-      *pGraph = nullptr;
-      ret = cudaErrorStreamCaptureInvalidated;
-    } else {
+    if (ret == cudaSuccess) {
       *pGraph = g;
-      ret = cudaSuccess;
+    } else if (!ext_graph && g) {
+      graph_destroy_locked(s, g, pending_destroy);
     }
   }
   run_pending_destroys(pending_destroy);
@@ -7666,6 +8061,8 @@ cudaError_t CUDARTAPI cudaGraphRemoveDependencies(cudaGraph_t graph, const cudaG
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (s.graphs.find(graph) == s.graphs.end()) return rt_ret(cudaErrorInvalidValue);
+  // A graph with memory nodes does not lose nodes or dependencies.
+  if (graph_contains_mem_node_locked(s, graph)) return rt_ret(cudaErrorNotSupported);
   for (size_t i = 0; i < numDependencies; ++i) {
     const cudaError_t r = graph_remove_edge_locked(s, graph, from[i], to[i]);
     if (r != cudaSuccess) return rt_ret(r);
@@ -7684,6 +8081,8 @@ cudaError_t CUDARTAPI cudaGraphDestroyNode(cudaGraphNode_t node) {
     auto nit = s.graph_nodes.find(node);
     if (nit == s.graph_nodes.end()) return rt_ret(cudaErrorInvalidValue);
     const CUgraph g = nit->second.graph;
+    // A graph with memory nodes does not lose nodes or dependencies.
+    if (graph_contains_mem_node_locked(s, g)) return rt_ret(cudaErrorNotSupported);
     const std::vector<CUgraphNode> deps = nit->second.deps;
     const std::vector<CUgraphNode> dependents = nit->second.dependents;
     for (CUgraphNode d : deps) (void)graph_remove_edge_locked(s, g, d, node);
@@ -7721,11 +8120,11 @@ cudaError_t CUDARTAPI cudaGraphAddMemcpyNode(cudaGraphNode_t* pGraphNode, cudaGr
                                              const struct cudaMemcpy3DParms* pCopyParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!pGraphNode || !pCopyParams) return rt_ret(cudaErrorInvalidValue);
-  if (!valid_memcpy_kind(pCopyParams->kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
-  if (pCopyParams->srcArray || pCopyParams->dstArray) return rt_ret(cudaErrorNotSupported);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
+  const cudaError_t bad = graph_copy_check_rt_locked(s, *pCopyParams);
+  if (bad != cudaSuccess) return rt_ret(bad);
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(s, graph, pDependencies, nullptr, numDependencies,
                                                  CU_GRAPH_NODE_TYPE_MEMCPY, &nr);
@@ -7741,11 +8140,13 @@ cudaError_t CUDARTAPI cudaGraphAddMemcpyNode1D(cudaGraphNode_t* pGraphNode, cuda
                                                const cudaGraphNode_t* pDependencies, size_t numDependencies,
                                                void* dst, const void* src, size_t count, enum cudaMemcpyKind kind) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!pGraphNode || (count > 0 && (!dst || !src))) return rt_ret(cudaErrorInvalidValue);
-  if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
+  if (!pGraphNode) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
+  const struct cudaMemcpy3DParms p = graph_copy_1d(dst, src, count, kind);
+  const cudaError_t bad = graph_copy_check_rt_locked(s, p);
+  if (bad != cudaSuccess) return rt_ret(bad);
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(s, graph, pDependencies, nullptr, numDependencies,
                                                  CU_GRAPH_NODE_TYPE_MEMCPY, &nr);
@@ -7756,11 +8157,7 @@ cudaError_t CUDARTAPI cudaGraphAddMemcpyNode1D(cudaGraphNode_t* pGraphNode, cuda
   nr->memcpy_src1d = src;
   nr->memcpy_count1d = count;
   nr->memcpy_kind1d = kind;
-  memset(&nr->memcpy_rt, 0, sizeof(nr->memcpy_rt));
-  nr->memcpy_rt.srcPtr = make_cudaPitchedPtr(const_cast<void*>(src), count, count, 1u);
-  nr->memcpy_rt.dstPtr = make_cudaPitchedPtr(dst, count, count, 1u);
-  nr->memcpy_rt.extent = make_cudaExtent(count, 1u, 1u);
-  nr->memcpy_rt.kind = kind;
+  nr->memcpy_rt = p;
   *pGraphNode = nr->handle;
   return cudaSuccess;
 }
@@ -7800,13 +8197,13 @@ cudaError_t CUDARTAPI cudaGraphMemcpyNodeGetParams(cudaGraphNode_t node, struct 
 cudaError_t CUDARTAPI cudaGraphMemcpyNodeSetParams(cudaGraphNode_t node, const struct cudaMemcpy3DParms* pNodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!node || !pNodeParams) return rt_ret(cudaErrorInvalidValue);
-  if (!valid_memcpy_kind(pNodeParams->kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
-  if (pNodeParams->srcArray || pNodeParams->dstArray) return rt_ret(cudaErrorNotSupported);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   auto nit = s.graph_nodes.find(node);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMCPY) return rt_ret(cudaErrorInvalidValue);
+  const cudaError_t bad = graph_copy_check_rt_locked(s, *pNodeParams);
+  if (bad != cudaSuccess) return rt_ret(bad);
   nit->second.memcpy_is_rt = true;
   nit->second.memcpy_is_1d = false;
   nit->second.memcpy_rt = *pNodeParams;
@@ -7816,24 +8213,22 @@ cudaError_t CUDARTAPI cudaGraphMemcpyNodeSetParams(cudaGraphNode_t node, const s
 cudaError_t CUDARTAPI cudaGraphMemcpyNodeSetParams1D(cudaGraphNode_t node, void* dst, const void* src, size_t count,
                                                      enum cudaMemcpyKind kind) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!node || (count > 0 && (!dst || !src))) return rt_ret(cudaErrorInvalidValue);
-  if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
+  if (!node) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   auto nit = s.graph_nodes.find(node);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMCPY) return rt_ret(cudaErrorInvalidValue);
+  const struct cudaMemcpy3DParms p = graph_copy_1d(dst, src, count, kind);
+  const cudaError_t bad = graph_copy_check_rt_locked(s, p);
+  if (bad != cudaSuccess) return rt_ret(bad);
   nit->second.memcpy_is_rt = true;
   nit->second.memcpy_is_1d = true;
   nit->second.memcpy_dst1d = dst;
   nit->second.memcpy_src1d = src;
   nit->second.memcpy_count1d = count;
   nit->second.memcpy_kind1d = kind;
-  memset(&nit->second.memcpy_rt, 0, sizeof(nit->second.memcpy_rt));
-  nit->second.memcpy_rt.srcPtr = make_cudaPitchedPtr(const_cast<void*>(src), count, count, 1u);
-  nit->second.memcpy_rt.dstPtr = make_cudaPitchedPtr(dst, count, count, 1u);
-  nit->second.memcpy_rt.extent = make_cudaExtent(count, 1u, 1u);
-  nit->second.memcpy_rt.kind = kind;
+  nit->second.memcpy_rt = p;
   return cudaSuccess;
 }
 
@@ -7858,22 +8253,16 @@ cudaError_t CUDARTAPI cudaGraphAddMemsetNode(cudaGraphNode_t* pGraphNode, cudaGr
                                              const struct cudaMemsetParams* pMemsetParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!pGraphNode || !pMemsetParams) return rt_ret(cudaErrorInvalidValue);
-  if (pMemsetParams->elementSize != 1u && pMemsetParams->elementSize != 2u && pMemsetParams->elementSize != 4u) {
-    return rt_ret(cudaErrorInvalidValue);
-  }
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
+  const CUDA_MEMSET_NODE_PARAMS p = graph_memset_from_rt(*pMemsetParams);
+  if (!graph_memset_fits_locked(s, p)) return rt_ret(cudaErrorInvalidValue);
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(s, graph, pDependencies, nullptr, numDependencies,
                                                  CU_GRAPH_NODE_TYPE_MEMSET, &nr);
   if (r != cudaSuccess) return rt_ret(r);
-  nr->memset_params.dst = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(pMemsetParams->dst));
-  nr->memset_params.pitch = pMemsetParams->pitch;
-  nr->memset_params.value = pMemsetParams->value;
-  nr->memset_params.elementSize = pMemsetParams->elementSize;
-  nr->memset_params.width = pMemsetParams->width;
-  nr->memset_params.height = pMemsetParams->height;
+  nr->memset_params = p;
   *pGraphNode = nr->handle;
   return cudaSuccess;
 }
@@ -7898,20 +8287,14 @@ cudaError_t CUDARTAPI cudaGraphMemsetNodeGetParams(cudaGraphNode_t node, struct 
 cudaError_t CUDARTAPI cudaGraphMemsetNodeSetParams(cudaGraphNode_t node, const struct cudaMemsetParams* pNodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!node || !pNodeParams) return rt_ret(cudaErrorInvalidValue);
-  if (pNodeParams->elementSize != 1u && pNodeParams->elementSize != 2u && pNodeParams->elementSize != 4u) {
-    return rt_ret(cudaErrorInvalidValue);
-  }
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   auto nit = s.graph_nodes.find(node);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMSET) return rt_ret(cudaErrorInvalidValue);
-  nit->second.memset_params.dst = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(pNodeParams->dst));
-  nit->second.memset_params.pitch = pNodeParams->pitch;
-  nit->second.memset_params.value = pNodeParams->value;
-  nit->second.memset_params.elementSize = pNodeParams->elementSize;
-  nit->second.memset_params.width = pNodeParams->width;
-  nit->second.memset_params.height = pNodeParams->height;
+  const CUDA_MEMSET_NODE_PARAMS p = graph_memset_from_rt(*pNodeParams);
+  if (!graph_memset_fits_locked(s, p)) return rt_ret(cudaErrorInvalidValue);
+  nit->second.memset_params = p;
   return cudaSuccess;
 }
 
@@ -8097,15 +8480,13 @@ cudaError_t CUDARTAPI cudaGraphAddMemAllocNode(cudaGraphNode_t* pGraphNode, cuda
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   void* p = nullptr;
-  const cudaError_t ar = do_alloc_locked(s, &p, nodeParams->bytesize, AllocKind::Device, 0u, g_tls.ctx_stack.back(), nullptr);
+  const cudaError_t ar = graph_memory_reserve_locked(s, nodeParams->bytesize, &p);
   if (ar != cudaSuccess) return rt_ret(ar);
-  graph_mem_account_alloc_locked(s, nodeParams->bytesize);
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(s, graph, pDependencies, nullptr, numDependencies,
                                                  CU_GRAPH_NODE_TYPE_MEM_ALLOC, &nr);
   if (r != cudaSuccess) {
-    (void)do_free_locked(s, p, false);
-    graph_mem_account_free_locked(s, nodeParams->bytesize);
+    graph_memory_collect_locked(s);
     return rt_ret(r);
   }
   memset(&nr->alloc_params, 0, sizeof(nr->alloc_params));
@@ -8114,7 +8495,6 @@ cudaError_t CUDARTAPI cudaGraphAddMemAllocNode(cudaGraphNode_t* pGraphNode, cuda
   nr->alloc_params.poolProps.location.id = 0;
   nr->alloc_params.bytesize = nodeParams->bytesize;
   nr->alloc_params.dptr = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(p));
-  nr->alloc_live = true;
   nodeParams->dptr = p;
   *pGraphNode = nr->handle;
   return cudaSuccess;
@@ -8144,6 +8524,7 @@ cudaError_t CUDARTAPI cudaGraphAddMemFreeNode(cudaGraphNode_t* pGraphNode, cudaG
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
+  if (!graph_can_free_locked(s, graph, dptr)) return rt_ret(cudaErrorInvalidValue);
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(s, graph, pDependencies, nullptr, numDependencies,
                                                  CU_GRAPH_NODE_TYPE_MEM_FREE, &nr);
@@ -8343,6 +8724,15 @@ cudaError_t CUDARTAPI cudaGraphInstantiateWithParams(cudaGraphExec_t* pGraphExec
     instantiateParams->result_out = cudaGraphInstantiateError;
     return rt_ret(cudaErrorInvalidResourceHandle);
   }
+  if (graph_contains_mem_node_locked(s, graph)) {
+    // Two executable graphs would make the same memory.
+    for (const auto& kv : s.graph_execs) {
+      if (kv.second.source_graph == graph) {
+        instantiateParams->result_out = cudaGraphInstantiateError;
+        return rt_ret(cudaErrorNotSupported);
+      }
+    }
+  }
   std::vector<CUgraphNode> check_topo;
   if (!graph_topo_sort_locked(s, graph, check_topo)) {
     instantiateParams->result_out = cudaGraphInstantiateInvalidStructure;
@@ -8364,6 +8754,7 @@ cudaError_t CUDARTAPI cudaGraphInstantiateWithParams(cudaGraphExec_t* pGraphExec
   rec.exec_id = s.next_exec_id++;
   rec.flags = instantiateParams->flags;
   rec.snapshot_graph = snap;
+  rec.source_graph = graph;
   rec.orig_to_exec = orig_map;
   rec.topo_order = snap_topo;
   s.graph_execs.emplace(h, rec);
@@ -8389,8 +8780,6 @@ cudaError_t CUDARTAPI cudaGraphExecMemcpyNodeSetParams(cudaGraphExec_t hGraphExe
                                                        const struct cudaMemcpy3DParms* pNodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!hGraphExec || !node || !pNodeParams) return rt_ret(cudaErrorInvalidValue);
-  if (!valid_memcpy_kind(pNodeParams->kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
-  if (pNodeParams->srcArray || pNodeParams->dstArray) return rt_ret(cudaErrorNotSupported);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -8400,6 +8789,9 @@ cudaError_t CUDARTAPI cudaGraphExecMemcpyNodeSetParams(cudaGraphExec_t hGraphExe
   if (!en) return rt_ret(cudaErrorInvalidValue);
   auto nit = s.graph_nodes.find(en);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMCPY) return rt_ret(cudaErrorInvalidValue);
+  const cudaError_t bad = graph_copy_check_rt_locked(s, *pNodeParams);
+  if (bad != cudaSuccess) return rt_ret(bad);
+  if (!graph_copy_change_ok(graph_copy_params(nit->second), graph_copy_from_rt(*pNodeParams))) return rt_ret(cudaErrorInvalidValue);
   nit->second.memcpy_is_rt = true;
   nit->second.memcpy_is_1d = false;
   nit->second.memcpy_rt = *pNodeParams;
@@ -8409,8 +8801,7 @@ cudaError_t CUDARTAPI cudaGraphExecMemcpyNodeSetParams(cudaGraphExec_t hGraphExe
 cudaError_t CUDARTAPI cudaGraphExecMemcpyNodeSetParams1D(cudaGraphExec_t hGraphExec, cudaGraphNode_t node, void* dst,
                                                          const void* src, size_t count, enum cudaMemcpyKind kind) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
-  if (!hGraphExec || !node || (count > 0 && (!dst || !src))) return rt_ret(cudaErrorInvalidValue);
-  if (!valid_memcpy_kind(kind)) return rt_ret(cudaErrorInvalidMemcpyDirection);
+  if (!hGraphExec || !node) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -8420,6 +8811,10 @@ cudaError_t CUDARTAPI cudaGraphExecMemcpyNodeSetParams1D(cudaGraphExec_t hGraphE
   if (!en) return rt_ret(cudaErrorInvalidValue);
   auto nit = s.graph_nodes.find(en);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMCPY) return rt_ret(cudaErrorInvalidValue);
+  const struct cudaMemcpy3DParms p = graph_copy_1d(dst, src, count, kind);
+  const cudaError_t bad = graph_copy_check_rt_locked(s, p);
+  if (bad != cudaSuccess) return rt_ret(bad);
+  if (!graph_copy_change_ok(graph_copy_params(nit->second), graph_copy_from_rt(p))) return rt_ret(cudaErrorInvalidValue);
   nit->second.memcpy_is_rt = true;
   nit->second.memcpy_is_1d = true;
   nit->second.memcpy_dst1d = dst;
@@ -8451,9 +8846,6 @@ cudaError_t CUDARTAPI cudaGraphExecMemsetNodeSetParams(cudaGraphExec_t hGraphExe
                                                        const struct cudaMemsetParams* pNodeParams) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!hGraphExec || !node || !pNodeParams) return rt_ret(cudaErrorInvalidValue);
-  if (pNodeParams->elementSize != 1u && pNodeParams->elementSize != 2u && pNodeParams->elementSize != 4u) {
-    return rt_ret(cudaErrorInvalidValue);
-  }
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
@@ -8463,12 +8855,9 @@ cudaError_t CUDARTAPI cudaGraphExecMemsetNodeSetParams(cudaGraphExec_t hGraphExe
   if (!en) return rt_ret(cudaErrorInvalidValue);
   auto nit = s.graph_nodes.find(en);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMSET) return rt_ret(cudaErrorInvalidValue);
-  nit->second.memset_params.dst = static_cast<CUdeviceptr>(reinterpret_cast<uintptr_t>(pNodeParams->dst));
-  nit->second.memset_params.pitch = pNodeParams->pitch;
-  nit->second.memset_params.value = pNodeParams->value;
-  nit->second.memset_params.elementSize = pNodeParams->elementSize;
-  nit->second.memset_params.width = pNodeParams->width;
-  nit->second.memset_params.height = pNodeParams->height;
+  const CUDA_MEMSET_NODE_PARAMS p = graph_memset_from_rt(*pNodeParams);
+  if (!graph_memset_fits_locked(s, p) || !graph_memset_change_ok(nit->second.memset_params, p)) return rt_ret(cudaErrorInvalidValue);
+  nit->second.memset_params = p;
   return cudaSuccess;
 }
 
@@ -8635,7 +9024,9 @@ cudaError_t CUDARTAPI cudaGraphExecUpdate(cudaGraphExec_t hGraphExec, cudaGraph_
   }
   CUgraphExecUpdateResult ur = CU_GRAPH_EXEC_UPDATE_SUCCESS;
   CUgraphNode en = nullptr, efn = nullptr;
+  const auto own_nodes = it->second.orig_to_exec;
   const cudaError_t r = graph_exec_update_impl_locked(s, it->second, hGraph, &ur, &en, &efn);
+  it->second.orig_to_exec = own_nodes;  // the nodes of hGraph do not lead to this one
   resultInfo->result = static_cast<enum cudaGraphExecUpdateResult>(static_cast<int>(ur));
   resultInfo->errorNode = en;
   resultInfo->errorFromNode = efn;
@@ -8664,6 +9055,8 @@ cudaError_t CUDARTAPI cudaGraphLaunch(cudaGraphExec_t graphExec, cudaStream_t st
   auto it = s.graph_execs.find(graphExec);
   if (it == s.graph_execs.end()) return rt_ret(cudaErrorInvalidValue);
   const CUgraph snap = it->second.snapshot_graph;
+  const cudaError_t memory = graph_prepare_memory_locked(s, it->second);
+  if (memory != cudaSuccess) return rt_ret(memory);
   return rt_ret(graph_execute_graph_locked(s, lk, snap));
 }
 
@@ -8933,10 +9326,12 @@ CUresult CUDAAPI cuMemcpyBatchAsync_v2(CUdeviceptr* dsts, CUdeviceptr* srcs, siz
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
-  if (count > 0 && (!dsts || !srcs || !sizes)) return CUDA_ERROR_INVALID_VALUE;
-  if (numAttrs > 0 && (!attrs || !attrsIdxs)) return CUDA_ERROR_INVALID_VALUE;
-  if (numAttrs > count) return CUDA_ERROR_INVALID_VALUE;
+  if (!dsts || !srcs || !sizes || !batch_copy_attributes_ok(attrs, attrsIdxs, numAttrs, count)) return CUDA_ERROR_INVALID_VALUE;
+  cudaError_t cerr = cudaSuccess;
+  if (active_capture_stream_locked(s, hStream, &cerr)) return CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED;  // the capture goes on
+  if (cerr != cudaSuccess) return rt_to_cu(cerr);
   for (size_t i = 0; i < count; ++i) {
+    if (sizes[i] == 0) return CUDA_ERROR_INVALID_VALUE;
     const cudaError_t r = do_memcpy_1d_locked(
         s, reinterpret_cast<void*>(static_cast<uintptr_t>(dsts[i])),
         reinterpret_cast<const void*>(static_cast<uintptr_t>(srcs[i])), sizes[i]);
@@ -8962,11 +9357,7 @@ CUresult CUDAAPI cuMemcpy3DBatchAsync_v2(size_t numOps, CUDA_MEMCPY3D_BATCH_OP* 
   if (hStream == nullptr || hStream == CU_STREAM_LEGACY) return CUDA_ERROR_INVALID_VALUE;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (flags != 0 || (numOps > 0 && !opList)) return CUDA_ERROR_INVALID_VALUE;
-  for (size_t i = 0; i < numOps; ++i) {
-    const CUresult r = do_memcpy_3d_batch_op_cu_locked(s, &opList[i]);
-    if (r != CUDA_SUCCESS) return r;
-  }
-  return CUDA_SUCCESS;
+  return rt_to_cu(batch_copy_3d_locked(s, hStream, opList, numOps));
 }
 
 CUresult CUDAAPI cuMemcpy3DWithAttributesAsync(CUDA_MEMCPY3D_BATCH_OP* op, unsigned long long flags, CUstream hStream) {
@@ -9310,9 +9701,8 @@ CUresult CUDAAPI cuGraphAddMemcpyNode(CUgraphNode* phGraphNode, CUgraph hGraph, 
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!phGraphNode || !copyParams) return CUDA_ERROR_INVALID_VALUE;
   if (ctx && s.contexts.find(ctx) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
-  if (copyParams->srcMemoryType == CU_MEMORYTYPE_ARRAY || copyParams->dstMemoryType == CU_MEMORYTYPE_ARRAY) {
-    return CUDA_ERROR_NOT_SUPPORTED;
-  }
+  const CUresult bad = graph_copy_check_locked(s, *copyParams);
+  if (bad != CUDA_SUCCESS) return bad;
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(s, hGraph, dependencies, nullptr, numDependencies,
                                                  CU_GRAPH_NODE_TYPE_MEMCPY, &nr);
@@ -9332,7 +9722,7 @@ CUresult CUDAAPI cuGraphMemcpyNodeGetParams(CUgraphNode hNode, CUDA_MEMCPY3D* no
   if (!hNode || !nodeParams) return CUDA_ERROR_INVALID_VALUE;
   auto nit = s.graph_nodes.find(hNode);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMCPY) return CUDA_ERROR_INVALID_VALUE;
-  *nodeParams = nit->second.memcpy_drv;
+  *nodeParams = graph_copy_params(nit->second);
   return CUDA_SUCCESS;
 }
 
@@ -9342,9 +9732,8 @@ CUresult CUDAAPI cuGraphMemcpyNodeSetParams(CUgraphNode hNode, const CUDA_MEMCPY
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!hNode || !nodeParams) return CUDA_ERROR_INVALID_VALUE;
-  if (nodeParams->srcMemoryType == CU_MEMORYTYPE_ARRAY || nodeParams->dstMemoryType == CU_MEMORYTYPE_ARRAY) {
-    return CUDA_ERROR_NOT_SUPPORTED;
-  }
+  const CUresult bad = graph_copy_check_locked(s, *nodeParams);
+  if (bad != CUDA_SUCCESS) return bad;
   auto nit = s.graph_nodes.find(hNode);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMCPY) return CUDA_ERROR_INVALID_VALUE;
   nit->second.memcpy_is_rt = false;
@@ -9361,9 +9750,7 @@ CUresult CUDAAPI cuGraphAddMemsetNode(CUgraphNode* phGraphNode, CUgraph hGraph, 
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!phGraphNode || !memsetParams) return CUDA_ERROR_INVALID_VALUE;
   if (ctx && s.contexts.find(ctx) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
-  if (memsetParams->elementSize != 1u && memsetParams->elementSize != 2u && memsetParams->elementSize != 4u) {
-    return CUDA_ERROR_INVALID_VALUE;
-  }
+  if (!graph_memset_fits_locked(s, *memsetParams)) return CUDA_ERROR_INVALID_VALUE;
   GraphNodeRecord* nr = nullptr;
   const cudaError_t r = graph_create_node_locked(s, hGraph, dependencies, nullptr, numDependencies,
                                                  CU_GRAPH_NODE_TYPE_MEMSET, &nr);
@@ -9391,9 +9778,7 @@ CUresult CUDAAPI cuGraphMemsetNodeSetParams(CUgraphNode hNode, const CUDA_MEMSET
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!hNode || !nodeParams) return CUDA_ERROR_INVALID_VALUE;
-  if (nodeParams->elementSize != 1u && nodeParams->elementSize != 2u && nodeParams->elementSize != 4u) {
-    return CUDA_ERROR_INVALID_VALUE;
-  }
+  if (!graph_memset_fits_locked(s, *nodeParams)) return CUDA_ERROR_INVALID_VALUE;
   auto nit = s.graph_nodes.find(hNode);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMSET) return CUDA_ERROR_INVALID_VALUE;
   nit->second.memset_params = *nodeParams;
@@ -9749,15 +10134,15 @@ CUresult CUDAAPI cuGraphExecMemcpyNodeSetParams(CUgraphExec hGraphExec, CUgraphN
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!hGraphExec || !hNode || !copyParams) return CUDA_ERROR_INVALID_VALUE;
   if (ctx && s.contexts.find(ctx) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
-  if (copyParams->srcMemoryType == CU_MEMORYTYPE_ARRAY || copyParams->dstMemoryType == CU_MEMORYTYPE_ARRAY) {
-    return CUDA_ERROR_NOT_SUPPORTED;
-  }
+  const CUresult bad = graph_copy_check_locked(s, *copyParams);
+  if (bad != CUDA_SUCCESS) return bad;
   auto it = s.graph_execs.find(hGraphExec);
   if (it == s.graph_execs.end()) return CUDA_ERROR_INVALID_VALUE;
   const CUgraphNode en = graph_exec_resolve_node_locked(it->second, hNode);
   if (!en) return CUDA_ERROR_INVALID_VALUE;
   auto nit = s.graph_nodes.find(en);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMCPY) return CUDA_ERROR_INVALID_VALUE;
+  if (!graph_copy_change_ok(graph_copy_params(nit->second), *copyParams)) return CUDA_ERROR_INVALID_VALUE;
   nit->second.memcpy_is_rt = false;
   nit->second.memcpy_is_1d = false;
   nit->second.memcpy_drv = *copyParams;
@@ -9772,15 +10157,14 @@ CUresult CUDAAPI cuGraphExecMemsetNodeSetParams(CUgraphExec hGraphExec, CUgraphN
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!hGraphExec || !hNode || !memsetParams) return CUDA_ERROR_INVALID_VALUE;
   if (ctx && s.contexts.find(ctx) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
-  if (memsetParams->elementSize != 1u && memsetParams->elementSize != 2u && memsetParams->elementSize != 4u) {
-    return CUDA_ERROR_INVALID_VALUE;
-  }
+  if (!graph_memset_fits_locked(s, *memsetParams)) return CUDA_ERROR_INVALID_VALUE;
   auto it = s.graph_execs.find(hGraphExec);
   if (it == s.graph_execs.end()) return CUDA_ERROR_INVALID_VALUE;
   const CUgraphNode en = graph_exec_resolve_node_locked(it->second, hNode);
   if (!en) return CUDA_ERROR_INVALID_VALUE;
   auto nit = s.graph_nodes.find(en);
   if (nit == s.graph_nodes.end() || nit->second.type != CU_GRAPH_NODE_TYPE_MEMSET) return CUDA_ERROR_INVALID_VALUE;
+  if (!graph_memset_change_ok(nit->second.memset_params, *memsetParams)) return CUDA_ERROR_INVALID_VALUE;
   nit->second.memset_params = *memsetParams;
   return CUDA_SUCCESS;
 }
@@ -10710,6 +11094,7 @@ cudaError_t CUDARTAPI cudaStreamBeginRecaptureToGraph(cudaStream_t stream, enum 
   sit->second.recapture_cu_cb = nullptr;
   sit->second.recapture_ud = callbackData ? callbackData->userData : nullptr;
   sit->second.capture_mode = mode;
+  sit->second.capture_thread = &g_tls;
   sit->second.capture_deps.clear();
   sit->second.capture_edge_data.clear();
   return cudaSuccess;
@@ -11617,6 +12002,7 @@ CUresult CUDAAPI cuStreamBeginRecaptureToGraph(CUstream hStream, CUstreamCapture
   sit->second.recapture_rt_cb = nullptr;
   sit->second.recapture_ud = userData;
   sit->second.capture_mode = static_cast<enum cudaStreamCaptureMode>(static_cast<int>(mode));
+  sit->second.capture_thread = &g_tls;
   sit->second.capture_deps.clear();
   sit->second.capture_edge_data.clear();
   return CUDA_SUCCESS;
