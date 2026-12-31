@@ -1145,7 +1145,26 @@ static inline double cuda_emu_modf(double x, double* n) { return emu::device_mat
 static inline float cuda_emu_remquof(float x, float y, int* n) { return emu::device_math::Functions::remquo(x, y, n); }
 static inline float cuda_emu_remquo(float x, float y, int* n) { return cuda_emu_remquof(x, y, n); }
 static inline double cuda_emu_remquo(double x, double y, int* n) { return emu::device_math::remquo_fp64(x, y, n); }
+// nanf as in CUDA 13.0 and 13.5 on a GB10: the tag is a number in C's way, hexadecimal after 0x or 0X, octal after a 0, else decimal, which has to fill the whole tag;
+// one that is too large gives the largest number of 64 bits. Its low 22 bits are the payload of the quiet NaN 7FC00000. Any other tag, the empty one too, gives 7FC00000.
+static inline uint64_t cuda_emu_nan_tag(const char* tag) {  // the number of a tag as nanf and nan read it, the largest of 64 bits if it is too large, and 0 for any other tag
+  uint64_t n = 0, base = 10;
+  if (tag[0] == '0' && (tag[1] == 'x' || tag[1] == 'X') && tag[2]) base = 16, tag += 2;
+  else if (tag[0] == '0') base = 8;
+  bool high = false;
+  for (const char* c = tag; *c; ++c) {
+    const unsigned d = *c >= '0' && *c <= '9' ? unsigned(*c - '0') : *c >= 'a' && *c <= 'f' ? unsigned(*c - 'a' + 10) : *c >= 'A' && *c <= 'F' ? unsigned(*c - 'A' + 10) : 99u;
+    if (d >= base) return 0;
+    high |= n > (~uint64_t(0) - d) / base;
+    n = n * base + d;
+  }
+  return high ? ~uint64_t(0) : n;
+}
+static inline float cuda_emu_nanf(const char* tag) { return emu::bits<float>(0x7FC00000u | (uint32_t(cuda_emu_nan_tag(tag)) & 0x3FFFFFu)); }
+// nan of a double: the same tag, its low 51 bits the payload of 7FF8000000000000.
+static inline double cuda_emu_nan(const char* tag) { return emu::bits<double>(0x7FF8000000000000u | (cuda_emu_nan_tag(tag) & 0x7FFFFFFFFFFFFu)); }
 namespace std {
+using ::cuda_emu_nanf; using ::cuda_emu_nan;
 using ::cuda_emu_fma; using ::cuda_emu_fmaf; using ::cuda_emu_frexp; using ::cuda_emu_frexpf; using ::cuda_emu_modf; using ::cuda_emu_modff; using ::cuda_emu_remquo; using ::cuda_emu_remquof;
 }
 static inline void cuda_emu_sincosf(float x, float* s, float* c) { emu::device_math::Functions::sincos(x, s, c); }
@@ -1271,6 +1290,27 @@ CUDA_EMU_CLASS(isinff, float, uint32_t, a == infinity)
 CUDA_EMU_CLASS(finite, double, uint64_t, a < infinity)
 CUDA_EMU_CLASS(finitef, float, uint32_t, a < infinity)
 #undef CUDA_EMU_CLASS
+// The long double forms. nvcc makes a long double a double in device code. CUDA 13.0 gives the class of that double. CUDA 13.5 widens it to 128 bits and its
+// functions take the low 64 bits of those as a double: the last four bits of the fraction at the top, or the bits behind a subnormal's first one.
+template <int Toolkit = 13000> static inline uint64_t cuda_emu_class_long_word(long double x) {
+  static_assert(Toolkit == 13000 || Toolkit == 13050, "the sequence is known for CUDA 13.0 and 13.5");
+  const uint64_t w = emu::bits<uint64_t>(double(x)), f = w << 12;
+  if (Toolkit == 13000) return w;
+  if (w >> 52 & 0x7FF) return f << 48;
+  const int z = f ? __builtin_clzll(f) + 49 : 64;
+  return z < 64 ? f << z : 0;
+}
+#define CUDA_EMU_CLASS(name, value)                                                                                           \
+  template <int Toolkit = 13000> static inline int cuda_emu_class_##name(long double x) {                                        \
+    const uint64_t w = cuda_emu_class_long_word<Toolkit>(x), a = w & ~(uint64_t(1) << 63), infinity = 0x7FF0000000000000u; \
+    (void)a, (void)infinity;                                                                                                   \
+    return int(value);                                                                                                         \
+  }
+CUDA_EMU_CLASS(signbitl, w >> 63)
+CUDA_EMU_CLASS(isnanl, a > infinity)
+CUDA_EMU_CLASS(isinfl, a == infinity)
+CUDA_EMU_CLASS(finitel, a < infinity)
+#undef CUDA_EMU_CLASS
 #undef __signbit
 #define __signbit cuda_emu_class_signbit
 #undef __signbitf
@@ -1287,6 +1327,14 @@ CUDA_EMU_CLASS(finitef, float, uint32_t, a < infinity)
 #define __finite cuda_emu_class_finite
 #undef __finitef
 #define __finitef cuda_emu_class_finitef
+#undef __signbitl
+#define __signbitl cuda_emu_class_signbitl
+#undef __isnanl
+#define __isnanl cuda_emu_class_isnanl
+#undef __isinfl
+#define __isinfl cuda_emu_class_isinfl
+#undef __finitel
+#define __finitel cuda_emu_class_finitel
 
 #undef sin
 #define sin cuda_emu_sin
@@ -1516,6 +1564,10 @@ CUDA_EMU_CLASS(finitef, float, uint32_t, a < infinity)
 #define frexp cuda_emu_frexp
 #undef frexpf
 #define frexpf cuda_emu_frexpf
+#undef nanf
+#define nanf cuda_emu_nanf
+#undef nan
+#define nan(tag) cuda_emu_nan(tag)  // a call alone: rounding::Number::nan and the like stay. half.h has a nan(a) of its own, renamed with each of its uses on the same side of this header
 #undef modf
 #define modf cuda_emu_modf
 #undef modff
