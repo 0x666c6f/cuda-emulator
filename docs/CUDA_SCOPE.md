@@ -1253,6 +1253,13 @@ The numbers are plain structs: write `__float2half(1.5f)` for `half(1.5f)`, and 
 ## Rounding with a direction, and conversions between numbers
 
 Include [rounding.h](../emu/rounding.h). It works in integers, so an answer does not depend on the rounding of the host, and subnormals stay. Outside API 1.
+
+The [FP64 functions taking cudaRoundMode](../tests/double_modes/README.md)
+use the same arithmetic. This includes the four-argument overload of `fma`.
+Omitting the mode on a conversion to an integer truncates. Other optional
+modes default to nearest even. Widening a float preserves the sign and
+payload of a NaN and sets its quiet bit.
+
 `rn` is to nearest with ties to even, `rz` toward zero, `ru` up and `rd` down.
 
 | Names | Directions |

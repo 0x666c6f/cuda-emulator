@@ -28,7 +28,7 @@ CORE = set("""
     emu/include/cooperative_groups/details/invoke.h
     emu/cooperative_groups_fp64.cpp emu/include/cooperative_groups/reduce.h emu/include/cooperative_groups/scan.h
     emu/include/cooperative_groups/details/operations.h
-    emu/approx_unit.h emu/fast_math.h emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h
+    emu/approx_unit.h emu/fast_math.h emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h emu/round_mode.h
     emu/e4m3x2.h emu/e5m2x2.h emu/ue8m0x2.h
     emu/w25.h
     emu/texture.cpp emu/texture.h emu/texture_tables.inc emu/include/texture_types.h emu/include/channel_descriptor.h emu/include/texture_indirect_functions.h
