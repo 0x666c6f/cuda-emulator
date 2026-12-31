@@ -2950,6 +2950,11 @@ if(BUILD_TESTING)
     add_test(NAME exp2_integers_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/exp2_integers/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(exp2_integers exp2_integers_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME itself_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/itself_steps/check.py")
+    add_test(NAME itself_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/itself_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(itself_steps itself_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME ull2float_job1027_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/ull2float_job1027_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -3096,6 +3101,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_copy_kind_enum_hosted/replay.py"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(installed_runtime_copy_kind_enum PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME fast_exp_whole COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_exp_whole/check.py")
+    add_test(NAME fast_exp_whole_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_exp_whole/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(fast_exp_whole fast_exp_whole_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME whole_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_edges/check.py")
@@ -3436,6 +3446,11 @@ if(BUILD_TESTING)
     add_test(NAME copysign_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/copysign_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(copysign_edges copysign_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME tgamma_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/tgamma_steps/check.py")
+    add_test(NAME tgamma_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/tgamma_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(tgamma_steps tgamma_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME fmod_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fmod_edges/check.py")
     set_tests_properties(fmod_edges PROPERTIES LABELS standalone_fixture TIMEOUT 180)
@@ -3473,6 +3488,11 @@ if(BUILD_TESTING)
     add_test(NAME ldexp_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ldexp_edges/check.py")
     add_test(NAME ldexp_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/ldexp_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(ldexp_edges ldexp_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME gamma_poles COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/gamma_poles/check.py")
+    add_test(NAME gamma_poles_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/gamma_poles/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(gamma_poles gamma_poles_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME log2_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/log2_edges/check.py")
