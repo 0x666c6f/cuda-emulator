@@ -62,8 +62,8 @@ def several(group):
 
 
 def served(group):
-    """Reads with several samples that the emulator has: in planes and on cubes, with normalized coordinates."""
-    return re.match('gradients/grad2d(layered)?(flat)?/|gradients/grad2dpitch/|gradients/gradcube', group)
+    """Reads with several samples that the emulator has: in planes and on cubes."""
+    return re.match('gradients/grad2d(layered)?(flat|texels)?/|gradients/grad2dpitch(texels)?/|gradients/gradcube', group)
 
 
 def weights(text):
