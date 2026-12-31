@@ -15339,6 +15339,34 @@ static bool has_portable_cluster_size_mode(const CUlaunchConfig& config) {
   return false;
 }
 
+// CU_LAUNCH_ATTRIBUTE_PREFERRED_CLUSTER_DIMENSION, as a GB10 with driver 580 answers it in cuLaunchKernelEx and both
+// cluster occupancy queries (tests/cluster_driver_preferred_dim, gate 2485): it needs a cluster dimension, blocks in
+// every dimension, multiples of the cluster's in x and y, the cluster's z, and a grid of whole preferred clusters in
+// x and y. Otherwise 912 and no answer. It changes no answer. A preferred cluster of more than 32 blocks is refused:
+// with driver 580 a GB10 can lose the results of blocks or end the launch (emu/cluster.h, kPreferredCluster).
+static CUresult cu_preferred_cluster_status(const CUlaunchConfig& config) {
+  if (!config.attrs) return CUDA_SUCCESS;
+  constexpr CUlaunchAttributeID cluster_dimension = CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION;
+  constexpr CUlaunchAttributeID preferred_dimension = CU_LAUNCH_ATTRIBUTE_PREFERRED_CLUSTER_DIMENSION;
+  bool has_cluster = false, has_preferred = false;
+  unsigned int cx = 0, cy = 0, cz = 0, px = 0, py = 0, pz = 0;
+  for (unsigned int i = 0; i < config.numAttrs; ++i) {
+    const CUlaunchAttribute& attr = config.attrs[i];
+    if (memcmp(&attr.id, &cluster_dimension, sizeof(attr.id)) == 0) {
+      has_cluster = true, cx = attr.value.clusterDim.x, cy = attr.value.clusterDim.y, cz = attr.value.clusterDim.z;
+    } else if (memcmp(&attr.id, &preferred_dimension, sizeof(attr.id)) == 0) {
+      has_preferred = true;
+      px = attr.value.preferredClusterDim.x, py = attr.value.preferredClusterDim.y, pz = attr.value.preferredClusterDim.z;
+    }
+  }
+  if (!has_preferred) return CUDA_SUCCESS;
+  if (!has_cluster || !px || !py || !pz) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
+  if (!cx || !cy || !cz) return CUDA_SUCCESS;  // the checks of the cluster dimension answer
+  if (px % cx || py % cy || pz != cz || config.gridDimX % px || config.gridDimY % py) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
+  if (uint64_t(px) * py * pz > 32u) return CUDA_ERROR_NOT_SUPPORTED;
+  return CUDA_SUCCESS;
+}
+
 CUresult CUDAAPI cuOccupancyMaxPotentialClusterSize(int* clusterSize, CUfunction func, const CUlaunchConfig* config) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
@@ -15349,6 +15377,7 @@ CUresult CUDAAPI cuOccupancyMaxPotentialClusterSize(int* clusterSize, CUfunction
   KernelRecord* kr = resolve_func_locked(s, func);
   if (!kr) return CUDA_ERROR_INVALID_HANDLE;
   if (has_portable_cluster_size_mode(*config)) return CUDA_ERROR_INVALID_VALUE;
+  if (const CUresult preferred = cu_preferred_cluster_status(*config)) return preferred;
   const int bsz = static_cast<int>(config->blockDimX * config->blockDimY * config->blockDimZ);
   if (has_zero_cluster_width(*config)) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
   if (bsz <= 0 || gb10_occ_active_blocks(*kr, bsz, config->sharedMemBytes) <= 0) {
@@ -15369,6 +15398,7 @@ CUresult CUDAAPI cuOccupancyMaxActiveClusters(int* numClusters, CUfunction func,
   KernelRecord* kr = resolve_func_locked(s, func);
   if (!kr) return CUDA_ERROR_INVALID_HANDLE;
   if (has_portable_cluster_size_mode(*config)) return CUDA_ERROR_INVALID_VALUE;
+  if (const CUresult preferred = cu_preferred_cluster_status(*config)) return preferred;
   if (!config->attrs || config->numAttrs == 0u) {
     *numClusters = 0;
     return CUDA_SUCCESS;
@@ -15711,6 +15741,7 @@ CUresult CUDAAPI cuLaunchKernelEx(const CUlaunchConfig* config, CUfunction f,
       cooperative = (a.value.cooperative != 0);
     }
   }
+  if (const CUresult preferred = cu_preferred_cluster_status(*config)) return preferred;
   return cu_validate_and_run_launch_locked(s, f,
                                            config->gridDimX, config->gridDimY, config->gridDimZ,
                                            config->blockDimX, config->blockDimY, config->blockDimZ,
