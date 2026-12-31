@@ -21,13 +21,28 @@ int main() {
   // two failures in a row: which one stays
   cudaMalloc(&p, size_t(1) << 62);                       // 2
   empty<<<1, 1025>>>();                                   // 9
-  printf("two failures: peek %d last %d then %d\n", int(cudaPeekAtLastError()), int(cudaGetLastError()), int(cudaGetLastError()));
+  {  // one call after the other, in this order
+    const int peek = int(cudaPeekAtLastError());
+    const int last = int(cudaGetLastError());
+    const int then = int(cudaGetLastError());
+    printf("two failures: peek %d last %d then %d\n", peek, last, then);
+  }
   empty<<<1, 1025>>>();
   cudaMalloc(&p, size_t(1) << 62);
-  printf("in the other order: peek %d last %d then %d\n", int(cudaPeekAtLastError()), int(cudaGetLastError()), int(cudaGetLastError()));
+  {  // one call after the other, in this order
+    const int peek = int(cudaPeekAtLastError());
+    const int last = int(cudaGetLastError());
+    const int then = int(cudaGetLastError());
+    printf("in the other order: peek %d last %d then %d\n", peek, last, then);
+  }
   empty<<<1, 1025>>>();
   const int ok = int(cudaMalloc(&p, 64));
-  printf("failure then success %d: peek %d last %d then %d\n", ok, int(cudaPeekAtLastError()), int(cudaGetLastError()), int(cudaGetLastError()));
+  {  // one call after the other, in this order
+    const int peek = int(cudaPeekAtLastError());
+    const int last = int(cudaGetLastError());
+    const int then = int(cudaGetLastError());
+    printf("failure then success %d: peek %d last %d then %d\n", ok, peek, last, then);
+  }
   cudaFree(p);
   empty<<<1, 1025>>>();
   const int name_only = cudaGetErrorName(cudaErrorInvalidValue)[0];
