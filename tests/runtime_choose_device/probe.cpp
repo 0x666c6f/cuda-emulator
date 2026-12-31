@@ -25,22 +25,23 @@ static void CUDART_CB callback(void*) {
 }
 
 int main() {
+  // Each call before the show that reads d: the order of a function's arguments is not defined, and an x86 compiler takes them from the right.
   int d = -7;
   cudaDeviceProp p = blank();
-  show("first_zero", cudaChooseDevice(&d, &p), d);
-  d = -7; show("null_prop", cudaChooseDevice(&d, nullptr), d);
-  show("null_device", cudaChooseDevice(nullptr, &p), -7);
-  show("both_null", cudaChooseDevice(nullptr, nullptr), -7);
+  { const cudaError_t r = cudaChooseDevice(&d, &p); show("first_zero", r, d); }
+  d = -7; { const cudaError_t r = cudaChooseDevice(&d, nullptr); show("null_prop", r, d); }
+  { const cudaError_t r = cudaChooseDevice(nullptr, &p); show("null_device", r, -7); }
+  { const cudaError_t r = cudaChooseDevice(nullptr, nullptr); show("both_null", r, -7); }
   const struct { const char* name; int major, minor; } versions[] = {
       {"sm_121", 12, 1}, {"sm_120", 12, 0}, {"sm_99_9", 99, 9}, {"sm_1_0", 1, 0}, {"negative", -1, -1}};
   for (const auto& v : versions) {
     p = blank(); p.major = v.major; p.minor = v.minor; d = -7;
-    show(v.name, cudaChooseDevice(&d, &p), d);
+    { const cudaError_t r = cudaChooseDevice(&d, &p); show(v.name, r, d); }
   }
   p = blank(); std::strcpy(p.name, "no such device"); p.totalGlobalMem = ~size_t(0); p.multiProcessorCount = 1 << 30; d = -7;
-  show("impossible", cudaChooseDevice(&d, &p), d);
+  { const cudaError_t r = cudaChooseDevice(&d, &p); show("impossible", r, d); }
   p = blank(); std::memset(&p, 0xff, sizeof p); d = -7;
-  show("all_ones", cudaChooseDevice(&d, &p), d);
+  { const cudaError_t r = cudaChooseDevice(&d, &p); show("all_ones", r, d); }
   cudaError_t r = cudaLaunchHostFunc(nullptr, callback, nullptr);
   const cudaError_t s = cudaStreamSynchronize(nullptr);
   std::printf("callback %d %d %d %d\n", int(r), int(s), int(inside_result), inside);
