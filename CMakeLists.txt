@@ -2940,6 +2940,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(float2ll_job1251_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME order_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/order_steps/check.py")
+    add_test(NAME order_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/order_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(order_steps order_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME double2ull_job1133_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/double2ull_job1133_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -2975,15 +2980,30 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(double2int_job946_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME expm1_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/expm1_steps/check.py")
+    add_test(NAME expm1_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/expm1_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(expm1_steps expm1_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME drcp_job905_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/drcp_job905_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(drcp_job905_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME range_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/range_steps/check.py")
+    add_test(NAME range_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/range_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(range_steps range_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
     add_test(NAME dsub_job869_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/dsub_job869_installed/run.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(dsub_job869_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME sincospif_halves COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/sincospif_halves/check.py")
+    add_test(NAME sincospif_halves_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/sincospif_halves/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(sincospif_halves sincospif_halves_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     add_test(NAME dmul_job845_installed COMMAND bash
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/dmul_job845_installed/run.sh"
@@ -3037,9 +3057,19 @@ if(BUILD_TESTING)
     set_tests_properties(device_selection_invalid_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME expm1_itself COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/expm1_itself/check.py")
+    add_test(NAME expm1_itself_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/expm1_itself/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(expm1_itself expm1_itself_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME parts_double COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/parts_double/check.py")
     add_test(NAME parts_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/parts_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(parts_double parts_double_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME asinh_itself COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/asinh_itself/check.py")
+    add_test(NAME asinh_itself_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/asinh_itself/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(asinh_itself asinh_itself_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME rnorm3d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/rnorm3d_edges/check.py")
@@ -3144,6 +3174,11 @@ if(BUILD_TESTING)
     set_tests_properties(remquo_edges PROPERTIES LABELS standalone_fixture TIMEOUT 240)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME exp2_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/exp2_edges/check.py")
+    add_test(NAME exp2_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/exp2_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(exp2_edges exp2_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME scalbn_double COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/scalbn_double/check.py")
     add_test(NAME scalbn_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/scalbn_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(scalbn_double scalbn_double_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
@@ -3211,6 +3246,11 @@ if(BUILD_TESTING)
     add_test(NAME nextafter_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/nextafter_edges/check.py")
     add_test(NAME nextafter_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/nextafter_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(nextafter_edges nextafter_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME cbrt_cubes COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cbrt_cubes/check.py")
+    add_test(NAME cbrt_cubes_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/cbrt_cubes/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(cbrt_cubes cbrt_cubes_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
     add_test(NAME jn_rescale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/jn_rescale/check.py")
     set_tests_properties(jn_rescale PROPERTIES LABELS standalone_fixture TIMEOUT 180)
 
@@ -3449,6 +3489,11 @@ if(BUILD_TESTING)
     add_test(NAME hypot_scale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_scale/check.py")
     add_test(NAME hypot_scale_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_scale/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(hypot_scale hypot_scale_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME hypot_steps COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_steps/check.py")
+    add_test(NAME hypot_steps_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_steps/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(hypot_steps hypot_steps_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     add_executable(cluster_peer_mapping tests/cluster_peer_mapping/check.cpp)
     target_link_libraries(cluster_peer_mapping PRIVATE cuda_emulator::cuda_emulator)
