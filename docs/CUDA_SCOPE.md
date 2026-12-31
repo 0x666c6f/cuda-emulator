@@ -554,6 +554,7 @@ header these names are the host's C library, which gives other last bits than a 
 and `ilogb(double)`, which give a GB10's answers for 0, infinities and NaNs too: [tests](../tests/logb_double/README.md). Where the C library has
 none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on, but for `min`, `max` and the six beside them, `normf`, `rnormf`, `j0`, `j1`, `jn`, `y0`, `y1`, `yn`,
 `cyl_bessel_i0` and `cyl_bessel_i1`, which are functions and overloads for `float`. The last two do not compile for a `double`.
+`__signbit`, `__isnan`, `__isinf`, `__finite` and the same with an f give 1 or 0 as on a GB10, where glibc's give other numbers: [tests](../tests/sign_class/README.md).
 
 `remainder`, `fmod` and `remquo` of a `double` are exact and give a GB10's quotient bits and NaNs, without the C library: [tests](../tests/remainder_double/README.md).
 
