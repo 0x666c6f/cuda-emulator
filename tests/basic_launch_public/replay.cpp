@@ -9,7 +9,7 @@
 #include <cstring>
 
 static void mark(unsigned* writes) {
-  writes[emu::B.cur->tid.x] += unsigned(emu::B.sm_size) + 1;
+  writes[emu::thread_number(*emu::B.cur)] += unsigned(emu::B.sm_size) + 1;
 }
 
 static void ordered(std::uint32_t first, std::uint32_t second, std::uint64_t wide,
@@ -36,7 +36,7 @@ static bool check(const char* label, dim3 grid, dim3 block, size_t shared = 0,
               int(peek), int(take), int(clear), int(sync));
   if (writes.front() != 0xabcdefu || writes.back() != 0xabcdefu) return false;
   for (unsigned lane = 0; lane < 1024; ++lane)
-    if (output[lane] != (expected_dispatch && lane < block.x ? shared + 1 : 0)) return false;
+    if (output[lane] != (expected_dispatch && lane < block.x * block.y * block.z ? shared + 1 : 0)) return false;
   return true;
 }
 
@@ -71,12 +71,12 @@ int main(int argc, char** argv) {
   const bool wrong_status = argc == 2 && std::strcmp(argv[1], "--wrong-status") == 0;
   if (argc != 1 && !wrong_status) return 2;
   bool pass = true;
-  pass &= check("single", 1, 1);
-  pass &= check("partial", 1, 31);
+  pass &= check("single", 1, 1, 0, true);
+  pass &= check("partial", 1, 31, 0, true);
   pass &= check("warp", 1, 32, 0, true);
   pass &= check("block-max", 1, 1024, 0, true);
-  pass &= check("product-max", 1, {8, 8, 16});
-  pass &= check("z-max", 1, {1, 1, 64});
+  pass &= check("product-max", 1, {8, 8, 16}, 0, true);
+  pass &= check("z-max", 1, {1, 1, 64}, 0, true);
   pass &= check("grid-x-zero", 0, 32, 0, false, wrong_status);
   pass &= check("grid-y-zero", {1, 0, 1}, 32);
   pass &= check("grid-z-zero", {1, 1, 0}, 32);

@@ -49,9 +49,7 @@ def build(work, name, source, *flags, change=None):
     raw, low, report = (work / f'{name}.{end}' for end in ('raw.ii', 'ii', 'json'))
     run(cxx, *FLAGS, *flags, '-x', 'c++', '-E', '-P', '-DCUDA_EMULATOR_TRANSLATE_PTX', source, '-o', raw)
     if change:
-        text = raw.read_text()
-        assert text.count(change[0]) == 1, f'{change[0]}: {text.count(change[0])} times'
-        raw.write_text(text.replace(*change))
+        raw.write_text(change(raw.read_text()))
     run(sys.executable, '-IB', TOOL, raw, '-o', low, '--strict', '--report', report)
     run(cxx, *FLAGS, *flags, f'-O{opt}', '-c', low, '-o', work / f'{name}.o')
     run(cxx, '-pthread', work / f'{name}.o', *(Path(x).resolve() for x in libraries), '-o', work / name)
@@ -108,22 +106,34 @@ FAULTS = {'the bytes of B not turned': (('ldmatrix.sync.aligned.trans.m8n8.x4.sh
           'and for xor': (('b1.b1.s32.xor.popc', 'b1.b1.s32.and.popc'), {'b1'})}
 
 
+def faulty(text):
+    """each statement of FAULTS with its fault and without it. The program is told which one runs, so one compile has them all."""
+    for i, (change, _) in enumerate(FAULTS.values()):
+        assert text.count(change[0]) == 1, f'{change[0]}: {text.count(change[0])} times'
+        at = text.index(change[0])
+        start, end = text.rindex('cuda_emu_ptx_asm volatile(', 0, at), text.index(');', at) + 2
+        right = text[start:end]
+        text = f'{text[:start]}{{ if (fault({i})) {{ {right.replace(*change)} }} else {{ {right} }} }}{text[end:]}'
+    return text
+
+
 def pipeline(work):
     from concurrent.futures import ThreadPoolExecutor
     want = lines(HERE / 'gb10.txt')
 
-    def words(name, change=None, *more):
-        run(build(work, name, HERE / 'pipeline.cu', change=change), work / f'{name}.bin', *more)
+    def words(program, name, *more):
+        run(program, work / f'{name}.bin', *more)
         return (work / f'{name}.bin').read_bytes()
 
-    right = words('right')
+    right = words(build(work, 'right', HERE / 'pipeline.cu'), 'right')
     same(want, digests(right), len(right))
     run(work / 'right', work / 'early.bin', 'early')
     early, place = (work / 'early.bin').read_bytes(), KERNELS.index('cg 16, 1 ahead, f16')
     assert digests(early, KERNELS[place:place + 1])[0] != want[place]
     print('a wait for one group too few shows')
-    with ThreadPoolExecutor(3) as pool:
-        jobs = {what: pool.submit(words, f'fault{i}', change) for i, (what, (change, _)) in enumerate(FAULTS.items())}
+    program = build(work, 'faulty', HERE / 'pipeline.cu', '-DFAULTS', change=faulty)
+    with ThreadPoolExecutor(3) as pool:  # every kernel in a process of its own for each fault, as one launch may leave something for a later one
+        jobs = {what: pool.submit(words, program, f'fault{i}', i) for i, what in enumerate(FAULTS)}
     for what, (_, noticed) in FAULTS.items():
         differ = {a.split(' ', 1)[1] for a, b in zip(want, digests(jobs[what].result())) if a != b}
         expected = {k for k in KERNELS if (k.startswith('cg partial') if noticed is None else k.split(', ')[2] in noticed)}

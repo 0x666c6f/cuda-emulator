@@ -6,7 +6,7 @@ python3 -IB capture.py faults OUT ANSWERS            that faults put into a good
 
 The file: a head (magic, cases, threads, digest of the sources, hash of the input), for each declaration a record (mark, number, columns, threads, the words by column, hash of all of it), and an end
 (mark, number of records, hash of the hashes). A declaration without a value has a record with no columns, so a case that is not there is never taken for one."""
-import array, collections, hashlib, json, pathlib, struct, sys
+import array, collections, functools, hashlib, json, pathlib, struct, sys
 HERE = pathlib.Path(__file__).resolve().parent
 SOURCES = ("kernel.cu", "part.h", "values.h", "clusters.h", "words.h", "OUT/cases.inc", "OUT/clusters.inc")  # what decides an answer
 HEAD, RECORD, END = struct.Struct("<8sII32sQ"), struct.Struct("<4sIII"), struct.Struct("<4sIQ"); MAGIC = b"EMUCAP01"; THREADS = 2048; EMPTY = 0xEEEEEEEEEEEEEEEE
@@ -15,6 +15,7 @@ COLUMNS = {"NOVALUE": [], "VALUE": ["result"], "ORDER": ["word read"], "MAP": ["
 SPLIT = {"unsigned __activemask()": "CUDA does not promise which lanes run together: a difference is no error of itself"}
 
 
+@functools.lru_cache(None)  # the 45 files of faults() have nearly all their records in common
 def fnv(data, h=0xCBF29CE484222325):
     """over words of 64 bits; as in words.h"""
     for w in array.array("Q", data): h = ((h ^ w) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
@@ -42,7 +43,7 @@ def read(want, data):
     if magic != MAGIC: raise Bad("not a file of answers")
     if source.hex() != want["source"]: raise Bad("made from other sources")
     if (cases, threads) != (len(rows), want["threads"]): raise Bad(f"{cases} cases and {threads} threads, expected {len(rows)} and {want['threads']}")
-    if given != fnv(b"".join(struct.pack("<Q", w) for w in inputs())): raise Bad("another input")
+    if given != fnv(inputs()): raise Bad("another input")
     at, got, hashes = HEAD.size, {}, []
     while data[at:at + 4] == b"CASE":
         if len(data) < at + RECORD.size: raise Bad(f"truncated: record {len(got)} has no whole head")
@@ -66,6 +67,7 @@ def read(want, data):
     return got
 
 
+@functools.lru_cache(None)
 def inputs():
     """the words of inputs() in words.h, worked out here on their own"""
     M = 2**64 - 1; w = [0, 1, M, 0x8000000000000000, 0x7ff0000000000000, 0xfff0000000000000, 0x7ff0000000000001, 0xfff8000000000123, 0x3ff0000000000000, 0x000fffffffffffff, 0x7fefffffffffffff, 0x7f8000007f800000,
@@ -82,7 +84,7 @@ def inputs():
                 if t % 4 == 1: v[k] = (v[k] & 0x807fffff807fffff) | (112 + (v[k] >> 23 & 31)) << 23 | (112 + (v[k] >> 55 & 31)) << 55
                 if t % 4 == 2: v[k] = (v[k] & 0x800fffffffffffff) | (1003 + (v[k] >> 52 & 31)) << 52
         out += v
-    return out
+    return struct.pack(f"<{len(out)}Q", *out)
 
 
 def compare(want, a, b):
