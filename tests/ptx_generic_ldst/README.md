@@ -23,3 +23,6 @@ Non-aliased per-form GB10 (`sm_121a`) and CPU emulator differential verification
 ## Scope & Ordering Honesty
 - Plain generic `ld`/`st` forms verify value, width, sign-extension, NaN-payload preservation, alignment, and address-space provenance; they do not claim cross-CTA weak-memory ordering.
 - `.volatile` generic forms verify cross-lane visibility within a CTA (slot 95) and per-lane local isolation (slot 97); single-GPU tests do not claim multi-GPU or host-concurrent `.sys` visibility.
+
+## Refusals kept from main
+These forms are lowered through `emu/ptx_generic_ldst.h`, which keeps the refusals of main's own generic accesses for them: an access outside a running lane, and a store that touches the read-only weights, stop with a diagnostic. A generic load also reports its address and value through `polled()`, as main's generic loads do, so a lane that spins on a generic load yields to the other lanes.
