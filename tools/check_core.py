@@ -61,6 +61,7 @@ CORE |= {'emu/ptx_cvt_f64_short.h', 'emu/ptx_cvt_fp32_short.h', 'emu/ptx_cvt_sho
 CORE |= {'emu/ptx_bf16_fp8.h', 'emu/ptx_cvt_fp6_scaled.h', 'emu/ptx_cvt_fp8_scaled.h', 'emu/ptx_cvt_s2f6_expand_scale.h', 'emu/ptx_cvt_s2f6_scaled.h', 'emu/ptx_fp32_half_pair_rz.h', 'emu/ptx_fp46_half.h', 'emu/ptx_fp8_narrow.h', 'emu/ptx_fp_self.h', 'emu/ptx_packed_bf16_expand.h', 'emu/ptx_s2f6_decode.h', 'emu/ptx_tf32_narrow.h'}  # conversions from inline PTX
 CORE |= {'emu/ptx_gb10_smem.h', 'emu/ptx_packed_extrema.h', 'emu/ptx_packed_wrap.h'}  # packed integer arithmetic and special registers from inline PTX
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
+CORE |= {'emu/block_occupancy.cpp', 'emu/block_occupancy.h'}
 CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
