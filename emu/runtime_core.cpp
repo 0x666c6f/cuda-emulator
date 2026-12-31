@@ -5396,22 +5396,12 @@ CUresult CUDAAPI cuMemUnmap(CUdeviceptr ptr, size_t size) {
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   const uintptr_t base = static_cast<uintptr_t>(ptr);
-  if (base == 0 || size == 0 || (base % kVmmGranularity) != 0 || (size % kVmmGranularity) != 0 ||
-      size > UINTPTR_MAX - base || !s.find_vmm_reservation_locked(base, kVmmGranularity)) {
-    return CUDA_ERROR_INVALID_VALUE;
-  }
-  // The range may span several mappings and holes, but must not cut a mapping. Check both ends before changing anything.
-  const uintptr_t end = base + size;
-  const VmmMappingRecord* head = s.find_vmm_mapping_locked(base);
-  const VmmMappingRecord* tail = s.find_vmm_mapping_locked(end - 1u);
-  if ((head && head->base != base) || (tail && tail->base + tail->size != end)) return CUDA_ERROR_INVALID_VALUE;
-  for (auto it = s.vmm_mappings.lower_bound(base); it != s.vmm_mappings.end() && it->first < end;) {
-    /* Restore PROT_NONE reservation backing so VA reservation remains intact. */
-    void* res = mmap(reinterpret_cast<void*>(it->first), it->second.size, PROT_NONE,
-                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
-    if (res == MAP_FAILED) return CUDA_ERROR_OPERATING_SYSTEM;
-    it = s.vmm_mappings.erase(it);
-  }
+  auto it = s.vmm_mappings.find(base);
+  if (it == s.vmm_mappings.end() || it->second.size != size) return CUDA_ERROR_INVALID_VALUE;
+  /* Restore PROT_NONE reservation backing so VA reservation remains intact. */
+  void* res = mmap(reinterpret_cast<void*>(base), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+  if (res == MAP_FAILED) return CUDA_ERROR_OPERATING_SYSTEM;
+  s.vmm_mappings.erase(it);
   return CUDA_SUCCESS;
 }
 
