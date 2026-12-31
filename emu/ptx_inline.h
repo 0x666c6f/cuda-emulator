@@ -694,6 +694,13 @@ static inline uint64_t address(const char* invalid, uint64_t value, uint32_t tar
       return region->relative(S, value, invalid);
     }
   }
+  if constexpr (Q == Query::test && (S == Space::local || shared_space)) {
+    // CUDA local objects live on the executing lane's stack. These
+    // predicates can classify them without a synthetic state-space binding.
+    const auto* p = reinterpret_cast<const void*>(value);
+    if (in_local(p)) return S == Space::local;
+    if (cluster_shared(p, true)) return shared_space;
+  }
 #ifdef CUDA_EMU_CLUSTER_H
   constexpr uint64_t stride = uint64_t(1) << 24;
   const uint64_t base = shared_start();
