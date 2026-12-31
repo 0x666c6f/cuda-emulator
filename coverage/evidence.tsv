@@ -23,19 +23,19 @@ driver	cuArrayGetMemoryRequirements	0/1	-	-
 driver	cuArrayGetPlane	0/1	-	-
 driver	cuArrayGetSparseProperties	0/1	-	-
 driver	cuCheckpointOperationComplete	1/1	tests/runtime_api	-
-driver	cuCheckpointProcessCheckpoint	1/1	tests/runtime_api	-
+driver	cuCheckpointProcessCheckpoint	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCheckpointProcessGetRestoreThreadId	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCheckpointProcessGetState	1/1	tests/runtime_api	tests/runtime_api
-driver	cuCheckpointProcessLock	1/1	tests/runtime_api	-
-driver	cuCheckpointProcessRestore	1/1	tests/runtime_api	-
+driver	cuCheckpointProcessLock	1/1	tests/runtime_api	tests/runtime_api
+driver	cuCheckpointProcessRestore	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCheckpointProcessUnlock	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCoredumpDeregisterCompleteCallback	1/1	tests/runtime_api	-
 driver	cuCoredumpDeregisterStartCallback	1/1	tests/runtime_api	-
-driver	cuCoredumpGetAttribute	1/1	tests/runtime_api	-
+driver	cuCoredumpGetAttribute	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCoredumpGetAttributeGlobal	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCoredumpRegisterCompleteCallback	1/1	tests/runtime_api	-
 driver	cuCoredumpRegisterStartCallback	1/1	tests/runtime_api	-
-driver	cuCoredumpSetAttribute	1/1	tests/runtime_api	-
+driver	cuCoredumpSetAttribute	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCoredumpSetAttributeGlobal	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxAttach	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxCreate	1/1	tests/runtime_api	tests/runtime_api
@@ -45,33 +45,33 @@ driver	cuCtxDisablePeerAccess	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxEnablePeerAccess	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxFromGreenCtx	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxGetApiVersion	1/1	tests/runtime_api	tests/runtime_api
-driver	cuCtxGetCacheConfig	1/1	tests/runtime_api	-
+driver	cuCtxGetCacheConfig	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxGetCurrent	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxGetDevResource	1/1	tests/runtime_api	tests/runtime_api
-driver	cuCtxGetDevice	1/1	tests/runtime_api	-
+driver	cuCtxGetDevice	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxGetExecAffinity	1/1	tests/runtime_api	tests/runtime_api
-driver	cuCtxGetFlags	1/1	tests/runtime_api	-
+driver	cuCtxGetFlags	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxGetId	1/1	tests/runtime_api	tests/runtime_api
-driver	cuCtxGetLimit	1/1	tests/runtime_api	-
-driver	cuCtxGetSharedMemConfig	1/1	tests/runtime_api	-
+driver	cuCtxGetLimit	1/1	tests/runtime_api	tests/runtime_api
+driver	cuCtxGetSharedMemConfig	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxGetStreamPriorityRange	1/1	tests/runtime_api	tests/runtime_api
-driver	cuCtxPopCurrent	1/1	tests/runtime_api	-
+driver	cuCtxPopCurrent	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxPushCurrent	1/1	tests/runtime_api	-
-driver	cuCtxRecordEvent	1/1	tests/runtime_api	-
+driver	cuCtxRecordEvent	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxResetPersistingL2Cache	1/1	tests/runtime_api	tests/runtime_api
-driver	cuCtxSetCacheConfig	1/1	tests/runtime_api	-
+driver	cuCtxSetCacheConfig	1/1	tests/runtime_api	tests/runtime_api
 driver	cuCtxSetCurrent	1/1	tests/runtime_api	tests/runtime_api
-driver	cuCtxSetFlags	1/1	tests/runtime_api	-
-driver	cuCtxSetLimit	1/1	tests/runtime_api	-
-driver	cuCtxSetSharedMemConfig	1/1	tests/runtime_api	-
-driver	cuCtxSynchronize	1/1	tests/runtime_api	-
-driver	cuCtxWaitEvent	1/1	tests/runtime_api	-
+driver	cuCtxSetFlags	1/1	tests/runtime_api	tests/runtime_api
+driver	cuCtxSetLimit	1/1	tests/runtime_api	tests/runtime_api
+driver	cuCtxSetSharedMemConfig	1/1	tests/runtime_api	tests/runtime_api
+driver	cuCtxSynchronize	1/1	tests/runtime_api	tests/runtime_api
+driver	cuCtxWaitEvent	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDestroyExternalMemory	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDestroyExternalSemaphore	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDevResourceGenerateDesc	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDevSmResourceSplit	1/1	tests/runtime_api	-
 driver	cuDevSmResourceSplitByCount	1/1	tests/runtime_api	tests/runtime_api
-driver	cuDeviceCanAccessPeer	1/1	tests/runtime_api	-
+driver	cuDeviceCanAccessPeer	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceComputeCapability	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGet	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGetAttribute	1/1	tests/runtime_api	tests/runtime_api
@@ -84,17 +84,17 @@ driver	cuDeviceGetDevResource	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGetExecAffinitySupport	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGetFabricClusterUuid	1/1	tests/runtime_api	-
 driver	cuDeviceGetGraphMemAttribute	1/1	tests/runtime_api	tests/runtime_api
-driver	cuDeviceGetHostAtomicCapabilities	1/1	tests/runtime_api	-
+driver	cuDeviceGetHostAtomicCapabilities	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGetLuid	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGetMemPool	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGetName	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGetNvSciSyncAttributes	1/1	tests/runtime_api	tests/runtime_api
-driver	cuDeviceGetP2PAtomicCapabilities	1/1	tests/runtime_api	-
-driver	cuDeviceGetP2PAttribute	1/1	tests/runtime_api	-
+driver	cuDeviceGetP2PAtomicCapabilities	1/1	tests/runtime_api	tests/runtime_api
+driver	cuDeviceGetP2PAttribute	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGetPCIBusId	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGetProperties	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGetTexture1DLinearMaxWidth	1/1	tests/runtime_api	tests/runtime_api
-driver	cuDeviceGetUuid	1/1	tests/runtime_api	-
+driver	cuDeviceGetUuid	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDeviceGraphMemTrim	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDevicePrimaryCtxGetState	1/1	tests/runtime_api	tests/runtime_api
 driver	cuDevicePrimaryCtxRelease	1/1	tests/runtime_api	tests/runtime_api
@@ -309,11 +309,11 @@ driver	cuMemGetAccess	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemGetAddressRange	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemGetAllocationGranularity	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemGetAllocationPropertiesFromHandle	1/1	tests/runtime_api	tests/runtime_api
-driver	cuMemGetDefaultMemPool	1/1	tests/runtime_api	-
+driver	cuMemGetDefaultMemPool	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemGetHandleForAddressRange	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemGetInfo	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemGetLocationInfo	1/1	tests/runtime_api	driver-13.0
-driver	cuMemGetMemPool	1/1	tests/runtime_api	-
+driver	cuMemGetMemPool	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemHostAlloc	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemHostGetDevicePointer	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemHostGetFlags	1/1	tests/runtime_api	tests/runtime_api
@@ -324,12 +324,12 @@ driver	cuMemMap	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemMapArrayAsync	0/1	-	-
 driver	cuMemPoolCreate	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemPoolDestroy	1/1	tests/runtime_api	tests/runtime_api
-driver	cuMemPoolExportPointer	1/1	tests/runtime_api	-
-driver	cuMemPoolExportToShareableHandle	1/1	tests/runtime_api	-
+driver	cuMemPoolExportPointer	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemPoolExportToShareableHandle	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemPoolGetAccess	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemPoolGetAttribute	1/1	tests/runtime_api	tests/runtime_api
-driver	cuMemPoolImportFromShareableHandle	1/1	tests/runtime_api	-
-driver	cuMemPoolImportPointer	1/1	tests/runtime_api	-
+driver	cuMemPoolImportFromShareableHandle	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemPoolImportPointer	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemPoolSetAccess	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemPoolSetAttribute	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemPoolTrimTo	1/1	tests/runtime_api	tests/runtime_api
@@ -340,14 +340,14 @@ driver	cuMemRangeGetAttributes	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemRelease	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemRetainAllocationHandle	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemSetAccess	1/1	tests/runtime_api	tests/runtime_api
-driver	cuMemSetMemPool	1/1	tests/runtime_api	-
+driver	cuMemSetMemPool	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemUnmap	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemcpy	1/1	tests/runtime_api	tests/runtime_api
-driver	cuMemcpy2D	1/1	tests/runtime_api	-
-driver	cuMemcpy2DAsync	1/1	tests/runtime_api	-
-driver	cuMemcpy2DUnaligned	1/1	tests/runtime_api	-
-driver	cuMemcpy3D	1/1	tests/runtime_api	-
-driver	cuMemcpy3DAsync	1/1	tests/runtime_api	-
+driver	cuMemcpy2D	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemcpy2DAsync	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemcpy2DUnaligned	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemcpy3D	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemcpy3DAsync	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemcpy3DBatchAsync	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemcpy3DPeer	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemcpy3DPeerAsync	1/1	tests/runtime_api	tests/runtime_api
@@ -371,17 +371,17 @@ driver	cuMemcpyPeer	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemcpyPeerAsync	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemcpyWithAttributesAsync	1/1	tests/runtime_api	driver-13.0
 driver	cuMemsetD16	1/1	tests/runtime_api	tests/runtime_api
-driver	cuMemsetD16Async	1/1	tests/runtime_api	-
-driver	cuMemsetD2D16	1/1	tests/runtime_api	-
-driver	cuMemsetD2D16Async	1/1	tests/runtime_api	-
-driver	cuMemsetD2D32	1/1	tests/runtime_api	-
-driver	cuMemsetD2D32Async	1/1	tests/runtime_api	-
-driver	cuMemsetD2D8	1/1	tests/runtime_api	-
-driver	cuMemsetD2D8Async	1/1	tests/runtime_api	-
+driver	cuMemsetD16Async	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemsetD2D16	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemsetD2D16Async	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemsetD2D32	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemsetD2D32Async	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemsetD2D8	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMemsetD2D8Async	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemsetD32	1/1	tests/runtime_api	tests/runtime_api
-driver	cuMemsetD32Async	1/1	tests/runtime_api	-
+driver	cuMemsetD32Async	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMemsetD8	1/1	tests/runtime_api	tests/runtime_api
-driver	cuMemsetD8Async	1/1	tests/runtime_api	-
+driver	cuMemsetD8Async	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMipmappedArrayCreate	0/1	-	-
 driver	cuMipmappedArrayDestroy	0/1	-	-
 driver	cuMipmappedArrayGetLevel	0/1	-	-
@@ -399,12 +399,12 @@ driver	cuModuleLoadData	1/1	tests/runtime_api	tests/runtime_api
 driver	cuModuleLoadDataEx	1/1	tests/runtime_api	tests/runtime_api
 driver	cuModuleLoadFatBinary	1/1	tests/runtime_api	tests/runtime_api
 driver	cuModuleUnload	1/1	tests/runtime_api	tests/runtime_api
-driver	cuMulticastAddDevice	1/1	tests/runtime_api	-
-driver	cuMulticastBindAddr	1/1	tests/runtime_api	-
+driver	cuMulticastAddDevice	1/1	tests/runtime_api	tests/runtime_api
+driver	cuMulticastBindAddr	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMulticastBindMem	1/1	tests/runtime_api	driver-13.0
 driver	cuMulticastCreate	1/1	tests/runtime_api	tests/runtime_api
 driver	cuMulticastGetGranularity	1/1	tests/runtime_api	tests/runtime_api
-driver	cuMulticastUnbind	1/1	tests/runtime_api	-
+driver	cuMulticastUnbind	1/1	tests/runtime_api	tests/runtime_api
 driver	cuOccupancyAvailableDynamicSMemPerBlock	1/1	tests/runtime_api	tests/runtime_api
 driver	cuOccupancyMaxActiveBlocksPerMultiprocessor	1/1	tests/runtime_api	tests/runtime_api
 driver	cuOccupancyMaxActiveBlocksPerMultiprocessorWithFlags	1/1	tests/runtime_api	tests/runtime_api
@@ -967,21 +967,21 @@ fp16-bf16-classes	bool operator>=(const __nv_bfloat16 &, const __nv_bfloat16 &)	
 fp16-bf16-classes	bool operator>=(const __nv_bfloat162 &, const __nv_bfloat162 &)	1/1	tests/half	tests/half
 fp16-bf16-classes	explicit __half(__nv_bfloat16)	1/1	tests/half_classes	tests/half_classes
 fp16-bf16-classes	explicit __nv_bfloat16(__half)	1/1	tests/half_classes	tests/half_classes
-groups	cluster_group: barrier_arrive	0/1	-	-
-groups	cluster_group: barrier_wait	0/1	-	-
-groups	cluster_group: barrier_wait (without a token)	0/1	-	-
-groups	cluster_group: block_index	0/1	-	-
-groups	cluster_group: block_rank	0/1	-	-
-groups	cluster_group: dim_blocks	0/1	-	-
-groups	cluster_group: dim_threads	0/1	-	-
-groups	cluster_group: map_shared_rank	0/1	-	-
-groups	cluster_group: num_blocks	0/1	-	-
-groups	cluster_group: num_threads	0/1	-	-
-groups	cluster_group: query_shared_rank	0/1	-	-
-groups	cluster_group: size	0/1	-	-
-groups	cluster_group: sync	0/1	-	-
-groups	cluster_group: thread_index	0/1	-	-
-groups	cluster_group: thread_rank	0/1	-	-
+groups	cluster_group: barrier_arrive	1/1	-	-
+groups	cluster_group: barrier_wait	1/1	-	-
+groups	cluster_group: barrier_wait (without a token)	1/1	-	-
+groups	cluster_group: block_index	1/1	-	-
+groups	cluster_group: block_rank	1/1	-	-
+groups	cluster_group: dim_blocks	1/1	-	-
+groups	cluster_group: dim_threads	1/1	-	-
+groups	cluster_group: map_shared_rank	1/1	-	-
+groups	cluster_group: num_blocks	1/1	-	-
+groups	cluster_group: num_threads	1/1	-	-
+groups	cluster_group: query_shared_rank	1/1	-	-
+groups	cluster_group: size	1/1	-	-
+groups	cluster_group: sync	1/1	-	-
+groups	cluster_group: thread_index	1/1	-	-
+groups	cluster_group: thread_rank	1/1	-	-
 groups	coalesced_group: all	1/1	tests/cooperative_groups	tests/cooperative_groups
 groups	coalesced_group: any	1/1	tests/cooperative_groups	tests/cooperative_groups
 groups	coalesced_group: ballot	1/1	tests/cooperative_groups	tests/cooperative_groups
@@ -1034,7 +1034,7 @@ groups	free function: reduce_store_async (pointer)	0/1	-	-
 groups	free function: reduce_update_async (atomic)	0/1	-	-
 groups	free function: reduce_update_async (atomic_ref)	0/1	-	-
 groups	free function: sync	1/1	tests/cooperative_groups	tests/cooperative_groups
-groups	free function: this_cluster	0/1	-	-
+groups	free function: this_cluster	1/1	-	-
 groups	free function: this_grid	0/1	-	-
 groups	free function: this_thread	1/1	tests/cooperative_groups	tests/cooperative_groups
 groups	free function: this_thread_block	1/1	tests/cooperative_groups	tests/cooperative_groups
@@ -1336,9 +1336,9 @@ runtime	cudaDestroyExternalMemory	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDestroyExternalSemaphore	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDestroySurfaceObject	0/1	-	-
 runtime	cudaDestroyTextureObject	1/1	tests/texture	-
-runtime	cudaDevResourceGenerateDesc	1/1	tests/runtime_api	-
+runtime	cudaDevResourceGenerateDesc	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDevSmResourceSplit	1/1	tests/runtime_api	-
-runtime	cudaDevSmResourceSplitByCount	1/1	tests/runtime_api	-
+runtime	cudaDevSmResourceSplitByCount	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceCanAccessPeer	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceDisablePeerAccess	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceEnablePeerAccess	1/1	tests/runtime_api	tests/runtime_api
@@ -1347,7 +1347,7 @@ runtime	cudaDeviceGetAttribute	1/1	tests/device_names	-
 runtime	cudaDeviceGetByPCIBusId	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceGetCacheConfig	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceGetDefaultMemPool	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaDeviceGetDevResource	1/1	tests/runtime_api	-
+runtime	cudaDeviceGetDevResource	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceGetExecutionCtx	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceGetGraphMemAttribute	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceGetHostAtomicCapabilities	1/1	tests/runtime_api	tests/runtime_api
@@ -1361,15 +1361,15 @@ runtime	cudaDeviceGetSharedMemConfig	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceGetStreamPriorityRange	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceGetTexture1DLinearMaxWidth	0/1	-	-
 runtime	cudaDeviceGraphMemTrim	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaDeviceRegisterAsyncNotification	1/1	tests/runtime_api	-
+runtime	cudaDeviceRegisterAsyncNotification	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceReset	1/1	tests/runtime_api	-
-runtime	cudaDeviceSetCacheConfig	1/1	tests/runtime_api	-
+runtime	cudaDeviceSetCacheConfig	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceSetGraphMemAttribute	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaDeviceSetLimit	1/1	tests/runtime_api	-
+runtime	cudaDeviceSetLimit	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceSetMemPool	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDeviceSetSharedMemConfig	1/1	tests/runtime_api	-
 runtime	cudaDeviceSynchronize	1/1	tests/cluster	tests/runtime_api
-runtime	cudaDeviceUnregisterAsyncNotification	1/1	tests/runtime_api	-
+runtime	cudaDeviceUnregisterAsyncNotification	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaDriverGetVersion	1/1	tests/e4m3x2	tests/runtime_api
 runtime	cudaEventCreate	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaEventCreateWithFlags	1/1	tests/runtime_api	tests/runtime_api
@@ -1520,12 +1520,12 @@ runtime	cudaGraphicsUnregisterResource	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaGreenCtxCreate	1/1	tests/runtime_api	-
 runtime	cudaHostAlloc	1/1	tests/debug_names	tests/runtime_api
 runtime	cudaHostGetDevicePointer	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaHostGetFlags	1/1	tests/runtime_api	-
+runtime	cudaHostGetFlags	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaHostRegister	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaHostUnregister	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaImportExternalMemory	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaImportExternalSemaphore	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaInitDevice	1/1	tests/runtime_api	-
+runtime	cudaInitDevice	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaIpcCloseMemHandle	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaIpcGetEventHandle	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaIpcGetMemHandle	1/1	tests/runtime_api	tests/runtime_api
@@ -1546,8 +1546,8 @@ runtime	cudaLibraryGetUnifiedFunction	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaLibraryLoadData	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaLibraryLoadFromFile	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaLibraryUnload	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaLogsCurrent	1/1	tests/runtime_api	-
-runtime	cudaLogsDumpToFile	1/1	tests/runtime_api	-
+runtime	cudaLogsCurrent	1/1	tests/runtime_api	tests/runtime_api
+runtime	cudaLogsDumpToFile	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaLogsDumpToMemory	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaLogsRegisterCallback	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaLogsUnregisterCallback	1/1	tests/runtime_api	tests/runtime_api
@@ -1567,7 +1567,7 @@ runtime	cudaMemDiscardBatchAsync	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemGetDefaultMemPool	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemGetInfo	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemGetLocationInfo	1/1	tests/runtime_api	driver-13.0
-runtime	cudaMemGetMemPool	1/1	tests/runtime_api	-
+runtime	cudaMemGetMemPool	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemPoolCreate	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemPoolDestroy	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemPoolExportPointer	1/1	tests/runtime_api	tests/runtime_api
@@ -1576,14 +1576,14 @@ runtime	cudaMemPoolGetAccess	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemPoolGetAttribute	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemPoolImportFromShareableHandle	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemPoolImportPointer	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaMemPoolSetAccess	1/1	tests/runtime_api	-
+runtime	cudaMemPoolSetAccess	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemPoolSetAttribute	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemPoolTrimTo	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemPrefetchAsync	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemPrefetchBatchAsync	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemRangeGetAttribute	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemRangeGetAttributes	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaMemSetMemPool	1/1	tests/runtime_api	-
+runtime	cudaMemSetMemPool	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemcpy	1/1	tests/address_back	tests/runtime_api
 runtime	cudaMemcpy2D	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemcpy2DArrayToArray	0/1	-	-
@@ -1593,7 +1593,7 @@ runtime	cudaMemcpy2DFromArrayAsync	0/1	-	-
 runtime	cudaMemcpy2DToArray	0/1	-	-
 runtime	cudaMemcpy2DToArrayAsync	0/1	-	-
 runtime	cudaMemcpy3D	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaMemcpy3DAsync	1/1	tests/runtime_api	-
+runtime	cudaMemcpy3DAsync	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemcpy3DBatchAsync	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemcpy3DPeer	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemcpy3DPeerAsync	1/1	tests/runtime_api	tests/runtime_api
@@ -1612,17 +1612,17 @@ runtime	cudaMemcpyToArrayAsync	0/1	-	-
 runtime	cudaMemcpyToSymbol	1/1	tests/ptx_address	tests/runtime_api
 runtime	cudaMemcpyToSymbolAsync	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemcpyWithAttributesAsync	1/1	tests/runtime_api	driver-13.0
-runtime	cudaMemset	1/1	tests/approx_ftz	-
+runtime	cudaMemset	1/1	tests/approx_ftz	tests/runtime_api
 runtime	cudaMemset2D	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaMemset2DAsync	1/1	tests/runtime_api	-
+runtime	cudaMemset2DAsync	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemset3D	1/1	tests/runtime_api	tests/runtime_api
-runtime	cudaMemset3DAsync	1/1	tests/runtime_api	-
+runtime	cudaMemset3DAsync	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMemsetAsync	1/1	tests/runtime_api	tests/runtime_api
 runtime	cudaMipmappedArrayGetMemoryRequirements	0/1	-	-
 runtime	cudaMipmappedArrayGetSparseProperties	0/1	-	-
 runtime	cudaOccupancyAvailableDynamicSMemPerBlock	1/1	tests/device_names	-
 runtime	cudaOccupancyMaxActiveBlocksPerMultiprocessor	1/1	tests/block_occupancy	-
-runtime	cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags	0/1	-	-
+runtime	cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags	1/1	tests/block_occupancy	-
 runtime	cudaOccupancyMaxActiveClusters	0/1	-	-
 runtime	cudaOccupancyMaxPotentialClusterSize	0/1	-	-
 runtime	cudaPeekAtLastError	1/1	tests/block_occupancy	-
@@ -1970,7 +1970,7 @@ scalar	dsub	1/1	tests/double_modes	-
 scalar	fdivide	1/1	tests/cycles	-
 scalar	fdividef	1/1	tests/cycles	-
 scalar	float2double	1/1	tests/double_modes	-
-scalar	fma	0/1	-	-
+scalar	fma	1/1	tests/double_modes	tests/tile_cxx
 scalar	int2double	1/1	tests/double_modes	-
 scalar	ll2double	1/1	tests/double_modes	-
 scalar	uint2double	1/1	tests/double_modes	-
