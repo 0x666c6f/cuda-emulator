@@ -2,6 +2,7 @@
 #pragma once
 
 #include "details/operations.h"
+#include "details/atomic_update.h"
 
 namespace cooperative_groups {
 namespace details {
