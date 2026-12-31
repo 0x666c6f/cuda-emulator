@@ -13,7 +13,7 @@ directory must not exist yet:
 nice -n 15 python3 -B tests/relocated_import/check.py "$(mktemp -d)/work"
 ```
 
-It is a manual check. CTest and CI do not run it. The directory keeps a log of each step.
+CTest runs it with `--build BUILD CONFIG`: the package is then that of the build, and the library is not built again. The directory keeps a log of each step.
 
 ## What is compared
 

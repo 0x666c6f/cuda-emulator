@@ -389,7 +389,8 @@ def judge(want: dict[str, bytes], runs: list[bytes]):
 
 
 def main() -> int:
-    if sys.argv[1:] not in ([], ["--falsify"]):
+    built = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 and sys.argv[1] == "--binary" else None  # by CMake
+    if not built and sys.argv[1:] not in ([], ["--falsify"]):
         sys.exit(__doc__)
     want = expected()
     for name, data in want.items():
@@ -405,17 +406,18 @@ def main() -> int:
         api_obj = folder / "api.o"
         emu_obj = folder / "cuda_emu.o"
         inc = [f"-I{ROOT / 'emu'}", f"-I{ROOT / 'emu/include'}"]
-        subprocess.run(["g++", *FLAGS, *inc, "-c", ROOT / "emu/api.cpp", "-o", api_obj], check=True)
-        subprocess.run(["g++", *FLAGS, *inc, "-c", ROOT / "emu/cuda_emu.cpp", "-o", emu_obj], check=True)
+        if not built:
+            subprocess.run(["g++", *FLAGS, *inc, "-c", ROOT / "emu/api.cpp", "-o", api_obj], check=True)
+            subprocess.run(["g++", *FLAGS, *inc, "-c", ROOT / "emu/cuda_emu.cpp", "-o", emu_obj], check=True)
 
         def run_case(name: str, src: Path):
-            prog = build(folder, name, src, api_obj, emu_obj)
+            prog = built or build(folder, name, src, api_obj, emu_obj)
             return judge(want, [capture(prog, folder, fill, seed) for fill, seed in RUNS])
 
         status, report, _ = run_case("paged_hole", cpp_path)
         print("paged_hole (4 cases, 256-entry table, 0xFFFFFFFF hole): " + ("MATCH" if status == MATCH else "MISMATCH"))
         print("  " + "\n  ".join(report))
-        if status != MATCH or len(sys.argv) == 1:
+        if status != MATCH or "--falsify" not in sys.argv:
             return status
 
         missed = 0

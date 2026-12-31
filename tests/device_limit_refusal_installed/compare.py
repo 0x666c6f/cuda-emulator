@@ -27,9 +27,11 @@ def expected_rows(repeat):
                     key = (surface, selector, initial)
                     if expected.setdefault(key, (status, value)) != (status, value):
                         raise SystemExit(f"conflicting captures for {key}")
-    for selector in (7, 8, 9, 11):
-        for initial in initial_values:
-            expected["host", selector, initial] = (1, initial)
+    # Selectors 7, 8, 9 and 11 on the host: measured on GB10 (captures/gpuq2281, CUDA 13.5 runtime, both sentinels).
+    for row in (capture / "gpuq2281" / f"{mode}-host.tsv").read_text().splitlines()[1:]:
+        _, selector, initial, status, value = row.split()
+        if int(selector) in (7, 8, 9, 11):
+            expected["host", int(selector), int(initial)] = (int(status), int(value))
     return expected
 
 
@@ -58,4 +60,4 @@ for repeat in (1, 2, 3):
         ("device", 3, sentinel - 1): (215, sentinel - 1),
     }:
         raise SystemExit(f"{mode} repeat {repeat}: wrong differences in fault control: {changed}")
-print(f"{mode}: 32 retained selector/sentinel checks, 8 CPU-only host rows; 2 faults caught")
+print(f"{mode}: 40 retained selector/sentinel checks (8 host rows of selectors 7, 8, 9, 11 from gpuq2281); 2 faults caught")

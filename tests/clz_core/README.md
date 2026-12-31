@@ -65,5 +65,5 @@ Add `--out DIR` to keep the build and the evidence files.
 
 ## Limits
 
-- A manual check of a CPU helper. It is not in CTest.
+- A check of a CPU helper. CTest runs it with the programs that CMake built.
 - Nothing here shows GPU execution, SASS/PTX emission, memory ordering, or timing.
