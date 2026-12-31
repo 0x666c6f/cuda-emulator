@@ -12,7 +12,9 @@
 #include <cfenv>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <stdint.h>
 #include <stdio.h>
@@ -519,10 +521,21 @@ struct StreamRecord {
   std::vector<CUgraphEdgeData> capture_edge_data;
 };
 
+struct ActiveHostWork;
+/* When a host function that a stream runs has returned. */
+struct HostCompletion {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool done = false;
+  int64_t stamp = 0;
+};
+using HostCompletions = std::vector<std::shared_ptr<HostCompletion>>;
+
 struct EventRecord {
   unsigned int flags = 0;
   bool recorded = false;
   int64_t timestamp_ns = 0;
+  HostCompletions prerequisites;
   int device = 0;
   CUcontext ctx = nullptr;
   uint64_t captured_id = 0;
@@ -861,6 +874,7 @@ static void init_default_limits(size_t limits[11]) {
 
 struct RuntimeState {
   std::mutex mu;
+  std::vector<const ActiveHostWork*> active_host_work;
   bool driver_initialized = false;
   bool primary_active = false;
   unsigned int primary_refcount = 0;
@@ -1320,6 +1334,85 @@ static cudaError_t capture_record_value_locked(RuntimeState& s, StreamRecord& sr
 static int64_t now_ns() {
   using namespace std::chrono;
   return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+// Host functions run inline on the caller, but another host thread may
+// record or synchronize an event while the function is still in flight.
+struct StreamIdentity {
+  CUstream stream;
+  CUcontext builtin_context;
+  const ThreadState* per_thread;
+};
+
+static StreamIdentity stream_identity(CUstream stream) {
+  if (!stream) stream = CU_STREAM_LEGACY;
+  const bool builtin = stream == CU_STREAM_LEGACY || stream == CU_STREAM_PER_THREAD;
+  return {stream, builtin ? g_tls.ctx_stack.back() : nullptr,
+          stream == CU_STREAM_PER_THREAD ? &g_tls : nullptr};
+}
+
+struct ActiveHostWork {
+  RuntimeState& runtime;
+  const StreamIdentity identity;
+  const std::shared_ptr<HostCompletion> completion = std::make_shared<HostCompletion>();
+
+  // Constructed under the runtime lock before entering user code.
+  ActiveHostWork(RuntimeState& s, CUstream stream) : runtime(s), identity(stream_identity(stream)) {
+    s.active_host_work.push_back(this);
+  }
+
+  ~ActiveHostWork() {
+    std::lock_guard<std::mutex> lock(runtime.mu);
+    {
+      std::lock_guard<std::mutex> done(completion->mu);
+      completion->stamp = now_ns();
+      completion->done = true;
+    }
+    completion->cv.notify_all();
+    auto& active = runtime.active_host_work;
+    active.erase(std::find(active.begin(), active.end(), this));
+  }
+};
+
+static HostCompletions stream_prerequisites_locked(const RuntimeState& s, CUstream stream) {
+  const auto id = stream_identity(stream);
+  HostCompletions result;
+  for (const auto* work : s.active_host_work) {
+    const auto& other = work->identity;
+    if (id.stream == other.stream && id.builtin_context == other.builtin_context &&
+        id.per_thread == other.per_thread)
+      result.push_back(work->completion);
+  }
+  return result;
+}
+
+static bool event_pending(const EventRecord& event) {
+  for (const auto& work : event.prerequisites)
+    if (std::lock_guard<std::mutex> lock(work->mu); !work->done) return true;
+  return false;
+}
+
+static void wait_for_host_work(const HostCompletions& work) {
+  for (const auto& completion : work) {
+    std::unique_lock<std::mutex> lock(completion->mu);
+    completion->cv.wait(lock, [&] { return completion->done; });
+  }
+}
+
+static int64_t event_timestamp(const EventRecord& event) {
+  auto stamp = event.timestamp_ns;
+  for (const auto& work : event.prerequisites) {
+    std::unique_lock<std::mutex> lock(work->mu);
+    work->cv.wait(lock, [&] { return work->done; });
+    stamp = std::max(stamp, work->stamp);
+  }
+  return stamp;
+}
+
+static void set_event_recording(EventRecord& event, HostCompletions work = {}) {
+  event.recorded = true;
+  event.prerequisites = std::move(work);
+  if ((event.flags & CU_EVENT_DISABLE_TIMING) == 0) event.timestamp_ns = now_ns();
 }
 
 struct CallbackGuard {
@@ -1947,10 +2040,15 @@ cudaError_t CUDARTAPI cudaStreamDestroy(cudaStream_t stream) {
 cudaError_t CUDARTAPI cudaStreamSynchronize(cudaStream_t stream) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
-  std::lock_guard<std::mutex> lock(s.mu);
+  std::unique_lock<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
-  return rt_ret(check_capture_sync_locked(s, stream));
+  const auto capture = check_capture_sync_locked(s, stream);
+  if (capture != cudaSuccess) return rt_ret(capture);
+  const auto work = stream_prerequisites_locked(s, stream);
+  lock.unlock();
+  wait_for_host_work(work);
+  return cudaSuccess;
 }
 
 cudaError_t CUDARTAPI cudaStreamQuery(cudaStream_t stream) {
@@ -2054,11 +2152,13 @@ cudaError_t CUDARTAPI cudaStreamGetDevice(cudaStream_t hStream, int* device) {
 cudaError_t CUDARTAPI cudaStreamAddCallback(cudaStream_t stream, cudaStreamCallback_t callback, void* userData, unsigned int flags) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!callback || flags != 0) return rt_ret(cudaErrorInvalidValue);
+  std::unique_ptr<ActiveHostWork> work;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
     (void)s.ensure_rt_ctx_locked();
     if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
+    work = std::make_unique<ActiveHostWork>(s, stream);
   }
   CallbackGuard guard;
   callback(stream, cudaSuccess, userData);
@@ -2068,6 +2168,7 @@ cudaError_t CUDARTAPI cudaStreamAddCallback(cudaStream_t stream, cudaStreamCallb
 cudaError_t CUDARTAPI cudaLaunchHostFunc(cudaStream_t stream, cudaHostFn_t fn, void* userData) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   if (!fn) return rt_ret(cudaErrorInvalidValue);
+  std::unique_ptr<ActiveHostWork> work;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -2078,6 +2179,7 @@ cudaError_t CUDARTAPI cudaLaunchHostFunc(cudaStream_t stream, cudaHostFn_t fn, v
       return rt_ret(capture_record_host_locked(s, *cap, fn, userData, 0u));
     }
     if (cerr != cudaSuccess) return rt_ret(cerr);
+    work = std::make_unique<ActiveHostWork>(s, stream);
   }
   CallbackGuard guard;
   fn(userData);
@@ -2157,8 +2259,7 @@ cudaError_t CUDARTAPI cudaEventRecordWithFlags(cudaEvent_t event, cudaStream_t s
   it->second.captured_graph = nullptr;
   it->second.captured_deps.clear();
   it->second.captured_edge_data.clear();
-  it->second.recorded = true;
-  if ((it->second.flags & cudaEventDisableTiming) == 0) it->second.timestamp_ns = now_ns();
+  set_event_recording(it->second, stream_prerequisites_locked(s, stream));
   return cudaSuccess;
 }
 
@@ -2169,9 +2270,13 @@ cudaError_t CUDARTAPI cudaEventRecord(cudaEvent_t event, cudaStream_t stream) {
 cudaError_t CUDARTAPI cudaEventSynchronize(cudaEvent_t event) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
-  std::lock_guard<std::mutex> lock(s.mu);
+  std::unique_lock<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  if (!event || s.events.find(event) == s.events.end()) return rt_ret(cudaErrorInvalidResourceHandle);
+  const auto it = s.events.find(event);
+  if (it == s.events.end()) return rt_ret(cudaErrorInvalidResourceHandle);
+  const auto earliest = it->second.prerequisites;
+  lock.unlock();
+  wait_for_host_work(earliest);
   return cudaSuccess;
 }
 
@@ -2180,8 +2285,9 @@ cudaError_t CUDARTAPI cudaEventQuery(cudaEvent_t event) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  if (!event || s.events.find(event) == s.events.end()) return rt_ret(cudaErrorInvalidResourceHandle);
-  return cudaSuccess;
+  const auto it = s.events.find(event);
+  if (it == s.events.end()) return rt_ret(cudaErrorInvalidResourceHandle);
+  return event_pending(it->second) ? cudaErrorNotReady : cudaSuccess;
 }
 
 cudaError_t CUDARTAPI cudaEventElapsedTime(float* ms, cudaEvent_t start, cudaEvent_t end) {
@@ -2197,7 +2303,8 @@ cudaError_t CUDARTAPI cudaEventElapsedTime(float* ms, cudaEvent_t start, cudaEve
   if (((is->second.flags | ie->second.flags) & cudaEventDisableTiming) != 0) {
     return rt_ret(cudaErrorInvalidResourceHandle);
   }
-  *ms = static_cast<float>(static_cast<double>(ie->second.timestamp_ns - is->second.timestamp_ns) * 1e-6);
+  if (event_pending(is->second) || event_pending(ie->second)) return cudaErrorNotReady;
+  *ms = static_cast<float>(static_cast<double>(event_timestamp(ie->second) - event_timestamp(is->second)) * 1e-6);
   return cudaSuccess;
 }
 
@@ -3868,13 +3975,19 @@ CUresult CUDAAPI cuStreamDestroy_v2(CUstream hStream) {
 }
 
 CUresult CUDAAPI cuStreamSynchronize(CUstream hStream) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
-  std::lock_guard<std::mutex> lock(s.mu);
+  std::unique_lock<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
-  return rt_to_cu(check_capture_sync_locked(s, hStream));
+  const auto capture = check_capture_sync_locked(s, hStream);
+  if (capture != cudaSuccess) return rt_to_cu(capture);
+  const auto work = stream_prerequisites_locked(s, hStream);
+  lock.unlock();
+  wait_for_host_work(work);
+  return CUDA_SUCCESS;
 }
 
 CUresult CUDAAPI cuStreamQuery(CUstream hStream) {
@@ -3972,6 +4085,7 @@ CUresult CUDAAPI cuStreamGetId(CUstream hStream, unsigned long long* streamId) {
 
 CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback, void* userData, unsigned int flags) {
   if (!callback || flags != 0) return CUDA_ERROR_INVALID_VALUE;
+  std::unique_ptr<ActiveHostWork> work;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -3979,6 +4093,7 @@ CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback
     CUresult err = CUDA_SUCCESS;
     if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
     if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
+    work = std::make_unique<ActiveHostWork>(s, hStream);
   }
   CallbackGuard guard;
   callback(hStream, CUDA_SUCCESS, userData);
@@ -3988,6 +4103,7 @@ CUresult CUDAAPI cuStreamAddCallback(CUstream hStream, CUstreamCallback callback
 CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData) {
   if (!fn) return CUDA_ERROR_INVALID_VALUE;
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
+  std::unique_ptr<ActiveHostWork> work;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -4000,6 +4116,7 @@ CUresult CUDAAPI cuLaunchHostFunc(CUstream hStream, CUhostFn fn, void* userData)
       return rt_to_cu(capture_record_host_locked(s, *cap, fn, userData, 0u));
     }
     if (cerr != cudaSuccess) return rt_to_cu(cerr);
+    work = std::make_unique<ActiveHostWork>(s, hStream);
   }
   CallbackGuard guard;
   fn(userData);
@@ -4013,6 +4130,7 @@ CUresult CUDAAPI cuLaunchHostFunc_ptsz(CUstream hStream, CUhostFn fn, void* user
 CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userData, unsigned int syncMode) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   if (!fn || (syncMode != CU_HOST_TASK_BLOCKING && syncMode != CU_HOST_TASK_SPINWAIT)) return CUDA_ERROR_INVALID_VALUE;
+  std::unique_ptr<ActiveHostWork> work;
   {
     RuntimeState& s = state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -4025,6 +4143,7 @@ CUresult CUDAAPI cuLaunchHostFunc_v2(CUstream hStream, CUhostFn fn, void* userDa
       return rt_to_cu(capture_record_host_locked(s, *cap, fn, userData, syncMode));
     }
     if (cerr != cudaSuccess) return rt_to_cu(cerr);
+    work = std::make_unique<ActiveHostWork>(s, hStream);
   }
   CallbackGuard guard;
   fn(userData);
@@ -4107,8 +4226,7 @@ CUresult CUDAAPI cuEventRecordWithFlags(CUevent hEvent, CUstream hStream, unsign
   it->second.captured_graph = nullptr;
   it->second.captured_deps.clear();
   it->second.captured_edge_data.clear();
-  it->second.recorded = true;
-  if ((it->second.flags & CU_EVENT_DISABLE_TIMING) == 0) it->second.timestamp_ns = now_ns();
+  set_event_recording(it->second, stream_prerequisites_locked(s, hStream));
   return CUDA_SUCCESS;
 }
 
@@ -4117,12 +4235,17 @@ CUresult CUDAAPI cuEventRecord(CUevent hEvent, CUstream hStream) {
 }
 
 CUresult CUDAAPI cuEventSynchronize(CUevent hEvent) {
+  if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
-  std::lock_guard<std::mutex> lock(s.mu);
+  std::unique_lock<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  if (!hEvent || s.events.find(hEvent) == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
+  const auto it = s.events.find(hEvent);
+  if (it == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
+  const auto earliest = it->second.prerequisites;
+  lock.unlock();
+  wait_for_host_work(earliest);
   return CUDA_SUCCESS;
 }
 
@@ -4132,8 +4255,9 @@ CUresult CUDAAPI cuEventQuery(CUevent hEvent) {
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
-  if (!hEvent || s.events.find(hEvent) == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
-  return CUDA_SUCCESS;
+  const auto it = s.events.find(hEvent);
+  if (it == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
+  return event_pending(it->second) ? CUDA_ERROR_NOT_READY : CUDA_SUCCESS;
 }
 
 CUresult CUDAAPI cuEventElapsedTime_v2(float* pMilliseconds, CUevent hStart, CUevent hEnd) {
@@ -4150,7 +4274,8 @@ CUresult CUDAAPI cuEventElapsedTime_v2(float* pMilliseconds, CUevent hStart, CUe
   if (((is->second.flags | ie->second.flags) & CU_EVENT_DISABLE_TIMING) != 0) {
     return CUDA_ERROR_INVALID_HANDLE;
   }
-  *pMilliseconds = static_cast<float>(static_cast<double>(ie->second.timestamp_ns - is->second.timestamp_ns) * 1e-6);
+  if (event_pending(is->second) || event_pending(ie->second)) return CUDA_ERROR_NOT_READY;
+  *pMilliseconds = static_cast<float>(static_cast<double>(event_timestamp(ie->second) - event_timestamp(is->second)) * 1e-6);
   return CUDA_SUCCESS;
 }
 
@@ -5520,8 +5645,7 @@ CUresult CUDAAPI cuCtxRecordEvent(CUcontext hCtx, CUevent hEvent) {
   if (!hCtx || s.contexts.find(hCtx) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
   auto eit = hEvent ? s.events.find(hEvent) : s.events.end();
   if (eit == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
-  eit->second.recorded = true;
-  if ((eit->second.flags & CU_EVENT_DISABLE_TIMING) == 0) eit->second.timestamp_ns = now_ns();
+  set_event_recording(eit->second);
   return CUDA_SUCCESS;
 }
 
@@ -6629,8 +6753,7 @@ static cudaError_t graph_execute_graph_locked(RuntimeState& s, std::unique_lock<
       case CU_GRAPH_NODE_TYPE_EVENT_RECORD: {
         auto eit = nr.event ? s.events.find(nr.event) : s.events.end();
         if (eit == s.events.end()) return cudaErrorInvalidResourceHandle;
-        eit->second.recorded = true;
-        if ((eit->second.flags & CU_EVENT_DISABLE_TIMING) == 0) eit->second.timestamp_ns = now_ns();
+        set_event_recording(eit->second);
         break;
       }
       case CU_GRAPH_NODE_TYPE_WAIT_EVENT: {
@@ -10614,8 +10737,7 @@ cudaError_t CUDARTAPI cudaExecutionCtxRecordEvent(cudaExecutionContext_t ctx, cu
   }
   auto eit = s.events.find(event);
   if (eit == s.events.end()) return rt_ret(cudaErrorInvalidResourceHandle);
-  eit->second.recorded = true;
-  if ((eit->second.flags & cudaEventDisableTiming) == 0u) eit->second.timestamp_ns = now_ns();
+  set_event_recording(eit->second);
   return cudaSuccess;
 }
 

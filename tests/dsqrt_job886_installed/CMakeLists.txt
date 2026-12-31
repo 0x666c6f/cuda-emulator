@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.19)
+project(dsqrt_installed LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+add_executable(dsqrt_replay replay.cpp)
+target_compile_features(dsqrt_replay PRIVATE cxx_std_17)
+target_compile_options(dsqrt_replay PRIVATE -ffp-contract=off)
+target_link_libraries(dsqrt_replay PRIVATE cuda_emulator::cuda_emulator)
+install(TARGETS dsqrt_replay RUNTIME DESTINATION bin)

@@ -1,0 +1,12 @@
+fixture_tests(NAMES cluster_launch_grid_attribute_multiaxis cluster_launch_grid_attribute_multiaxis_installed NEEDS CUDA_EMULATOR_FIXTURES)
+add_executable(cluster_launch_grid_attribute_multiaxis
+  tests/cluster_launch_grid_attribute_multiaxis/check.cpp)
+target_link_libraries(cluster_launch_grid_attribute_multiaxis PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME cluster_launch_grid_attribute_multiaxis
+  COMMAND cluster_launch_grid_attribute_multiaxis)
+add_test(NAME cluster_launch_grid_attribute_multiaxis_installed COMMAND python3 -IB
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_launch_grid_attribute_multiaxis/installed.py"
+  "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(cluster_launch_grid_attribute_multiaxis
+  cluster_launch_grid_attribute_multiaxis_installed
+  PROPERTIES LABELS standalone_fixture TIMEOUT 90)

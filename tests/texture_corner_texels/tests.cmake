@@ -1,0 +1,7 @@
+fixture_tests(NAMES texture_corner_texels texture_corner_texels_installed)
+add_executable(texture_corner_texels_replay tests/texture_corner_texels/replay.cpp)
+target_link_libraries(texture_corner_texels_replay PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME texture_corner_texels COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_corner_texels/check.py" "$<TARGET_FILE:texture_corner_texels_replay>")
+add_test(NAME texture_corner_texels_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_corner_texels/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(texture_corner_texels PROPERTIES TIMEOUT 120)
+set_tests_properties(texture_corner_texels_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)
