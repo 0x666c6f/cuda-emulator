@@ -738,12 +738,20 @@ struct VmmReservationRecord {
   size_t size = 0;
 };
 
+// GB10 gives each mapping its own buffer id, also when the same allocation is mapped again. The high bit keeps them apart from allocations.
+// Called with the lock of RuntimeState held, like all that makes a mapping.
+static uint64_t next_vmm_buffer_id() {
+  static uint64_t next = 1;
+  return (uint64_t{1} << 63) | next++;
+}
+
 struct VmmMappingRecord {
   uintptr_t base = 0;
   size_t size = 0;
   CUmemGenericAllocationHandle handle = 0;
   size_t offset = 0;
   CUmemAccess_flags access = CU_MEM_ACCESS_FLAGS_PROT_NONE;
+  uint64_t buffer_id = next_vmm_buffer_id();
 };
 
 static constexpr size_t kVmmGranularity = 2u * 1024u * 1024u; /* GB10 measured: 2 MiB */
@@ -1482,7 +1490,9 @@ static bool valid_memcpy_kind(enum cudaMemcpyKind kind) {
          kind == cudaMemcpyDefault;
 }
 
-static bool range_within_tracked_locked(const RuntimeState& s, uintptr_t addr, size_t bytes) {
+enum class RangeUse { Read, Write };
+
+static bool range_within_tracked_locked(const RuntimeState& s, uintptr_t addr, size_t bytes, RangeUse use) {
   if (bytes == 0) return true;
   if (addr + bytes < addr) return false;
   if (const AllocRecord* rec = s.find_alloc_locked(addr)) {
@@ -1493,8 +1503,15 @@ static bool range_within_tracked_locked(const RuntimeState& s, uintptr_t addr, s
     const uintptr_t base = reinterpret_cast<uintptr_t>(reg->ptr);
     return (addr - base) + bytes <= reg->size;
   }
-  if (const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr)) {
-    return (addr - vm->base) + bytes <= vm->size;
+  if (s.find_vmm_reservation_locked(addr, 1u)) {
+    // A transfer may cross adjacent mappings. Each one has to allow the access, and a hole allows none.
+    const unsigned need = use == RangeUse::Write ? CU_MEM_ACCESS_FLAGS_PROT_READWRITE : CU_MEM_ACCESS_FLAGS_PROT_READ;
+    const uintptr_t end = addr + bytes;
+    for (uintptr_t cur = addr; cur < end;) {
+      const VmmMappingRecord* vm = s.find_vmm_mapping_locked(cur);
+      if (!vm || (static_cast<unsigned>(vm->access) & need) != need) return false;
+      cur = vm->base + vm->size;
+    }
   }
   return true;
 }
@@ -1677,13 +1694,14 @@ static cudaError_t do_free_locked(RuntimeState& s, void* ptr, bool host_only) {
 
 static void unload_context_modules_locked(RuntimeState& s, CUcontext context);
 
+static bool memcpy_1d_allowed_locked(const RuntimeState& s, const void* dst, const void* src, size_t count) {
+  return dst && src && range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), count, RangeUse::Write) &&
+         range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), count, RangeUse::Read);
+}
+
 static cudaError_t do_memcpy_1d_locked(const RuntimeState& s, void* dst, const void* src, size_t count) {
   if (count == 0) return cudaSuccess;
-  if (!dst || !src) return cudaErrorInvalidValue;
-  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), count) ||
-      !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), count)) {
-    return cudaErrorInvalidValue;
-  }
+  if (!memcpy_1d_allowed_locked(s, dst, src, count)) return cudaErrorInvalidValue;
   memmove(dst, src, count);
   return cudaSuccess;
 }
@@ -1698,8 +1716,8 @@ static cudaError_t do_memcpy_2d_locked(const RuntimeState& s, void* dst, size_t 
   }
   const size_t dspan = (height - 1u) * dpitch + width;
   const size_t sspan = (height - 1u) * spitch + width;
-  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), dspan) ||
-      !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), sspan)) {
+  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), dspan, RangeUse::Write) ||
+      !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(src), sspan, RangeUse::Read)) {
     return cudaErrorInvalidValue;
   }
   uint8_t* d = static_cast<uint8_t*>(dst);
@@ -1715,7 +1733,7 @@ static cudaError_t do_memset_2d_locked(const RuntimeState& s, void* dst, size_t 
   if (height > 1u && width > pitch) return cudaErrorInvalidValue;  // a single row has no pitch
   if (!dst || !rows_in_memory_locked(s, reinterpret_cast<uintptr_t>(dst), 0, width, pitch, 0, height, 0, 0, 1u)) return cudaErrorInvalidValue;
   const size_t span = (height - 1u) * pitch + width;
-  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), span)) return cudaErrorInvalidValue;
+  if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dst), span, RangeUse::Write)) return cudaErrorInvalidValue;
   uint8_t* d = static_cast<uint8_t*>(dst);
   for (size_t y = 0; y < height; ++y) {
     memset(d + y * pitch, value & 0xFF, width);
@@ -2619,10 +2637,10 @@ cudaError_t CUDARTAPI cudaPointerGetAttributes(struct cudaPointerAttributes* att
     attributes->hostPointer = mut;
     return cudaSuccess;
   }
-  if (s.find_vmm_mapping_locked(addr) != nullptr) {
+  if (const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr)) {
     attributes->type = cudaMemoryTypeDevice;
     attributes->device = 0;
-    attributes->devicePointer = mut;
+    attributes->devicePointer = vm->access == CU_MEM_ACCESS_FLAGS_PROT_NONE ? nullptr : mut;
     attributes->hostPointer = nullptr;
     return cudaSuccess;
   }
@@ -2723,15 +2741,18 @@ static cudaError_t do_memcpy_3d_rt_locked(const RuntimeState& s, const struct cu
   const size_t d_slice = p->dstPtr.pitch * p->dstPtr.ysize;
   const uint8_t* src_base = static_cast<const uint8_t*>(p->srcPtr.ptr);
   uint8_t* dst_base = static_cast<uint8_t*>(p->dstPtr.ptr);
-  for (size_t z = 0; z < p->extent.depth; ++z) {
-    for (size_t y = 0; y < p->extent.height; ++y) {
-      const uint8_t* sp = src_base + (p->srcPos.z + z) * s_slice + (p->srcPos.y + y) * p->srcPtr.pitch + p->srcPos.x;
-      uint8_t* dp = dst_base + (p->dstPos.z + z) * d_slice + (p->dstPos.y + y) * p->dstPtr.pitch + p->dstPos.x;
-      if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dp), p->extent.width) ||
-          !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(sp), p->extent.width)) {
-        return cudaErrorInvalidValue;
+  // Check every row before the first one moves: a refused copy leaves the destination as it was.
+  for (const bool move : {false, true}) {
+    for (size_t z = 0; z < p->extent.depth; ++z) {
+      for (size_t y = 0; y < p->extent.height; ++y) {
+        const uint8_t* sp = src_base + (p->srcPos.z + z) * s_slice + (p->srcPos.y + y) * p->srcPtr.pitch + p->srcPos.x;
+        uint8_t* dp = dst_base + (p->dstPos.z + z) * d_slice + (p->dstPos.y + y) * p->dstPtr.pitch + p->dstPos.x;
+        if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(dp), p->extent.width, RangeUse::Write) ||
+            !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(sp), p->extent.width, RangeUse::Read)) {
+          return cudaErrorInvalidValue;
+        }
+        if (move) memmove(dp, sp, p->extent.width);
       }
-      memmove(dp, sp, p->extent.width);
     }
   }
   return cudaSuccess;
@@ -2765,7 +2786,7 @@ cudaError_t CUDARTAPI cudaMemset(void* devPtr, int value, size_t count) {
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
   if (count == 0) return cudaSuccess;
-  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count)) return rt_ret(cudaErrorInvalidValue);
+  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count, RangeUse::Write)) return rt_ret(cudaErrorInvalidValue);
   memset(devPtr, value & 0xFF, count);
   return cudaSuccess;
 }
@@ -2783,7 +2804,7 @@ cudaError_t CUDARTAPI cudaMemsetAsync(void* devPtr, int value, size_t count, cud
   }
   if (cerr != cudaSuccess) return rt_ret(cerr);
   if (count == 0) return cudaSuccess;
-  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count)) return rt_ret(cudaErrorInvalidValue);
+  if (!devPtr || !range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(devPtr), count, RangeUse::Write)) return rt_ret(cudaErrorInvalidValue);
   memset(devPtr, value & 0xFF, count);
   return cudaSuccess;
 }
@@ -2819,11 +2840,14 @@ static cudaError_t do_memset_3d_locked(const RuntimeState& s, struct cudaPitched
   }
   const size_t slice = pp.pitch * pp.ysize;
   uint8_t* base = static_cast<uint8_t*>(pp.ptr);
-  for (size_t z = 0; z < ext.depth; ++z) {
-    for (size_t y = 0; y < ext.height; ++y) {
-      uint8_t* row = base + z * slice + y * pp.pitch;
-      if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(row), ext.width)) return cudaErrorInvalidValue;
-      memset(row, value & 0xFF, ext.width);
+  // Check every row before the first one moves: a refused set leaves the destination as it was.
+  for (const bool move : {false, true}) {
+    for (size_t z = 0; z < ext.depth; ++z) {
+      for (size_t y = 0; y < ext.height; ++y) {
+        uint8_t* row = base + z * slice + y * pp.pitch;
+        if (!range_within_tracked_locked(s, reinterpret_cast<uintptr_t>(row), ext.width, RangeUse::Write)) return cudaErrorInvalidValue;
+        if (move) memset(row, value & 0xFF, ext.width);
+      }
     }
   }
   return cudaSuccess;
@@ -3409,7 +3433,8 @@ CUresult CUDAAPI cuMemGetAddressRange_v2(CUdeviceptr* pbase, size_t* psize, CUde
     if (psize) *psize = rec->size;
     return CUDA_SUCCESS;
   }
-  if (const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr)) {
+  const VmmMappingRecord* vm = s.find_vmm_mapping_locked(addr);
+  if (vm && vm->access != CU_MEM_ACCESS_FLAGS_PROT_NONE) {
     if (pbase) *pbase = static_cast<CUdeviceptr>(vm->base);
     if (psize) *psize = vm->size;
     return CUDA_SUCCESS;
@@ -3703,12 +3728,15 @@ static CUresult do_cu_memcpy_3d_locked(const RuntimeState& s, const CUDA_MEMCPY3
   const size_t sh = p->srcHeight ? p->srcHeight : p->srcY + p->Height;
   const size_t dh = p->dstHeight ? p->dstHeight : p->dstY + p->Height;
   if (p->WidthInBytes > spitch || p->WidthInBytes > dpitch) return CUDA_ERROR_INVALID_VALUE;
-  for (size_t z = 0; z < p->Depth; ++z) {
-    for (size_t y = 0; y < p->Height; ++y) {
-      const void* sp = cu_src_ptr(p->srcMemoryType, p->srcHost, p->srcDevice, p->srcXInBytes, p->srcY + y, p->srcZ + z, spitch, sh);
-      void* dp = cu_dst_ptr(p->dstMemoryType, p->dstHost, p->dstDevice, p->dstXInBytes, p->dstY + y, p->dstZ + z, dpitch, dh);
-      const cudaError_t r = do_memcpy_1d_locked(s, dp, sp, p->WidthInBytes);
-      if (r != cudaSuccess) return rt_to_cu(r);
+  // Check every row before the first one moves: a refused copy leaves the destination as it was.
+  for (const bool move : {false, true}) {
+    for (size_t z = 0; z < p->Depth; ++z) {
+      for (size_t y = 0; y < p->Height; ++y) {
+        const void* sp = cu_src_ptr(p->srcMemoryType, p->srcHost, p->srcDevice, p->srcXInBytes, p->srcY + y, p->srcZ + z, spitch, sh);
+        void* dp = cu_dst_ptr(p->dstMemoryType, p->dstHost, p->dstDevice, p->dstXInBytes, p->dstY + y, p->dstZ + z, dpitch, dh);
+        if (!memcpy_1d_allowed_locked(s, dp, sp, p->WidthInBytes)) return CUDA_ERROR_INVALID_VALUE;
+        if (move) memmove(dp, sp, p->WidthInBytes);
+      }
     }
   }
   return CUDA_SUCCESS;
@@ -3774,7 +3802,7 @@ static CUresult do_memset_elem_locked(const RuntimeState& s, CUdeviceptr dst, si
   if (height > 1u && (pitch < row_bytes || (pitch & (elem_bytes - 1u)) != 0)) return CUDA_ERROR_INVALID_VALUE;
   const size_t eff_pitch = (height > 1u) ? pitch : row_bytes;
   const size_t span = (height - 1u) * eff_pitch + row_bytes;
-  if (!range_within_tracked_locked(s, static_cast<uintptr_t>(dst), span)) return CUDA_ERROR_INVALID_VALUE;
+  if (!range_within_tracked_locked(s, static_cast<uintptr_t>(dst), span, RangeUse::Write)) return CUDA_ERROR_INVALID_VALUE;
   uint8_t* base = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(dst));
   for (size_t y = 0; y < height; ++y) {
     uint8_t* row = base + y * eff_pitch;
@@ -3928,12 +3956,59 @@ CUresult CUDAAPI cuMemsetD2D32Async(CUdeviceptr dstDevice, size_t dstPitch, unsi
   return do_memset_elem_locked(s, dstDevice, dstPitch, Width, Height, ui, 4u);
 }
 
+// Pointers into a VMM reservation, as measured on GB10. One query (cuPointerGetAttribute) fails for an address without a mapping, a list
+// (cuPointerGetAttributes) gives defaults. The range is the whole reservation, the mapping size and base are those of the mapping.
+static CUresult query_vmm_ptr_attr_locked(const RuntimeState& s, const VmmReservationRecord& range, void* data, CUpointer_attribute attr,
+                                          CUdeviceptr ptr, bool list) {
+  const VmmMappingRecord* vm = s.find_vmm_mapping_locked(static_cast<uintptr_t>(ptr));
+  const auto put = [data](auto value) {
+    memcpy(data, &value, sizeof(value));
+    return CUDA_SUCCESS;
+  };
+  if (attr == CU_POINTER_ATTRIBUTE_P2P_TOKENS || attr < CU_POINTER_ATTRIBUTE_CONTEXT || attr > CU_POINTER_ATTRIBUTE_IS_HW_DECOMPRESS_CAPABLE) {
+    return CUDA_ERROR_NOT_SUPPORTED;
+  }
+  if (!vm && !list) return CUDA_ERROR_INVALID_VALUE;
+  switch (attr) {
+    case CU_POINTER_ATTRIBUTE_MEMORY_TYPE: return put(vm ? unsigned{CU_MEMORYTYPE_DEVICE} : 0u);
+    case CU_POINTER_ATTRIBUTE_DEVICE_POINTER: {
+      const bool visible = !vm || vm->access != CU_MEM_ACCESS_FLAGS_PROT_NONE;
+      put(visible ? ptr : CUdeviceptr{0});
+      return visible || list ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+    }
+    case CU_POINTER_ATTRIBUTE_HOST_POINTER:
+      put(vm ? CUdeviceptr{0} : ptr);
+      return list ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+    case CU_POINTER_ATTRIBUTE_BUFFER_ID: return put(vm ? vm->buffer_id : uint64_t{0});
+    case CU_POINTER_ATTRIBUTE_DEVICE_ORDINAL: return put(vm ? 0 : -1);
+    case CU_POINTER_ATTRIBUTE_RANGE_START_ADDR: return put(static_cast<CUdeviceptr>(range.base));
+    case CU_POINTER_ATTRIBUTE_RANGE_SIZE: return put(range.size);
+    case CU_POINTER_ATTRIBUTE_MAPPED: return put(vm ? 1u : 0u);
+    case CU_POINTER_ATTRIBUTE_ALLOWED_HANDLE_TYPES: {
+      const auto handle = vm ? s.vmm_handles.find(vm->handle) : s.vmm_handles.end();
+      return put(handle == s.vmm_handles.end() ? 0ull : static_cast<unsigned long long>(handle->second.prop.requestedHandleTypes));
+    }
+    case CU_POINTER_ATTRIBUTE_ACCESS_FLAGS: return put(static_cast<unsigned>(vm ? vm->access : CU_MEM_ACCESS_FLAGS_PROT_READWRITE));
+    case CU_POINTER_ATTRIBUTE_MAPPING_SIZE: return put(vm ? vm->size : size_t{0});
+    case CU_POINTER_ATTRIBUTE_MAPPING_BASE_ADDR: return put(vm ? static_cast<CUdeviceptr>(vm->base) : CUdeviceptr{0});
+    case CU_POINTER_ATTRIBUTE_MEMORY_BLOCK_ID: return put(vm ? static_cast<unsigned long long>(vm->handle) : 0ull);
+    case CU_POINTER_ATTRIBUTE_CONTEXT:
+    case CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE: return put(static_cast<void*>(nullptr));
+    default: return put(0u);
+  }
+}
+
 static CUresult query_ptr_attr_locked(const RuntimeState& s, void* data, CUpointer_attribute attr, CUdeviceptr ptr,
                                       bool allow_unregistered) {
   if (!data) return CUDA_ERROR_INVALID_VALUE;
   const uintptr_t addr = static_cast<uintptr_t>(ptr);
   const AllocRecord* rec = s.find_alloc_locked(addr);
   const HostRegRecord* reg = rec ? nullptr : s.find_host_reg_locked(addr);
+  if (!rec && !reg) {
+    if (const VmmReservationRecord* range = s.find_vmm_reservation_locked(addr, 1u)) {
+      return query_vmm_ptr_attr_locked(s, *range, data, attr, ptr, allow_unregistered);
+    }
+  }
   switch (attr) {
     case CU_POINTER_ATTRIBUTE_CONTEXT: {
       CUcontext c = rec ? (rec->pool ? nullptr : rec->ctx) : (reg ? s.primary_ctx_handle() : nullptr);
@@ -4150,7 +4225,7 @@ CUresult CUDAAPI cuPointerSetAttribute(const void* value, CUpointer_attribute at
       reg->sync_memops = v ? 1u : 0u;
       return CUDA_SUCCESS;
     }
-    return CUDA_ERROR_INVALID_VALUE;
+    return s.find_vmm_mapping_locked(addr) ? CUDA_ERROR_NOT_SUPPORTED : CUDA_ERROR_INVALID_VALUE;
   }
   return CUDA_ERROR_NOT_SUPPORTED;
 }
@@ -5502,6 +5577,21 @@ CUresult CUDAAPI cuMemAllocFromPoolAsync(CUdeviceptr* dptr, size_t bytesize, CUm
 
 /* ---- Driver Virtual Memory Management (VMM: real POSIX memfd + mmap + mprotect) ----------- */
 
+static bool host_location_cu(const CUmemLocation& loc) {
+  return loc.type == CU_MEM_LOCATION_TYPE_HOST || loc.type == CU_MEM_LOCATION_TYPE_HOST_NUMA;
+}
+
+// What a GB10 refuses before it looks at the address: wrong arguments first,
+// then everything but the whole allocation.
+static CUresult vmm_map_check_locked(const RuntimeState& s, CUdeviceptr ptr, size_t size, size_t offset,
+                                     CUmemGenericAllocationHandle handle, unsigned long long flags) {
+  const auto it = s.vmm_handles.find(handle);
+  if (ptr == 0 || size == 0 || flags != 0 || it == s.vmm_handles.end() || it->second.refcount == 0) {
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  return offset != 0 || size != it->second.size ? CUDA_ERROR_NOT_SUPPORTED : CUDA_SUCCESS;
+}
+
 CUresult CUDAAPI cuMemGetAllocationGranularity(size_t* granularity, const CUmemAllocationProp* prop,
                                                CUmemAllocationGranularity_flags option) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
@@ -5512,9 +5602,7 @@ CUresult CUDAAPI cuMemGetAllocationGranularity(size_t* granularity, const CUmemA
   if (option != CU_MEM_ALLOC_GRANULARITY_MINIMUM && option != CU_MEM_ALLOC_GRANULARITY_RECOMMENDED) {
     return CUDA_ERROR_INVALID_VALUE;
   }
-  if (prop->type != CU_MEM_ALLOCATION_TYPE_PINNED) return CUDA_ERROR_INVALID_VALUE;
-  if (!valid_device_location_cu(&prop->location)) return CUDA_ERROR_INVALID_DEVICE;
-  *granularity = kVmmGranularity;
+  *granularity = kVmmGranularity;  // a GB10 does not look at the type or location
   return CUDA_SUCCESS;
 }
 
@@ -5525,8 +5613,10 @@ CUresult CUDAAPI cuMemAddressReserve(CUdeviceptr* ptr, size_t size, size_t align
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!ptr || size == 0 || (size % kVmmGranularity) != 0 || flags != 0) return CUDA_ERROR_INVALID_VALUE;
-  const size_t eff_align = (alignment == 0) ? kVmmGranularity : alignment;
-  if (!is_pow2(eff_align) || eff_align < kVmmGranularity) return CUDA_ERROR_INVALID_VALUE;
+  if (alignment != 0 && !is_pow2(alignment)) return CUDA_ERROR_INVALID_VALUE;
+  if (alignment >= (size_t{1} << 58)) return CUDA_ERROR_INVALID_VALUE;
+  if (alignment >= (size_t{1} << 47)) return CUDA_ERROR_OUT_OF_MEMORY;  // no such address
+  const size_t eff_align = std::max<size_t>(alignment, kVmmGranularity);
   if (addr != 0 && (addr % eff_align) != 0) return CUDA_ERROR_INVALID_VALUE;
 
   const size_t reserve_len = size + eff_align;
@@ -5568,8 +5658,14 @@ CUresult CUDAAPI cuMemCreate(CUmemGenericAllocationHandle* handle, size_t size, 
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!handle || !prop || size == 0 || (size % kVmmGranularity) != 0 || flags != 0) return CUDA_ERROR_INVALID_VALUE;
+  const CUmemLocation& loc = prop->location;
+  if (loc.type != CU_MEM_LOCATION_TYPE_DEVICE && !host_location_cu(loc)) return CUDA_ERROR_INVALID_VALUE;
+  if (loc.type == CU_MEM_LOCATION_TYPE_HOST_NUMA && loc.id != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (!valid_device_location_cu(&loc)) return CUDA_ERROR_INVALID_DEVICE;
   if (prop->type != CU_MEM_ALLOCATION_TYPE_PINNED) return CUDA_ERROR_INVALID_VALUE;
-  if (!valid_device_location_cu(&prop->location)) return CUDA_ERROR_INVALID_DEVICE;
+  const unsigned int no_handle_types = CU_MEM_HANDLE_TYPE_WIN32 | CU_MEM_HANDLE_TYPE_WIN32_KMT | CU_MEM_HANDLE_TYPE_FABRIC;
+  if ((prop->requestedHandleTypes & no_handle_types) != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (size > kDeviceTotalMem) return CUDA_ERROR_OUT_OF_MEMORY;
   const int fd = memfd_create("cuda_emu_vmm", MFD_CLOEXEC);
   if (fd < 0) return CUDA_ERROR_OPERATING_SYSTEM;
   if (ftruncate(fd, static_cast<off_t>(size)) != 0) {
@@ -5618,6 +5714,8 @@ CUresult CUDAAPI cuMemMap(CUdeviceptr ptr, size_t size, size_t offset, CUmemGene
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
+  const CUresult bad = vmm_map_check_locked(s, ptr, size, offset, handle, flags);
+  if (bad != CUDA_SUCCESS) return bad;
   const uintptr_t base = static_cast<uintptr_t>(ptr);
   if (base == 0 || size == 0 || (base % kVmmGranularity) != 0 || (size % kVmmGranularity) != 0 ||
       (offset % kVmmGranularity) != 0 || flags != 0) {
@@ -5663,30 +5761,43 @@ CUresult CUDAAPI cuMemSetAccess(CUdeviceptr ptr, size_t size, const CUmemAccessD
     return CUDA_ERROR_INVALID_VALUE;
   }
   CUmemAccess_flags desired = CU_MEM_ACCESS_FLAGS_PROT_NONE;
+  bool applied = false, host_seen = false;  // a GB10 applies the entries before the first one for the host
   for (size_t i = 0; i < count; ++i) {
-    if (!valid_device_location_cu(&desc[i].location)) return CUDA_ERROR_INVALID_DEVICE;
+    const bool host = host_location_cu(desc[i].location);
+    if (!host && !valid_device_location_cu(&desc[i].location)) return CUDA_ERROR_INVALID_VALUE;
     if (desc[i].flags != CU_MEM_ACCESS_FLAGS_PROT_NONE &&
         desc[i].flags != CU_MEM_ACCESS_FLAGS_PROT_READ &&
         desc[i].flags != CU_MEM_ACCESS_FLAGS_PROT_READWRITE) {
       return CUDA_ERROR_INVALID_VALUE;
     }
+    if (host && desc[i].flags == CU_MEM_ACCESS_FLAGS_PROT_NONE) continue;  // the host has none already
+    host_seen = host_seen || host;
+    if (host_seen) continue;
+    applied = true;
     desired = desc[i].flags;
   }
-  /* Verify entire [base, base+size) is covered by VMM mapping(s) and apply mprotect. */
+  // Access permissions change only for whole mappings. Validate every
+  // mapping before touching host page protections or recorded access flags.
+  if (size > UINTPTR_MAX - base) return CUDA_ERROR_INVALID_VALUE;
   uintptr_t cur = base;
   const uintptr_t end = base + size;
   std::vector<VmmMappingRecord*> touched;
   while (cur < end) {
     VmmMappingRecord* vm = s.find_vmm_mapping_mut_locked(cur);
-    if (!vm) return CUDA_ERROR_INVALID_VALUE;
+    if (!vm || vm->base != cur || vm->size > end - cur) return CUDA_ERROR_INVALID_VALUE;
     touched.push_back(vm);
-    cur = vm->base + vm->size;
+    cur += vm->size;
   }
+  if (host_seen) {  // the mappings get the list one after the other, and it ends at the first one
+    touched.resize(1);
+    size = std::min(size, touched[0]->base + touched[0]->size - base);
+  }
+  if (!applied) return host_seen ? CUDA_ERROR_NOT_SUPPORTED : CUDA_SUCCESS;
   if (mprotect(reinterpret_cast<void*>(base), size, access_flags_to_prot(desired)) != 0) {
     return CUDA_ERROR_OPERATING_SYSTEM;
   }
   for (VmmMappingRecord* vm : touched) vm->access = desired;
-  return CUDA_SUCCESS;
+  return host_seen ? CUDA_ERROR_NOT_SUPPORTED : CUDA_SUCCESS;
 }
 
 CUresult CUDAAPI cuMemGetAccess(unsigned long long* flags, const CUmemLocation* location, CUdeviceptr ptr) {
@@ -5694,11 +5805,21 @@ CUresult CUDAAPI cuMemGetAccess(unsigned long long* flags, const CUmemLocation* 
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
+  // Outside of a reservation there are no flags. Memory of CUDA succeeds, other memory does not.
+  const uintptr_t addr = static_cast<uintptr_t>(ptr);
+  if (flags && location && addr != 0 && !s.find_vmm_reservation_locked(addr, 1u) &&
+      (valid_device_location_cu(location) || location->type == CU_MEM_LOCATION_TYPE_HOST ||
+       location->type == CU_MEM_LOCATION_TYPE_HOST_NUMA)) {
+    *flags = 0;
+    return s.find_alloc_locked(addr) || s.find_host_reg_locked(addr) ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+  }
   if (!flags || !location || ptr == 0) return CUDA_ERROR_INVALID_VALUE;
-  if (!valid_device_location_cu(location)) return CUDA_ERROR_INVALID_DEVICE;
+  if (!valid_device_location_cu(location) && !host_location_cu(*location)) return CUDA_ERROR_INVALID_DEVICE;
+  *flags = 0;
   const VmmMappingRecord* vm = s.find_vmm_mapping_locked(static_cast<uintptr_t>(ptr));
   if (!vm) return CUDA_ERROR_INVALID_VALUE;
-  *flags = static_cast<unsigned long long>(vm->access);
+  // The host sees what the device sees. A NUMA node has no access of its own.
+  if (location->type != CU_MEM_LOCATION_TYPE_HOST_NUMA) *flags = static_cast<unsigned long long>(vm->access);
   return CUDA_SUCCESS;
 }
 
