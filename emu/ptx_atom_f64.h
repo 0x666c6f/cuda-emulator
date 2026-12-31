@@ -5,6 +5,7 @@
 // atom/red .add.f64 (114 ptxas sm_121a-accepted forms: 75 atom + 39 red).
 
 #include "cuda_emu.h"
+#include "ptx_inline.h"  // Region and shared(); a no-op when ptx_inline.h includes this file
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

@@ -6,6 +6,7 @@
 // (50 forms) = 94 total sm_121a-accepted forms.
 
 #include "cuda_emu.h"
+#include "ptx_inline.h"  // Region and shared(); a no-op when ptx_inline.h includes this file
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
