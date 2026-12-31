@@ -51,7 +51,11 @@ int main(int argc, char** argv) {
   cudaDeviceSetLimit(cudaLimitMallocHeapSize, size_t(1) << 24); cudaDeviceSetCacheConfig(cudaFuncCachePreferL1);
   if (!wrong) cudaSetDevice(1);  // an error before the reset
   LAST("reset", wrong ? cudaSuccess : cudaDeviceReset());
-  d = -5; printf("after reset get device: error %d device %d\n", int(cudaGetDevice(&d)), d);
+  d = -5;
+  {  // the call first, then its output
+    const int e = int(cudaGetDevice(&d));
+    printf("after reset get device: error %d device %d\n", e, d);
+  }
   limits("after reset");
   int lo = 7, hi = 7;
   LAST("priority range null least", wrong ? cudaDeviceGetStreamPriorityRange(&hi, nullptr) : cudaDeviceGetStreamPriorityRange(nullptr, &hi));
