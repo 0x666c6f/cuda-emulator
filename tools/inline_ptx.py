@@ -2097,7 +2097,9 @@ class Program:
         else:
             arg_val = self.read(args[1] if is_red else args[2], vk)
             sgn = 'true' if signed else 'false'
-            call = f'{ns}rmw<{ty}, {ns}Op::{enum_name}, {sgn}, {sh}, {ord_expr}>({ptr}, {arg_val})'
+            # red has no result to wait on: only atom counts as a load for emu::polled.
+            fn = 'rmw_once' if is_red else 'rmw'
+            call = f'{ns}{fn}<{ty}, {ns}Op::{enum_name}, {sgn}, {sh}, {ord_expr}>({ptr}, {arg_val})'
             if is_red:
                 self.code.append(f'(void){call};')
             else:
