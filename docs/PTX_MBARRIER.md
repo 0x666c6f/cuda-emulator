@@ -51,9 +51,7 @@ echoes. It is not that many independent trials.
 and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 26
 translation failures in both modes, the six positive cases for visible
 states and other scopes, and 22 execution failures in child
-processes. The six builds are two programs in the emulator, but for the
-instruction names in their messages, so it compiles all six and runs each of the two once,
-in both input orders. Reversing the predicate arms changes 65,536 rows. Reading
+processes. Reversing the predicate arms changes 65,536 rows. Reading
 the wrong completed lane changes 98,304 copied words. Each control
 leaves the other outputs and inputs unchanged.
 
