@@ -73,49 +73,26 @@ def check():
     data = lzma.decompress(Path(__file__).with_suffix('.xz').read_bytes())
     if len(data) != 165756 or hashlib.sha256(data).hexdigest() != '523c384a606995d80b15489f01137ea5d7705c85bbaa970414ab780eeac1b609':
         raise ValueError('damaged W25 measurements')
-    control = sys.argv[2:] == ["--separate-default"]
-    if sys.argv[2:] and not control:
-        raise ValueError("unknown replay option")
     size = 15360
-    table = data[:6133 * 12]
+    table = data[:6133*12]
     device = data[len(table):]
-    command = [sys.argv[1], *sys.argv[2:]]
-    hidden_words = output_words = hidden_differences = output_differences = 0
     for j, (seed, n, counts) in enumerate([(48289, 4, (3, 468)), (53174, 5, (6, 872))]):
         case = synthetic(seed)
         if hashlib.sha256(case).hexdigest() != expected[seed]:
             raise ValueError('wrong W25 input')
-        out = subprocess.run(command, input=table + case, stdout=subprocess.PIPE,
+        out = subprocess.run([sys.argv[1]], input=table + case, stdout=subprocess.PIPE,
                              check=True, timeout=60).stdout
         if len(out) != 2 * size:
             raise ValueError('wrong replay length')
-        first, separate = routed(out[:size], n), routed(out[size:], n)
-        default, fused, expected_separate = [
-            routed(device[(3*j+k)*size:(3*j+k+1)*size], n) for k in range(3)
-        ]
-        if default != fused or separate != expected_separate:
-            raise ValueError(f'GB10 mode mismatch for seed {seed}')
-        h = 2048 * n
-        if control:
-            if first != expected_separate:
-                raise ValueError(f'wrong control result for seed {seed}')
-            diff = (changes(first[:h], default[:h], 2), changes(first[h:], default[h:], 4))
-            if diff != counts:
-                raise ValueError(f'wrong control mismatch count for seed {seed}: {diff}')
-            hidden_differences += diff[0]
-            output_differences += diff[1]
-        else:
-            if first != default or first != fused:
-                raise ValueError(f'GB10 fused/default mismatch for seed {seed}')
-            if (changes(first[:h], separate[:h], 2), changes(first[h:], separate[h:], 4)) != counts:
-                raise ValueError('lost the rounding control')
-            hidden_words += 3 * h // 2
-            output_words += 3 * (len(first) - h) // 4
-    if control:
-        print(f"Rejected split rounding in the default path: {hidden_differences} hidden words, "
-              f"{output_differences} output words")
-    else:
-        print(f"Matched {hidden_words} hidden and {output_words} output GB10 words")
+        fused, separate = routed(out[:size], n), routed(out[size:], n)
+        for k, result in enumerate([fused, fused, separate]):
+            i = (3*j+k)*size
+            if result != routed(device[i:i+size], n):
+                raise ValueError(f'GB10 mismatch for seed {seed}, mode {k}')
+        h = 2048*n
+        if (changes(fused[:h], separate[:h], 2), changes(fused[h:], separate[h:], 4)) != counts:
+            raise ValueError('lost the rounding control')
+        print(seed, 'GB10 matches for default, fused and separate. Changed hidden and output words', counts)
 
 
 if __name__ == '__main__':

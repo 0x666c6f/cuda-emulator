@@ -21,7 +21,7 @@ MODE = '        stop("cudaLaunchAttributePortableClusterSizeMode,'
 FAULTS = [
     ("ranks count y first", CORE, "place.block.x + d.x * (place.block.y + d.y * place.block.z)", "place.block.y + d.y * (place.block.x + d.x * place.block.z)", "replay"),
     ("the place in the grid is that of the cluster", CORE, "place.index = {idx.x / d.x,", "place.index = {idx.x % d.x,", "replay"),
-    ("a mapped address stays in the block", CORE, "return address(s, rank);\n}\nuint2 cluster_multicast", "return address(s, place.rank);\n}\nuint2 cluster_multicast", "replay"),
+    ("a mapped address stays in the block", CORE, "return address(s, rank);\n}\n/*", "return address(s, place.rank);\n}\n/*", "replay"),
     ("a variable is not mapped", CORE, "members.empty() ? own : members[rank].variables", "members.empty() ? own : members[place.rank].variables", "replay"),
     ("every address of the cluster is the block's own", CORE, "own_block_only ? rank == place.rank", "own_block_only ? rank != kNobody", "replay"),
     ("dynamic shared memory starts at 0", CORE, "kDynamic = 0x400", "kDynamic = 0", "replay"),

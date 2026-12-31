@@ -42,27 +42,6 @@ The translated copy uses the same `copy_async_filled` operation as the
 CUDA pipeline implementation. Source bytes and the zero tail stay in one
 group. An ignored source contributes neither an alignment check nor a read.
 
-## Counts that follow each other
-
-In the kernel above a `__syncthreads()` follows each count. [Another one](../tests/ptx_control/repeated/kernel.cu)
-takes 40 population counts in a row at one place with nothing between them, in blocks of 32 to 1,024
-threads, with other scattered voters each time. All 353,280 counts are those of a GB10, and a word
-beside each stays as it was. The control stores the count of the turn before, and has the same
-352,640 wrong ones on both. Of three planted faults one, a count that each arrival publishes, passes
-the kernel above.
-
-[A second one](../tests/ptx_control/repeated/votes/kernel.cu) has `bar.red.and` and `bar.red.or` in the
-same way. The answer at one place changes at least 12 times in each block of 40 turns, mostly between
-all true and one false, or nobody and one. All 588,800 answers are those of a GB10. With the other
-operator the same 314,304 are wrong on both.
-
-The race check, the orders of the warps and the faults are of the CPU alone. To ask a GPU:
-
-```sh
-cd tests/ptx_control/repeated && nvcc -x cu -std=c++17 -O3 -arch=sm_121 kernel.cu -o counts
-python3 -IB cases.py cases.bin && ./counts cases.bin | cmp - <(xz -dc gb10.xz)   # and the same in votes/
-```
-
 ## Limits
 
 * Each translated [CTA barrier](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-bar)

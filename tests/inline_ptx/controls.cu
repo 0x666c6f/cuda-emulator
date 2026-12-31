@@ -62,7 +62,7 @@ cuda_emu_ptx_asm volatile("bad;");
   }
   if (MODE("suffix")) asm("cvt.rn.f16x2.f32.extra %0,%1,%1;" : "=r"(out) : "f"(0.f));
   if (MODE("width")) asm("cp.async.cg.shared.global [%0],[%1],8;" :: "r"(out), "l"(data));
-  if (MODE("wait")) asm("cp.async.wait_group %0;" : : "r"(k));
+  if (MODE("wait")) asm("cp.async.wait_group 8;");
   if (MODE("ok")) {
     volatile H value = 0xffff;
     U x[] = {0, 0, 0x3f803f80, 0};

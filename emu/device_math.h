@@ -32,7 +32,6 @@ template <bool FTZ> struct Operations {
   static float word(uint32_t w) { return bits<float>(w); }
   static uint32_t code(float v) { return bits<uint32_t>(v); }
   static float in(float v) { return FTZ && (code(v) & 0x7FFFFFFFu) < 0x00800000u ? word(code(v) & 0x80000000u) : v; }
-  static double wide(float v) { return double(FTZ && v != v ? word(0x7FFFFFFFu) : in(v)); }
   static float add(float a, float b) { return in(add_rn(in(a), in(b))); }
   static float sub(float a, float b) { return in(add_rn(in(a), -in(b))); }
   static float mul(float a, float b) { return fast_math::mul<FTZ>(a, b); }
@@ -1098,33 +1097,6 @@ static inline float cuda_emu_rnorm4df(float x, float y, float z, float w) { retu
 
 static inline float normf(int dim, float const* p) { return emu::device_math::Functions::norm(dim, p); }
 static inline float rnormf(int dim, float const* p) { return emu::device_math::Functions::rnorm(dim, p); }
-
-// CUDA's overloads of min and max, and the six functions with names of their own, as in CUDA 13.0 and 13.5. For numbers they are fmin and fmax: a NaN gives the other number and -0 lies below 0. A float beside a
-// double becomes a double, with -ftz=true a subnormal one as 0 and a NaN as 7FFFFFFF; if both are NaN the answer is that of the float, which nvcc makes the second operand. A signed number beside an unsigned
-// one of its size becomes unsigned. Behind cuda_emu.h they stand before its template for two of a type.
-#define CUDA_EMU_MATH_ORDER(f, before)                                                                                                         \
-  static inline int f(int a, int b) { return b before a ? b : a; }                                                                             \
-  static inline unsigned u##f(unsigned a, unsigned b) { return b before a ? b : a; }                                                           \
-  static inline long long ll##f(long long a, long long b) { return b before a ? b : a; }                                                       \
-  static inline unsigned long long ull##f(unsigned long long a, unsigned long long b) { return b before a ? b : a; }                           \
-  static inline unsigned f(unsigned a, unsigned b) { return u##f(a, b); }                                                                      \
-  static inline unsigned f(int a, unsigned b) { return u##f(unsigned(a), b); }                                                                 \
-  static inline unsigned f(unsigned a, int b) { return u##f(a, unsigned(b)); }                                                                 \
-  static inline long f(long a, long b) { return b before a ? b : a; }                                                                          \
-  static inline unsigned long f(unsigned long a, unsigned long b) { return b before a ? b : a; }                                               \
-  static inline unsigned long f(long a, unsigned long b) { return f((unsigned long)a, b); }                                                    \
-  static inline unsigned long f(unsigned long a, long b) { return f(a, (unsigned long)b); }                                                    \
-  static inline long long f(long long a, long long b) { return ll##f(a, b); }                                                                  \
-  static inline unsigned long long f(unsigned long long a, unsigned long long b) { return ull##f(a, b); }                                      \
-  static inline unsigned long long f(long long a, unsigned long long b) { return ull##f((unsigned long long)a, b); }                           \
-  static inline unsigned long long f(unsigned long long a, long long b) { return ull##f(a, (unsigned long long)b); }                           \
-  static inline float f(float a, float b) { return cuda_emu_f##f(a, b); }                                                                      \
-  static inline double f(double a, double b) { return cuda_emu_f##f(a, b); }                                                                   \
-  static inline double f(float a, double b) { return cuda_emu_f##f(b, emu::device_math::Functions::wide(a)); }                                 \
-  static inline double f(double a, float b) { return cuda_emu_f##f(a, emu::device_math::Functions::wide(b)); }
-CUDA_EMU_MATH_ORDER(min, <)
-CUDA_EMU_MATH_ORDER(max, >)
-#undef CUDA_EMU_MATH_ORDER
 // CUDA's headers for libstdc++ do not declare powif: a program does, as extern "C" __device__ float powif(float, int). pow(float, int) is a double there.
 extern "C" {
 static inline float cuda_emu_powif(float x, int n) { return emu::device_math::Functions::powi(x, n); }

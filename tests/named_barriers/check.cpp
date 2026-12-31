@@ -7,7 +7,6 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/prctl.h>
-#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -49,9 +48,7 @@ static void one(const std::string& name, End want, const Run& run) {
   const pid_t child = fork();
   if (!child) {
     prctl(PR_SET_DUMPABLE, 0);
-    const rlimit limit = {10, 10};
-    setrlimit(RLIMIT_CPU, &limit);  // ten seconds of a processor, so that a busy machine is no hang
-    alarm(100);                     // and one that waits without a processor
+    alarm(10);
     dup2(ends[1], 2);
     close(ends[0]), close(ends[1]);
     _exit(run() ? 0 : 1);

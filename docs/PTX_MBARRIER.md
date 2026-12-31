@@ -51,36 +51,9 @@ echoes. It is not that many independent trials.
 and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 26
 translation failures in both modes, the six positive cases for visible
 states and other scopes, and 22 execution failures in child
-processes. The six builds are two programs in the emulator, but for the
-instruction names in their messages, so it compiles all six and runs each of the two once,
-in both input orders. Reversing the predicate arms changes 65,536 rows. Reading
+processes. Reversing the predicate arms changes 65,536 rows. Reading
 the wrong completed lane changes 98,304 copied words. Each control
 leaves the other outputs and inputs unchanged.
-
-## Every spelling, and the barrier of another block
-
-[A second fixture](../tests/ptx_mbarrier/spellings/spellings.cu) runs all 176
-spellings of `arrive`, `arrive_drop`, `expect_tx`, `complete_tx`, `test_wait` and
-`try_wait` that `ptxas` 13.5 takes for an `sm_121a`: `.relaxed` and `.release` or
-`.acquire` for `.cta` and `.cluster`, `.expect_tx`, `.noComplete`, `.parity` and the four
-address choices. [A script](../tests/ptx_mbarrier/spellings/cases.py) writes them, 32 blocks for each.
-
-- **The story is the same for each:** two phases with a drawn count, drawn bytes
-  and either parity. An instruction for `.shared::cluster` goes to the barrier of the other
-  block of a cluster, which then counts what is missing.
-- **On a GB10** all 67,584 words are those that the script counts, in two runs. The control
-  is a program in which nobody drops out and every wait looks at the other phase.
-  It changes 32,824 words, the same on the GB10 and here.
-- **Not shown:** what an order such as `.relaxed` allows other memory to do. The blocks meet
-  at a cluster barrier between the steps.
-- **`.noComplete`** takes no `.relaxed`, `.cluster` or `.shared::cluster`. `ptxas` refuses these
-  28 spellings, and so does the translator.
-
-```sh
-d=build/spellings && mkdir -p "$d" && python3 -IB tests/ptx_mbarrier/spellings/cases.py "$d"
-nvcc -x cu -std=c++17 -O3 -gencode arch=compute_121a,code=sm_121a -Itests/ptx_bulk -I"$d" tests/ptx_mbarrier/spellings/spellings.cu -o "$d/spellings"
-"$d/spellings" "$d/cases.bin" "$d/out" && xz -dc tests/ptx_mbarrier/spellings/gb10.xz | cmp - "$d/out"
-```
 
 ## Why opaque states stay local
 
@@ -105,14 +78,6 @@ A time hint is advisory. No elapsed time, unsuccessful poll count or
 specific progress order is promised. No support here for explicit
 layouts, relaxed or cluster operations, transaction counting, `.noinc`,
 token passing across asm statements or arbitrary predication.
-
-### A thread that waits late
-
-[This fixture](../tests/ptx_mbarrier/late/late.cu) has a thread that asks by the state of its
-arrival only when the others have already arrived in the next phase. Its own phase has
-ended, and the next has not, for each of the 30 spellings of `test_wait` and `try_wait` with a
-state. All 46,080 words are those of a GB10. The control asks for the new phase with the old state
-and changes 5,760. A state from before the preceding phase is undefined and not asked for.
 
 ### Interaction with bulk transactions
 

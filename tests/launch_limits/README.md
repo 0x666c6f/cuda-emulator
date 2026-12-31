@@ -8,7 +8,7 @@ Every run is a process of its own for at most 20 seconds, with one launch before
 | Cases | What | How it ends |
 |---:|---|---|
 | 42 | seven sizes over the limits: no block in x, y or z, 2147483648 in x, 65536 in y or z, a block of 1056 threads. By both ways, in three block orders | SIGABRT with the reason, the same by both ways. The count stays 1, the race check is not told, no thread runs |
-| 70 | the same sizes with a second fault: an empty block, too much shared memory, a region that is too small, an unknown block or warp order | `cudaLaunchKernelEx` tells the size. `emu::run_grid` tells the second fault, as it did before it had these limits |
+| 70 | the same sizes with a second fault: a block of parts of a warp, too much shared memory, a region that is too small, an unknown block or warp order | `cudaLaunchKernelEx` tells the size. `emu::run_grid` tells the second fault, as it did before it had these limits |
 | 4 | 4294967295 x 4294967295 x 2 blocks | too many blocks for the seeded order by `emu::run_grid` with a seed, else the grid is too large |
 | 30 | the largest size of each axis, all three together with 1024 threads, and a block of 1024 threads | they start: the first thread is in the block that the order begins with, tells it, and ends the process |
 | 6 | 3 x 2 x 4 blocks of 32 and of 1024 threads, first by one way and then by the other | each thread ran once by each way, both in the same order of blocks. The count and the starts go up by one each time |

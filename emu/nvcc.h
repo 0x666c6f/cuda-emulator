@@ -57,6 +57,7 @@
 #include "fp32_pairs.h"
 #include "fsub_rn.h"
 #include "integer.h"
+#include "small_float.h"
 #include "sqrt_bf16_rn.h"
 
 // Names of objects as in CUDA, and not macros, so that `config.gridDim = 4` compiles. Each host thread has blocks of its own, so each has its own references.
