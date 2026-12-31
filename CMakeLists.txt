@@ -1496,6 +1496,10 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_extrema COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_extrema/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_extrema PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_isspacep_provenance COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_isspacep_provenance/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_isspacep_provenance PROPERTIES TIMEOUT 120)
   add_test(NAME inline_ptx_mov_pack COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mov_pack/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_mov_pack PROPERTIES TIMEOUT 240)
@@ -1901,6 +1905,37 @@ if(BUILD_TESTING)
   add_test(NAME atomics_fence COMMAND atomics_fence)
 
   set(CUDA_EMULATOR_LIBCUDACXX "" CACHE PATH "Path to CCCL / libcu++ include directory (e.g. /usr/local/cuda-13.5/include/cccl)")
+  if(CUDA_EMULATOR_FIXTURES AND NOT CUDA_EMULATOR_LIBCUDACXX)
+    # NVIDIA's open-source headers, so that these tests run on a machine without a toolkit too. See tests/cccl_headers.
+    set(cccl_archive "${CMAKE_CURRENT_SOURCE_DIR}/tests/cccl_headers/cccl-3.5.0.tar.xz")
+    set(cccl_sha256 35322b6cb6518c861782e5f71f41258c793a40e4effcf0d315f911f007a65d3f)
+    file(SHA256 "${cccl_archive}" cccl_found)
+    if(NOT cccl_found STREQUAL cccl_sha256)
+      message(FATAL_ERROR "${cccl_archive} is not the expected file: ${cccl_found}")
+    endif()
+    # Outside the source tree, also if the build folder is in it: the tests of the installed package refuse each header from there.
+    set(cccl_folder "${CMAKE_CURRENT_BINARY_DIR}")
+    string(FIND "${CMAKE_CURRENT_BINARY_DIR}/" "${CMAKE_CURRENT_SOURCE_DIR}/" cccl_inside)
+    if(cccl_inside EQUAL 0)
+      set(cccl_folder "$ENV{TMPDIR}")
+      if(NOT cccl_folder)
+        set(cccl_folder /tmp)
+      endif()
+    endif()
+    string(SHA256 cccl_build "${CMAKE_CURRENT_BINARY_DIR}") # a folder for each build
+    string(SUBSTRING "${cccl_build}" 0 16 cccl_build)
+    string(APPEND cccl_folder "/cuda-emulator-cccl-${cccl_build}")
+    file(REMOVE_RECURSE "${cccl_folder}")
+    if(EXISTS "${cccl_folder}")
+      message(FATAL_ERROR "${cccl_folder} belongs to somebody else")
+    endif()
+    file(MAKE_DIRECTORY "${cccl_folder}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xf "${cccl_archive}" WORKING_DIRECTORY "${cccl_folder}" RESULT_VARIABLE cccl_result)
+    if(NOT cccl_result EQUAL 0)
+      message(FATAL_ERROR "${cccl_archive} cannot be unpacked")
+    endif()
+    set(CUDA_EMULATOR_LIBCUDACXX "${cccl_folder}/cccl-3.5.0/include")
+  endif()
   # Lanes that wait in libcu++ for a later one. The first test needs no libcu++.
   add_test(NAME libcu_wait_header COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcu_wait/check.py" header "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim>)
   set_tests_properties(libcu_wait_header PROPERTIES TIMEOUT 120)
@@ -1939,12 +1974,20 @@ if(BUILD_TESTING)
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}") # the functions of the header itself
     set_tests_properties(cuda_ptx_header PROPERTIES TIMEOUT 420)
     foreach(part replay faults stops) # CUB and Thrust, their own kernels
-      add_test(NAME cccl_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cccl/check.py" ${part}
-        "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}")
-      set_tests_properties(cccl_${part} PROPERTIES TIMEOUT 600)
-      add_test(NAME cuda_cxx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda_cxx/check.py" ${part} # CUDA's C++ runtime
-        "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}")
-      set_tests_properties(cuda_cxx_${part} PROPERTIES TIMEOUT 600)
+      if(EXISTS "${CUDA_EMULATOR_LIBCUDACXX}/cub/cub.cuh")
+        add_test(NAME cccl_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cccl/check.py" ${part}
+          "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}")
+        set_tests_properties(cccl_${part} PROPERTIES TIMEOUT 600)
+      else()
+        message(STATUS "cccl_${part} is left out: ${CUDA_EMULATOR_LIBCUDACXX} has no CUB")
+      endif()
+      if(part STREQUAL "stops" OR EXISTS "${CUDA_EMULATOR_LIBCUDACXX}/cub/cub.cuh") # <cuda/buffer> of the two others takes a header of CUB
+        add_test(NAME cuda_cxx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda_cxx/check.py" ${part} # CUDA's C++ runtime
+          "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}")
+        set_tests_properties(cuda_cxx_${part} PROPERTIES TIMEOUT 600)
+      else()
+        message(STATUS "cuda_cxx_${part} is left out: ${CUDA_EMULATOR_LIBCUDACXX} has no CUB")
+      endif()
     endforeach()
     add_test(NAME nvcc_command_cccl COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_command/check.py" cccl
       "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}")
@@ -2855,6 +2898,11 @@ if(BUILD_TESTING)
   add_executable(runtime_gb10_parity_mem_ext_multicast_sym
     tests/runtime_api/gb10_parity_mem_ext_multicast_sym.cu tests/runtime_api/cpu_shared_init.cpp)
   target_link_libraries(runtime_gb10_parity_mem_ext_multicast_sym PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME driver_vmm_access_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_vmm_access/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_vmm_access_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
   add_test(NAME runtime_driver_gb10_parity_mem_ext_multicast_sym COMMAND python3 -IB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_mem_ext_multicast_sym.py"
     "$<TARGET_FILE:runtime_gb10_parity_mem_ext_multicast_sym>"
@@ -2888,6 +2936,30 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:runtime_gb10_parity_streams_events>"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_streams_events.txt")
   set_tests_properties(runtime_driver_gb10_parity_streams_events PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_ctx_lifetime tests/runtime_api/gb10_parity_ctx_lifetime.cpp)
+  target_link_libraries(runtime_gb10_parity_ctx_lifetime PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_ctx_lifetime COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_ctx_lifetime.py"
+    "$<TARGET_FILE:runtime_gb10_parity_ctx_lifetime>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_ctx_lifetime.txt")
+  set_tests_properties(runtime_driver_gb10_parity_ctx_lifetime PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_mem_vmm_pool_2d3d tests/runtime_api/gb10_parity_mem_vmm_pool_2d3d.cpp)
+  target_link_libraries(runtime_gb10_parity_mem_vmm_pool_2d3d PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_mem_vmm_pool_2d3d COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_mem_vmm_pool_2d3d.py"
+    "$<TARGET_FILE:runtime_gb10_parity_mem_vmm_pool_2d3d>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_mem_vmm_pool_2d3d.txt")
+  set_tests_properties(runtime_driver_gb10_parity_mem_vmm_pool_2d3d PROPERTIES TIMEOUT 60)
+
+  add_executable(runtime_gb10_parity_errors_other tests/runtime_api/gb10_parity_errors_other.cpp)
+  target_link_libraries(runtime_gb10_parity_errors_other PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME runtime_driver_gb10_parity_errors_other COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/check_parity_errors_other.py"
+    "$<TARGET_FILE:runtime_gb10_parity_errors_other>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_api/gb10_golden_errors_other.txt")
+  set_tests_properties(runtime_driver_gb10_parity_errors_other PROPERTIES TIMEOUT 60)
 
   add_executable(runtime_gb10_parity_graphs_update tests/runtime_api/gb10_parity_graphs_update.cpp)
   target_link_libraries(runtime_gb10_parity_graphs_update PRIVATE cuda_emulator::cuda_emulator)
@@ -3040,6 +3112,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/call_configuration/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(call_configuration_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
+    # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
+    add_test(NAME remainder_double COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/remainder_double/check.py")
+    add_test(NAME remainder_double_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/remainder_double/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(remainder_double remainder_double_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME fdim_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fdim_edges/check.py")
