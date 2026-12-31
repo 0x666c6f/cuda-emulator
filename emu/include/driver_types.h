@@ -53,6 +53,9 @@
 #define cudaDeviceMask                      0xffu
 #define cudaInitDeviceFlagsAreValid 0x01
 
+#define cudaOccupancyDefault 0x00u
+#define cudaOccupancyDisableCachingOverride 0x01u
+
 #define cudaMemAttachGlobal                 0x01u
 #define cudaMemAttachHost                   0x02u
 #define cudaMemAttachSingle                 0x04u
