@@ -1,6 +1,6 @@
 # An output 8 bytes off a 16-byte boundary
 
-Manual standalone CPU fixture. A pass whose output `y` lies 8 bytes off a 16-byte boundary
+Standalone CPU fixture. CTest runs it with `--short`, which has the 24 rows alone. A pass whose output `y` lies 8 bytes off a 16-byte boundary
 must have the bits of the ordinary path, and leave its work queues fit for the next pass.
 It uses only this repository (`emu/api.h`, `emu/cuda_builtins.h`, `emu/include/cuda_fp16.h`,
 `emu/api.cpp`, `emu/cuda_emu.cpp`, and `tests/frozen_byte_compare.py`).

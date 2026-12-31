@@ -36,3 +36,5 @@ for mode in Debug Release; do
   ctest --test-dir "consumer-$mode" --output-on-failure --no-tests=error -V
 done
 ```
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).

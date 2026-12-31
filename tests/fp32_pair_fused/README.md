@@ -28,3 +28,5 @@ done
 
 With a compatible installed emulator package, use just the final command.
 The replay runs on CPU and requires no compiler translation of CUDA code.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).

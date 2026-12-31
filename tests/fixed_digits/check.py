@@ -531,30 +531,33 @@ def main():
     with tempfile.TemporaryDirectory(prefix="fixed-digits-") as tmp_str:
         tmp = Path(tmp_str)
         binary = tmp / "fixed_digits_stage"
-        subprocess.run(
-            [
-                cxx,
-                "-std=c++17",
-                "-O2",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-fno-strict-aliasing",
-                "-U_FORTIFY_SOURCE",
-                "-fno-extern-tls-init",
-                "-ffp-contract=off",
-                "-Iemu",
-                "-Iemu/include",
-                "emu/api.cpp",
-                "emu/cuda_emu.cpp",
-                "tests/fixed_digits/stage.cpp",
-                "-o",
-                str(binary),
-            ],
-            cwd=ROOT,
-            check=True,
-            timeout=60,
-        )
+        if sys.argv[1:]:  # already built, by CMake
+            binary = Path(sys.argv[1]).resolve(strict=True)
+        else:
+            subprocess.run(
+                [
+                    cxx,
+                    "-std=c++17",
+                    "-O2",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-fno-strict-aliasing",
+                    "-U_FORTIFY_SOURCE",
+                    "-fno-extern-tls-init",
+                    "-ffp-contract=off",
+                    "-Iemu",
+                    "-Iemu/include",
+                    "emu/api.cpp",
+                    "emu/cuda_emu.cpp",
+                    "tests/fixed_digits/stage.cpp",
+                    "-o",
+                    str(binary),
+                ],
+                cwd=ROOT,
+                check=True,
+                timeout=60,
+            )
 
         with tempfile.TemporaryFile(dir=tmp) as out_stream:
             subprocess.run([str(binary)], input=stdin_payload, stdout=out_stream, check=True, timeout=60)

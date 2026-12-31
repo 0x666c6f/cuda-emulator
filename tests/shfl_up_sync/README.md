@@ -1,6 +1,6 @@
 # Up shuffle
 
-Manual CPU test of `__shfl_up_sync` in `emu/cuda_emu.h`. It is synthetic. It needs GNU C++17 and
+CPU test of `__shfl_up_sync` in `emu/cuda_emu.h`. It is synthetic. It needs GNU C++17 and
 Python, and no CUDA toolkit.
 
 ```sh
@@ -32,4 +32,5 @@ offset is the low five bits of the operand (`bval[4:0] = b[4:0]`): 32 and 64 act
 Parts of a warp, widths, 64 bits and offsets that differ between lanes are in [partial_shuffles](../partial_shuffles/README.md).
 The emulator does not notice lanes that meet at the same instruction from different iterations of a loop.
 
-This says nothing about a GPU or timing. The test is not in CMake or CTest.
+This says nothing about a GPU or timing. CTest runs all but the faults, with the library of the build: each fault needs
+the emulator built again.

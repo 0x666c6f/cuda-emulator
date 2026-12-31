@@ -1,6 +1,6 @@
 # Fixed-point activation staging at exponent-range boundaries
 
-Manual standalone CPU fixture. A kernel for an integer matrix product turns each group of BF16
+Standalone CPU fixture, which CTest runs too. A kernel for an integer matrix product turns each group of BF16
 activations into fixed point with one exponent. The digits must hold at the edges of the exponent range.
 
 ## Run
@@ -12,7 +12,7 @@ Python 3.8 or newer:
 nice -n 15 python3 -IB tests/fixed_digits/check.py
 ```
 
-No CMake registration, model weights, CUDA toolkit or GPU are needed.
+No CMake build, model weights, CUDA toolkit or GPU are needed.
 
 ## What is checked
 
@@ -67,4 +67,4 @@ No CMake registration, model weights, CUDA toolkit or GPU are needed.
 - The integer `mma` that would read these digits is inline PTX, which the CPU
   emulator does not have (`emu/ptx_traps.h`), and is outside this fixture.
 - Omitted: tile loads, zero-point and scale handling, dot products, the FP32
-  accumulation of the groups, stores, CTest registration, a GPU and timing.
+  accumulation of the groups, stores, a GPU and timing.

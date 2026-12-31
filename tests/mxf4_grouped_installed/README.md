@@ -23,3 +23,5 @@ in the third. The nominal checker must reject the fault in both captures
 in each build mode. The production tree and installed nominal packages are
 used as provided. The fault is built in a private copy under the results
 directory.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).
