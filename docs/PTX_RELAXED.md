@@ -4,7 +4,7 @@ An instruction that reads, changes and writes a single word has to preserve the 
 
 ## Measured forms
 
-In this table `S` is each of `cta`, `cluster`, `gpu` and `sys`. The [generator](../tests/ptx_relaxed/generate.py) produces literal assembly statements. Its column list gives byte offsets and widths. The translator maps each instruction to `emu::ptx::relaxed::access` in `emu/ptx_inline.h`.
+In this table `S` is each of `cta`, `cluster`, `gpu` and `sys`. The [generator](../tests/ptx_relaxed/generate.py) produces literal assembly statements. Its column list gives byte offsets and widths. The translator lowers each instruction through the generic atomic, load and store route of `emu/ptx_generic.h`, the one `cuda::atomic` uses. These tests check that route against GB10.
 
 | Instruction | Fields | Operation and evidence |
 | --- | --- | --- |
@@ -16,11 +16,11 @@ In this table `S` is each of `cta`, `cluster`, `gpu` and `sys`. The [generator](
 | `atom.and.relaxed.S`, `atom.or.relaxed.S`, `atom.xor.relaxed.S` | b32, b64 | Word update. Preserve untouched bits. |
 | `red.and.relaxed.cta.b32` | b32 | A reduction without an output register. Check the stored value and reduction across two warps. |
 
-These are 164 forms from the CUDA atomic templates and one cooperative-groups reduction. They need `CUDA_EMU_ATOMICS` and the opt-in inline translator. The supported objects are naturally aligned, live, scalar words of a single access width in global memory or this block's shared region. Ordinary host allocations must remain valid throughout the kernel. A registered word must have a matching memory binding. A 16-byte load requires writable backing because a host may implement it with a read-modify-write.
+These are 164 forms from the CUDA atomic templates and one cooperative-groups reduction. They need the opt-in inline translator. Atomic operations and reductions also need `CUDA_EMU_ATOMICS` and otherwise stop with `requires CUDA_EMU_ATOMICS`. Loads and stores do not. The supported objects are naturally aligned, live, scalar words of a single access width in global memory or this block's shared region. Ordinary host allocations must remain valid throughout the kernel. A registered word must have a matching memory binding. A 16-byte load requires writable backing because the host implements it with a read-modify-write. It stops on read-only weights.
 
 Use the stated scopes only when they cover all participating lanes. Within the measured one-device domain the host performs an atomic operation with no extra synchronization of surrounding data. Strong operations on one location do not imply a cross-address ordering. The [PTX memory consistency model](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#memory-consistency-model) and [atomic instructions](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-atom) describe these guarantees.
 
-The test covers a finite sequence of operations. There is no new polling or progress mechanism. It gives no result for host/device concurrency, peer or distributed shared accesses, memory-mapped I/O, mixed-size races or an algorithm that requires one particular interleaving. The instruction path rejects race instrumentation where the checker cannot represent these operations. The corresponding CUDA C++ APIs have their own implementations and tests.
+The test covers a finite sequence of operations. There is no new polling or progress mechanism. It gives no result for host/device concurrency, peer or distributed shared accesses, memory-mapped I/O, mixed-size races or an algorithm that requires one particular interleaving. With race instrumentation the route reports these operations to the race check, and the test runs them there. The corresponding CUDA C++ APIs have their own implementations and tests.
 
 ## Reproducible values and the double-NaN exception
 
@@ -28,7 +28,7 @@ The test covers a finite sequence of operations. There is no new polling or prog
 
 On this device global FP32 addition flushes subnormal inputs and outputs, shared addition retains them. Global FP64 addition prioritizes a NaN in the incoming operand and preserves the payload. Shared FP64 addition quiets a NaN. For two inputs whose quiet NaNs differ, changing the assembler optimization level reversed the two operands of the floating instruction in the generated shared CAS loop. The old value still agreed. Of the 34,734,080 fields, 148 differed, all four scopes for the same 37 pairs.
 
-The emulator **stops before the store** for every such ambiguous shared pair. The regular comparison replaces just the incoming operand for these 37 shared pairs with one. Running the probe with `all` retains both NaNs. [The test](../tests/ptx_relaxed/check.py) reconstructs the distinct measured files, pins both hashes and replays all 148 stops with the original pairs. A second process checks that each failed update left the word and its neighbours intact. The four FP64 spellings therefore have a documented unsupported input class. A caller must not assume universal numeric coverage.
+The emulator **stops before the store** for every such ambiguous shared pair, with `assembler-dependent shared FP64 NaN payload`. Every other shared FP64 NaN keeps the defined quiet result. The regular comparison replaces just the incoming operand for these 37 shared pairs with one. Running the probe with `all` retains both NaNs. [The test](../tests/ptx_relaxed/check.py) reconstructs the distinct measured files, pins both hashes and replays all 148 stops with the original pairs. A second process checks that each failed update left the word and its neighbours intact. The four FP64 spellings therefore have a documented unsupported input class. A caller must not assume universal numeric coverage.
 
 ## Ordering and contention
 

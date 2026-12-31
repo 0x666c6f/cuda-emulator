@@ -80,10 +80,12 @@ void access(int n) {
     asm volatile("red.and.relaxed.cta.b32 [%0], %1;" :: "l"(word), "r"(value) : "memory");
   } else if (n == 12) {
     asm volatile("atom.cas.relaxed.gpu.b128 %0, [%1], %0, %0;" : "+q"(wide) : "l"(word) : "memory");
+    if (wide == U128(0)) return;  // the comparison with zeros failed and returned them
   } else if (n == 13) {
     asm volatile("ld.relaxed.sys.b128 %0, [%1];" : "=q"(wide) : "l"(word) : "memory");
   } else if (n == 14) {
     asm volatile("st.relaxed.cta.b32 [%0], %1;" :: "l"(word), "r"(value) : "memory");
+    if (*word == value) return;
   } else if (n == 15) {
     emu::ptx::Region r(emu::ptx::Space::constant, word, 4);
     asm volatile("atom.cas.relaxed.cluster.b32 %0, [%1], %2, %3;" : "=r"(old) : "l"(word), "r"(old), "r"(value) : "memory");
