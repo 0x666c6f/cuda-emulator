@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.19)
+project(int2float_installed LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+add_executable(int2float_replay replay.cpp)
+target_compile_features(int2float_replay PRIVATE cxx_std_17)
+target_compile_options(int2float_replay PRIVATE -ffp-contract=off)
+target_link_libraries(int2float_replay PRIVATE cuda_emulator::cuda_emulator)
+install(TARGETS int2float_replay RUNTIME DESTINATION bin)
