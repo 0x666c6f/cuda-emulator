@@ -903,6 +903,7 @@ struct RuntimeState {
   bool driver_initialized = false;
   bool primary_active = false;
   unsigned int primary_refcount = 0;
+  bool runtime_holds_primary = false;  // one of the references is of the runtime, as far as it knows
   unsigned int primary_flags = 0u;
   uint64_t next_stream_handle = 0x10000u;
   uint64_t next_event_handle = 0x20000u;
@@ -1030,16 +1031,29 @@ struct RuntimeState {
     return nullptr;
   }
 
+  bool primary_is_current() const { return !g_tls.ctx_stack.empty() && g_tls.ctx_stack.back() == primary_ctx_handle(); }
+
+  /* The runtime takes a reference once. When a program gave it back, the runtime takes one again only if none is left. */
+  void use_primary_for_runtime_locked() {
+    if (!runtime_holds_primary || (!primary_active && primary_refcount == 0)) ++primary_refcount;
+    runtime_holds_primary = true;
+    (void)ensure_primary_locked();
+  }
+
+  /* The context of a runtime call: the current one, which is the primary context if there was none. */
   ContextRecord& ensure_rt_ctx_locked() {
     driver_initialized = true;
-    ContextRecord& p = ensure_primary_locked();
-    if (g_tls.ctx_stack.empty()) {
-      g_tls.ctx_stack.push_back(primary_ctx_handle());
-    } else if (contexts.find(g_tls.ctx_stack.back()) == contexts.end()) {
-      g_tls.ctx_stack.back() = primary_ctx_handle();
+    if (!g_tls.ctx_stack.empty()) {
+      if (ContextRecord* cur = current_ctx_locked()) {
+        if (cur->is_primary) use_primary_for_runtime_locked();
+        (void)ensure_default_pool_locked();
+        return *cur;
+      }
+      g_tls.ctx_stack.pop_back();
     }
-    ContextRecord* cur = current_ctx_locked();
-    return cur ? *cur : p;
+    use_primary_for_runtime_locked();
+    g_tls.ctx_stack.push_back(primary_ctx_handle());
+    return *current_ctx_locked();
   }
 
   const AllocRecord* find_alloc_locked(uintptr_t addr) const {
@@ -1206,8 +1220,10 @@ struct RuntimeState {
         ++it;
       }
     }
-    streams.clear();
-    events.clear();
+    /* Streams and events of other contexts live on. */
+    const auto of_primary = [pctx](CUcontext c) { return c == pctx || c == nullptr; };
+    for (auto it = streams.begin(); it != streams.end();) it = of_primary(it->second.ctx) ? streams.erase(it) : std::next(it);
+    for (auto it = events.begin(); it != events.end();) it = of_primary(it->second.ctx) ? events.erase(it) : std::next(it);
     for (auto& kv : mempools) {
       if (kv.second.shareable_fd >= 0) close(kv.second.shareable_fd);
     }
@@ -1248,7 +1264,6 @@ struct RuntimeState {
     default_stream_attrs = StreamRecord{};
     contexts.erase(primary_ctx_handle());
     primary_active = false;
-    primary_refcount = 0;
     primary_flags = 0u;
   }
 
@@ -1314,6 +1329,7 @@ struct RuntimeState {
     driver_initialized = false;
     primary_active = false;
     primary_refcount = 0;
+    runtime_holds_primary = false;
     primary_flags = 0u;
   }
 };
@@ -1842,6 +1858,21 @@ static bool pci_id_matches(const char* s) {
 
 static CUresult rt_to_cu(cudaError_t e) { return static_cast<CUresult>(static_cast<int>(e)); }
 
+/* The primary context goes, and stays current where it was. References stay as well. */
+static void destroy_primary_locked(RuntimeState& s) {
+  unload_context_modules_locked(s, s.primary_ctx_handle());
+  s.free_device_resources_locked();
+}
+
+/* An event belongs to the context that it was made in. */
+static bool event_of_context_locked(const EventRecord& event, CUcontext ctx) {
+  return !event.ctx || !ctx || event.ctx == ctx;
+}
+static bool event_of_stream_locked(const RuntimeState& s, const EventRecord& event, CUstream stream) {
+  if (s.is_builtin_stream(stream)) return event_of_context_locked(event, g_tls.ctx_stack.empty() ? nullptr : g_tls.ctx_stack.back());
+  return event_of_context_locked(event, s.streams.at(stream).ctx);
+}
+
 static bool cu_require_init_and_ctx(RuntimeState& s, ContextRecord** out_ctx, CUresult* out_err) {
   if (g_tls.in_callback) {
     *out_err = CUDA_ERROR_NOT_PERMITTED;
@@ -1853,7 +1884,7 @@ static bool cu_require_init_and_ctx(RuntimeState& s, ContextRecord** out_ctx, CU
   }
   ContextRecord* ctx = s.current_ctx_locked();
   if (!ctx) {
-    *out_err = CUDA_ERROR_INVALID_CONTEXT;
+    *out_err = s.primary_is_current() ? CUDA_ERROR_CONTEXT_IS_DESTROYED : CUDA_ERROR_INVALID_CONTEXT;
     return false;
   }
   *out_ctx = ctx;
@@ -1969,7 +2000,7 @@ cudaError_t CUDARTAPI cudaGetDevice(int* device) {
   if (!device) return rt_ret(cudaErrorInvalidValue);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
-  (void)s.ensure_rt_ctx_locked();
+  s.driver_initialized = true;
   *device = g_tls.current_device;
   return cudaSuccess;
 }
@@ -1980,7 +2011,10 @@ cudaError_t CUDARTAPI cudaSetDevice(int device) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   g_tls.current_device = device;
-  (void)s.ensure_rt_ctx_locked();
+  s.driver_initialized = true;
+  s.use_primary_for_runtime_locked();
+  if (g_tls.ctx_stack.empty()) g_tls.ctx_stack.push_back(s.primary_ctx_handle());
+  else g_tls.ctx_stack.back() = s.primary_ctx_handle();
   return cudaSuccess;
 }
 
@@ -2010,13 +2044,10 @@ cudaError_t CUDARTAPI cudaDeviceReset(void) {
   if (g_tls.in_callback) return rt_ret(cudaErrorNotPermitted);
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
-  const CUcontext pctx = s.primary_ctx_handle();
-  unload_context_modules_locked(s, pctx);
-  s.free_device_resources_locked();
-  for (auto it = g_tls.ctx_stack.begin(); it != g_tls.ctx_stack.end();) {
-    if (*it == pctx) it = g_tls.ctx_stack.erase(it);
-    else ++it;
-  }
+  if (!s.primary_is_current() || !s.primary_active) return cudaSuccess;  // as on a GB10, also beside another context
+  if (s.runtime_holds_primary && s.primary_refcount > 0) --s.primary_refcount;
+  s.runtime_holds_primary = false;
+  destroy_primary_locked(s);
   return cudaSuccess;
 }
 
@@ -2402,7 +2433,7 @@ cudaError_t CUDARTAPI cudaEventRecordWithFlags(cudaEvent_t event, cudaStream_t s
   if (!s.valid_stream_locked(stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   if (!event) return rt_ret(cudaErrorInvalidResourceHandle);
   auto it = s.events.find(event);
-  if (it == s.events.end()) return rt_ret(cudaErrorInvalidResourceHandle);
+  if (it == s.events.end() || !event_of_stream_locked(s, it->second, stream)) return rt_ret(cudaErrorInvalidResourceHandle);
   cudaError_t cerr = cudaSuccess;
   if (StreamRecord* cap = active_capture_stream_locked(s, stream, &cerr)) {
     return rt_ret(capture_record_event_record_locked(s, *cap, event, flags));
@@ -2454,6 +2485,7 @@ cudaError_t CUDARTAPI cudaEventElapsedTime(float* ms, cudaEvent_t start, cudaEve
   auto is = start ? s.events.find(start) : s.events.end();
   auto ie = end ? s.events.find(end) : s.events.end();
   if (is == s.events.end() || ie == s.events.end()) return rt_ret(cudaErrorInvalidResourceHandle);
+  if (!event_of_context_locked(is->second, ie->second.ctx)) return rt_ret(cudaErrorInvalidResourceHandle);
   if (!is->second.recorded || !ie->second.recorded) return rt_ret(cudaErrorInvalidResourceHandle);
   if (((is->second.flags | ie->second.flags) & cudaEventDisableTiming) != 0) {
     return rt_ret(cudaErrorInvalidResourceHandle);
@@ -3216,10 +3248,8 @@ CUresult CUDAAPI cuDevicePrimaryCtxRelease_v2(CUdevice dev) {
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
-  if (s.primary_refcount > 0) {
-    s.primary_refcount--;
-    if (s.primary_refcount == 0) s.primary_active = false;
-  }
+  if (s.primary_refcount == 0) return CUDA_ERROR_INVALID_CONTEXT;
+  if (--s.primary_refcount == 0) destroy_primary_locked(s);
   return CUDA_SUCCESS;
 }
 
@@ -3252,13 +3282,7 @@ CUresult CUDAAPI cuDevicePrimaryCtxReset_v2(CUdevice dev) {
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
-  const CUcontext pctx = s.primary_ctx_handle();
-  unload_context_modules_locked(s, pctx);
-  s.free_device_resources_locked();
-  for (auto it = g_tls.ctx_stack.begin(); it != g_tls.ctx_stack.end();) {
-    if (*it == pctx) it = g_tls.ctx_stack.erase(it);
-    else ++it;
-  }
+  destroy_primary_locked(s);
   return CUDA_SUCCESS;
 }
 
@@ -3324,7 +3348,8 @@ CUresult CUDAAPI cuCtxPushCurrent_v2(CUcontext ctx) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
-  if (!ctx || s.contexts.find(ctx) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
+  if (!ctx) return CUDA_ERROR_INVALID_VALUE;
+  if (ctx != s.primary_ctx_handle() && s.contexts.find(ctx) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
   g_tls.ctx_stack.push_back(ctx);
   return CUDA_SUCCESS;
 }
@@ -3350,7 +3375,7 @@ CUresult CUDAAPI cuCtxSetCurrent(CUcontext ctx) {
     if (!g_tls.ctx_stack.empty()) g_tls.ctx_stack.pop_back();
     return CUDA_SUCCESS;
   }
-  if (s.contexts.find(ctx) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
+  if (ctx != s.primary_ctx_handle() && s.contexts.find(ctx) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
   if (g_tls.ctx_stack.empty()) g_tls.ctx_stack.push_back(ctx);
   else g_tls.ctx_stack.back() = ctx;
   return CUDA_SUCCESS;
@@ -3371,9 +3396,9 @@ CUresult CUDAAPI cuCtxGetDevice(CUdevice* device) {
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
-  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!cu_require_init_and_ctx(s, &ctx, &err) && err != CUDA_ERROR_CONTEXT_IS_DESTROYED) return err;
   if (!device) return CUDA_ERROR_INVALID_VALUE;
-  *device = ctx->dev;
+  *device = ctx ? ctx->dev : 0;  // also while the primary context is not active
   return CUDA_SUCCESS;
 }
 
@@ -3399,9 +3424,9 @@ CUresult CUDAAPI cuCtxGetFlags(unsigned int* flags) {
   std::lock_guard<std::mutex> lock(s.mu);
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
-  if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  if (!cu_require_init_and_ctx(s, &ctx, &err) && err != CUDA_ERROR_CONTEXT_IS_DESTROYED) return err;
   if (!flags) return CUDA_ERROR_INVALID_VALUE;
-  *flags = ctx->flags;
+  *flags = ctx ? ctx->flags : 0u;
   return CUDA_SUCCESS;
 }
 
@@ -3488,7 +3513,9 @@ CUresult CUDAAPI cuCtxGetApiVersion(CUcontext ctx, unsigned int* version) {
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!version) return CUDA_ERROR_INVALID_VALUE;
   CUcontext target = ctx ? ctx : (g_tls.ctx_stack.empty() ? nullptr : g_tls.ctx_stack.back());
-  if (!target || s.contexts.find(target) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
+  if (!target || s.contexts.find(target) == s.contexts.end()) {
+    return target == s.primary_ctx_handle() ? CUDA_ERROR_CONTEXT_IS_DESTROYED : CUDA_ERROR_INVALID_CONTEXT;
+  }
   *version = kCtxApiVersion;
   return CUDA_SUCCESS;
 }
@@ -4640,7 +4667,7 @@ CUresult CUDAAPI cuEventRecordWithFlags(CUevent hEvent, CUstream hStream, unsign
   if (!s.valid_stream_locked(hStream)) return CUDA_ERROR_INVALID_HANDLE;
   if (!hEvent) return CUDA_ERROR_INVALID_HANDLE;
   auto it = s.events.find(hEvent);
-  if (it == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (it == s.events.end() || !event_of_stream_locked(s, it->second, hStream)) return CUDA_ERROR_INVALID_HANDLE;
   cudaError_t cerr = cudaSuccess;
   if (StreamRecord* cap = active_capture_stream_locked(s, hStream, &cerr)) {
     return rt_to_cu(capture_record_event_record_locked(s, *cap, hEvent, flags));
@@ -4696,6 +4723,7 @@ CUresult CUDAAPI cuEventElapsedTime_v2(float* pMilliseconds, CUevent hStart, CUe
   auto is = hStart ? s.events.find(hStart) : s.events.end();
   auto ie = hEnd ? s.events.find(hEnd) : s.events.end();
   if (is == s.events.end() || ie == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (!event_of_context_locked(is->second, ie->second.ctx)) return CUDA_ERROR_INVALID_HANDLE;
   if (!is->second.recorded || !ie->second.recorded) return CUDA_ERROR_INVALID_HANDLE;
   if (((is->second.flags | ie->second.flags) & CU_EVENT_DISABLE_TIMING) != 0) {
     return CUDA_ERROR_INVALID_HANDLE;
@@ -6067,7 +6095,9 @@ CUresult CUDAAPI cuCtxGetId(CUcontext ctx, unsigned long long* ctxId) {
   if (!ctxId) return CUDA_ERROR_INVALID_VALUE;
   CUcontext target = ctx ? ctx : (g_tls.ctx_stack.empty() ? nullptr : g_tls.ctx_stack.back());
   auto it = target ? s.contexts.find(target) : s.contexts.end();
-  if (it == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
+  if (it == s.contexts.end()) {
+    return target == s.primary_ctx_handle() ? CUDA_ERROR_CONTEXT_IS_DESTROYED : CUDA_ERROR_INVALID_CONTEXT;
+  }
   *ctxId = static_cast<unsigned long long>(it->second.ctx_id);
   return CUDA_SUCCESS;
 }
@@ -6091,6 +6121,8 @@ CUresult CUDAAPI cuCtxRecordEvent(CUcontext hCtx, CUevent hEvent) {
   std::lock_guard<std::mutex> lock(s.mu);
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!hCtx || s.contexts.find(hCtx) == s.contexts.end()) return CUDA_ERROR_INVALID_CONTEXT;
+  const auto made = s.events.find(hEvent);
+  if (made != s.events.end() && !event_of_context_locked(made->second, hCtx)) return CUDA_ERROR_INVALID_HANDLE;
   auto eit = hEvent ? s.events.find(hEvent) : s.events.end();
   if (eit == s.events.end()) return CUDA_ERROR_INVALID_HANDLE;
   set_event_recording(eit->second);
@@ -7549,6 +7581,7 @@ cudaError_t CUDARTAPI cudaSetValidDevices(int* device_arr, int len) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   g_tls.current_device = device_arr[0];
+  if (!g_tls.ctx_stack.empty()) g_tls.ctx_stack.pop_back();
   return cudaSuccess;
 }
 
