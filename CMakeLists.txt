@@ -96,6 +96,7 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:device_error_text_baseline>" "$<TARGET_FILE:device_error_text_legacy>"
     "$<TARGET_FILE:device_error_text_per_thread>" "$<TARGET_FILE:device_error_text_wrong>")
 
+  # The test installed_driver_external_semaphore_signal_abi runs the probes in tests/installed_driver_external_semaphore_signal_abi/.
   add_executable(approx_ftz tests/approx_ftz/check.cpp)
   target_link_libraries(approx_ftz PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME approx_ftz_values COMMAND python3 -IB
