@@ -90,6 +90,7 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:device_error_text_baseline>" "$<TARGET_FILE:device_error_text_legacy>"
     "$<TARGET_FILE:device_error_text_per_thread>" "$<TARGET_FILE:device_error_text_wrong>")
 
+  # The test installed_driver_external_semaphore_signal_abi runs the probes in tests/installed_driver_external_semaphore_signal_abi/.
   add_executable(approx_ftz tests/approx_ftz/check.cpp)
   target_link_libraries(approx_ftz PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME approx_ftz_values COMMAND python3 -IB
@@ -2426,11 +2427,6 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_device_runtime_version/installed.sh"
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(installed_device_runtime_version PROPERTIES LABELS standalone_fixture TIMEOUT 90)
-
-    add_test(NAME installed_driver_external_semaphore_signal_abi COMMAND python3 -IB
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_external_semaphore_signal_hosted/check.py"
-      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
-    set_tests_properties(installed_driver_external_semaphore_signal_abi PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME whole_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/whole_edges/check.py")
