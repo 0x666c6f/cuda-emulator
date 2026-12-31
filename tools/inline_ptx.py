@@ -780,6 +780,11 @@ for sign in 'us':
 SCALAR['add.sat.u32'] = ('rrr', '::emu::ptx::saturating_add_u32')
 SCALAR.setdefault('cvt.u16.u8', ('hb', '::uint16_t'))
 SCALAR.setdefault('cvt.u8.u16', ('bh', '::uint8_t'))
+# The add.sat forms accepted by ptxas for sm_121a: s32 and u32 (u32 above), and per lane
+# for s16x2/u16x2 and s8x4/u8x4, which libcu++ uses for cuda::std::saturating_add.
+for bits, lanes in ((32, ''), (16, 'x2'), (8, 'x4')):
+    for sign in 'su':
+        SCALAR.setdefault(f'add.sat.{sign}{bits}{lanes}', ('rrr', f'::emu::ptx::add_sat<{bits}, {str(sign == "s").lower()}>'))
 
 
 class Program:
@@ -1053,6 +1058,16 @@ class Program:
             return f'({self.read(base, "l")} + static_cast<::uint64_t>({delta}))'
         return self.read(operand, kind)
 
+    def global_nc_address(self, token):
+        if '+' not in token:
+            return self.address(token, 'l')
+        m = re.fullmatch(r'\[\s*(%?\w+)\s*\+\s*(-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9}))\s*\]', token)
+        require(m, 'expected a 64-bit global address register plus a signed byte literal')
+        base, offset = m.groups()
+        delta = int(offset, 0)
+        require(-(1 << 31) <= delta < (1 << 31), 'global byte displacement past signed 32 bits')
+        return f'({self.read(base, "l")} + static_cast<::uint64_t>({delta}))'
+
     @staticmethod
     def vector(token, size):
         require(token.startswith('{') and token.endswith('}'), 'expected register vector')
@@ -1075,7 +1090,8 @@ class Program:
         require(len(args) == 2, 'expected a register or vector and an address')
         load = self.op.startswith('ld.')
         value, address = args if load else args[::-1]
-        ptr = self.address(address, 'l')
+        ptr = (self.global_nc_address(address) if self.op.startswith('ld.global.nc.')
+               else self.address(address, 'l'))
         n, field = CACHE[self.op]
         width = int(field[1:]) // 8
         allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
@@ -1943,7 +1959,8 @@ class Program:
             if not self.cc_declared:
                 self.code.append(f'::uint32_t {cc} = 0u;')
                 self.cc_declared = True
-            src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            # A 32-bit source can be an immediate, as in libcu++'s `addc.u32 %1, 0, 0;`.
+            src = ', '.join(self.word(x) if k == 'r' else self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
             self.write(args[0], kinds[0], f'{fn}({src}, {cc})')
             if writes_cc:
                 self.has_cc = True
@@ -1999,7 +2016,7 @@ class Program:
                 require(len(args) == 2, 'expected destination and address')
                 kind, n = LOADS[op]
                 weights = 'true' if '.nc.' in op else 'false'
-                ptr = self.address(args[1], 'l')
+                ptr = self.global_nc_address(args[1]) if weights else self.address(args[1], 'l')
                 self.result(args[0], kind, n, f'::emu::ptx::load<{TYPES[kind]}, {n}, {weights}>({ptr})')
             else:
                 size = self.regs.get(args[2]) if len(args) in (3, 4) else None

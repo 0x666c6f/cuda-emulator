@@ -2734,3 +2734,26 @@ int32_t emu_float2int(uint32_t v) { return __float2int_rn(__uint_as_float(v)); }
 uint16_t emu_float2half(uint32_t v) { return emu::half_rn(__uint_as_float(v)); }
 uint32_t emu_half2float(uint16_t h) { return __float_as_uint(emu::float_of_half(h)); }
 }
+
+namespace emu {
+/* A lane that loads the same words again and again, and finds the same there, waits for another one: that one gets its turn here. Nothing of what is waited for in a block can
+ * take a hundred thousand turns, so then the wait is for something that never comes, such as a block that this order of the blocks has behind this one. */
+void polled(uint64_t address, uint64_t value) {
+  struct Seen { uint64_t address, value; };
+  struct Lane { Seen seen[64]; uint32_t same; };
+  // On the heap: a megabyte in thread-local memory would move the program's __shared__ variables away from the first one.
+  static thread_local std::unique_ptr<Lane[]> lanes;
+  if (!lanes) lanes.reset(new Lane[1024]());
+  static thread_local uint32_t turns = 0;
+  Lane& l = lanes[thread_number(*B.cur)];
+  Seen& s = l.seen[address * 0x9E3779B97F4A7C15u >> 58];
+  if (s.address != address || s.value != value) {
+    s = {address, value};
+    l.same = turns = 0;
+  } else if (++l.same > 32) {
+    l.same = 0;
+    if (++turns > 1u << 17) stop("lanes load the same words again and again, and nothing changes: what they wait for never comes. CUB needs the blocks in their own order");
+    look_again();
+  }
+}
+}  // namespace emu

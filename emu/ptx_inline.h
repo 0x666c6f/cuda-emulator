@@ -59,6 +59,27 @@ inline uint32_t saturating_add_u32(uint32_t a, uint32_t b) {
   return sum > UINT32_MAX ? UINT32_MAX : uint32_t(sum);
 }
 
+// add.sat on Lanes lanes of Bits bits packed in one 32-bit register, as
+// add.sat.s32/u32, .s16x2/.u16x2 and .s8x4/.u8x4: each lane is summed
+// exactly and clamped to its own signed or unsigned range.
+template <unsigned Bits, bool Signed>
+inline uint32_t add_sat(uint32_t a, uint32_t b) {
+  static_assert(Bits == 8 || Bits == 16 || Bits == 32, "add.sat lanes are 8, 16 or 32 bits");
+  constexpr uint64_t mask = (uint64_t(1) << Bits) - 1;
+  constexpr int64_t lo = Signed ? -(int64_t(1) << (Bits - 1)) : 0;
+  constexpr int64_t hi = Signed ? (int64_t(1) << (Bits - 1)) - 1 : int64_t(mask);
+  auto lane = [](uint32_t word, unsigned at) {
+    const uint64_t raw = (word >> at) & mask;
+    return Signed && (raw >> (Bits - 1)) ? int64_t(raw) - int64_t(mask) - 1 : int64_t(raw);
+  };
+  uint32_t out = 0;
+  for (unsigned at = 0; at < 32; at += Bits) {
+    int64_t total = lane(a, at) + lane(b, at);
+    total = total < lo ? lo : total > hi ? hi : total;
+    out |= uint32_t(uint64_t(total) & mask) << at;
+  }
+  return out;
+}
 template <class T>
 inline void consume(T x) { __asm__ volatile("" : : "g"(x)); }
 inline void clobber() { __asm__ volatile("" ::: "memory"); }
@@ -806,24 +827,7 @@ inline Vector<Reg, N> cache_load(uint64_t addr) {
   }
 }
 
-/* A lane that loads the same words again and again, and finds the same there, waits for another one: that one gets its turn here. Nothing of what is waited for in a block can
- * take a hundred thousand turns, so then the wait is for something that never comes, such as a block that this order of the blocks has behind this one. */
-inline void polled(uint64_t address, uint64_t value) {
-  struct Seen { uint64_t address, value; };
-  struct Lane { Seen seen[64]; uint32_t same; };
-  static thread_local Lane lanes[1024];
-  static thread_local uint32_t turns = 0;
-  Lane& l = lanes[thread_number(*B.cur)];
-  Seen& s = l.seen[address * 0x9E3779B97F4A7C15u >> 58];
-  if (s.address != address || s.value != value) {
-    s = {address, value};
-    l.same = turns = 0;
-  } else if (++l.same > 32) {
-    l.same = 0;
-    if (++turns > 1u << 17) stop("lanes load the same words again and again, and nothing changes: what they wait for never comes. CUB needs the blocks in their own order");
-    look_again();
-  }
-}
+using ::emu::polled;  // in the emulator, one for all its users
 template <class Reg, unsigned Width, unsigned N, bool Weights, bool Signed>
 inline Vector<Reg, N> ordered_load(uint64_t addr) {
   const auto v = cache_load<Reg, Width, N, Weights, Signed>(addr);

@@ -411,6 +411,13 @@ if(BUILD_TESTING)
     "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}" "${package_include}" "$<CONFIG>")
   set_tests_properties(e3m2_scalar_boundaries_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
 
+  add_executable(fp6x2_e3m2_packed tests/fp6x2_e3m2_packed/packed.cpp)
+  target_link_libraries(fp6x2_e3m2_packed PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME fp6x2_e3m2_packed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/fp6x2_e3m2_packed/check.py" "$<TARGET_FILE:fp6x2_e3m2_packed>"
+    "${CMAKE_CXX_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/emu")
+  set_tests_properties(fp6x2_e3m2_packed PROPERTIES TIMEOUT 90)
+
   add_executable(fp6x2_e2m3_packed tests/fp6x2_e2m3_packed/packed.cpp)
   target_link_libraries(fp6x2_e2m3_packed PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME fp6x2_e2m3_packed COMMAND python3 -IB
@@ -580,6 +587,7 @@ if(BUILD_TESTING)
   include(tests/cooperative_groups/collectives/replay.cmake)
   include(tests/cooperative_groups/sparse_signed_wide_exclusive_or/replay.cmake)
   include(tests/cooperative_groups/tile_unsigned_wide_inclusive_min_tie/replay.cmake)
+  include(tests/cooperative_groups/replays.cmake)
   include(tests/cooperative_groups/grid_query/replay.cmake)
 
   set(cg_invoke_header_dir "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
@@ -1489,6 +1497,10 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_convert COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_convert/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_convert PROPERTIES TIMEOUT 300)
+  add_test(NAME inline_ptx_global_nc_displacement COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_global_nc_displacement/check.py"
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_global_nc_displacement PROPERTIES TIMEOUT 180)
   add_test(NAME inline_ptx_cache COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_cache/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_cache PROPERTIES TIMEOUT 240)
@@ -2165,6 +2177,8 @@ if(BUILD_TESTING)
   set_tests_properties(nv_atomics nv_atomics_races PROPERTIES TIMEOUT 240)
   set_tests_properties(nv_atomics_expected PROPERTIES TIMEOUT 300 PROCESSORS 3)
   set_tests_properties(nv_atomics_faults PROPERTIES TIMEOUT 600 PROCESSORS 4)
+  add_test(NAME nv_atomics_waits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/nv_atomics/check.py" waits "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim>)
+  set_tests_properties(nv_atomics_waits PROPERTIES TIMEOUT 240 PROCESSORS 3)
 
   # Loads and stores with a cache hint.
   add_executable(cache_hints tests/cache_hints/check.cpp)
@@ -2215,6 +2229,13 @@ if(BUILD_TESTING)
   add_test(NAME texture_corner_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_corner/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_corner PROPERTIES TIMEOUT 60)
   set_tests_properties(texture_corner_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
+  # Over the edges of seamless cubemaps on smaller mipmap levels, also from an installed emulator that was moved.
+  add_executable(texture_seamless_levels_replay tests/texture_seamless_levels/replay.cpp)
+  target_link_libraries(texture_seamless_levels_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_seamless_levels COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_seamless_levels/check.py" "$<TARGET_FILE:texture_seamless_levels_replay>")
+  add_test(NAME texture_seamless_levels_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_seamless_levels/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_seamless_levels PROPERTIES TIMEOUT 120)
+  set_tests_properties(texture_seamless_levels_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)
   # The border of texels with one and two channels, without a filter, also from an installed emulator that was moved.
   add_executable(texture_border_point_replay tests/texture_border_point/replay.cpp)
   target_link_libraries(texture_border_point_replay PRIVATE cuda_emulator::cuda_emulator)
@@ -2235,6 +2256,13 @@ if(BUILD_TESTING)
   add_test(NAME texture_point_aniso COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_point_aniso>" point_aniso)
   add_test(NAME texture_filter_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_filter_installed/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_filter_installed PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
+  # Mirroring on smaller mipmap levels, without a filter, also from an installed emulator that was moved.
+  add_executable(texture_mip_mirror_replay tests/texture_mip_mirror/replay.cpp)
+  target_link_libraries(texture_mip_mirror_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_mirror COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_mirror/check.py" "$<TARGET_FILE:texture_mip_mirror_replay>")
+  add_test(NAME texture_mip_mirror_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_mirror/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_mirror PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_mirror_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   add_test(NAME texture_copies COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_copies>" copies)
   set_tests_properties(texture_reads texture_aniso texture_copies texture_views texture_view_gradients texture_views_mixed texture_point_aniso PROPERTIES TIMEOUT 300)
   # The channel of tex2Dgather, also from an installed emulator that was moved.
@@ -2258,6 +2286,13 @@ if(BUILD_TESTING)
   add_executable(texture_cube tests/texture/emulator.cpp)
   target_compile_definitions(texture_cube PRIVATE TEXTURE_CUBE)
   add_test(NAME texture_cube COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_cube>" aniso_cube)
+  # Levels at exactly one half without a filter between them, also from an installed emulator that was moved.
+  add_executable(texture_mip_half_replay tests/texture_mip_half/replay.cpp)
+  target_link_libraries(texture_mip_half_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_half COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_half/check.py" "$<TARGET_FILE:texture_mip_half_replay>")
+  add_test(NAME texture_mip_half_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_half/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_half PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_half_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   add_executable(texture_mixed_cube tests/texture/emulator.cpp)
   target_compile_definitions(texture_mixed_cube PRIVATE TEXTURE_MIXED_CUBE)
   add_test(NAME texture_mixed_cube COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_mixed_cube>" aniso_mixed_cube)
@@ -2272,6 +2307,13 @@ if(BUILD_TESTING)
   add_executable(texture_zero_weight tests/texture/emulator.cpp)
   target_compile_definitions(texture_zero_weight PRIVATE TEXTURE_ZERO)
   add_test(NAME texture_zero_weight COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_zero_weight>" zero_weight)
+  # Clamping in layers on smaller mipmap levels, also from an installed emulator that was moved.
+  add_executable(texture_mip_layers_replay tests/texture_mip_layers/replay.cpp)
+  target_link_libraries(texture_mip_layers_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_layers COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_layers/check.py" "$<TARGET_FILE:texture_mip_layers_replay>")
+  add_test(NAME texture_mip_layers_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_layers/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_layers PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_layers_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   set(blend_flags)
   set(blend_diagonal_flags ANISO_DIAGONAL)
   set(between_flags ANISO_LEVELS)
@@ -2297,6 +2339,13 @@ if(BUILD_TESTING)
     target_link_libraries(${program} PRIVATE cuda_emulator::cuda_emulator)
   endforeach()
   add_test(NAME texture_bounds COMMAND texture_bounds)
+  # A level bias and limits of the levels in every kind of read, also from an installed emulator that was moved.
+  add_executable(texture_aniso_level_replay tests/texture_aniso_level/replay.cpp)
+  target_link_libraries(texture_aniso_level_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_level_limits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_aniso_level/check.py" "$<TARGET_FILE:texture_aniso_level_replay>")
+  add_test(NAME texture_level_limits_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_aniso_level/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_level_limits PROPERTIES TIMEOUT 300)
+  set_tests_properties(texture_level_limits_installed PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
   set_tests_properties(texture_mixed texture_cube texture_mixed_cube texture_zero_weight texture_bounds PROPERTIES TIMEOUT 300)
   # A linear filter at the ends in depth of smaller mipmap levels, also from an installed emulator that was moved.
   add_executable(texture_mip_slices_replay tests/texture_mip_slices/replay.cpp)
@@ -2309,6 +2358,13 @@ if(BUILD_TESTING)
   add_executable(texture_aniso_level tests/texture/aniso_level.cpp)
   target_link_libraries(texture_aniso_level PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME texture_aniso_level COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/aniso_level.py" "$<TARGET_FILE:texture_aniso_level>")
+  # A linear filter in one layer of smaller mipmap levels, also from an installed emulator that was moved.
+  add_executable(texture_mip_planes_replay tests/texture_mip_planes/replay.cpp)
+  target_link_libraries(texture_mip_planes_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_planes COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_planes/check.py" "$<TARGET_FILE:texture_mip_planes_replay>")
+  add_test(NAME texture_mip_planes_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_planes/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_planes PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_planes_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   add_executable(texture_aniso_samples tests/texture/aniso_samples.cpp)
   target_link_libraries(texture_aniso_samples PRIVATE cuda_emulator::cuda_emulator)
   add_test(NAME texture_aniso_samples COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/aniso_level.py" "$<TARGET_FILE:texture_aniso_samples>" samples)
@@ -2379,6 +2435,13 @@ if(BUILD_TESTING)
   add_test(NAME texture_side_limits COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_side_limits>" side_limits)
   add_test(NAME texture_long_filter COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_long_filter>" long_filter)
   set_tests_properties(texture_long_reads texture_side_limits texture_long_filter PROPERTIES TIMEOUT 120)
+  # A few steps around the edges of smaller mipmap levels, also from an installed emulator that was moved.
+  add_executable(texture_mip_edges_replay tests/texture_mip_edges/replay.cpp)
+  target_link_libraries(texture_mip_edges_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_edges/check.py" "$<TARGET_FILE:texture_mip_edges_replay>")
+  add_test(NAME texture_mip_edges_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_edges/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_edges PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_edges_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   # Filtered reads at the longest sides of a GB10, and its refusals one texel over them: a reference without the emulator.
   add_executable(texture_limit_filter tests/texture/limit_filter.cpp)
   target_compile_options(texture_limit_filter PRIVATE -ffp-contract=off)
@@ -2389,10 +2452,31 @@ if(BUILD_TESTING)
   add_test(NAME texture_cube_gradient_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_cube_gradient/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_cube_gradient PROPERTIES TIMEOUT 60)
   set_tests_properties(texture_cube_gradient_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
+  # Several samples from texels of one and two channels, also from an installed emulator that was moved.
+  add_executable(texture_aniso_channels_replay tests/texture_aniso_channels/replay.cpp)
+  target_link_libraries(texture_aniso_channels_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_aniso_channels COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_aniso_channels/check.py" "$<TARGET_FILE:texture_aniso_channels_replay>")
+  add_test(NAME texture_aniso_channels_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_aniso_channels/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_aniso_channels PROPERTIES TIMEOUT 200)
+  set_tests_properties(texture_aniso_channels_installed PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
   add_test(NAME texture_limit_filter COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/limit_filter.py" "$<TARGET_FILE:texture_limit_filter>")
   set_tests_properties(texture_limit_filter PROPERTIES TIMEOUT 60)
+  # Wrapping on smaller mipmap levels, without a filter, also from an installed emulator that was moved.
+  add_executable(texture_mip_wrap_replay tests/texture_mip_wrap/replay.cpp)
+  target_link_libraries(texture_mip_wrap_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_wrap COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_wrap/check.py" "$<TARGET_FILE:texture_mip_wrap_replay>")
+  add_test(NAME texture_mip_wrap_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_wrap/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_wrap PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_wrap_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   add_test(NAME texture_limit_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_limit_installed/check.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_limit_installed PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+  # The border on smaller mipmap levels, without a filter, also from an installed emulator that was moved.
+  add_executable(texture_mip_border_replay tests/texture_mip_border/replay.cpp)
+  target_link_libraries(texture_mip_border_replay PRIVATE cuda_emulator::cuda_emulator)
+  add_test(NAME texture_mip_border COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_border/check.py" "$<TARGET_FILE:texture_mip_border_replay>")
+  add_test(NAME texture_mip_border_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_mip_border/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+  set_tests_properties(texture_mip_border PROPERTIES TIMEOUT 60)
+  set_tests_properties(texture_mip_border_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   # Offsets and whole coordinates, which only PTX has: every digest of a GB10, also from an installed emulator that was moved.
   add_executable(texture_modes_replay tests/texture_modes/replay.cpp)
   target_link_libraries(texture_modes_replay PRIVATE cuda_emulator::cuda_emulator)
@@ -2419,6 +2503,10 @@ if(BUILD_TESTING)
   add_abort_test(aniso_cube "a gradient read with maxAnisotropy over 1 is not there" texture_refuse)
 
   # Host CUDA Runtime API core (74 names) and Driver API (98 canonical names), plus GB10 bit-exact parity.
+  add_test(NAME runtime_event_rerecord_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runtime_event_rerecord/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(runtime_event_rerecord_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
   add_executable(runtime_api_check tests/runtime_api/check_runtime.cpp)
   target_link_libraries(runtime_api_check PRIVATE cuda_emulator::cuda_emulator -pthread)
   add_test(NAME runtime_api_check COMMAND runtime_api_check)
@@ -2428,6 +2516,16 @@ if(BUILD_TESTING)
   target_link_libraries(runtime_api_check_races PRIVATE cuda_emulator::races -pthread)
   add_test(NAME runtime_api_check_races COMMAND runtime_api_check_races)
   set_tests_properties(runtime_api_check_races PROPERTIES TIMEOUT 60)
+
+  add_test(NAME driver_context_stack_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_context_stack/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_context_stack_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
+  add_test(NAME driver_current_context_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_current_context/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_current_context_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 
   add_executable(driver_api_check tests/runtime_api/check_driver.cpp)
   target_link_libraries(driver_api_check PRIVATE cuda_emulator::cuda_emulator)
@@ -2456,6 +2554,11 @@ if(BUILD_TESTING)
   target_link_libraries(runtime_api_ext_check_races PRIVATE cuda_emulator::races -pthread)
   add_test(NAME runtime_api_ext_check_races COMMAND runtime_api_ext_check_races)
   set_tests_properties(runtime_api_ext_check_races PROPERTIES TIMEOUT 60)
+
+  add_test(NAME driver_address_range_installed COMMAND python3 -IB
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_address_range/check.py"
+    "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_CXX_COMPILER}")
+  set_tests_properties(driver_address_range_installed PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 
   add_executable(driver_api_ext_check tests/runtime_api/check_driver_ext.cpp)
   target_link_libraries(driver_api_ext_check PRIVATE cuda_emulator::cuda_emulator)
