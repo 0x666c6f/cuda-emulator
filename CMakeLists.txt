@@ -22,6 +22,7 @@ target_compile_options(cuda_emulator_sim PUBLIC
 target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/function_parameters.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/block_occupancy.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/function_config.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)

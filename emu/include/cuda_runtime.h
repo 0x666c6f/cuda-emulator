@@ -310,6 +310,25 @@ template <class T>
 static inline cudaError_t cudaLibraryGetUnifiedFunction(T** fptr, cudaLibrary_t library, const char* symbol) {
   return ::cudaLibraryGetUnifiedFunction((void**)(void*)fptr, library, symbol);
 }
+/* CUDA's C++ forms of the kernel configuration calls, for a kernel by its own type. emu/device_names.h, opt-in, has more special forms of the
+ * last two, which win where it is included. */
+template <class T>
+static inline cudaError_t cudaFuncSetCacheConfig(T* func, enum cudaFuncCache cacheConfig) {
+  return ::cudaFuncSetCacheConfig((const void*)func, cacheConfig);
+}
+template <class T>
+static inline cudaError_t cudaFuncSetSharedMemConfig(T* func, enum cudaSharedMemConfig config) {
+  return ::cudaFuncSetSharedMemConfig((const void*)func, config);
+}
+template <class T>
+static inline cudaError_t cudaFuncSetAttribute(T* func, enum cudaFuncAttribute attr, int value) {
+  return ::cudaFuncSetAttribute((const void*)func, attr, value);
+}
+template <class T>
+static inline cudaError_t cudaFuncGetAttributes(struct cudaFuncAttributes* attr, T* func) {
+  return ::cudaFuncGetAttributes(attr, (const void*)func);
+}
+
 #endif
 
 #pragma pop_macro("blockDim")
