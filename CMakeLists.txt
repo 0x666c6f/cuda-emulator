@@ -20,6 +20,7 @@ target_compile_options(cuda_emulator_sim PUBLIC
   -ffp-contract=off
 )
 target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/device_math64.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)
@@ -1525,6 +1526,11 @@ if(BUILD_TESTING)
     add_test(NAME tile_cxx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/tile_cxx/check.py" ${part}
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
     set_tests_properties(tile_cxx_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
+  foreach(part replay names faults) # the <math.h> functions of double
+    add_test(NAME math64_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/math64/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(math64_${part} PROPERTIES TIMEOUT 420)
   endforeach()
   foreach(part wmma memory faults names stops races) # wmma.load, wmma.store and wmma.mma, and small instructions of memory
     set(libraries "$<TARGET_FILE:cuda_emulator_sim>")

@@ -542,7 +542,7 @@ header these names are the host's C library, which gives other last bits than a 
 | Parts of a number | `fabsf`, `abs(float)`, `ilogbf`, `ldexpf`, `scalbnf`, `scalblnf`, `copysignf`, `nextafterf` |
 
 `sin(float)`, `std::sin(float)` and the other overloads are the same functions. For a `double` or a whole number they go to the C library as before, but for `logb(double)`
-and `ilogb(double)`, which give a GB10's answers for 0, infinities and NaNs too: [tests](../tests/logb_double/README.md). Where the C library has
+and `ilogb(double)`, which give a GB10's answers for 0, infinities and NaNs too: [tests](../tests/logb_double/README.md). With [device_math64.h](#functions-of-double) instead, those of `double` do so for all. Where the C library has
 none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on, but for `min`, `max` and the six beside them, `normf`, `rnormf`, `j0`, `j1`, `jn`, `y0`, `y1`, `yn`,
 `cyl_bessel_i0` and `cyl_bessel_i1`, which are functions and overloads for `float`. The last two do not compile for a `double`.
 
@@ -561,6 +561,29 @@ A result past 64 bits is undefined for CUDA. `lroundf` and its like give there w
 `trunc`, `floor`, `ceil`, `rint`, `nearbyint`, `round`, `lrint`, `llrint`, `lround` and `llround` of a `double` do so too, without the C library: [tests](../tests/whole_double/README.md).
 The host has to round to nearest.
 `ldexp`, `scalbn` and `scalbln` of a `double` have the sequence of CUDA's own, not the C library's: [tests](../tests/scalbn_double/README.md).
+
+## Functions of `double`
+
+Include [device_math64.h](../emu/device_math64.h) as the last header instead of `device_math.h`, and the `<math.h>` functions of `double` have the bits of a GB10 as well, with nvcc 13.5. It brings `device_math.h` for those of `float`, and is outside API 1.
+
+| Group | Names |
+|---|---|
+| Trigonometry | `sin`, `cos`, `tan`, `sincos`, `sinpi`, `cospi`, `sincospi`, `asin`, `acos`, `atan`, `atan2` |
+| Exponentials and logarithms | `exp`, `exp2`, `exp10`, `expm1`, `log`, `log2`, `log10`, `log1p`, `logb`, `pow`, `powi` |
+| Hyperbolic | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
+| Roots and lengths | `sqrt`, `rsqrt`, `cbrt`, `rcbrt`, `hypot`, `rhypot`, `norm3d`, `rnorm3d`, `norm4d`, `rnorm4d`, `norm`, `rnorm` |
+| Statistics and gamma | `erf`, `erfc`, `erfcx`, `erfinv`, `erfcinv`, `normcdf`, `normcdfinv`, `lgamma`, `tgamma` |
+| Bessel | `j0`, `j1`, `jn`, `y0`, `y1`, `yn`, `cyl_bessel_i0`, `cyl_bessel_i1` |
+| Whole numbers and rests | `floor`, `ceil`, `trunc`, `rint`, `nearbyint`, `round`, `lround`, `llround`, `lrint`, `llrint`, `fmod`, `remainder`, `remquo` |
+| Parts and others | `modf`, `frexp`, `ldexp`, `scalbn`, `scalbln`, `ilogb`, `nextafter`, `fabs`, `fdim`, `fmax`, `fmin`, `fma` |
+| Classes and signs | `__isinf`, `__isnan`, `__finite`, `__signbit`, `copysign`, `nan` |
+
+`std::sin(double)` and the like are the same functions, and a whole number makes a function that of `double`, as in C++. Of the names that only CUDA has, such as `sinpi`, there is one for `float` and one for `double`, and `sinpi(1)` does not compile, as with nvcc.
+`__isinf` of minus infinity is 1, as on a GB10. A C library may have -1 there. `nan(const char*)` is the function of the C library: with glibc the test had the words of a GB10 for all of its 29 strings.
+The Bessel names are macros with operands, so a variable may still be called `y0`. A program declares `powi` itself, as `extern "C" __device__ double powi(double, int)`.
+
+84 kernels gave the same words on a GB10 for 2²¹ sets of operands each: special numbers against each other, places where a function changes its way, and numbers of all sizes. NaNs come out with the sign and the bits that they have there, but for `norm` and `rnorm` of nothing but NaNs, where it is one of them.
+[The tests](../tests/math64/README.md) have the method. CUDA 13.0 has other sequences for some functions, which are not here. The host has to round to nearest.
 
 ## Opt-in vector constructors
 
