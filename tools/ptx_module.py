@@ -582,7 +582,7 @@ class Writer:
                 return str(bool(n[0])).lower()
             return f'{WORD[width]}({n[0] & (1 << 8 * width) - 1}ull)'
         if t.startswith('%'):
-            special = SPECIAL.get(t[1:]) or TIMES.get(t[1:])
+            special = TIMES.get(t[1:]) or SPECIAL.get(t[1:])  # a module's own first: the workspace of a cooperative launch, its graph and the time that lanes slept
             need(special, f'{t}: a register that is not there')
             return f'{WORD[width]}({special})'
         return self.address_of(t)
