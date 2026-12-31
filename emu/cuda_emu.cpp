@@ -246,6 +246,8 @@ struct WarpBarrierGroup {
   uint64_t generation = 1;
 };
 thread_local std::vector<std::vector<WarpBarrierGroup>> warp_barriers;
+thread_local std::vector<const void*> warp_sync_sites;  // by thread of the block: the site of the last __syncwarp it passed
+thread_local std::vector<uint32_t> warp_sync_masks;     // and its mask
 thread_local uint64_t block_generation = 1;
 thread_local uint32_t block_arrived = 0;
 
@@ -315,6 +317,8 @@ void reset_barriers(uint32_t warps) {
   looks = 0;
   warp_barriers.resize(warps);
   for (auto& groups : warp_barriers) groups.clear();
+  warp_sync_sites.assign(size_t(warps) * 32u, nullptr);
+  warp_sync_masks.assign(size_t(warps) * 32u, 0u);
   block_generation = 1;
   block_arrived = 0;
   partial_warps.assign(warps, 0);
@@ -378,6 +382,26 @@ void warp_barrier(const void* site, uint32_t mask) {
   f->fn = sync_warp_site;
   yield(WARP);
 }
+
+namespace {
+size_t warp_sync_slot(uint32_t lane, const char* what) {  // of a lane of the calling warp
+  Fiber* f = B.cur;
+  if (!f || f->state != RUN) stop((std::string("emu::") + what + " outside a running lane").c_str());
+  if (lane >= 32u) stop((std::string("emu::") + what + " of a lane that is not 0 to 31").c_str());
+  const uint32_t warp = thread_number(*f) / 32u;
+  const size_t at = size_t(warp) * 32u + lane;
+  if (at >= warp_sync_sites.size() || !(lanes_of(warp) >> lane & 1u)) stop((std::string("emu::") + what + " of a lane that the warp does not have").c_str());
+  return at;
+}
+uint32_t own_lane(const char* what) {
+  if (!B.cur || B.cur->state != RUN) stop((std::string("emu::") + what + " outside a running lane").c_str());
+  return thread_number(*B.cur) % 32u;
+}
+}  // namespace
+const void* last_warp_sync_site(uint32_t lane) { return warp_sync_sites[warp_sync_slot(lane, "last_warp_sync_site")]; }
+const void* last_warp_sync_site() { return last_warp_sync_site(own_lane("last_warp_sync_site")); }
+uint32_t last_warp_sync_mask(uint32_t lane) { return warp_sync_masks[warp_sync_slot(lane, "last_warp_sync_mask")]; }
+uint32_t last_warp_sync_mask() { return last_warp_sync_mask(own_lane("last_warp_sync_mask")); }
 
 void look_again() {
   if (!B.cur || B.cur->state != RUN) stop("a wait outside a running lane");
@@ -1720,7 +1744,11 @@ static Step step_warp(uint32_t w) {
     else if (races_warp)
       races_warp(w);
     for (uint32_t i = 0; i < 32; ++i)
-      if (mask & (1u << i)) f[i]->state = RUN;
+      if (mask & (1u << i)) {
+        f[i]->state = RUN;
+        warp_sync_sites[size_t(w) * 32u + i] = group.site;
+        warp_sync_masks[size_t(w) * 32u + i] = mask;
+      }
     group.arrived = 0;
     advance_generation(group.generation);
     released = true;
