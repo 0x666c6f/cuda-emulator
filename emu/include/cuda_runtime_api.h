@@ -67,6 +67,7 @@ extern cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFl
 
 extern cudaError_t CUDARTAPI cudaFuncGetParamInfo(
     const void* func, size_t paramIndex, size_t* paramOffset, size_t* paramSize);
+extern cudaError_t CUDARTAPI cudaFuncGetParamCount(const void* func, size_t* paramCount);
 
 /* ---- Stream management and host callbacks ------------------------------------------------- */
 extern cudaError_t CUDARTAPI cudaStreamCreate(cudaStream_t* pStream);
