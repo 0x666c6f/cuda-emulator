@@ -3122,6 +3122,11 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(device_selection_invalid_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
 
+    add_test(NAME stream_priority_clamp_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/stream_priority_clamp_installed/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+    set_tests_properties(stream_priority_clamp_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME expm1_itself COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/expm1_itself/check.py")
     add_test(NAME expm1_itself_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/expm1_itself/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
@@ -3556,6 +3561,11 @@ if(BUILD_TESTING)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME copysign_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/copysign_edges/check.py")
+    add_test(NAME driver_stream_copy_self_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_stream_copy_self_installed/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_INSTALL_INCLUDEDIR}" "${CMAKE_INSTALL_LIBDIR}")
+    set_tests_properties(driver_stream_copy_self_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_test(NAME copysign_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/copysign_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(copysign_edges copysign_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
@@ -3575,6 +3585,11 @@ if(BUILD_TESTING)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME hypot_scale COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_scale/check.py")
+    add_test(NAME driver_stream_policy_priority_independence_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_stream_policy_priority_independence_installed/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_INSTALL_INCLUDEDIR}" "${CMAKE_INSTALL_LIBDIR}")
+    set_tests_properties(driver_stream_policy_priority_independence_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_test(NAME hypot_scale_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/hypot_scale/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(hypot_scale hypot_scale_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
@@ -3614,6 +3629,11 @@ if(BUILD_TESTING)
 
     # It builds its own programs with g++, as Debug and Release, four at a time, so CTest counts each of the two as four tests.
     add_test(NAME log2_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/log2_edges/check.py")
+    add_test(NAME driver_stream_policy_priority_copy_installed COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/driver_stream_policy_priority_copy_installed/installed.sh"
+      "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "${CMAKE_INSTALL_INCLUDEDIR}" "${CMAKE_INSTALL_LIBDIR}")
+    set_tests_properties(driver_stream_policy_priority_copy_installed PROPERTIES LABELS standalone_fixture TIMEOUT 90)
+
     add_test(NAME log2_edges_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/log2_edges/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(log2_edges log2_edges_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
 
