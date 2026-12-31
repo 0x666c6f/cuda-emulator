@@ -20,7 +20,7 @@ import oracle  # noqa: E402
 # Spellings that ptxas 13.5 refuses for sm_121a, and in-scope look-alikes: each must stop by name.
 REFUSED = ('ld.global.cg.L1::evict_last.u32', 'ld.global.lu.nc.L2::cache_hint.u32', 'st.global.wb.L2::128B.u32',
            'ld.global.nc.L2::evict_last.u32', 'st.global.ca.L2::cache_hint.u32', 'ld.global.wt.L2::cache_hint.u32',
-           'ld.global.ca.L2::cache_hint.b8', 'ld.global.cg.nc.L2::256B.u32', 'ld.global.nc.L1::evict_bogus.u32')
+           'ld.global.ca.L2::cache_hint.v8.b32', 'ld.global.nc.L2::256B.v8.f32', 'ld.global.nc.L1::evict_bogus.u32')
 # A wrong lowering in a copy of the translator: a signed element read as unsigned. It must not match the GB10.
 FAULT = ("    return f'{m[1]}.global{cop}{nc}.{field}'", "    return f'{m[1]}.global{cop}{nc}.{field.replace(\"s\", \"u\")}'")
 
