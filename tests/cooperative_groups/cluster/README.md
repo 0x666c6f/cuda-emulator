@@ -67,6 +67,7 @@ cmake --build "$build/consumer" -j2
 ctest --test-dir "$build/consumer" -V --no-tests=error
 ```
 
-The two consumer block tests repeat the #205 hardware replay over 15
-schedules with cluster support off and on. They link the same installed
-archive as the cluster replay.
+The two block tests, cg_blocks_off and cg_blocks_on, repeat the #205
+hardware replay over 15 schedules with cluster support off and on. Both run
+in the root build and in the installed consumer, where they link the same
+installed archive as the cluster replay.
