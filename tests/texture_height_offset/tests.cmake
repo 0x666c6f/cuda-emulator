@@ -1,0 +1,7 @@
+fixture_tests(NAMES texture_height_offset texture_height_offset_installed)
+add_executable(texture_height_offset_replay tests/texture_height_offset/replay.cpp)
+target_link_libraries(texture_height_offset_replay PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME texture_height_offset COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_height_offset/check.py" "$<TARGET_FILE:texture_height_offset_replay>")
+add_test(NAME texture_height_offset_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_height_offset/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(texture_height_offset PROPERTIES TIMEOUT 120)
+set_tests_properties(texture_height_offset_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)

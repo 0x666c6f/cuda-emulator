@@ -46,6 +46,21 @@ static_assert(types<Asks__ldca, TYPES>(true) && types<Asks__ldcg, TYPES>(true) &
               "a template can ask for a load with a hint otherwise than in CUDA");
 static_assert(types<Asks__stcg, TYPES>(false) && types<Asks__stcs, TYPES>(false) && types<Asks__stwb, TYPES>(false) && types<Asks__stwt, TYPES>(false),
               "a template can ask for a store with a hint otherwise than in CUDA");
+// Pointers that CUDA's functions convert, for each type, as nvcc of CUDA 13.5 takes them: a class that turns into one, one in braces, and one to a type derived from T, which gives a T.
+template <class P> struct Holds { __device__ operator P() const; };
+template <class T, bool = std::is_class_v<T>> struct Derived { typedef T type; };
+template <class T> struct Derived<T, true> { struct type : T {}; };
+#define LOADS_CONVERTED(name)                                                                                                                                               \
+  template <class T> constexpr bool converts##name = std::is_same_v<decltype(name(std::declval<Holds<const T*>>())), T> && std::is_same_v<decltype(name(std::declval<Holds<T*>>())), T> && \
+      std::is_same_v<decltype(name({std::declval<const T*>()})), T> && std::is_same_v<decltype(name(std::declval<const typename Derived<T>::type*>())), T>;
+#define STORES_CONVERTED(name)                                                                                                                                              \
+  template <class T> constexpr bool converts##name = std::is_void_v<decltype(name(std::declval<Holds<T*>>(), std::declval<T>()))> &&                                          \
+      std::is_void_v<decltype(name({std::declval<T*>()}, std::declval<T>()))> && std::is_void_v<decltype(name(std::declval<typename Derived<T>::type*>(), std::declval<T>()))>;
+LOADS_CONVERTED(__ldca) LOADS_CONVERTED(__ldcg) LOADS_CONVERTED(__ldcs) LOADS_CONVERTED(__ldcv) LOADS_CONVERTED(__ldlu)
+STORES_CONVERTED(__stcg) STORES_CONVERTED(__stcs) STORES_CONVERTED(__stwb) STORES_CONVERTED(__stwt)
+template <class... T> constexpr bool all_convert = ((converts__ldca<T> && converts__ldcg<T> && converts__ldcs<T> && converts__ldcv<T> && converts__ldlu<T> &&
+                                                     converts__stcg<T> && converts__stcs<T> && converts__stwb<T> && converts__stwt<T>) && ...);
+static_assert(all_convert<TYPES>);
 // A program that takes another way for volatile memory: it did not compile when the answer was yes.
 template <class T> static auto loaded(const volatile T* p, int) -> decltype(__ldcg(p)) { return __ldcg(p); }
 template <class T> static T loaded(const volatile T* p, long) { return *p; }

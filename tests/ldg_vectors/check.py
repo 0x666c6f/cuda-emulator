@@ -216,8 +216,18 @@ def check(program):
 
 
 def installed(cxx, build, config):
-    # Fresh paths, no fallback to another prefix. Leave the consumer for inspection.
+    """In a new folder of the build tree: removed when all is right, and left for inspection when not."""
     work = Path(tempfile.mkdtemp(prefix="ldg-", dir=build))
+    try:
+        moved_package(cxx, build, config, work)
+    except BaseException:
+        print(f"what was built is still in {work}", file=sys.stderr)
+        raise
+    shutil.rmtree(work)
+
+
+def moved_package(cxx, build, config, work):
+    # Fresh paths, no fallback to another prefix.
     stage, moved = work / "stage", work / "moved package"
     src, out = work / "consumer", work / "build"
     src.mkdir()
