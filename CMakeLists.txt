@@ -575,6 +575,7 @@ if(BUILD_TESTING)
   include(tests/cooperative_groups/collectives/replay.cmake)
   include(tests/cooperative_groups/sparse_signed_wide_exclusive_or/replay.cmake)
   include(tests/cooperative_groups/tile_unsigned_wide_inclusive_min_tie/replay.cmake)
+  include(tests/cooperative_groups/replays.cmake)
   include(tests/cooperative_groups/grid_query/replay.cmake)
 
   set(cg_invoke_header_dir "${CMAKE_CURRENT_SOURCE_DIR}/emu/include")
