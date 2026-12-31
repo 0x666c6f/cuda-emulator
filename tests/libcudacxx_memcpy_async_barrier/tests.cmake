@@ -1,4 +1,4 @@
-# With the libcu++ of a CUDA toolkit: CUDA_EMULATOR_LIBCUDACXX, such as include/cccl of CUDA 13.5. Moved here from CMakeLists.txt as it was in #541.
+# Needs libcu++ in CUDA_EMULATOR_LIBCUDACXX: a toolkit's include/cccl, such as that of CUDA 13.5, or, with CUDA_EMULATOR_FIXTURES, the archive in tests/cccl_headers, as in hosted CI. Moved here from CMakeLists.txt as it was in #541.
 fixture_tests(NAMES libcudacxx_memcpy_async_barrier_gb10 libcudacxx_memcpy_async_barrier_guards libcudacxx_memcpy_async_barrier_wrong_guard libcudacxx_memcpy_async_barrier_early_fault libcudacxx_memcpy_async_barrier_installed NEEDS CUDA_EMULATOR_LIBCUDACXX)
 set(libcudacxx_ma_barrier_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_memcpy_async_barrier/check.py")
 add_executable(libcudacxx_memcpy_async_barrier_gb10_bin tests/libcudacxx_memcpy_async_barrier/gb10_check.cpp)
