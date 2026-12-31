@@ -594,12 +594,14 @@ ARITHMETIC = dict(arithmetic_forms())
 SPELLINGS = {'vote.ballot.sync.b32': 'vote.sync.ballot.b32', 'selp.s32': 'selp.b32'}
 SCALAR.update(ARITHMETIC)
 
-# PTX defines add, sub and mul without a rounding modifier as nearest-even, and
-# CUB has such a sum. ptxas may still fuse an unqualified product into an
-# unqualified sum, across asm statements and C++ code too; docs/PTX_DEFAULT_ROUNDING.md.
+# PTX defines add, sub and mul without a rounding modifier as nearest-even, but
+# ptxas may fuse an unqualified product into an unqualified sum, across asm
+# statements and C++ code too (docs/PTX_DEFAULT_ROUNDING.md). The sums CUB writes,
+# add.f32 and add.f64, are lowered as before; the others need --fmad-off.
 DEFAULT_ROUNDING = {name.replace('.rn', '', 1): form for name, form in ARITHMETIC.items()
                     if name.startswith(('add.rn.', 'sub.rn.', 'mul.rn.'))}
 SCALAR.update(DEFAULT_ROUNDING)
+CUB_SUMS = {'add.f32', 'add.f64'}
 
 
 def integer_conversions():
@@ -794,7 +796,6 @@ class Program:
     def __init__(self, asm, *, fmad_off=False):
         self.asm = asm
         self.fmad_off = fmad_off
-        self.products = set()  # registers holding an unqualified product
         self.regs = {}
         self.code = []
         self.outputs = []
@@ -1933,9 +1934,8 @@ class Program:
             self.tokens.clear()
         if op in SCALAR:
             kinds, fn = SCALAR[op]
-            if op.startswith(('add.', 'sub.')) and (op in ARITHMETIC or op in DEFAULT_ROUNDING):
-                require(self.fmad_off or not self.products.intersection(args[1:]),
-                        'ptxas may fuse the unqualified product before it; --fmad-off declares CUDA --fmad=false')
+            if op in DEFAULT_ROUNDING and op not in CUB_SUMS:
+                require(self.fmad_off, 'default rounding requires --fmad-off and CUDA --fmad=false')
             require(len(args) == len(kinds), 'wrong scalar operand count')
             if op in MIXED_SAT_BYTE and self.mixed_sat_byte(args, kinds, fn):
                 return
@@ -1943,10 +1943,6 @@ class Program:
             if op in ARITHMETIC or op in DEFAULT_ROUNDING:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
             self.write(args[0], kinds[0], f'{fn}({src})')
-            if op in DEFAULT_ROUNDING and op.startswith('mul.'):
-                self.products.add(args[0])
-            else:
-                self.products.discard(args[0])
         elif op in BIT_OPS:
             self.bit_operation(args)
         elif op in SHARED_LDST:
@@ -2161,7 +2157,7 @@ def main():
     parser.add_argument('-o', '--output', type=pathlib.Path, required=True, help='translated .ii file')
     parser.add_argument('--strict', action='store_true', help='fail translation instead of trapping an unsupported opcode at use')
     parser.add_argument('--fmad-off', action='store_true',
-                        help='declare CUDA --fmad=false: lower an unqualified product into a sum in one asm')
+                        help='declare CUDA --fmad=false: lower default-rounding add, sub and mul')
     parser.add_argument('--report', type=pathlib.Path, help='write JSON instruction counts')
     args = parser.parse_args()
     try:

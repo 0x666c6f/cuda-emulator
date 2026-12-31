@@ -6,9 +6,12 @@ code generator contract an unqualified multiply followed by an unqualified add
 or subtract into a fused operation, which rounds once. The optimizer treats an
 instruction with an explicit rounding modifier conservatively.
 
-The translator therefore lowers each of these 21 forms as its `.rn` helper, the
-result the instruction defines on its own. This keeps the `add.f32` sum that
-CUB writes in inline PTX.
+Each of these 21 forms lowers to its `.rn` helper, the result the instruction
+defines on its own. `add.f32` and `add.f64`, the sums that CUB writes in inline
+PTX, are lowered as before. The other 19 need `--fmad-off` on
+`tools/inline_ptx.py`, a declaration that the CUDA build of the same unit uses
+`--fmad=false`. Without it they are refused with `default rounding requires
+--fmad-off`, as `mul.f32` was before. The translator cannot check the setting.
 
 | Instructions | Formats | Modifiers besides the format |
 |---|---|---|
@@ -37,17 +40,14 @@ So the fusion is decided by ptxas over the whole kernel, not by the asm
 statement. Whether it happens depends on the assembler, its options and the
 code around the asm.
 
-- **Inside one asm statement** the translator sees the product. An add or
-  subtract that reads the result of an unqualified multiply of the same
-  statement is refused with `ptxas may fuse the unqualified product before it`,
-  unless `--fmad-off` is passed to `tools/inline_ptx.py`. Pass it only when the
-  CUDA build of the same unit uses `--fmad=false`. The translator cannot check
-  that setting.
-- **Across statements or C++ code** the translator cannot see where an operand
-  came from. It rounds each operation, as GB10 does with `--fmad=false`. With
-  NVCC's default `--fmad=true` a GB10 result can differ by the rounding of the
-  product, as for C++ `a * b + c` ([CUDA scope](CUDA_SCOPE.md)). Write
-  `fma.rn`, or `mul.rn` and `add.rn`, where the bits matter.
+- **With `--fmad-off`** the emulator rounds each operation, which is what GB10
+  gives with `--fmad=false` in every row of the table.
+- **Without it** an unqualified product is refused, so no product of the
+  translator can meet a sum. A CUB sum `add.f32` or `add.f64` whose operand is
+  an unqualified C++ product is the remaining case: with NVCC's default
+  `--fmad=true` GB10 fuses them (second and fifth rows), and the emulator rounds
+  the product first, as for C++ `a * b + c` ([CUDA scope](CUDA_SCOPE.md)).
+  Write `fma.rn`, or `mul.rn` and `add.rn`, where the bits matter.
 
 ## GB10 capture and replay
 
@@ -61,15 +61,16 @@ optimization level matched the panel built with `-Xptxas=-O0`.
 
 Changing the first `add.f32` to `sub.f32` changes the digest of that form
 while keeping all other output columns and the input digest equal. This
-mutant has its own GB10 capture. The CPU test also checks that the
-product-into-sum statement is refused without `--fmad-off` while every form
-alone is lowered, and that an invalid FP64 saturation modifier and a missing
+mutant has its own GB10 capture. The CPU test also checks that without
+`--fmad-off` only `add.f32` and `add.f64` are lowered and the other 19 forms are
+refused by name, and that an invalid FP64 saturation modifier and a missing
 operand are refused with `--fmad-off`.
 
 [The boundary fixture][boundary] holds the cross-statement cases of the table.
-The test checks that the emulator gives the `--fmad=false` and `-Xptxas=-O0`
-results, and that the recorded `--fmad=true` results differ in exactly the four
-unqualified cases.
+Without `--fmad-off` it is refused at its first `mul.f32`. With it, the test
+checks that the emulator gives the `--fmad=false` and `-Xptxas=-O0` results, and
+that the recorded `--fmad=true` results differ in exactly the four unqualified
+cases.
 
 Replay both with
 `ctest --test-dir build -R '^inline_ptx_default_rounding$' --output-on-failure`.

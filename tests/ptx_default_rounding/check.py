@@ -55,12 +55,15 @@ def build_and_replay(work, flags, library, mutant):
     need(witness == GOLD['contraction']['fmad_off'], witness)
     bits = digests(work)
     if not mutant:
-        # Only the product and sum in one asm need the declaration; each form alone is nearest-even.
+        # Without the declaration only the sums that CUB writes are lowered.
         run(work, *command, '--strict',
-            expected='unsupported PTX add.f32: ptxas may fuse the unqualified product before it')
+            expected='unsupported PTX add.ftz.f32: default rounding requires --fmad-off')
         run(work, *command)
         actual = json.loads(report.read_text())
-        need(actual == {'lowered': dict.fromkeys(OPS, 1), 'refused': {'add.f32': 1}}, actual)
+        cub = {'add.f32', 'add.f64'}
+        refused = {op: 1 for op in OPS if op not in cub}
+        refused['mul.f32'] += 1
+        need(actual == {'lowered': dict.fromkeys(cub, 1), 'refused': refused}, actual)
         src = original.read_text()
         wide = 'add.f64 %0, %1, %2;'
         narrow = 'add.f32 %0, %1, %2;'
@@ -74,10 +77,12 @@ def build_and_replay(work, flags, library, mutant):
 
 
 def boundary(work, flags, library):
-    """Products and sums that meet across asm statements: the emulator rounds each, as GB10 with --fmad=false."""
+    """Products and sums across asm statements: with --fmad-off the emulator rounds each, as GB10 with --fmad=false."""
     original, lowered, report = work / 'boundary.raw.ii', work / 'boundary.ii', work / 'boundary.json'
     run(work, *flags, '-x', 'c++', '-E', '-P', '-DCUDA_EMULATOR_TRANSLATE_PTX', HERE / 'boundary.cu', '-o', original)
-    run(work, sys.executable, '-IB', TOOL, original, '-o', lowered, '--report', report, '--strict')
+    run(work, sys.executable, '-IB', TOOL, original, '-o', lowered, '--report', report, '--strict',
+        expected='unsupported PTX mul.f32: default rounding requires --fmad-off')
+    run(work, sys.executable, '-IB', TOOL, original, '-o', lowered, '--report', report, '--strict', '--fmad-off')
     actual = json.loads(report.read_text())
     need(actual == {'lowered': {'add.f32': 2, 'add.f64': 1, 'mul.f32': 2, 'add.rn.f32': 1, 'mul.rn.f32': 1},
                     'refused': {}}, actual)

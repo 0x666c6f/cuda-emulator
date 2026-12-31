@@ -129,4 +129,4 @@ Changing mul.rp to mul.rm changed 212,804 results. Removing saturation changed 2
 Replacing a fused operation with separate rounded operations changed 4,089. These controls
 affect only disposable copies of the PTX.
 
-See [default-rounding arithmetic](PTX_DEFAULT_ROUNDING.md) for unqualified add, subtract and multiply, and where ptxas fuses them.
+See [default-rounding arithmetic](PTX_DEFAULT_ROUNDING.md) for unqualified add, subtract and multiply, the `--fmad-off` switch and where ptxas fuses them.
