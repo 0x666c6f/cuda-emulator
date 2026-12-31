@@ -1,0 +1,17 @@
+{
+  "family": "PTX-ATOM-F64-01",
+  "target": "sm_121a",
+  "hardware": "NVIDIA GB10 (Spark A)",
+  "gpuq_job": 1170,
+  "runs": 2,
+  "runs_identical": true,
+  "threads": 32,
+  "slots_per_thread": 120,
+  "slot_bytes": 16,
+  "total_bytes": 61440,
+  "sha256": "ad807ad26b4856fd4f8cff6a54624b0845536940e3b124ac31222e3584be5709",
+  "accepted_forms": 114,
+  "rejected_forms": 48,
+  "contended_and_handoff_slots": 6,
+  "note": "Non-aliased 16-byte Rec128 per-form {old, new} records (zero hash folding). Verified GB10 sm_121a IEEE-754 FP64 NaN rule: input NaN payload is preserved (quietened), fresh NaN (+Inf + -Inf) is 0xfff8000000000000 across both global and shared spaces. Single-GPU .gpu/.sys scopes are explicitly classified as single_gpu_scope_unfalsifiable in per_form_map.json."
+}
