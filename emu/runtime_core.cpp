@@ -15285,6 +15285,19 @@ CUresult CUDAAPI cuOccupancyMaxPotentialBlockSize(int* minGridSize, int* blockSi
                                                    dynamicSMemSize, blockSizeLimit, CU_OCCUPANCY_DEFAULT);
 }
 
+static bool has_zero_cluster_width(const CUlaunchConfig& config) {
+  if (!config.attrs) return false;
+  constexpr CUlaunchAttributeID cluster_dimension = CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION;
+  for (unsigned int i = 0; i < config.numAttrs; ++i) {
+    const CUlaunchAttribute& attr = config.attrs[i];
+    // Other toolkit versions can pass IDs outside this header's enum range.
+    if (memcmp(&attr.id, &cluster_dimension, sizeof(attr.id)) == 0 && attr.value.clusterDim.x == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 CUresult CUDAAPI cuOccupancyAvailableDynamicSMemPerBlock(size_t* dynamicSmemSize, CUfunction func, int numBlocks,
                                                          int blockSize) {
   RuntimeState& s = state();
@@ -15337,6 +15350,7 @@ CUresult CUDAAPI cuOccupancyMaxPotentialClusterSize(int* clusterSize, CUfunction
   if (!kr) return CUDA_ERROR_INVALID_HANDLE;
   if (has_portable_cluster_size_mode(*config)) return CUDA_ERROR_INVALID_VALUE;
   const int bsz = static_cast<int>(config->blockDimX * config->blockDimY * config->blockDimZ);
+  if (has_zero_cluster_width(*config)) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
   if (bsz <= 0 || gb10_occ_active_blocks(*kr, bsz, config->sharedMemBytes) <= 0) {
     *clusterSize = 0;
     return CUDA_SUCCESS;
@@ -15360,7 +15374,31 @@ CUresult CUDAAPI cuOccupancyMaxActiveClusters(int* numClusters, CUfunction func,
     return CUDA_SUCCESS;
   }
   const int bsz = static_cast<int>(config->blockDimX * config->blockDimY * config->blockDimZ);
+  if (has_zero_cluster_width(*config)) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
   const int blks_per_sm = gb10_occ_active_blocks(*kr, bsz, config->sharedMemBytes);
+  for (unsigned int i = 0; i < config->numAttrs; ++i) {
+    constexpr CUlaunchAttributeID cluster_dimension = CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION;
+    const CUlaunchAttribute& attr = config->attrs[i];
+    // Other toolkit versions can pass IDs outside this header's enum range.
+    if (memcmp(&attr.id, &cluster_dimension, sizeof(attr.id)) != 0) continue;
+    const auto& dims = attr.value.clusterDim;
+    constexpr unsigned int kMaxClusterBlocks = 12;
+    if (dims.x == 0 || dims.y == 0 || dims.z == 0 ||
+        dims.x > kMaxClusterBlocks || dims.y > kMaxClusterBlocks || dims.z > kMaxClusterBlocks) {
+      break;
+    }
+    const unsigned int blocks_per_cluster = dims.x * dims.y * dims.z;
+    if (blocks_per_cluster > kMaxClusterBlocks) break;
+
+    // GB10 gate 1654 fits four scheduling partitions of 12 SMs each,
+    // with up to two blocks per SM available for cluster residency.
+    constexpr int kPartitions = 4;
+    constexpr int kSmsPerPartition = 12;
+    constexpr int kMaxClusterBlocksPerSm = 2;
+    const int blocks_per_partition = kSmsPerPartition * std::min(blks_per_sm, kMaxClusterBlocksPerSm);
+    *numClusters = kPartitions * (blocks_per_partition / static_cast<int>(blocks_per_cluster));
+    return CUDA_SUCCESS;
+  }
   *numClusters = blks_per_sm * 48;
   return CUDA_SUCCESS;
 }
