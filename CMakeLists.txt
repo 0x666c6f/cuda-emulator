@@ -1957,6 +1957,10 @@ if(BUILD_TESTING)
     add_test(NAME libcudacxx_fpclass_installed COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_fpclass/check.py" "${CUDA_EMULATOR_LIBCUDACXX}" "${CMAKE_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(libcudacxx_fpclass libcudacxx_fpclass_installed PROPERTIES TIMEOUT 180 PROCESSORS 4)
+    # libcu++ with CCCL's FP16 and BF16 support on, behind nvcc.h: limits, classes and bit casts of __half and __nv_bfloat16, four builds at a time.
+    add_test(NAME libcudacxx_extended_float COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_extended_float/check.py"
+      "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim> "${CUDA_EMULATOR_LIBCUDACXX}")
+    set_tests_properties(libcudacxx_extended_float PROPERTIES TIMEOUT 180 PROCESSORS 4)
 
     set(libcudacxx_bit_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_bit/check.py")
     foreach(target libcudacxx_bit libcudacxx_bit_wrong_value)
@@ -3106,6 +3110,12 @@ if(BUILD_TESTING)
     add_test(NAME fast_pow_whole COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_pow_whole/check.py")
     add_test(NAME fast_pow_whole_installed COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_pow_whole/installed.sh" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
     set_tests_properties(fast_pow_whole fast_pow_whole_installed PROPERTIES LABELS standalone_fixture TIMEOUT 180 PROCESSORS 4)
+
+    # It builds and installs the library itself, in a new folder that must not be inside the source tree, where a build folder can be.
+    add_test(NAME installed_channel_descriptor COMMAND bash -c
+      "work=$(mktemp -d) && trap 'rm -rf \"$work\"' EXIT && python3 -IB \"$0\" \"$work/run\" \"$1\""
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_channel_descriptor/check.py" "$<IF:$<CONFIG:Debug>,Debug,Release>")
+    set_tests_properties(installed_channel_descriptor PROPERTIES LABELS standalone_fixture TIMEOUT 300 PROCESSORS 2)
 
     # It builds its own programs with g++, as Debug and Release.
     add_test(NAME norm3d_edges COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/norm3d_edges/check.py")
