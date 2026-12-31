@@ -1,4 +1,4 @@
-# With the libcu++ of a CUDA toolkit: CUDA_EMULATOR_LIBCUDACXX, such as include/cccl of CUDA 13.5. Moved here from CMakeLists.txt as it was in #769.
+# Needs libcu++ in CUDA_EMULATOR_LIBCUDACXX: a toolkit's include/cccl, such as that of CUDA 13.5, or, with CUDA_EMULATOR_FIXTURES, the archive in tests/cccl_headers, as in hosted CI. Moved here from CMakeLists.txt as it was in #769.
 fixture_tests(NAMES libcudacxx_span_ctad_fixed_array_replay libcudacxx_span_ctad_fixed_array_dynamic_extent libcudacxx_span_ctad_fixed_array_wrong_signatures libcudacxx_span_ctad_fixed_array_installed NEEDS CUDA_EMULATOR_LIBCUDACXX)
 set(libcudacxx_span_ctad_fixed_array_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_span_ctad_fixed_array/check.py")
 foreach(target libcudacxx_span_ctad_fixed_array libcudacxx_span_ctad_fixed_array_dynamic_extent)

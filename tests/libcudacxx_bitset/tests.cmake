@@ -1,4 +1,4 @@
-# With the libcu++ of a CUDA toolkit: CUDA_EMULATOR_LIBCUDACXX, such as include/cccl of CUDA 13.5. Moved here from CMakeLists.txt as it was in #567.
+# Needs libcu++ in CUDA_EMULATOR_LIBCUDACXX: a toolkit's include/cccl, such as that of CUDA 13.5, or, with CUDA_EMULATOR_FIXTURES, the archive in tests/cccl_headers, as in hosted CI. Moved here from CMakeLists.txt as it was in #567.
 fixture_tests(NAMES libcudacxx_bitset_replay libcudacxx_bitset_wrong_index libcudacxx_bitset_wrong_signatures libcudacxx_bitset_installed NEEDS CUDA_EMULATOR_LIBCUDACXX)
 set(libcudacxx_bitset_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_bitset/check.py")
 foreach(target libcudacxx_bitset libcudacxx_bitset_wrong_index)

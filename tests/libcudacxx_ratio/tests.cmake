@@ -1,4 +1,4 @@
-# With the libcu++ of a CUDA toolkit: CUDA_EMULATOR_LIBCUDACXX, such as include/cccl of CUDA 13.5. Moved here from CMakeLists.txt as it was in #576.
+# Needs libcu++ in CUDA_EMULATOR_LIBCUDACXX: a toolkit's include/cccl, such as that of CUDA 13.5, or, with CUDA_EMULATOR_FIXTURES, the archive in tests/cccl_headers, as in hosted CI. Moved here from CMakeLists.txt as it was in #576.
 fixture_tests(NAMES libcudacxx_ratio_replay libcudacxx_ratio_wrong_ratio libcudacxx_ratio_wrong_signatures libcudacxx_ratio_installed NEEDS CUDA_EMULATOR_LIBCUDACXX)
 set(libcudacxx_ratio_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_ratio/check.py")
 foreach(target libcudacxx_ratio libcudacxx_ratio_wrong_ratio)

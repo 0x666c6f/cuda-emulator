@@ -1,4 +1,4 @@
-# With the libcu++ of a CUDA toolkit: CUDA_EMULATOR_LIBCUDACXX, such as include/cccl of CUDA 13.5. Moved here from CMakeLists.txt as it was in #605.
+# Needs libcu++ in CUDA_EMULATOR_LIBCUDACXX: a toolkit's include/cccl, such as that of CUDA 13.5, or, with CUDA_EMULATOR_FIXTURES, the archive in tests/cccl_headers, as in hosted CI. Moved here from CMakeLists.txt as it was in #605.
 fixture_tests(NAMES libcudacxx_mdspan_replay libcudacxx_mdspan_wrong_stride libcudacxx_mdspan_wrong_signatures libcudacxx_mdspan_installed NEEDS CUDA_EMULATOR_LIBCUDACXX)
 set(libcudacxx_mdspan_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_mdspan/check.py")
 foreach(target libcudacxx_mdspan libcudacxx_mdspan_wrong_stride)

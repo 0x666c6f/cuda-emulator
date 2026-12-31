@@ -1,4 +1,4 @@
-# With the libcu++ of a CUDA toolkit: CUDA_EMULATOR_LIBCUDACXX, such as include/cccl of CUDA 13.5. Moved here from CMakeLists.txt as it was in #510.
+# Needs libcu++ in CUDA_EMULATOR_LIBCUDACXX: a toolkit's include/cccl, such as that of CUDA 13.5, or, with CUDA_EMULATOR_FIXTURES, the archive in tests/cccl_headers, as in hosted CI. Moved here from CMakeLists.txt as it was in #510.
 fixture_tests(NAMES libcudacxx_std_bit_replay libcudacxx_std_bit_wrong_op libcudacxx_std_bit_wrong_signatures libcudacxx_std_bit_installed NEEDS CUDA_EMULATOR_LIBCUDACXX)
 set(libcudacxx_std_bit_check python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcudacxx_std_bit/check.py")
 foreach(target libcudacxx_std_bit libcudacxx_std_bit_wrong_op)
