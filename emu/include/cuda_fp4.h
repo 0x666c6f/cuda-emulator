@@ -15,7 +15,8 @@ inline Format format(__nv_fp4_interpretation_t) { return {2, 1}; }
 }  // namespace emu::small_float
 
 static inline __nv_fp4_storage_t __nv_cvt_double_to_fp4(double x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
-  return emu::small_float::narrow<11, 52>(emu::bits<uint64_t>(x), emu::small_float::format(kind), mode);
+  return emu::small_float::narrow<11, 52>(
+      emu::bits<uint64_t>(x), emu::small_float::format(kind), emu::small_float::fp4_fp6_rounding(mode));
 }
 static inline __nv_fp4x2_storage_t __nv_cvt_double2_to_fp4x2(double2 x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
   const unsigned lo = __nv_cvt_double_to_fp4(x.x, kind, mode);
@@ -23,7 +24,8 @@ static inline __nv_fp4x2_storage_t __nv_cvt_double2_to_fp4x2(double2 x, __nv_fp4
 }
 
 static inline __nv_fp4_storage_t __nv_cvt_float_to_fp4(float x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
-  return emu::small_float::narrow<8, 23>(emu::bits<uint32_t>(x), emu::small_float::format(kind), mode);
+  return emu::small_float::narrow<8, 23>(
+      emu::bits<uint32_t>(x), emu::small_float::format(kind), emu::small_float::fp4_fp6_rounding(mode));
 }
 static inline __nv_fp4x2_storage_t __nv_cvt_float2_to_fp4x2(float2 x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
   const unsigned lo = __nv_cvt_float_to_fp4(x.x, kind, mode);
@@ -31,7 +33,8 @@ static inline __nv_fp4x2_storage_t __nv_cvt_float2_to_fp4x2(float2 x, __nv_fp4_i
 }
 
 static inline __nv_fp4_storage_t __nv_cvt_halfraw_to_fp4(__half_raw x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
-  return emu::small_float::narrow<5, 10>(x.x, emu::small_float::format(kind), mode);
+  return emu::small_float::narrow<5, 10>(
+      x.x, emu::small_float::format(kind), emu::small_float::fp4_fp6_rounding(mode));
 }
 static inline __nv_fp4x2_storage_t __nv_cvt_halfraw2_to_fp4x2(__half2_raw x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
   const unsigned lo = __nv_cvt_halfraw_to_fp4(__half_raw{x.x}, kind, mode);
@@ -39,7 +42,8 @@ static inline __nv_fp4x2_storage_t __nv_cvt_halfraw2_to_fp4x2(__half2_raw x, __n
 }
 
 static inline __nv_fp4_storage_t __nv_cvt_bfloat16raw_to_fp4(__nv_bfloat16_raw x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
-  return emu::small_float::narrow<8, 7>(x.x, emu::small_float::format(kind), mode);
+  return emu::small_float::narrow<8, 7>(
+      x.x, emu::small_float::format(kind), emu::small_float::fp4_fp6_rounding(mode));
 }
 static inline __nv_fp4x2_storage_t __nv_cvt_bfloat16raw2_to_fp4x2(__nv_bfloat162_raw x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
   const unsigned lo = __nv_cvt_bfloat16raw_to_fp4(__nv_bfloat16_raw{x.x}, kind, mode);
