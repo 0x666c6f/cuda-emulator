@@ -1,0 +1,5 @@
+owner-before seed=a5 status=0 untouched=0 guards=1 policy=3
+current-context-control seed=a5 status=0 untouched=0 guards=1 policy=2
+live-foreign-stream seed=a5 status=0 untouched=0 guards=1 policy=3
+live-foreign-stream seed=5a status=0 untouched=0 guards=1 policy=3
+owner-after seed=5a status=0 untouched=0 guards=1 policy=3
