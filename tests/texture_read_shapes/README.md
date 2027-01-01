@@ -14,3 +14,5 @@ buffer of the device, so each word names the texel it came from.
 | The emulator of main before these rules (`emu/texture.cpp` as it was) | it stops at the first case it cannot read (all lines) |
 
 [installed.py](installed.py) does the same with an emulator that is installed and moved.
+
+[layers.cu](layers.cu) reads a layered 2D array of FP32 with reads of another number of dimensions; [layers.txt](layers.txt) is its output on a GB10 (gb10-probe, gpuq 3202 and 3203, the same). tex2D reads layer 0 (5 at (1, 1), 14 at (2.5, 3.5)), tex1DLayered and tex3D give 0, and tex2DLayered of layer 1 is the control (105). The emulator reads tex2D as here and still stops at tex1DLayered and tex3D of layers (`reject_layers` holds tex1DLayered).
