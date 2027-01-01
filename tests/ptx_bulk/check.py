@@ -1,6 +1,6 @@
 """Bulk copies, bulk reductions and the transactions of an mbarrier through tools/inline_ptx.py. README.md says what each part holds.
 
-check.py PART CXX OPT LIBRARY…    states, copies, reductions, cluster, loads, stores, maps, tiles_cluster: against the GB10's digests in gb10.txt, in three orders of the blocks
+check.py PART CXX OPT LIBRARY…    states, copies, reductions, cluster, loads, stores, maps, tiles_cluster, packed: against the GB10's digests in gb10.txt, in three orders of the blocks
                                   faults: one change in the PTX each, which must show
                                   names, stops, races
 check.py digests FOLDER           the lines of gb10.txt from what replay wrote there"""
@@ -21,7 +21,7 @@ FLAGS = ['-std=c++17', '-U_FORTIFY_SOURCE', '-fno-strict-aliasing', '-fno-extern
 RACES = ['-DCUDA_EMU_SHARED_RACES', '-fno-lto', '-fsanitize=thread', '--param=tsan-distinguish-volatile=1', '-fno-builtin-memcpy', '-fno-builtin-memmove', '-fno-builtin-memset']  # of cuda_emulator::races
 REDUCED = re.findall(r'X\(\d+, "([\w.]+)", (\d+)\)', (HERE / 'replay.cu').read_text())
 SENT = re.findall(r'X\(\d+, "([\w.]+)"\)', (HERE / 'replay.cu').read_text())
-TILES = ['loads', 'stores', 'maps', 'tiles_cluster']  # of tensors.cu
+TILES = ['loads', 'stores', 'maps', 'tiles_cluster', 'packed']  # of tensors.cu
 PARTS = ['states', 'copies', 'reductions', 'cluster', *TILES]
 
 
@@ -117,6 +117,8 @@ FAULTS = {
     'a type of its number in CUtensorMapDataType': ('maps', ('"n"(9)', '"n"(8)')),
     'a multicast with two coordinates the other way round': ('tiles_cluster', ('"5d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster" " [%0], [%1, " "{%4, %5, %6, %7, %8}"',
                                                                                  '"5d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster" " [%0], [%1, " "{%4, %5, %7, %6, %8}"')),
+    'a multicast to its own block with two coordinates the other way round': ('packed', ('"3d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster" " [%0], [%1, " "{%4, %5, %6}"', '"3d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster" " [%0], [%1, " "{%4, %6, %5}"')),
+    'padding of 4 bytes for 8': ('packed', ('"n"(14)', '"n"(15)')),
     'another reduction between blocks': ('cluster', ('"max.u32" " [%0], [%1], 256', '"min.u32" " [%0], [%1], 256')),
 }
 
@@ -182,9 +184,10 @@ TILE_STOPS = {0: None, 1: 'a tensor map at an address that is not a multiple of 
               5: 'a tile that starts at a place in dimension 0 that is no multiple of 16 bytes', 6: 'a tile out of shared memory that starts before its tensor', 7: 'CU_TENSOR_MAP_SWIZZLE_128B_ATOM_64B: a GB10 stops',
               8: 'CU_TENSOR_MAP_INTERLEAVE_16B and a swizzle: a GB10 stops', 9: 'CU_TENSOR_MAP_INTERLEAVE_32B and not CU_TENSOR_MAP_SWIZZLE_32B', 10: 'CU_TENSOR_MAP_SWIZZLE_128B_ATOM_32B_FLIP_8B: a GB10 stops',
               11: 'a GB10 stops at this operation on the type of the tensor map', 12: 'tile::gather4 with a tensor map whose box has more than one row', 13: 'a tensor map in shared memory',
-              14: 'a tensor map of a packed type', 15: 'a tile for shared::cluster with a swizzle whose atoms are not of 16 bytes', 16: 'what they wait for never comes', 17: 'tensormap.replace: a value that is out of range',
+              14: 'a tensor map of 16U4 with an odd number of elements', 15: 'a tile for shared::cluster with a swizzle whose atoms are not of 16 bytes', 16: 'what they wait for never comes', 17: 'tensormap.replace: a value that is out of range',
               18: 'tensormap.replace.tile.elemtype from TF32 to a type without it', 19: 'a tensor map of cuTensorMapEncodeIm2col', 20: 'a thread ends with a cp.async.bulk to global memory it never waited for',
-              21: 'warp', 22: None, 24: None}
+              21: 'warp', 22: None, 24: None, 25: 'a tile of a packed type for another block, or by a multicast: a GB10 stops', 26: 'a tile out of shared memory of 16U4 with padding: a GB10 stops',
+              28: 'that starts at a place in dimension 0 that is no multiple of 128', 29: 'a GB10 stops at this operation on the type of the tensor map', 30: None}
 
 
 def stops(work):

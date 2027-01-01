@@ -1661,7 +1661,7 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_warp COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_warp/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_warp PROPERTIES TIMEOUT 420)
-  foreach(part states copies reductions cluster loads stores maps tiles_cluster faults names stops races) # bulk copies and reductions, also of tensors, and the transactions of an mbarrier
+  foreach(part states copies reductions cluster loads stores maps tiles_cluster packed faults names stops races) # bulk copies and reductions, also of tensors, and the transactions of an mbarrier
     set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
     if(part STREQUAL "races")
       set(libraries "$<TARGET_FILE:cuda_emulator_races>" "$<TARGET_FILE:cuda_emulator_sim>")

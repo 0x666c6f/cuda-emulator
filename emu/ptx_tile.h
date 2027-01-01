@@ -15,11 +15,13 @@ namespace emu::ptx::bulk::tensor {
 constexpr uint64_t kTiled = 0x544D4150;  // the upper half of word 1. Its lower half: type, rank, interleave, swizzle, two more fields, the fill, and bit 30 for im2col
 enum Word { kAddress = 0, kFields = 1, kDim = 2, kStride = 7, kBox = 11, kStep = 13 };
 enum Field { kType = 0, kRank = 8, kInterleave = 12, kSwizzle = 16, kFill = 24, kAlloc = 28 };  // the lowest bit of each
-enum Type { u8, u16, u32, s32, u64, s64, f16, f32, f64, bf16, f32_ftz, tf32, tf32_ftz, kTypes };
+enum Type { u8, u16, u32, s32, u64, s64, f16, f32, f64, bf16, f32_ftz, tf32, tf32_ftz, b4x16, b4x16_p64, b6x16_p32, kTypes };  // the last one is b6p2x16 out of shared memory
 
 struct Map {
   uint64_t base, dim[5], stride[5];  // stride[0] is that of one step in dimension 0, in bytes
   uint32_t type, rank, interleave, swizzle, box[5], step[5];
+  uint32_t per = 1;    // elements in stride[0]: a map of b4x16 counts bytes here
+  uint32_t data = 16;  // bytes in global memory for 16 in shared memory: 8 and 12 for the types with padding, which count the 16 elements of a group in bytes of shared memory
   bool fill;
 };
 
@@ -47,8 +49,8 @@ inline Map read(uint64_t address, uint32_t rank) {
   Map m = {};
   m.base = d[kAddress], m.type = field(kType, 0xFF), m.rank = field(kRank, 0xF), m.interleave = field(kInterleave, 0xF), m.swizzle = field(kSwizzle, 0xF), m.fill = field(kFill, 0xF);
   if (m.rank != rank) stop("a tensor map of another rank than the instruction");
-  if (m.type >= kTypes) stop("a tensor map of a packed type, 16U4 or 16U6: not there");
-  static constexpr uint8_t sizes[kTypes] = {1, 2, 4, 4, 8, 8, 2, 4, 8, 2, 4, 4, 4};
+  if (m.type >= kTypes) stop("a tensor map of a type that is not there");
+  static constexpr uint8_t sizes[kTypes] = {1, 2, 4, 4, 8, 8, 2, 4, 8, 2, 4, 4, 4, 1, 1, 1};
   for (uint32_t i = 0; i < 5; ++i) {
     // A dimension that a larger rank has brought in has 0 in each field: a GB10 takes 1.
     const auto at_least_1 = [i, rank](uint64_t v) { return i < rank && v ? v : 1; };
@@ -60,12 +62,30 @@ inline Map read(uint64_t address, uint32_t rank) {
   }
   m.stride[0] = m.interleave ? 8u << m.interleave : sizes[m.type];
   if (m.interleave > 2 || m.swizzle > 6) stop("a tensor map with an interleave or a swizzle that is not there");
-  if (m.swizzle == 6) stop("a tensor map with CU_TENSOR_MAP_SWIZZLE_128B_ATOM_64B: a GB10 stops at it");
   if (m.interleave && rank < 3) stop("a tensor map with an interleave needs three dimensions");
   if (m.interleave == 1 && m.swizzle) stop("a tensor map with CU_TENSOR_MAP_INTERLEAVE_16B and a swizzle: a GB10 stops at it");
   if (m.interleave == 2 && m.swizzle != 1) stop("a tensor map with CU_TENSOR_MAP_INTERLEAVE_32B and not CU_TENSOR_MAP_SWIZZLE_32B: a GB10 stops at it");
   if (!m.base || m.base % (m.interleave == 2 ? 32 : 16)) stop("a tensor map: a global address that is null or not aligned");
-  if (m.fill && (m.type < f16)) stop("a tensor map that fills whole numbers with a NaN");
+  if (m.fill && (m.type < f16 || m.type >= b4x16)) stop("a tensor map that fills whole numbers with a NaN");
+  if (m.type == b4x16 && !m.interleave) {
+    if (m.dim[0] % 2 || m.box[0] % 32) stop("a tensor map of 16U4 with an odd number of elements, or a box whose rows are no multiple of 16 bytes");
+    m.dim[0] /= 2, m.box[0] /= 2, m.per = 2;
+  }
+  if (m.type > b4x16) {
+    m.data = m.type == b4x16_p64 ? 8 : 12;
+    if (m.interleave) stop("a tensor map of a packed type with padding and an interleave: a GB10 stops at it");
+    if (m.box[0] != 128 || m.dim[0] % 128) stop("a tensor map of a packed type with padding: 128 elements in dimension 0 of the box, and a multiple of them in the tensor");
+    bool aligned_ = m.base % 32 == 0;
+    for (uint32_t i = 1; i < rank; ++i) aligned_ &= m.stride[i] % 32 == 0;
+    if (!aligned_) stop("a tensor map of a packed type with padding: a global address or a stride that is no multiple of 32");
+    if (m.swizzle == 1 || m.swizzle == 2 || m.swizzle == 5) stop("a tensor map of a packed type with padding and a swizzle that it does not have");
+  }
+  return m;
+}
+/* One for a copy into shared memory. */
+inline Map read_in(uint64_t address, uint32_t rank) {
+  const Map m = read(address, rank);
+  if (m.swizzle == 6) stop("a tile into shared memory with CU_TENSOR_MAP_SWIZZLE_128B_ATOM_64B: a GB10 stops at it");
   return m;
 }
 
@@ -86,7 +106,7 @@ struct Tile {
     } else {
       count[0] = m.box[0], m.step[0] = 1;
       if (m.box[0] * m.stride[0] % 16u) stop("a tensor map with a box whose rows are no multiple of 16 bytes");
-      if (int64_t(at[0]) * int64_t(m.stride[0]) % 16) stop("a tile that starts at a place in dimension 0 that is no multiple of 16 bytes");
+      first();
     }
     shape(shared);
   }
@@ -96,11 +116,12 @@ struct Tile {
     for (uint32_t i = 0; i < 5; ++i) at[i] = start[i], count[i] = 1;
     count[0] = m.box[0], m.step[0] = 1;
     if (m.box[0] * m.stride[0] % 16u) stop("a tensor map with a box whose rows are no multiple of 16 bytes");
-    if (int64_t(at[0]) * int64_t(m.stride[0]) % 16) stop("a tile that starts at a place in dimension 0 that is no multiple of 16 bytes");
+    first();
     count[1] = 4, gathers = true;
     shape(shared);
   }
-  uint32_t bytes() const { return width * rows; }
+  uint32_t bytes() const { return width * rows; }  // in shared memory, with the padding of a packed type
+  uint32_t sent() const { return bytes() / 16u * m.data; }
   uint32_t extent() const { return pitch * (rows - 1) + (m.swizzle && !m.interleave ? pitch : width); }
 
   /* A row of the tile: where it stands in global memory if dimension 0 were at 0, and whether it is outside of the tensor or before its start. */
@@ -131,15 +152,16 @@ struct Tile {
       case 3: return (p ^ turn(7, 4) ^ turn(8, 5) ^ turn(9, 6)) - offset;
       case 4: return (p ^ turn(7, 5) ^ turn(8, 6)) - offset;
       case 5: return (p ^ turn(7, 5) ^ turn(8, 6) ^ turn(7, 3)) - offset;
+      case 6: return (p ^ turn(7, 6)) - offset;
       default: return p - offset;
     }
   }
   /* The parts of shared memory that the tile has, in rising order. */
   std::vector<engine::Piece> pieces() const {
     std::vector<engine::Piece> all;
-    if (width == pitch) return {{0, extent()}};
+    if (width == pitch && m.data == 16) return {{0, extent()}};
     for (uint32_t line = 0; line < rows; ++line)
-      for (uint32_t x = 0; x < width; x += 16) all.push_back({place(line, x) & ~15u, 16});
+      for (uint32_t x = 0; x < width; x += 16) all.push_back({place(line, x) & ~15u, m.data});
     std::sort(all.begin(), all.end(), [](const engine::Piece& a, const engine::Piece& b) { return a.at < b.at; });
     size_t n = 0;
     for (const engine::Piece& p : all)
@@ -161,12 +183,17 @@ struct Tile {
         continue;
       }
       const int64_t end = int64_t(m.dim[0] * unit + (write ? 15 : 0)) & (write ? ~15ll : ~0ll), first = std::max<int64_t>(0, at[0] * int64_t(unit)), last = std::min(end, at[0] * int64_t(unit) + int64_t(width));
-      if (first < last) check(r.from + uint64_t(first), uint32_t(last - first));
+      if (first < last) check(r.from + uint64_t(first) / 16 * m.data + uint64_t(first) % 16, uint32_t(last - first) / 16 * m.data + uint32_t(last - first) % 16);
     }
   }
 
  private:
   bool gathers = false;
+  void first() {
+    if (int64_t(at[0]) * int64_t(m.stride[0]) % int64_t(16 * m.per)) stop("a tile that starts at a place in dimension 0 that is no multiple of 16 bytes");
+    if (m.data < 16 && at[0] % 128) stop("a tile of a packed type with padding that starts at a place in dimension 0 that is no multiple of 128");
+    at[0] /= int32_t(m.per);
+  }
   void shape(const uint8_t* shared) {
     width = count[0] * uint32_t(m.stride[0]);
     pitch = m.interleave || !m.swizzle ? width : m.swizzle == 1 ? 32 : m.swizzle == 2 ? 64 : 128;
@@ -184,8 +211,19 @@ inline uint32_t to_tf32(uint32_t v) {
   return low > 0x1000u || (low == 0x1000u && (high & 0x2000u)) ? high + 0x2000u : high;
 }
 
+/* Groups of 16 elements: 8 or 12 bytes in global memory, then padding in shared memory, which stays as it is. */
+inline void bring_packed(const Tile& t, uint8_t* target, uint32_t from, uint32_t to) {
+  for (uint32_t group = from / t.m.data; group < to / t.m.data; ++group) {
+    const uint32_t line = group / 8, x = group % 8 * 16;
+    const Tile::Row r = t.row(line);
+    const int64_t column = t.column(x);
+    if (r.out || column < 0 || uint64_t(column) >= t.m.dim[0]) memset(target + t.place(line, x), 0, t.m.data);
+    else memcpy(target + t.place(line, x), reinterpret_cast<const void*>(uintptr_t(r.from + uint64_t(column) / 16 * t.m.data)), t.m.data);
+  }
+}
 /* The bytes from … to − 1 of a tile, a multiple of 16, into shared memory. */
 inline void bring(const Tile& t, uint8_t* target, uint32_t from, uint32_t to) {
+  if (t.m.data < 16) return bring_packed(t, target, from, to);
   const uint32_t unit = uint32_t(t.m.stride[0]), size = std::min(unit, 16u);
   for (uint32_t b = from; b < to; b += 16) {
     const uint32_t line = b / t.width, x = b % t.width;
@@ -214,26 +252,28 @@ inline void check_global(const Tile& t, bool write) {
   });
 }
 inline void start(const Tile& t, uint8_t* to, uint64_t* word) {
-  engine::Incoming copy{word, to, reinterpret_cast<const void*>(uintptr_t(t.m.base)), t.bytes(), 16, true, [t, to](uint32_t a, uint32_t z) { bring(t, to, a, z); }, t.pieces()};
+  engine::Incoming copy{word, to, reinterpret_cast<const void*>(uintptr_t(t.m.base)), t.sent(), t.m.data, true, [t, to](uint32_t a, uint32_t z) { bring(t, to, a, z); }, t.pieces()};
   engine::start(std::move(copy));
 }
 
-/* A GB10 has a routine of its own for shared::cluster. It stops at some swizzles, with INVALID_DESCRIPTOR_SWIZZLE_MODE, and leaves TF32 as it is in global memory. */
+/* A GB10 has a routine of its own for the memory of other blocks, and for each multicast in a launch with a cluster dimension. It stops at some swizzles, with
+ * INVALID_DESCRIPTOR_SWIZZLE_MODE, and at packed types, and leaves TF32 as it is in global memory. */
 inline Map across(Map m) {
+  if (m.type >= b4x16) stop("a tile of a packed type for another block, or by a multicast: a GB10 stops at it");
   if (m.swizzle > 3) stop("a tile for shared::cluster with a swizzle whose atoms are not of 16 bytes: a GB10 stops at it");
   if (m.type == tf32 || m.type == tf32_ftz) m.type = f32;
   return m;
 }
 template <uint32_t Rank, Space S>
 inline void copy(uint32_t to, uint64_t map, const int32_t (&at)[5], uint32_t word) {
-  const Map m = S == Space::cluster ? across(read(map, Rank)) : read(map, Rank);
   uint8_t* const target = place<S>(to, 16);
+  const Map m = target >= B.sm && target < B.sm + B.sm_size ? read_in(map, Rank) : across(read_in(map, Rank));
   const Tile t(m, at, target);
   check_global(t, false);
   start(t, place<S>(to, t.extent()), barrier<S>(word));
 }
 inline void gather4(uint32_t to, uint64_t map, const int32_t (&at)[5], uint32_t word) {
-  const Map m = read(map, 2);
+  const Map m = read_in(map, 2);
   uint8_t* const target = place<Space::cta>(to, 16);
   const Tile t(m, at, target, 4);
   check_global(t, false);
@@ -241,7 +281,7 @@ inline void gather4(uint32_t to, uint64_t map, const int32_t (&at)[5], uint32_t 
 }
 template <uint32_t Rank>
 inline void multicast(uint32_t to, uint64_t map, const int32_t (&at)[5], uint32_t word, uint32_t mask) {
-  const Map m = across(read(map, Rank));
+  const Map m = engine::here().given ? across(read_in(map, Rank)) : read_in(map, Rank);
   const Tile t(m, at, place<Space::cluster>(to, 16));
   check_global(t, false);
   uint8_t* const target = place<Space::cluster>(to, t.extent());
@@ -279,6 +319,7 @@ inline void send(uint32_t rank, uint64_t map, const int32_t (&at)[5], uint32_t f
   const Map m = read(map, rank);
   const Change how = pick(m.type);
   if (m.swizzle == 5) stop("a tile out of shared memory with CU_TENSOR_MAP_SWIZZLE_128B_ATOM_32B_FLIP_8B: a GB10 stops at it");
+  if (m.type == b4x16_p64) stop("a tile out of shared memory of 16U4 with padding: a GB10 stops at it");
   const Tile t(m, at, place<Space::cta>(from, 16));
   for (uint32_t i = 0; i < rank; ++i)
     if (t.at[i] < 0) stop("a tile out of shared memory that starts before its tensor");
@@ -293,6 +334,15 @@ inline void send(uint32_t rank, uint64_t map, const int32_t (&at)[5], uint32_t f
       if (r.out || column >= t.m.dim[0]) continue;
       uint8_t chunk[16];
       for (uint32_t half = 0; half < 16; half += 8) memcpy(chunk + half, data + t.place(line, x + half), 8);
+      if (t.m.data < 16) {  // the lower 6 bits of each byte, one behind the other
+        for (uint32_t i = 0; i < 4; ++i) {
+          const uint8_t* const four = chunk + 4 * i;
+          const uint32_t v = (four[0] & 63u) | (four[1] & 63u) << 6 | (four[2] & 63u) << 12 | (four[3] & 63u) << 18;
+          for (uint32_t j = 0; j < 3; ++j) chunk[3 * i + j] = uint8_t(v >> 8 * j);
+        }
+        how(reinterpret_cast<uint8_t*>(uintptr_t(r.from + column / 16 * 12)), chunk, 12);
+        continue;
+      }
       how(reinterpret_cast<uint8_t*>(uintptr_t(r.from + column * unit + x % unit)), chunk, 16);
     }
   });
@@ -306,7 +356,7 @@ template <uint32_t Rank, Op O>
 inline void reduce_out(uint64_t map, const int32_t (&at)[5], uint32_t from) { send(Rank, map, at, from, change<O>); }
 
 template <uint32_t Rank>
-inline void prefetch(uint64_t map, const int32_t (&)[5]) { read(map, Rank); }
+inline void prefetch(uint64_t map, const int32_t (&)[5]) { read_in(map, Rank); }
 inline void prefetch_map(uint64_t map) { descriptor(outside(map, false)); }
 
 /* ---- tensormap ---- */
@@ -344,11 +394,11 @@ inline void replace(A address, uint64_t value, uint32_t i = 0) {
       break;
     case Part::element_stride: among(1, 8), put(kStep, i * 8, 0xFF, value); break;
     case Part::elemtype: {  // PTX has another order than CUtensorMapDataType
-      static constexpr uint8_t types[] = {u8, u16, u32, s32, u64, s64, f16, f32, f32_ftz, f64, bf16, tf32, tf32_ftz};
-      if (value >= sizeof types) stop("tensormap.replace.tile.elemtype: a type that CUtensorMapDataType does not have, or a packed one");
+      static constexpr uint8_t types[] = {u8, u16, u32, s32, u64, s64, f16, f32, f32_ftz, f64, bf16, tf32, tf32_ftz, b4x16, b4x16_p64, b6x16_p32};
+      if (value >= sizeof types) stop("tensormap.replace.tile.elemtype: a type that CUtensorMapDataType does not have");
       uint32_t type = types[value];
       if (const uint32_t was = uint32_t(d[kFields] & 0xFFu); was == tf32 || was == tf32_ftz) {  // the mark of TF32 stays, as on a GB10
-        if (type < f32 || type == f64 || type == bf16) stop("tensormap.replace.tile.elemtype from TF32 to a type without it: a GB10 then stops at the copy");
+        if (type < f32 || type == f64 || type == bf16 || type >= b4x16) stop("tensormap.replace.tile.elemtype from TF32 to a type without it: a GB10 then stops at the copy");
         type = type == f32 || type == tf32 ? tf32 : tf32_ftz;
       }
       put(kFields, kType, 0xFF, type);
