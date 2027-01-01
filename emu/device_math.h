@@ -1939,6 +1939,34 @@ CUDA_EMU_CLASS(finitel, a < infinity)
 #define pow cuda_emu_pow
 #undef powf
 #define powf cuda_emu_powf
+namespace emu {
+namespace device_math {
+namespace fp64 {
+namespace hostlibc {
+using F = Fp64;
+static inline double neg(double x) { return x != x ? x : -x; }
+static inline double abs_keep(double x) { return x != x ? x : bits<double>(bits<uint64_t>(x) & 0x7FFFFFFFFFFFFFFFu); }
+static inline double with_sign_of(double v, double x) { return bits<double>((bits<uint64_t>(v) & 0x7FFFFFFFFFFFFFFFu) | (bits<uint64_t>(x) & 0x8000000000000000u)); }
+static const double kAtan[18] = {0x1.d3b63dbb65b49p-13, -0x1.312788dde082ep-10, 0x1.f9690c8249315p-9, -0x1.2cf5aabc7cf0dp-7, 0x1.162b0b2a3bfdep-6, -0x1.a7256feb6fc6bp-6, 0x1.171560ce4a489p-5, -0x1.4f44d841450e4p-5, 0x1.7ee3d3f36bb95p-5, -0x1.ad32ae04a9fd1p-5, 0x1.e17813d66954fp-5, -0x1.11089ca9a5bcdp-4, 0x1.3b12b2db51738p-4, -0x1.745d022f8dc5cp-4, 0x1.c71c709dfe927p-4, -0x1.2492491fa1744p-3, 0x1.99999999840d2p-3, -0x1.555555555544cp-2};
+static inline double atan_series(double t) { return F::fma(F::mul(F::mul(t, t), F::poly(F::mul(t, t), -0x1.53e1d2a25ff7ep-16, kAtan)), t, t); }
+static inline double atan2(double y, double x) {
+  const double ay = F::add(-0.0, abs_keep(y)), ax = F::add(-0.0, abs_keep(x)), sum = F::add(abs_keep(y), abs_keep(x));
+  const bool steep = abs_keep(y) > abs_keep(x), right = int32_t(bits<uint64_t>(x) >> 32) >= 0;
+  const double den = steep ? ay : ax, num = steep ? ax : ay, q = rounding::div<rounding::F64, rounding::rn>(num, den), t = atan_series(q);
+  double v;
+  if (steep) v = F::add(right ? F::add(-0.0, neg(t)) : t, 0x1.921fb54442d18p+0);
+  else v = right ? t : F::add(neg(t), 0x1.921fb54442d18p+1);
+  if (den != 0.0) {
+    if (!(abs_keep(x) != abs_keep(y))) v = right ? 0x1.921fb54442d18p-1 : 0x1.2d97c7f3321d2p+1;
+  } else v = right ? 0.0 : 0x1.921fb54442d18p+1;
+  return sum != sum ? sum : with_sign_of(v, y);
+}
+}  // namespace hostlibc
+}  // namespace fp64
+}  // namespace device_math
+}  // namespace emu
+
+template <> inline double cuda_emu_atan2(double y, double x) { return emu::device_math::fp64::hostlibc::atan2(double(y), double(x)); }
 #undef atan2
 #define atan2 cuda_emu_atan2
 #undef atan2f
