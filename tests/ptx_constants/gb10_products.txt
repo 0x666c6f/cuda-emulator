@@ -1,0 +1,406 @@
+sp16 0 0: 0 78c536b92d2bbdcf
+sp16 0 00: 0 78c536b92d2bbdcf
+sp16 0 0x0: 0 78c536b92d2bbdcf
+sp16 0 0b0: 0 78c536b92d2bbdcf
+sp16 0 0U: 0 78c536b92d2bbdcf
+sp16 0 -0: 0 78c536b92d2bbdcf
+sp16 0 +0: 0 78c536b92d2bbdcf
+sp16 0 !1: 0 78c536b92d2bbdcf
+sp16 0 (0): 0 78c536b92d2bbdcf
+sp16 0 1-1: 0 78c536b92d2bbdcf
+sp16 0 ~-1: 0 78c536b92d2bbdcf
+sp16 0 1>>1: 0 78c536b92d2bbdcf
+sp16 0 0?1:0: 0 78c536b92d2bbdcf
+sp16 0 (.u64)0: 0 78c536b92d2bbdcf
+sp16 0 2&1: 0 78c536b92d2bbdcf
+sp16 0 1==0: 0 78c536b92d2bbdcf
+sp16 0 -1<0U: 0 78c536b92d2bbdcf
+sp16 1 1: 0 89ece1e77f4c2643
+sp16 1 01: 0 89ece1e77f4c2643
+sp16 1 0x1: 0 89ece1e77f4c2643
+sp16 1 0X1: 0 89ece1e77f4c2643
+sp16 1 0b1: 0 89ece1e77f4c2643
+sp16 1 0B1: 0 89ece1e77f4c2643
+sp16 1 1U: 0 89ece1e77f4c2643
+sp16 1 0x1U: 0 89ece1e77f4c2643
+sp16 1 01U: 0 89ece1e77f4c2643
+sp16 1 +1: 0 89ece1e77f4c2643
+sp16 1 !0: 0 89ece1e77f4c2643
+sp16 1 (1): 0 89ece1e77f4c2643
+sp16 1 ((1)): 0 89ece1e77f4c2643
+sp16 1 2-1: 0 89ece1e77f4c2643
+sp16 1 ~0&1: 0 89ece1e77f4c2643
+sp16 1 -1+2: 0 89ece1e77f4c2643
+sp16 1 1*1: 0 89ece1e77f4c2643
+sp16 1 3/2: 0 89ece1e77f4c2643
+sp16 1 1<<0: 0 89ece1e77f4c2643
+sp16 1 1?1:2: 0 89ece1e77f4c2643
+sp16 1 0?2:1: 0 89ece1e77f4c2643
+sp16 1 (.u64)1: 0 89ece1e77f4c2643
+sp16 1 1==1: 0 89ece1e77f4c2643
+sp16 1 2>1: 0 89ece1e77f4c2643
+sp16 1 1||0: 0 89ece1e77f4c2643
+sp16 1 5&&1: 0 89ece1e77f4c2643
+sp16 1 0x10>>4: 0 89ece1e77f4c2643
+sp16 1 -(-1): 0 89ece1e77f4c2643
+sp16 1 --1: 0 89ece1e77f4c2643
+sp16 1 ~-2: 0 89ece1e77f4c2643
+sp16 2 2: 0 938bb3bfa98c3bde
+sp16 2 02: 0 938bb3bfa98c3bde
+sp16 2 0x2: 0 938bb3bfa98c3bde
+sp16 2 0b10: 0 938bb3bfa98c3bde
+sp16 2 2U: 0 938bb3bfa98c3bde
+sp16 2 1+1: 0 938bb3bfa98c3bde
+sp16 2 1<<1: 0 938bb3bfa98c3bde
+sp16 2 4>>1: 0 938bb3bfa98c3bde
+sp16 2 (1+1): 0 938bb3bfa98c3bde
+sp16 2 0x3^1: 0 938bb3bfa98c3bde
+sp16 2 ~0&2: 0 938bb3bfa98c3bde
+sp16 2 6/3: 0 938bb3bfa98c3bde
+sp16 2 -2*-1: 0 938bb3bfa98c3bde
+sp16 2 1?2:3: 0 938bb3bfa98c3bde
+sp16 2 (.s64)2: 0 938bb3bfa98c3bde
+sp16 2 0b11&0b10: 0 938bb3bfa98c3bde
+sp16 3 3: 0 91a9de12de78e22d
+sp16 3 03: 0 91a9de12de78e22d
+sp16 3 0x3: 0 91a9de12de78e22d
+sp16 3 0b11: 0 91a9de12de78e22d
+sp16 3 3U: 0 91a9de12de78e22d
+sp16 3 1|2: 0 91a9de12de78e22d
+sp16 3 2+1: 0 91a9de12de78e22d
+sp16 3 7&3: 0 91a9de12de78e22d
+sp16 3 (1<<2)-1: 0 91a9de12de78e22d
+sp16 3 -1&3: 0 91a9de12de78e22d
+sp16 3 ~-4: 0 91a9de12de78e22d
+sp16 3 0?0:3: 0 91a9de12de78e22d
+sp16 3 0x7>>1: 0 91a9de12de78e22d
+sp16 3 (.u64)-1&3: 0 91a9de12de78e22d
+sp16 3 4-1U: 0 91a9de12de78e22d
+sp32 0 0: 0 f0ffe2e285b1331b
+sp32 0 00: 0 f0ffe2e285b1331b
+sp32 0 0x0: 0 f0ffe2e285b1331b
+sp32 0 0b0: 0 f0ffe2e285b1331b
+sp32 0 0U: 0 f0ffe2e285b1331b
+sp32 0 -0: 0 f0ffe2e285b1331b
+sp32 0 +0: 0 f0ffe2e285b1331b
+sp32 0 !1: 0 f0ffe2e285b1331b
+sp32 0 (0): 0 f0ffe2e285b1331b
+sp32 0 1-1: 0 f0ffe2e285b1331b
+sp32 0 ~-1: 0 f0ffe2e285b1331b
+sp32 0 1>>1: 0 f0ffe2e285b1331b
+sp32 0 0?1:0: 0 f0ffe2e285b1331b
+sp32 0 (.u64)0: 0 f0ffe2e285b1331b
+sp32 0 2&1: 0 f0ffe2e285b1331b
+sp32 0 1==0: 0 f0ffe2e285b1331b
+sp32 0 -1<0U: 0 f0ffe2e285b1331b
+sp32 1 1: 0 bfb0a9761ab130b4
+sp32 1 01: 0 bfb0a9761ab130b4
+sp32 1 0x1: 0 bfb0a9761ab130b4
+sp32 1 0X1: 0 bfb0a9761ab130b4
+sp32 1 0b1: 0 bfb0a9761ab130b4
+sp32 1 0B1: 0 bfb0a9761ab130b4
+sp32 1 1U: 0 bfb0a9761ab130b4
+sp32 1 0x1U: 0 bfb0a9761ab130b4
+sp32 1 01U: 0 bfb0a9761ab130b4
+sp32 1 +1: 0 bfb0a9761ab130b4
+sp32 1 !0: 0 bfb0a9761ab130b4
+sp32 1 (1): 0 bfb0a9761ab130b4
+sp32 1 ((1)): 0 bfb0a9761ab130b4
+sp32 1 2-1: 0 bfb0a9761ab130b4
+sp32 1 ~0&1: 0 bfb0a9761ab130b4
+sp32 1 -1+2: 0 bfb0a9761ab130b4
+sp32 1 1*1: 0 bfb0a9761ab130b4
+sp32 1 3/2: 0 bfb0a9761ab130b4
+sp32 1 1<<0: 0 bfb0a9761ab130b4
+sp32 1 1?1:2: 0 bfb0a9761ab130b4
+sp32 1 0?2:1: 0 bfb0a9761ab130b4
+sp32 1 (.u64)1: 0 bfb0a9761ab130b4
+sp32 1 1==1: 0 bfb0a9761ab130b4
+sp32 1 2>1: 0 bfb0a9761ab130b4
+sp32 1 1||0: 0 bfb0a9761ab130b4
+sp32 1 5&&1: 0 bfb0a9761ab130b4
+sp32 1 0x10>>4: 0 bfb0a9761ab130b4
+sp32 1 -(-1): 0 bfb0a9761ab130b4
+sp32 1 --1: 0 bfb0a9761ab130b4
+sp32 1 ~-2: 0 bfb0a9761ab130b4
+bs AB 0 0: 0 3b62b5dec1687281
+bs AB 0 00: 0 3b62b5dec1687281
+bs AB 0 0x0: 0 3b62b5dec1687281
+bs AB 0 0b0: 0 3b62b5dec1687281
+bs AB 0 0U: 0 3b62b5dec1687281
+bs AB 0 -0: 0 3b62b5dec1687281
+bs AB 0 +0: 0 3b62b5dec1687281
+bs AB 0 !1: 0 3b62b5dec1687281
+bs AB 0 (0): 0 3b62b5dec1687281
+bs AB 0 1-1: 0 3b62b5dec1687281
+bs AB 0 ~-1: 0 3b62b5dec1687281
+bs AB 0 1>>1: 0 3b62b5dec1687281
+bs AB 0 0?1:0: 0 3b62b5dec1687281
+bs AB 0 (.u64)0: 0 3b62b5dec1687281
+bs AB 0 2&1: 0 3b62b5dec1687281
+bs AB 0 1==0: 0 3b62b5dec1687281
+bs AB 0 -1<0U: 0 3b62b5dec1687281
+bs AB 1 1: 0 d10542fdc0036fbb
+bs AB 1 01: 0 d10542fdc0036fbb
+bs AB 1 0x1: 0 d10542fdc0036fbb
+bs AB 1 0X1: 0 d10542fdc0036fbb
+bs AB 1 0b1: 0 d10542fdc0036fbb
+bs AB 1 0B1: 0 d10542fdc0036fbb
+bs AB 1 1U: 0 d10542fdc0036fbb
+bs AB 1 0x1U: 0 d10542fdc0036fbb
+bs AB 1 01U: 0 d10542fdc0036fbb
+bs AB 1 +1: 0 d10542fdc0036fbb
+bs AB 1 !0: 0 d10542fdc0036fbb
+bs AB 1 (1): 0 d10542fdc0036fbb
+bs AB 1 ((1)): 0 d10542fdc0036fbb
+bs AB 1 2-1: 0 d10542fdc0036fbb
+bs AB 1 ~0&1: 0 d10542fdc0036fbb
+bs AB 1 -1+2: 0 d10542fdc0036fbb
+bs AB 1 1*1: 0 d10542fdc0036fbb
+bs AB 1 3/2: 0 d10542fdc0036fbb
+bs AB 1 1<<0: 0 d10542fdc0036fbb
+bs AB 1 1?1:2: 0 d10542fdc0036fbb
+bs AB 1 0?2:1: 0 d10542fdc0036fbb
+bs AB 1 (.u64)1: 0 d10542fdc0036fbb
+bs AB 1 1==1: 0 d10542fdc0036fbb
+bs AB 1 2>1: 0 d10542fdc0036fbb
+bs AB 1 1||0: 0 d10542fdc0036fbb
+bs AB 1 5&&1: 0 d10542fdc0036fbb
+bs AB 1 0x10>>4: 0 d10542fdc0036fbb
+bs AB 1 -(-1): 0 d10542fdc0036fbb
+bs AB 1 --1: 0 d10542fdc0036fbb
+bs AB 1 ~-2: 0 d10542fdc0036fbb
+bs AB 2 2: 0 7a17a0b7bfe5c8ff
+bs AB 2 02: 0 7a17a0b7bfe5c8ff
+bs AB 2 0x2: 0 7a17a0b7bfe5c8ff
+bs AB 2 0b10: 0 7a17a0b7bfe5c8ff
+bs AB 2 2U: 0 7a17a0b7bfe5c8ff
+bs AB 2 1+1: 0 7a17a0b7bfe5c8ff
+bs AB 2 1<<1: 0 7a17a0b7bfe5c8ff
+bs AB 2 4>>1: 0 7a17a0b7bfe5c8ff
+bs AB 2 (1+1): 0 7a17a0b7bfe5c8ff
+bs AB 2 0x3^1: 0 7a17a0b7bfe5c8ff
+bs AB 2 ~0&2: 0 7a17a0b7bfe5c8ff
+bs AB 2 6/3: 0 7a17a0b7bfe5c8ff
+bs AB 2 -2*-1: 0 7a17a0b7bfe5c8ff
+bs AB 2 1?2:3: 0 7a17a0b7bfe5c8ff
+bs AB 2 (.s64)2: 0 7a17a0b7bfe5c8ff
+bs AB 2 0b11&0b10: 0 7a17a0b7bfe5c8ff
+bs AB 3 3: 0 daf478502f4f81a4
+bs AB 3 03: 0 daf478502f4f81a4
+bs AB 3 0x3: 0 daf478502f4f81a4
+bs AB 3 0b11: 0 daf478502f4f81a4
+bs AB 3 3U: 0 daf478502f4f81a4
+bs AB 3 1|2: 0 daf478502f4f81a4
+bs AB 3 2+1: 0 daf478502f4f81a4
+bs AB 3 7&3: 0 daf478502f4f81a4
+bs AB 3 (1<<2)-1: 0 daf478502f4f81a4
+bs AB 3 -1&3: 0 daf478502f4f81a4
+bs AB 3 ~-4: 0 daf478502f4f81a4
+bs AB 3 0?0:3: 0 daf478502f4f81a4
+bs AB 3 0x7>>1: 0 daf478502f4f81a4
+bs AB 3 (.u64)-1&3: 0 daf478502f4f81a4
+bs AB 3 4-1U: 0 daf478502f4f81a4
+bs AT 0 0: 0 3b62b5dec1687281
+bs AT 0 00: 0 3b62b5dec1687281
+bs AT 0 0x0: 0 3b62b5dec1687281
+bs AT 0 0b0: 0 3b62b5dec1687281
+bs AT 0 0U: 0 3b62b5dec1687281
+bs AT 0 -0: 0 3b62b5dec1687281
+bs AT 0 +0: 0 3b62b5dec1687281
+bs AT 0 !1: 0 3b62b5dec1687281
+bs AT 0 (0): 0 3b62b5dec1687281
+bs AT 0 1-1: 0 3b62b5dec1687281
+bs AT 0 ~-1: 0 3b62b5dec1687281
+bs AT 0 1>>1: 0 3b62b5dec1687281
+bs AT 0 0?1:0: 0 3b62b5dec1687281
+bs AT 0 (.u64)0: 0 3b62b5dec1687281
+bs AT 0 2&1: 0 3b62b5dec1687281
+bs AT 0 1==0: 0 3b62b5dec1687281
+bs AT 0 -1<0U: 0 3b62b5dec1687281
+bs AT 1 1: 0 388f34d148878313
+bs AT 1 01: 0 388f34d148878313
+bs AT 1 0x1: 0 388f34d148878313
+bs AT 1 0X1: 0 388f34d148878313
+bs AT 1 0b1: 0 388f34d148878313
+bs AT 1 0B1: 0 388f34d148878313
+bs AT 1 1U: 0 388f34d148878313
+bs AT 1 0x1U: 0 388f34d148878313
+bs AT 1 01U: 0 388f34d148878313
+bs AT 1 +1: 0 388f34d148878313
+bs AT 1 !0: 0 388f34d148878313
+bs AT 1 (1): 0 388f34d148878313
+bs AT 1 ((1)): 0 388f34d148878313
+bs AT 1 2-1: 0 388f34d148878313
+bs AT 1 ~0&1: 0 388f34d148878313
+bs AT 1 -1+2: 0 388f34d148878313
+bs AT 1 1*1: 0 388f34d148878313
+bs AT 1 3/2: 0 388f34d148878313
+bs AT 1 1<<0: 0 388f34d148878313
+bs AT 1 1?1:2: 0 388f34d148878313
+bs AT 1 0?2:1: 0 388f34d148878313
+bs AT 1 (.u64)1: 0 388f34d148878313
+bs AT 1 1==1: 0 388f34d148878313
+bs AT 1 2>1: 0 388f34d148878313
+bs AT 1 1||0: 0 388f34d148878313
+bs AT 1 5&&1: 0 388f34d148878313
+bs AT 1 0x10>>4: 0 388f34d148878313
+bs AT 1 -(-1): 0 388f34d148878313
+bs AT 1 --1: 0 388f34d148878313
+bs AT 1 ~-2: 0 388f34d148878313
+bs BB 0 0: 0 3b62b5dec1687281
+bs BB 0 00: 0 3b62b5dec1687281
+bs BB 0 0x0: 0 3b62b5dec1687281
+bs BB 0 0b0: 0 3b62b5dec1687281
+bs BB 0 0U: 0 3b62b5dec1687281
+bs BB 0 -0: 0 3b62b5dec1687281
+bs BB 0 +0: 0 3b62b5dec1687281
+bs BB 0 !1: 0 3b62b5dec1687281
+bs BB 0 (0): 0 3b62b5dec1687281
+bs BB 0 1-1: 0 3b62b5dec1687281
+bs BB 0 ~-1: 0 3b62b5dec1687281
+bs BB 0 1>>1: 0 3b62b5dec1687281
+bs BB 0 0?1:0: 0 3b62b5dec1687281
+bs BB 0 (.u64)0: 0 3b62b5dec1687281
+bs BB 0 2&1: 0 3b62b5dec1687281
+bs BB 0 1==0: 0 3b62b5dec1687281
+bs BB 0 -1<0U: 0 3b62b5dec1687281
+bs BB 1 1: 0 54298b3f7cca689b
+bs BB 1 01: 0 54298b3f7cca689b
+bs BB 1 0x1: 0 54298b3f7cca689b
+bs BB 1 0X1: 0 54298b3f7cca689b
+bs BB 1 0b1: 0 54298b3f7cca689b
+bs BB 1 0B1: 0 54298b3f7cca689b
+bs BB 1 1U: 0 54298b3f7cca689b
+bs BB 1 0x1U: 0 54298b3f7cca689b
+bs BB 1 01U: 0 54298b3f7cca689b
+bs BB 1 +1: 0 54298b3f7cca689b
+bs BB 1 !0: 0 54298b3f7cca689b
+bs BB 1 (1): 0 54298b3f7cca689b
+bs BB 1 ((1)): 0 54298b3f7cca689b
+bs BB 1 2-1: 0 54298b3f7cca689b
+bs BB 1 ~0&1: 0 54298b3f7cca689b
+bs BB 1 -1+2: 0 54298b3f7cca689b
+bs BB 1 1*1: 0 54298b3f7cca689b
+bs BB 1 3/2: 0 54298b3f7cca689b
+bs BB 1 1<<0: 0 54298b3f7cca689b
+bs BB 1 1?1:2: 0 54298b3f7cca689b
+bs BB 1 0?2:1: 0 54298b3f7cca689b
+bs BB 1 (.u64)1: 0 54298b3f7cca689b
+bs BB 1 1==1: 0 54298b3f7cca689b
+bs BB 1 2>1: 0 54298b3f7cca689b
+bs BB 1 1||0: 0 54298b3f7cca689b
+bs BB 1 5&&1: 0 54298b3f7cca689b
+bs BB 1 0x10>>4: 0 54298b3f7cca689b
+bs BB 1 -(-1): 0 54298b3f7cca689b
+bs BB 1 --1: 0 54298b3f7cca689b
+bs BB 1 ~-2: 0 54298b3f7cca689b
+bs BB 2 2: 0 c563fa689f06b88c
+bs BB 2 02: 0 c563fa689f06b88c
+bs BB 2 0x2: 0 c563fa689f06b88c
+bs BB 2 0b10: 0 c563fa689f06b88c
+bs BB 2 2U: 0 c563fa689f06b88c
+bs BB 2 1+1: 0 c563fa689f06b88c
+bs BB 2 1<<1: 0 c563fa689f06b88c
+bs BB 2 4>>1: 0 c563fa689f06b88c
+bs BB 2 (1+1): 0 c563fa689f06b88c
+bs BB 2 0x3^1: 0 c563fa689f06b88c
+bs BB 2 ~0&2: 0 c563fa689f06b88c
+bs BB 2 6/3: 0 c563fa689f06b88c
+bs BB 2 -2*-1: 0 c563fa689f06b88c
+bs BB 2 1?2:3: 0 c563fa689f06b88c
+bs BB 2 (.s64)2: 0 c563fa689f06b88c
+bs BB 2 0b11&0b10: 0 c563fa689f06b88c
+bs BB 3 3: 0 eabc83b24d8a3421
+bs BB 3 03: 0 eabc83b24d8a3421
+bs BB 3 0x3: 0 eabc83b24d8a3421
+bs BB 3 0b11: 0 eabc83b24d8a3421
+bs BB 3 3U: 0 eabc83b24d8a3421
+bs BB 3 1|2: 0 eabc83b24d8a3421
+bs BB 3 2+1: 0 eabc83b24d8a3421
+bs BB 3 7&3: 0 eabc83b24d8a3421
+bs BB 3 (1<<2)-1: 0 eabc83b24d8a3421
+bs BB 3 -1&3: 0 eabc83b24d8a3421
+bs BB 3 ~-4: 0 eabc83b24d8a3421
+bs BB 3 0?0:3: 0 eabc83b24d8a3421
+bs BB 3 0x7>>1: 0 eabc83b24d8a3421
+bs BB 3 (.u64)-1&3: 0 eabc83b24d8a3421
+bs BB 3 4-1U: 0 eabc83b24d8a3421
+bs BT 0 0: 0 3b62b5dec1687281
+bs BT 0 00: 0 3b62b5dec1687281
+bs BT 0 0x0: 0 3b62b5dec1687281
+bs BT 0 0b0: 0 3b62b5dec1687281
+bs BT 0 0U: 0 3b62b5dec1687281
+bs BT 0 -0: 0 3b62b5dec1687281
+bs BT 0 +0: 0 3b62b5dec1687281
+bs BT 0 !1: 0 3b62b5dec1687281
+bs BT 0 (0): 0 3b62b5dec1687281
+bs BT 0 1-1: 0 3b62b5dec1687281
+bs BT 0 ~-1: 0 3b62b5dec1687281
+bs BT 0 1>>1: 0 3b62b5dec1687281
+bs BT 0 0?1:0: 0 3b62b5dec1687281
+bs BT 0 (.u64)0: 0 3b62b5dec1687281
+bs BT 0 2&1: 0 3b62b5dec1687281
+bs BT 0 1==0: 0 3b62b5dec1687281
+bs BT 0 -1<0U: 0 3b62b5dec1687281
+bs BT 1 1: 0 af37b1c5b858a674
+bs BT 1 01: 0 af37b1c5b858a674
+bs BT 1 0x1: 0 af37b1c5b858a674
+bs BT 1 0X1: 0 af37b1c5b858a674
+bs BT 1 0b1: 0 af37b1c5b858a674
+bs BT 1 0B1: 0 af37b1c5b858a674
+bs BT 1 1U: 0 af37b1c5b858a674
+bs BT 1 0x1U: 0 af37b1c5b858a674
+bs BT 1 01U: 0 af37b1c5b858a674
+bs BT 1 +1: 0 af37b1c5b858a674
+bs BT 1 !0: 0 af37b1c5b858a674
+bs BT 1 (1): 0 af37b1c5b858a674
+bs BT 1 ((1)): 0 af37b1c5b858a674
+bs BT 1 2-1: 0 af37b1c5b858a674
+bs BT 1 ~0&1: 0 af37b1c5b858a674
+bs BT 1 -1+2: 0 af37b1c5b858a674
+bs BT 1 1*1: 0 af37b1c5b858a674
+bs BT 1 3/2: 0 af37b1c5b858a674
+bs BT 1 1<<0: 0 af37b1c5b858a674
+bs BT 1 1?1:2: 0 af37b1c5b858a674
+bs BT 1 0?2:1: 0 af37b1c5b858a674
+bs BT 1 (.u64)1: 0 af37b1c5b858a674
+bs BT 1 1==1: 0 af37b1c5b858a674
+bs BT 1 2>1: 0 af37b1c5b858a674
+bs BT 1 1||0: 0 af37b1c5b858a674
+bs BT 1 5&&1: 0 af37b1c5b858a674
+bs BT 1 0x10>>4: 0 af37b1c5b858a674
+bs BT 1 -(-1): 0 af37b1c5b858a674
+bs BT 1 --1: 0 af37b1c5b858a674
+bs BT 1 ~-2: 0 af37b1c5b858a674
+bs BT 2 2: 0 1e558a019fa9ed69
+bs BT 2 02: 0 1e558a019fa9ed69
+bs BT 2 0x2: 0 1e558a019fa9ed69
+bs BT 2 0b10: 0 1e558a019fa9ed69
+bs BT 2 2U: 0 1e558a019fa9ed69
+bs BT 2 1+1: 0 1e558a019fa9ed69
+bs BT 2 1<<1: 0 1e558a019fa9ed69
+bs BT 2 4>>1: 0 1e558a019fa9ed69
+bs BT 2 (1+1): 0 1e558a019fa9ed69
+bs BT 2 0x3^1: 0 1e558a019fa9ed69
+bs BT 2 ~0&2: 0 1e558a019fa9ed69
+bs BT 2 6/3: 0 1e558a019fa9ed69
+bs BT 2 -2*-1: 0 1e558a019fa9ed69
+bs BT 2 1?2:3: 0 1e558a019fa9ed69
+bs BT 2 (.s64)2: 0 1e558a019fa9ed69
+bs BT 2 0b11&0b10: 0 1e558a019fa9ed69
+bs BT 3 3: 0 284ae63d671649ac
+bs BT 3 03: 0 284ae63d671649ac
+bs BT 3 0x3: 0 284ae63d671649ac
+bs BT 3 0b11: 0 284ae63d671649ac
+bs BT 3 3U: 0 284ae63d671649ac
+bs BT 3 1|2: 0 284ae63d671649ac
+bs BT 3 2+1: 0 284ae63d671649ac
+bs BT 3 7&3: 0 284ae63d671649ac
+bs BT 3 (1<<2)-1: 0 284ae63d671649ac
+bs BT 3 -1&3: 0 284ae63d671649ac
+bs BT 3 ~-4: 0 284ae63d671649ac
+bs BT 3 0?0:3: 0 284ae63d671649ac
+bs BT 3 0x7>>1: 0 284ae63d671649ac
+bs BT 3 (.u64)-1&3: 0 284ae63d671649ac
+bs BT 3 4-1U: 0 284ae63d671649ac

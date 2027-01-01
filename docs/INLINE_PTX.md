@@ -118,7 +118,7 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `cvt.u32.u16` | Zero extend a halfword | S5 and S6, all 65,536 codes |
 | `mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32` | `mma_fp16` | T0–3, in-place accumulator |
 | `mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32` | `mma_k16<8, 7>` | T4–7, repeated zero input, also accumulated in production |
-| `mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0` | `mma_gb10::e4m3<>`, selectors `{0,0}` only | T8–11 |
+| `mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0` | `mma_gb10::e4m3<>`; selectors are [constant expressions](../tests/ptx_constants/README.md) | T8–11, `tests/ptx_constants` |
 | `mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32` | `mma_s8` | T12–15 |
 | `mma.sync.aligned.m16n8k32.row.col.s32.u8.s8.s32` | `mma_u8s8` | T16–19 |
 | `mma.sync.aligned.m16n8k64.row.col.s32.u4.s4.s32` | `mma_u4s4` | T20–23 |
@@ -224,6 +224,8 @@ See [masked warp instructions](PTX_WARP.md) for shuffles, votes, comparisons, re
 See [floating atomic additions](PTX_ATOMIC_ADD.md) for per-component updates and exhaustive short-format tests.
 
 See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address forms.
+
+The selectors of `mma.sp` and of block-scaled `mma.sync` take every integer constant expression that ptxas takes, computed as a GB10 has them: see [tests/ptx_constants](../tests/ptx_constants/README.md).
 [Relaxed memory operands](PTX_RELAXED.md) covers atomic operations, reductions, loads and stores in CUDA templates.
 
 ## Reproducing the evidence
