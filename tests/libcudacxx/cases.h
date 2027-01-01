@@ -216,7 +216,9 @@ CASE(cstring_) {
   cs::memcpy(y, x, 1 + in.d % 16);
   const int order = cs::memcmp(x, y, 16);
   const void* at = cs::memchr(x, 'f', 16);
-  return mix(mix(all(x, x + 16), all(y, y + 16)), u64((order > 0) - (order < 0) + 1) | u64(at ? (const char*)at - x : 99) << 8 | u64(cs::strlen("four")) << 32);
+  // the bytes as unsigned char: a plain char is signed on x86-64 and unsigned on aarch64, and nvcc takes the host's
+  const unsigned char *ux = reinterpret_cast<const unsigned char*>(x), *uy = reinterpret_cast<const unsigned char*>(y);
+  return mix(mix(all(ux, ux + 16), all(uy, uy + 16)), u64((order > 0) - (order < 0) + 1) | u64(at ? (const char*)at - x : 99) << 8 | u64(cs::strlen("four")) << 32);
 }
 CASE(charconv_to) {
   char s[72] = {};
