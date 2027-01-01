@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // <cuda/std/cmath> and <cuda/std/bit> of CUDA's small floating-point types in a kernel, over every bit pattern: __half and __nv_bfloat16
-// (65,536 each), __nv_fp8_e4m3 and __nv_fp8_e5m2 (256 each). The same source for nvcc and for the emulator.
+// (65,536 each), __nv_fp8_e4m3, __nv_fp8_e5m2 and __nv_fp8_e8m0 (256 each). The same source for nvcc and for the emulator.
 // small_float_cmath IN OUT: IN is not read; OUT gets one word of 8 bytes for each pattern, type after type in that order.
 #include <cuda/devices>
 #include <cuda/hierarchy>
@@ -40,14 +40,15 @@ template <class T> int run(cuda::stream_ref s, uint64_t* d, uint32_t n) {
 }
 int main(int argc, char** argv) {
   if (argc != 3) return 1;
-  const uint32_t ns[] = {65536, 65536, 256, 256}; uint32_t total = 0; for (uint32_t n : ns) total += n;
+  const uint32_t ns[] = {65536, 65536, 256, 256, 256}; uint32_t total = 0; for (uint32_t n : ns) total += n;
   cuda::stream stream{cuda::devices[0]}; uint64_t* d; std::vector<uint64_t> h(total); FILE* to = std::fopen(argv[2], "wb");
   if (!to || cudaMalloc(&d, total * 8) || cudaMemset(d, 0xC3, total * 8)) return 1;
   uint64_t* p = d;
   run<__half>(stream, p, ns[0]); p += ns[0];
   run<__nv_bfloat16>(stream, p, ns[1]); p += ns[1];
   run<__nv_fp8_e4m3>(stream, p, ns[2]); p += ns[2];
-  run<__nv_fp8_e5m2>(stream, p, ns[3]);
+  run<__nv_fp8_e5m2>(stream, p, ns[3]); p += ns[3];
+  run<__nv_fp8_e8m0>(stream, p, ns[4]);
   stream.sync();
   if (cudaMemcpy(h.data(), d, total * 8, cudaMemcpyDeviceToHost) || std::fwrite(h.data(), 8, total, to) != total) return 1;
   return std::fclose(to);

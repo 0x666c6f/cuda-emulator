@@ -1,14 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""check.py --inputs IN | OUT [--digests]: the answers of small_float_cmath.cu for every pattern of __half, __nv_bfloat16, __nv_fp8_e4m3
-and __nv_fp8_e5m2, against the formats themselves and against gb10.txt."""
+"""check.py --inputs IN | OUT [--digests]: the answers of small_float_cmath.cu for every pattern of __half, __nv_bfloat16, __nv_fp8_e4m3,
+__nv_fp8_e5m2 and __nv_fp8_e8m0, against the formats themselves and against gb10.txt."""
 import hashlib, pathlib, struct, sys
 FP_NAN, FP_INFINITE, FP_ZERO, FP_SUBNORMAL, FP_NORMAL = 0, 1, 2, 3, 4  # the values of <cmath> that libcu++ takes
 # name, bits, exponent bits, has infinities, NaN patterns: 'ieee' (all ones exponent, nonzero mantissa) or 'fn' (only S.1111.111)
-TYPES = [('half', 16, 5, True, 'ieee'), ('bf16', 16, 8, True, 'ieee'), ('e4m3', 8, 4, False, 'fn'), ('e5m2', 8, 5, True, 'ieee')]
+TYPES = [('half', 16, 5, True, 'ieee'), ('bf16', 16, 8, True, 'ieee'), ('e4m3', 8, 4, False, 'fn'), ('e5m2', 8, 5, True, 'ieee'), ('e8m0', 8, 8, False, 'e8m0')]
 N = sum(1 << t[1] for t in TYPES)
 
 
 def model(bits, ebits, inf, nan, c):
+    if nan == 'e8m0':  # 2 to the power c - 127: no sign, no zero, no infinity, 0xFF alone is NaN; fabs and copysign give it back
+        kind = FP_NAN if c == 0xFF else FP_NORMAL
+        return c | (int(c == 0xFF) | int(c != 0xFF) << 2 | int(c != 0xFF) << 3 | kind << 5) << 16 | c << 25 | c << 41
     m_bits = bits - 1 - ebits; sign = 1 << (bits - 1); e = (c >> m_bits) & ((1 << ebits) - 1); m = c & ((1 << m_bits) - 1); top = (1 << ebits) - 1
     is_nan = (e == top and m != 0) if nan == 'ieee' else (e == top and m == (1 << m_bits) - 1)
     is_inf = inf and e == top and m == 0
