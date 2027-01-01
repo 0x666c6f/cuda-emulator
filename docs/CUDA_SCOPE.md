@@ -174,14 +174,14 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
   or sRGB, and cubemaps the address mode clamp. From 2 on, a read without a filter also
   has the arithmetic of one, except of a volume or of whole numbers. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
+Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
+except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, `tex2Dgather` of anything but a 2D array or the first level of a 2D mipmapped one, and a function whose dimensions are not the array's, which CUDA leaves
+undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
+
 For PTX, `emu/texture.h` also has the reads of `tld4` over layers of planes, cubemaps and layers of cubemaps: the four texels of a filter, and at
 a corner of a seamless cubemap the blend of the other three for the one that no face has (85, 85 and 86 of 256). And `txq.width`, `txq.height`, `txq.depth`
 and their `.level` forms (`emu::query_texture`). A GB10 refuses to launch a kernel with any other attribute of `txq`, with `cudaErrorSymbolNotFound`.
 See [tld4](../tests/texture_tld4_cube/README.md) and [txq](../tests/texture_txq_width/README.md).
-
-Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
-except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, `tex2Dgather` of anything but a 2D array or the first level of a 2D mipmapped one, and a function whose dimensions are not the array's, which CUDA leaves
-undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
 ## Opt-in FP16 and BF16 classes
 
