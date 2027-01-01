@@ -1343,7 +1343,7 @@ static RuntimeState& state() {
 
 static cudaError_t check_capture_sync_locked(RuntimeState& s, CUstream stream);
 static cudaError_t check_capture_global_sync_locked(RuntimeState& s);
-static cudaError_t check_capture_context_sync_locked(RuntimeState& s);
+static cudaError_t check_capture_context_sync_locked(RuntimeState& s, CUcontext only = nullptr);
 static StreamRecord* active_capture_stream_locked(RuntimeState& s, CUstream stream, cudaError_t* out_err);
 static cudaError_t capture_record_memcpy1d_locked(RuntimeState& s, StreamRecord& sr, void* dst, const void* src,
                                                   size_t count, enum cudaMemcpyKind kind);
@@ -2757,7 +2757,14 @@ cudaError_t CUDARTAPI cudaHostGetFlags(unsigned int* pFlags, void* pHost) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  return s.host_flags_locked(reinterpret_cast<uintptr_t>(pHost), pFlags) ? cudaSuccess : rt_ret(cudaErrorInvalidValue);
+  const uintptr_t addr = reinterpret_cast<uintptr_t>(pHost);
+  unsigned int flags = 0u;
+  if (!s.host_flags_locked(addr, &flags)) return rt_ret(cudaErrorInvalidValue);
+  /* GB10 (GPU gate 2518): the runtime keeps cudaHostAllocPortable of pinned allocations, which cuMemHostGetFlags leaves out. */
+  const AllocRecord* rec = s.find_alloc_locked(addr);
+  if (rec && rec->kind == AllocKind::HostPinned) flags |= rec->flags & static_cast<unsigned int>(cudaHostAllocPortable);
+  *pFlags = flags;
+  return cudaSuccess;
 }
 
 cudaError_t CUDARTAPI cudaMemGetInfo(size_t* free_bytes, size_t* total_bytes) {
@@ -3506,7 +3513,7 @@ CUresult CUDAAPI cuCtxSynchronize(void) {
     }
     return err;
   }
-  return rt_to_cu(check_capture_context_sync_locked(s));
+  return rt_to_cu(check_capture_context_sync_locked(s, g_tls.ctx_stack.back()));
 }
 
 CUresult CUDAAPI cuCtxGetFlags(unsigned int* flags) {
@@ -3760,6 +3767,10 @@ CUresult CUDAAPI cuMemHostGetFlags(unsigned int* pFlags, void* p) {
 CUresult CUDAAPI cuMemHostRegister_v2(void* p, size_t bytesize, unsigned int Flags) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -3775,6 +3786,10 @@ CUresult CUDAAPI cuMemHostRegister_v2(void* p, size_t bytesize, unsigned int Fla
 CUresult CUDAAPI cuMemHostUnregister(void* p) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -5679,6 +5694,10 @@ CUresult CUDAAPI cuDeviceSetMemPool(CUdevice dev, CUmemoryPool pool) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (dev < 0 || dev >= kDeviceCount) return CUDA_ERROR_INVALID_DEVICE;
   (void)s.ensure_default_pool_locked();
@@ -5713,6 +5732,10 @@ CUresult CUDAAPI cuMemPoolCreate(CUmemoryPool* pool, const CUmemPoolProps* poolP
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   if (!pool || !poolProps) return CUDA_ERROR_INVALID_VALUE;
   if (poolProps->allocType != CU_MEM_ALLOCATION_TYPE_PINNED && poolProps->allocType != CU_MEM_ALLOCATION_TYPE_MANAGED) {
@@ -5751,6 +5774,10 @@ CUresult CUDAAPI cuMemPoolDestroy(CUmemoryPool pool) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   auto it = pool ? s.mempools.find(pool) : s.mempools.end();
   if (it == s.mempools.end() || it->second.is_default) return CUDA_ERROR_INVALID_VALUE;
@@ -5768,6 +5795,10 @@ CUresult CUDAAPI cuMemPoolTrimTo(CUmemoryPool pool, size_t minBytesToKeep) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   auto it = pool ? s.mempools.find(pool) : s.mempools.end();
   if (it == s.mempools.end()) return CUDA_ERROR_INVALID_VALUE;
@@ -5780,6 +5811,10 @@ CUresult CUDAAPI cuMemPoolGetAttribute(CUmemoryPool pool, CUmemPool_attribute at
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   auto it = pool ? s.mempools.find(pool) : s.mempools.end();
   if (it == s.mempools.end()) return CUDA_ERROR_INVALID_VALUE;
@@ -5790,6 +5825,10 @@ CUresult CUDAAPI cuMemPoolSetAttribute(CUmemoryPool pool, CUmemPool_attribute at
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   if (!s.driver_initialized) return CUDA_ERROR_NOT_INITIALIZED;
   auto it = pool ? s.mempools.find(pool) : s.mempools.end();
   if (it == s.mempools.end()) return CUDA_ERROR_INVALID_VALUE;
@@ -6162,6 +6201,10 @@ CUresult CUDAAPI cuMemRetainAllocationHandle(CUmemGenericAllocationHandle* handl
 CUresult CUDAAPI cuMemAdvise_v2(CUdeviceptr devPtr, size_t count, CUmem_advise advice, CUmemLocation location) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -6212,6 +6255,10 @@ CUresult CUDAAPI cuStreamAttachMemAsync(CUstream hStream, CUdeviceptr dptr, size
   (void)length;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -6696,11 +6743,13 @@ static cudaError_t check_capture_global_sync_locked(RuntimeState& s) {
   return r;
 }
 
-// A wait for all work of the context ends each recording, whatever its mode and thread.
-static cudaError_t check_capture_context_sync_locked(RuntimeState& s) {
+// A wait for all work of the context ends each recording, whatever its mode and thread. With a context, only the
+// recordings of that context: cuCtxSynchronize leaves those of another context (gpuq job 2577).
+static cudaError_t check_capture_context_sync_locked(RuntimeState& s, CUcontext only) {
   cudaError_t r = cudaSuccess;
   for (auto& kv : s.streams) {
     if (kv.second.capture_status == cudaStreamCaptureStatusNone) continue;
+    if (only && kv.second.ctx != only) continue;
     invalidate_capture_id_locked(s, kv.second.capture_id);
     r = cudaErrorStreamCaptureUnsupported;
   }
@@ -10725,6 +10774,12 @@ CUresult CUDAAPI cuGraphLaunch(CUgraphExec hGraphExec, CUstream hStream) {
 CUresult CUDAAPI cuGraphExecDestroy(CUgraphExec hGraphExec) {
   const CUresult ic = cu_check_init_only();
   if (ic != CUDA_SUCCESS) return ic;
+  {  // beside a recording it is refused and ends it, before the handle is looked at (gpuq job 2577)
+    RuntimeState& s = state();
+    std::lock_guard<std::mutex> lock(s.mu);
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   return rt_to_cu(cudaGraphExecDestroy(hGraphExec));
 }
 
@@ -14403,6 +14458,10 @@ CUresult CUDAAPI cuModuleUnload(CUmodule hmod) {
   if (g_tls.in_callback) return CUDA_ERROR_NOT_PERMITTED;
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
+  {  // beside a recording it is refused and ends it, before the arguments are looked at (gpuq job 2577)
+    const cudaError_t refused = check_capture_global_sync_locked(s);
+    if (refused != cudaSuccess) return rt_to_cu(refused);
+  }
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
@@ -14422,7 +14481,10 @@ CUresult CUDAAPI cuModuleGetFunction(CUfunction* hfunc, CUmodule hmod, const cha
   auto mit = s.modules.find(hmod);
   if (mit == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
   auto fit = mit->second.functions_by_name.find(name);
-  if (fit == mit->second.functions_by_name.end()) return CUDA_ERROR_NOT_FOUND;
+  if (fit == mit->second.functions_by_name.end()) {
+    *hfunc = nullptr;  // an unknown name clears the output, an unknown module keeps it (gpuq job 2677)
+    return CUDA_ERROR_NOT_FOUND;
+  }
   *hfunc = fit->second;
   return CUDA_SUCCESS;
 }
@@ -14463,6 +14525,10 @@ CUresult CUDAAPI cuModuleGetGlobal_v2(CUdeviceptr* dptr, size_t* bytes, CUmodule
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if ((!dptr && !bytes) || !name) return CUDA_ERROR_INVALID_VALUE;
+  // Both outputs are cleared before the module is looked at: a null, unloaded or unknown module and an unknown name
+  // leave 0 there (gpuq job 2677).
+  if (dptr) *dptr = 0;
+  if (bytes) *bytes = 0;
   auto mit = s.modules.find(hmod);
   if (mit == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
   auto git = mit->second.globals.find(name);
@@ -15388,6 +15454,34 @@ static bool has_portable_cluster_size_mode(const CUlaunchConfig& config) {
   return false;
 }
 
+// CU_LAUNCH_ATTRIBUTE_PREFERRED_CLUSTER_DIMENSION, as a GB10 with driver 580 answers it in cuLaunchKernelEx and both
+// cluster occupancy queries (tests/cluster_driver_preferred_dim, gate 2485): it needs a cluster dimension, blocks in
+// every dimension, multiples of the cluster's in x and y, the cluster's z, and a grid of whole preferred clusters in
+// x and y. Otherwise 912 and no answer. It changes no answer. A preferred cluster of more than 32 blocks is refused:
+// with driver 580 a GB10 can lose the results of blocks or end the launch (emu/cluster.h, kPreferredCluster).
+static CUresult cu_preferred_cluster_status(const CUlaunchConfig& config) {
+  if (!config.attrs) return CUDA_SUCCESS;
+  constexpr CUlaunchAttributeID cluster_dimension = CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION;
+  constexpr CUlaunchAttributeID preferred_dimension = CU_LAUNCH_ATTRIBUTE_PREFERRED_CLUSTER_DIMENSION;
+  bool has_cluster = false, has_preferred = false;
+  unsigned int cx = 0, cy = 0, cz = 0, px = 0, py = 0, pz = 0;
+  for (unsigned int i = 0; i < config.numAttrs; ++i) {
+    const CUlaunchAttribute& attr = config.attrs[i];
+    if (memcmp(&attr.id, &cluster_dimension, sizeof(attr.id)) == 0) {
+      has_cluster = true, cx = attr.value.clusterDim.x, cy = attr.value.clusterDim.y, cz = attr.value.clusterDim.z;
+    } else if (memcmp(&attr.id, &preferred_dimension, sizeof(attr.id)) == 0) {
+      has_preferred = true;
+      px = attr.value.preferredClusterDim.x, py = attr.value.preferredClusterDim.y, pz = attr.value.preferredClusterDim.z;
+    }
+  }
+  if (!has_preferred) return CUDA_SUCCESS;
+  if (!has_cluster || !px || !py || !pz) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
+  if (!cx || !cy || !cz) return CUDA_SUCCESS;  // the checks of the cluster dimension answer
+  if (px % cx || py % cy || pz != cz || config.gridDimX % px || config.gridDimY % py) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
+  if (uint64_t(px) * py * pz > 32u) return CUDA_ERROR_NOT_SUPPORTED;
+  return CUDA_SUCCESS;
+}
+
 CUresult CUDAAPI cuOccupancyMaxPotentialClusterSize(int* clusterSize, CUfunction func, const CUlaunchConfig* config) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
@@ -15398,6 +15492,7 @@ CUresult CUDAAPI cuOccupancyMaxPotentialClusterSize(int* clusterSize, CUfunction
   KernelRecord* kr = resolve_func_locked(s, func);
   if (!kr) return CUDA_ERROR_INVALID_HANDLE;
   if (has_portable_cluster_size_mode(*config)) return CUDA_ERROR_INVALID_VALUE;
+  if (const CUresult preferred = cu_preferred_cluster_status(*config)) return preferred;
   const int bsz = static_cast<int>(config->blockDimX * config->blockDimY * config->blockDimZ);
   if (has_zero_cluster_width(*config)) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
   if (bsz <= 0 || gb10_occ_active_blocks(*kr, bsz, config->sharedMemBytes) <= 0) {
@@ -15418,6 +15513,7 @@ CUresult CUDAAPI cuOccupancyMaxActiveClusters(int* numClusters, CUfunction func,
   KernelRecord* kr = resolve_func_locked(s, func);
   if (!kr) return CUDA_ERROR_INVALID_HANDLE;
   if (has_portable_cluster_size_mode(*config)) return CUDA_ERROR_INVALID_VALUE;
+  if (const CUresult preferred = cu_preferred_cluster_status(*config)) return preferred;
   if (!config->attrs || config->numAttrs == 0u) {
     *numClusters = 0;
     return CUDA_SUCCESS;
@@ -15771,6 +15867,7 @@ CUresult CUDAAPI cuLaunchKernelEx(const CUlaunchConfig* config, CUfunction f,
       return CUDA_ERROR_INVALID_VALUE;
     }
   }
+  if (const CUresult preferred = cu_preferred_cluster_status(*config)) return preferred;
   return cu_validate_and_run_launch_locked(s, f,
                                            config->gridDimX, config->gridDimY, config->gridDimZ,
                                            config->blockDimX, config->blockDimY, config->blockDimZ,

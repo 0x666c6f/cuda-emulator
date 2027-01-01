@@ -54,6 +54,7 @@ CORE.add('emu/ptx_shared_ldst.h')  # shared-memory scalar and vector ld/st from 
 CORE.add('emu/ptx_atom_generic.h')  # plain generic atom/red with cas.b16 (in the file list in #750)
 CORE.add('emu/ptx_atom_f64.h')  # global and shared f64 atom/red (in the file list in #763)
 CORE.add('emu/ptx_atom_scalar.h')  # plain integer scalar atom/red from inline PTX
+CORE.add('emu/ptx_dsmem.h')  # ld, st, atom and red of .shared::cluster (distributed shared memory)
 CORE.add('emu/ptx_local_ldst.h')  # plain/.volatile local scalar and vector ld/st from inline PTX
 CORE.add('emu/ptx_atom_order.h')  # memory-ordered integer scalar atom/red from inline PTX
 CORE.add('emu/ptx_global_ldst.h')  # plain/.volatile global scalar, vector, and 256-bit ld/st from inline PTX
@@ -66,6 +67,7 @@ CORE.add('emu/ptx_mixed.h')  # add, sub and fma of FP16 or BF16 operands with an
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE |= {'emu/block_occupancy.cpp', 'emu/block_occupancy.h'}
 CORE |= {'emu/device_runtime.cpp', 'emu/include/cuda_device_runtime_api.h'}  # the device-side launch, as far as it goes
+CORE |= {'emu/last_error.cpp', 'emu/device_queries.cpp'}  # cudaGetLastError, cudaPeekAtLastError, cudaDeviceGetAttribute and cudaGetDeviceProperties
 CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
