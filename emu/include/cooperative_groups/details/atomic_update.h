@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// reduce_update_async and reduce_store_async into cuda::atomic<T, Scope> and const cuda::atomic_ref<T, Scope>&, and reduce_store_async
-// into a plain T*.
+// reduce_update_async and reduce_store_async into cuda::atomic<T, Scope> and const cuda::atomic_ref<T, Scope>&.
 // The destination is any type with a value_type and libcu++'s atomic members, so that this header does not need libcu++.
 #pragma once
 
@@ -70,14 +69,5 @@ void reduce_store_async(const G& group, D&& dst, T&& value, F&& op) {
   static_assert(std::is_same_v<std::remove_cv_t<typename A::value_type>, details::plain<T>>, "Destination and input types differ");
   auto result = reduce(group, static_cast<T&&>(value), op);
   if (group.thread_rank() == 0) dst.store(result, {});
-}
-
-// CUDA 13.5's overload for a plain pointer: after the group reduces, its thread of rank 0 alone writes the result with an ordinary store.
-// Only that thread's pointer is written, so the other threads may pass any pointer.
-template <class G, class V, class T, class F>
-void reduce_store_async(const G& group, V* dst, T&& value, F&& op) {
-  static_assert(std::is_same_v<std::remove_cv_t<V>, details::plain<T>>, "Destination and input types differ");
-  auto result = reduce(group, static_cast<T&&>(value), op);
-  if (group.thread_rank() == 0) *dst = result;
 }
 }  // namespace cooperative_groups

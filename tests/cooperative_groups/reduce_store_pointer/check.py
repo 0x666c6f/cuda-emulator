@@ -207,9 +207,9 @@ def installed(hardware, cmake, build, cxx, config):
         exe = build_and_replay("normal")
         replay(str(exe), hardware)
 
-        headers = [p for p in prefix.rglob("atomic_update.h") if p.parent.name == "details"]
+        headers = [p for p in prefix.rglob("reduce.h") if p.parent.name == "cooperative_groups"]
         if len(headers) != 1:
-            raise SystemExit(f"expected one installed details/atomic_update.h, found {len(headers)}")
+            raise SystemExit(f"expected one installed cooperative_groups/reduce.h, found {len(headers)}")
         text = headers[0].read_text()
         store = "if (group.thread_rank() == 0) *dst = result;"
         if text.count(store) != 1:

@@ -2,7 +2,8 @@
 
 CUDA 13.5 declares `reduce_store_async(const TyGroup&, TyVal* dst, TyInputVal&& val, TyFn&& op)` in
 `cooperative_groups/details/reduce.h`: the group reduces, and its thread of rank 0 writes the result with an ordinary
-store. The emulator declares it next to the atomic forms in `cooperative_groups/details/atomic_update.h`.
+store. The emulator declares it in `cooperative_groups/reduce.h`; this folder holds it to a GB10 over every tile
+size, coalesced masks, `float` and `__shared__` destinations, which the 13 sparse pointer replays do not reach.
 
 Spark A GB10 job 2799 (CUDA 13.5.79, driver 580.196.07) compiled `fixture.cu` unchanged for sm_121a and captured the
 46,080 bytes of `gb10.bin`, SHA-256 `31b79bec74b988504dfc2e0f2ef2592b37823aa12e7587360ae627c9d958e571`. A second
