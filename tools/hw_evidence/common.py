@@ -442,11 +442,14 @@ def check_cubin_elf(cubin_bytes: bytes, symbol: str, target_arch: str | None = N
     if target_arch is not None:
         major, minor, _ = parse_target_arch(target_arch)
         expected_sm = major * 10 + minor
+        abi_ver = cubin_bytes[8]
         e_flags = struct.unpack_from("<I", cubin_bytes, 48)[0]
-        cubin_sm = (e_flags >> 8) & 0xFF
+        # CUDA 12.x (ELF ABI version 7) stores the SM arch in the lowest byte of e_flags;
+        # CUDA 13.x (ELF ABI version >= 8) stores it in the second byte.
+        cubin_sm = (e_flags & 0xFF) if abi_ver == 7 else ((e_flags >> 8) & 0xFF)
         need(
             cubin_sm == expected_sm,
-            f"kernel.cubin ELF e_flags SM arch ({cubin_sm}) does not match target_arch {target_arch} (expected {expected_sm})",
+            f"kernel.cubin ELF e_flags SM arch ({cubin_sm}, abi={abi_ver}) does not match target_arch {target_arch} (expected {expected_sm})",
         )
 
     e_shoff = struct.unpack_from("<Q", cubin_bytes, 40)[0]

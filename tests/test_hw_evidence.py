@@ -687,5 +687,295 @@ class HardwareEvidenceTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
 
 
+
+    def test_wrong_signing_key_and_tampered_sig_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            alice_priv, alice_pub = make_ssh_keypair(tmp, "alice")
+            bob_priv, _ = make_ssh_keypair(tmp, "bob")
+            signers = tmp / "signers"
+            signers.write_text(f'alice namespaces="{SIGNING_NAMESPACE}" {alice_pub}\n', encoding="utf-8")
+            cubin = make_valid_cubin("_Z9block_sumPKjPj", 80)
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_80@13.0.88": sha256_bytes(cubin)})
+
+            # Signed with Bob's key while claiming contributor=alice -> must fail!
+            bdir = tmp / "alice-wrongkey"
+            build_gpu_bundle(bdir, contributor="alice", priv_key=bob_priv, cubin_bytes=cubin, repo_root=repo)
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(bdir, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+            # Corrupted signature file -> must fail!
+            bdir2 = tmp / "alice-badsig"
+            build_gpu_bundle(bdir2, contributor="alice", priv_key=alice_priv, cubin_bytes=cubin, repo_root=repo)
+            (bdir2 / "receipt.json.sig").write_text("-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n", encoding="utf-8")
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(bdir2, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+    def test_online_challenge_exact_match_recipient_window_and_crlf(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            priv, pub = make_ssh_keypair(tmp, "alice")
+            signers = tmp / "signers"
+            signers.write_text(f'alice namespaces="{SIGNING_NAMESPACE}" {pub}\n', encoding="utf-8")
+            cubin = make_valid_cubin("_Z9block_sumPKjPj", 80)
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_80@13.0.88": sha256_bytes(cubin)})
+            bdir = tmp / "alice-01"
+            ch = build_gpu_bundle(bdir, contributor="alice", priv_key=priv, cubin_bytes=cubin, repo_root=repo)
+
+            # R3-02: CRLF comment with trailing text after closing fence MUST pass.
+            crlf_comment = {
+                "user": {"login": MAINTAINER_LOGIN, "id": MAINTAINER_USER_ID},
+                "created_at": ch["issued_at"],
+                "body": "Here is your challenge:\r\n```json\r\n" + json.dumps(ch, indent=2).replace("\n", "\r\n") + "\r\n```\r\nGood luck!\r\n",
+            }
+            with mock.patch.object(verifier, "github_api_get_json", return_value=crlf_comment):
+                v = verifier.verify_bundle(bdir, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=True)
+                self.assertEqual(v["status"], "AGREES")
+
+            # Comment with different JSON (missing exact match) -> INVALID.
+            wrong_ch = dict(ch, nonce="0" * 64)
+            bad_comment = {
+                "user": {"login": MAINTAINER_LOGIN, "id": MAINTAINER_USER_ID},
+                "created_at": ch["issued_at"],
+                "body": "```json\n" + json.dumps(wrong_ch) + "\n```",
+            }
+            with mock.patch.object(verifier, "github_api_get_json", return_value=bad_comment):
+                with self.assertRaises(EvidenceError):
+                    verifier.verify_bundle(bdir, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=True)
+
+            # Comment created_at > 1 hour away from issued_at -> INVALID.
+            late_dt = datetime.fromisoformat(ch["issued_at"].replace("Z", "+00:00")) + timedelta(minutes=65)
+            late_comment = {
+                "user": {"login": MAINTAINER_LOGIN, "id": MAINTAINER_USER_ID},
+                "created_at": late_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "body": "```json\n" + json.dumps(ch) + "\n```",
+            }
+            with mock.patch.object(verifier, "github_api_get_json", return_value=late_comment):
+                with self.assertRaises(EvidenceError):
+                    verifier.verify_bundle(bdir, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=True)
+
+            # Recipient mismatch (challenge for bob submitted by alice) -> INVALID.
+            bdir_rec = tmp / "alice-wrong-rec"
+            shutil.copytree(bdir, bdir_rec)
+            ch_bob = dict(ch, recipient="bob")
+            ch_bob["seed_hex"] = derive_challenge_seed(
+                challenge_id=ch_bob["challenge_id"], kernel_id="block_sum",
+                target_arch="sm_80", recipient="bob", nonce=ch_bob["nonce"],
+            )
+            (bdir_rec / "challenge.json").write_bytes(canonical_json_bytes(ch_bob))
+            m = json.loads((bdir_rec / "manifest.json").read_text(encoding="utf-8"))
+            m["artifacts"]["challenge"]["sha256"] = sha256_file(bdir_rec / "challenge.json")
+            (bdir_rec / "manifest.json").write_bytes(canonical_json_bytes(m))
+            resign_receipt(bdir_rec, priv)
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(bdir_rec, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+    def test_metadata_flags_arch_family_dup_keys_cc_and_seed_h20(self) -> None:
+        # H-20: canonical JSON seed derivation has no delimiter collisions.
+        s1 = derive_challenge_seed(challenge_id="a:b", kernel_id="block_sum", target_arch="sm_80", recipient="c", nonce="0" * 32)
+        s2 = derive_challenge_seed(challenge_id="a", kernel_id="block_sum", target_arch="sm_80", recipient="b:c", nonce="0" * 32)
+        self.assertNotEqual(s1, s2)
+
+        # H-14 ReDoS: 200,000 blank lines parse in O(n) time (< 0.5s).
+        t0 = time.monotonic()
+        parse_nvidia_smi_q("\n" * 200000)
+        self.assertLess(time.monotonic() - t0, 0.5)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            priv, pub = make_ssh_keypair(tmp, "alice")
+            signers = tmp / "signers"
+            signers.write_text(f'alice namespaces="{SIGNING_NAMESPACE}" {pub}\n', encoding="utf-8")
+            cubin = make_valid_cubin("_Z9block_sumPKjPj", 90)
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_90@13.0.88": sha256_bytes(cubin)})
+
+            # Disallowed build flag -> INVALID.
+            b1 = tmp / "bad-flag"
+            build_gpu_bundle(b1, contributor="alice", priv_key=priv, target_arch="sm_90", product_arch="Hopper", cubin_bytes=cubin, repo_root=repo)
+            m = json.loads((b1 / "manifest.json").read_text(encoding="utf-8"))
+            m["build_flags"] = ["-arch=sm_90", "-Dblock_sum=other"]
+            (b1 / "manifest.json").write_bytes(canonical_json_bytes(m))
+            resign_receipt(b1, priv)
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(b1, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+            # Architecture family contradiction (Turing for sm_90) -> INVALID.
+            b2 = tmp / "bad-arch-fam"
+            build_gpu_bundle(b2, contributor="alice", priv_key=priv, target_arch="sm_90", product_arch="Turing", cubin_bytes=cubin, repo_root=repo)
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(b2, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+            # Duplicate JSON key -> INVALID (H-15).
+            b3 = tmp / "dup-key"
+            build_gpu_bundle(b3, contributor="alice", priv_key=priv, target_arch="sm_90", product_arch="Hopper", cubin_bytes=cubin, repo_root=repo)
+            (b3 / "receipt.json").write_text('{"schema": "x", "schema": "x"}', encoding="utf-8")
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(b3, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+            # Optional cc_attestation is recorded honestly without upgrading trust (H-16).
+            b4 = tmp / "with-cc"
+            build_gpu_bundle(b4, contributor="alice", priv_key=priv, target_arch="sm_90", product_arch="Hopper", cubin_bytes=cubin, repo_root=repo)
+            cc_p = b4 / "cc_attestation.json"
+            cc_p.write_text('{"note": "unverified"}', encoding="utf-8")
+            m4 = json.loads((b4 / "manifest.json").read_text(encoding="utf-8"))
+            m4["optional_artifacts"] = {"cc_attestation": {"path": "cc_attestation.json", "sha256": sha256_file(cc_p)}}
+            (b4 / "manifest.json").write_bytes(canonical_json_bytes(m4))
+            resign_receipt(b4, priv)
+            v4 = verifier.verify_bundle(b4, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+            self.assertTrue(v4["cc_attestation_unverified_file_present"])
+            self.assertEqual(verifier.compute_trust_levels([v4])["block_sum@sm_90"]["trust_level"], "single-self-reported")
+
+    def test_r301_existing_base_bundle_survives_expiry_and_wins_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            priv, pub = make_ssh_keypair(tmp, "zoe")
+            signers = tmp / "signers"
+            signers.write_text(f'zoe namespaces="{SIGNING_NAMESPACE}" {pub}\n', encoding="utf-8")
+            cubin = make_valid_cubin("_Z9block_sumPKjPj", 80)
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_80@13.0.88": sha256_bytes(cubin)})
+
+            scan = tmp / "evidence/hardware"
+            base_scan = tmp / "base/evidence/hardware"
+            (scan / "block_sum/sm_80").mkdir(parents=True)
+            (base_scan / "block_sum/sm_80").mkdir(parents=True)
+            (scan / "README.md").write_text("ok\n", encoding="utf-8")
+            (base_scan / "README.md").write_text("ok\n", encoding="utf-8")
+
+            # Existing merged bundle in base whose challenge expired 6 months ago (NOT in accepted_bundles.json).
+            old_iss = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+            old_exp = datetime(2026, 6, 8, 12, 0, tzinfo=timezone.utc)
+            old_sub = datetime(2026, 6, 2, 12, 0, tzinfo=timezone.utc)
+            build_gpu_bundle(
+                base_scan / "block_sum/sm_80/zoe-02", contributor="zoe", priv_key=priv, cubin_bytes=cubin,
+                issued_at=old_iss, expires_at=old_exp, submitted_at=old_sub,
+                challenge_id="gh-merged-1", comment_id=701, repo_root=repo,
+            )
+            shutil.copytree(base_scan / "block_sum/sm_80/zoe-02", scan / "block_sum/sm_80/zoe-02")
+
+            # Fresh new bundle in the same PR -> both AGREES!
+            build_gpu_bundle(
+                scan / "block_sum/sm_80/zoe-03", contributor="zoe", priv_key=priv, cubin_bytes=cubin,
+                challenge_id="gh-fresh-2", comment_id=702, gpu_uuid="GPU-22222222-2222-3333-4444-555555555555", repo_root=repo,
+            )
+            rc_ok = verifier.main([
+                "--scan", str(scan), "--base-scan", str(base_scan),
+                "--repo-root", str(repo), "--allowed-signers", str(signers),
+                "--require-real-gpu", "--offline-no-github", "--markdown-out", str(tmp / "ok.md"),
+            ])
+            self.assertEqual(rc_ok, EXIT_OK)
+
+            # New PR bundle colliding with base bundle's challenge_id (even alphabetically earlier: zoe-01 < zoe-02):
+            # base bundle zoe-02 stays AGREES, new bundle zoe-01 is INVALID!
+            build_gpu_bundle(
+                scan / "block_sum/sm_80/zoe-01", contributor="zoe", priv_key=priv, cubin_bytes=cubin,
+                challenge_id="gh-merged-1", comment_id=703, gpu_uuid="GPU-33333333-2222-3333-4444-555555555555", repo_root=repo,
+            )
+            jout = tmp / "replay.json"
+            rc_rep = verifier.main([
+                "--scan", str(scan), "--base-scan", str(base_scan),
+                "--repo-root", str(repo), "--allowed-signers", str(signers),
+                "--require-real-gpu", "--offline-no-github", "--json-out", str(jout), "--markdown-out", str(tmp / "rep.md"),
+            ])
+            self.assertEqual(rc_rep, EXIT_INVALID)
+            rep = json.loads(jout.read_text(encoding="utf-8"))
+            st = {Path(r["bundle"]).name: r["status"] for r in rep["results"]}
+            self.assertEqual(st["zoe-02"], "AGREES")
+            self.assertEqual(st["zoe-01"], "INVALID")
+
+    def test_r304_evidence_parent_symlink_and_gitattributes_and_true_deletion(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            priv, pub = make_ssh_keypair(tmp, "alice")
+            signers = tmp / "signers"
+            signers.write_text(f'alice namespaces="{SIGNING_NAMESPACE}" {pub}\n', encoding="utf-8")
+            cubin = make_valid_cubin("_Z9block_sumPKjPj", 80)
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_80@13.0.88": sha256_bytes(cubin)})
+
+            pr_ev = tmp / "pr/evidence/hardware"
+            base_ev = tmp / "base/evidence/hardware"
+            (pr_ev / "block_sum/sm_80").mkdir(parents=True)
+            (base_ev / "block_sum/sm_80").mkdir(parents=True)
+            (pr_ev / "README.md").write_text("ok\n", encoding="utf-8")
+            (base_ev / "README.md").write_text("ok\n", encoding="utf-8")
+            build_gpu_bundle(base_ev / "block_sum/sm_80/alice-01", contributor="alice", priv_key=priv, cubin_bytes=cubin, repo_root=repo)
+            shutil.copytree(base_ev / "block_sum/sm_80/alice-01", pr_ev / "block_sum/sm_80/alice-01")
+
+            # 1. evidence/.gitattributes (one level above hardware/) -> INVALID!
+            (tmp / "pr/evidence/.gitattributes").write_text("* text eol=crlf\n", encoding="utf-8")
+            rc_attr = verifier.main([
+                "--scan", str(pr_ev), "--base-scan", str(base_ev),
+                "--repo-root", str(repo), "--allowed-signers", str(signers),
+                "--require-real-gpu", "--offline-no-github", "--markdown-out", str(tmp / "a.md"),
+            ])
+            self.assertEqual(rc_attr, EXIT_INVALID)
+            (tmp / "pr/evidence/.gitattributes").unlink()
+
+            # 2. True deletion WITHOUT leaving empty dirs -> caught by --base-scan!
+            shutil.rmtree(pr_ev / "block_sum")
+            j_del = tmp / "del.json"
+            rc_del = verifier.main([
+                "--scan", str(pr_ev), "--base-scan", str(base_ev),
+                "--repo-root", str(repo), "--allowed-signers", str(signers),
+                "--require-real-gpu", "--offline-no-github", "--json-out", str(j_del), "--markdown-out", str(tmp / "d.md"),
+            ])
+            self.assertEqual(rc_del, EXIT_INVALID)
+            self.assertTrue(any("deleted" in r.get("error", "") for r in json.loads(j_del.read_text())["results"]))
+
+            # 3. Symlinked evidence/ parent directory pointing to base/evidence -> INVALID!
+            shutil.rmtree(tmp / "pr/evidence")
+            (tmp / "pr/evidence").symlink_to(tmp / "base/evidence")
+            rc_sym = verifier.main([
+                "--scan", str(tmp / "pr/evidence/hardware"), "--base-scan", str(base_ev),
+                "--repo-root", str(repo), "--allowed-signers", str(signers),
+                "--require-real-gpu", "--offline-no-github", "--markdown-out", str(tmp / "s.md"),
+            ])
+            self.assertEqual(rc_sym, EXIT_INVALID)
+
+    def test_r305_cuda12_abi7_cubin_and_main_exception_isolation(self) -> None:
+        sym = "_Z9block_sumPKjPj"
+        # Build CUDA 12.9 ABI version 7 cubins: byte 8 = 7, e_flags = 0x00500550 (sm_80) and 0x005a055a (sm_90)
+        def make_abi7(sm_num: int) -> bytes:
+            raw = bytearray(make_valid_cubin(sym, sm_num))
+            raw[8] = 7
+            struct.pack_into("<I", raw, 48, (sm_num << 16) | 0x0500 | sm_num)
+            return bytes(raw)
+
+        c80 = make_abi7(80)
+        c90 = make_abi7(90)
+        check_cubin_elf(c80, sym, "sm_80")
+        check_cubin_elf(c90, sym, "sm_90")
+        with self.assertRaises(EvidenceError):
+            check_cubin_elf(c80, sym, "sm_90")
+
+        # Exercise main()'s except Exception handler directly while sibling bundle stays AGREES.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            priv, pub = make_ssh_keypair(tmp, "alice")
+            signers = tmp / "signers"
+            signers.write_text(f'alice namespaces="{SIGNING_NAMESPACE}" {pub}\n', encoding="utf-8")
+            cubin = make_valid_cubin(sym, 80)
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_80@13.0.88": sha256_bytes(cubin)})
+            scan = tmp / "evidence/hardware"
+            (scan / "block_sum/sm_80").mkdir(parents=True)
+            build_gpu_bundle(scan / "block_sum/sm_80/alice-01", contributor="alice", priv_key=priv, cubin_bytes=cubin, challenge_id="gh-1", comment_id=1, repo_root=repo)
+            build_gpu_bundle(scan / "block_sum/sm_80/alice-02", contributor="alice", priv_key=priv, cubin_bytes=cubin, challenge_id="gh-2", comment_id=2, gpu_uuid="GPU-22222222-2222-3333-4444-555555555555", repo_root=repo)
+
+            real_vb = verifier.verify_bundle
+            def flaky_vb(bdir, *a, **kw):
+                if Path(bdir).name == "alice-02":
+                    raise RuntimeError("unexpected boom")
+                return real_vb(bdir, *a, **kw)
+
+            jout = tmp / "iso.json"
+            with mock.patch.object(verifier, "verify_bundle", side_effect=flaky_vb):
+                rc = verifier.main([
+                    "--scan", str(scan), "--repo-root", str(repo), "--allowed-signers", str(signers),
+                    "--require-real-gpu", "--offline-no-github", "--json-out", str(jout), "--markdown-out", str(tmp / "iso.md"),
+                ])
+            self.assertEqual(rc, EXIT_INVALID)
+            st = {Path(r["bundle"]).name: r["status"] for r in json.loads(jout.read_text())["results"]}
+            self.assertEqual(st["alice-01"], "AGREES")
+            self.assertEqual(st["alice-02"], "INVALID")
+
 if __name__ == "__main__":
     unittest.main()

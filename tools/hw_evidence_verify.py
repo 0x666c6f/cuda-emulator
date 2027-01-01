@@ -78,7 +78,7 @@ from tools.hw_evidence.common import (
 )
 
 FENCED_JSON_RE = re.compile(
-    r"^[ \t]*(```|~~~)(?:json)?[ \t]*\r?\n(\{.*?\})\r?\n[ \t]*\1[ \t]*$",
+    r"^[ \t]*(```|~~~)(?:json)?[ \t]*\r?\n(\{.*?\})\r?\n[ \t]*\1[ \t]*\r?$",
     re.S | re.M,
 )
 ALLOWED_KEY_PREFIXES = (
@@ -435,6 +435,7 @@ def verify_bundle(
     now_utc: datetime | None = None,
     accepted_record: dict[str, Any] | None = None,
     accepted_registry: dict[str, Any] | None = None,
+    is_existing_in_base: bool = False,
 ) -> dict[str, Any]:
     """Verify a single hardware evidence bundle. Returns AGREES, DISAGREES, or raises EvidenceError."""
     need(not bundle_dir.is_symlink(), f"bundle path must not be a symlink: {bundle_dir}")
@@ -771,7 +772,7 @@ def verify_bundle(
     need(submitted_at <= expires_at, "receipt.submitted_at is after challenge.expires_at (challenge expired)")
 
     if not is_accepted and mode == "gpu":
-        if enforce_live_expiry:
+        if enforce_live_expiry and not is_existing_in_base:
             need(now <= expires_at, "challenge has expired relative to current UTC time")
         if accepted_registry is not None:
             redeemed_cids = accepted_registry.get("redeemed_challenge_ids") or {}
@@ -1002,6 +1003,7 @@ def verify_bundle(
         "mode": mode,
         "is_real_gpu": mode == "gpu",
         "is_accepted_historical": is_accepted,
+        "is_existing_in_base": is_existing_in_base,
         "kernel_id": kernel_id,
         "target_arch": manifest["target_arch"],
         "contributor": contributor,
@@ -1084,7 +1086,10 @@ def enforce_cross_bundle_uniqueness(results: list[dict[str, Any]]) -> None:
 
     order = sorted(
         range(len(results)),
-        key=lambda i: (0 if results[i].get("is_accepted_historical") else 1, i),
+        key=lambda i: (
+            0 if results[i].get("is_accepted_historical") else (1 if results[i].get("is_existing_in_base") else 2),
+            i,
+        ),
     )
     for idx in order:
         r = results[idx]
@@ -1273,8 +1278,33 @@ def format_markdown(
 
 
 def check_no_symlink_to_root(path: Path) -> None:
-    """Reject if path itself is a symlink (checked before .resolve())."""
+    """Reject if path itself or its immediate evidence/ parent is a symlink (checked before .resolve())."""
     need(not path.is_symlink(), f"scan path must not be a symlink: {path}")
+    if path.name == "hardware" and path.parent.name == "evidence":
+        need(not path.parent.is_symlink(), f"parent evidence/ directory must not be a symlink: {path.parent}")
+
+
+def check_evidence_parent(raw_scan: Path) -> list[dict[str, Any]]:
+    """When scanning evidence/hardware, ensure evidence/ itself contains only the hardware/ directory."""
+    errors: list[dict[str, Any]] = []
+    if raw_scan.name == "hardware" and raw_scan.parent.name == "evidence":
+        parent = raw_scan.parent
+        need(not parent.is_symlink(), f"parent evidence/ directory must not be a symlink: {parent}")
+        if parent.exists() and parent.is_dir():
+            for entry in sorted(parent.iterdir()):
+                if entry.name != "hardware":
+                    errors.append({
+                        "bundle": str(entry),
+                        "status": "INVALID",
+                        "error": f"unexpected entry under evidence/ (only hardware/ is allowed): {entry.name}",
+                    })
+                elif entry.is_symlink():
+                    errors.append({
+                        "bundle": str(entry),
+                        "status": "INVALID",
+                        "error": "evidence/hardware must not be a symlink",
+                    })
+    return errors
 
 
 def discover_bundles_strict(scan_root: Path, include_examples: bool) -> tuple[list[Path], list[dict[str, Any]]]:
@@ -1451,11 +1481,13 @@ def main(argv: list[str] | None = None) -> int:
     results: list[dict[str, Any]] = []
     bundle_dirs: list[tuple[Path, Path | None, str | None]] = [(Path(b), None, None) for b in args.bundles]
     diff_info: dict[str, Any] | None = None
+    existing_in_base: set[str] = set()
 
     if args.scan:
         raw_scan = Path(args.scan)
         try:
             check_no_symlink_to_root(raw_scan)
+            results.extend(check_evidence_parent(raw_scan))
             scan_root = raw_scan.resolve()
             found, scan_errors = discover_bundles_strict(raw_scan, args.include_examples)
             results.extend(scan_errors)
@@ -1465,7 +1497,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.base_scan:
                 base_scan_path = Path(args.base_scan)
                 check_no_symlink_to_root(base_scan_path)
+                _, base_bundles_set = _snapshot_tree(base_scan_path.resolve())
                 diff_info = compute_base_diff(scan_root, base_scan_path.resolve())
+                existing_in_base = base_bundles_set - set(diff_info["modified_bundles"]) - set(diff_info["deleted_bundles"])
                 for deleted in diff_info["deleted_bundles"]:
                     results.append({
                         "bundle": str(scan_root / deleted),
@@ -1506,6 +1540,7 @@ def main(argv: list[str] | None = None) -> int:
                 emulator_bin=emu_bin,
                 accepted_record=acc_rec,
                 accepted_registry=accepted_registry,
+                is_existing_in_base=(rel_key in existing_in_base) if rel_key is not None else False,
             )
             if scan_root is not None:
                 check_bundle_layout(bdir, scan_root, verdict)

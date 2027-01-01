@@ -11,8 +11,8 @@ on:
       - 'tests/test_hw_evidence.py'
       - 'examples/quickstart/block_sum.cu'
       - 'CMakeLists.txt'
-      - 'src/**'
-      - 'include/**'
+      - 'emu/**'
+      - 'cmake/**'
       - 'docs/HARDWARE_EVIDENCE_THREAT_MODEL.md'
       - 'docs/CONTRIBUTING_HARDWARE_EVIDENCE.md'
       - '.github/workflows/hardware-evidence.yml'
@@ -27,8 +27,8 @@ on:
       - 'tests/test_hw_evidence.py'
       - 'examples/quickstart/block_sum.cu'
       - 'CMakeLists.txt'
-      - 'src/**'
-      - 'include/**'
+      - 'emu/**'
+      - 'cmake/**'
       - '.github/workflows/hardware-evidence.yml'
       - '.github/CODEOWNERS'
   workflow_dispatch:
@@ -148,11 +148,15 @@ jobs:
         run: |
           VROOT="${{ steps.root.outputs.verifier_root }}"
           BASE_SCAN_ARGS=()
+          EXPIRY_ARGS=()
           if [ "${{ steps.root.outputs.has_base_scan }}" = "true" ] && [ -d "$PWD/base/evidence/hardware" ]; then
             BASE_SCAN_ARGS=(--base-scan "$PWD/base/evidence/hardware")
+          elif [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            # Bundles already merged to main passed live expiry in their PR; do not fail pushes to main after 14 days.
+            EXPIRY_ARGS=(--no-live-expiry)
           fi
           set +e
-          python3 "$VROOT/tools/hw_evidence_verify.py"             --scan "$PWD/pr/evidence/hardware"             "${BASE_SCAN_ARGS[@]}"             --repo-root "$VROOT"             --require-real-gpu             --emulator-bin "$PWD/build-runner/emu_runner"             --markdown-out "$RUNNER_TEMP/hw-report.md"             --json-out "$RUNNER_TEMP/hw-report.json"
+          python3 "$VROOT/tools/hw_evidence_verify.py"             --scan "$PWD/pr/evidence/hardware"             "${BASE_SCAN_ARGS[@]}" "${EXPIRY_ARGS[@]}"             --repo-root "$VROOT"             --require-real-gpu             --emulator-bin "$PWD/build-runner/emu_runner"             --markdown-out "$RUNNER_TEMP/hw-report.md"             --json-out "$RUNNER_TEMP/hw-report.json"
           rc=$?
           set -e
           if [ -f "$RUNNER_TEMP/hw-report.md" ]; then
