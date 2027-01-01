@@ -947,7 +947,9 @@ See the [tests](../tests/grid_barrier/README.md).
 
 ## `thread_group::num_threads`
 
-CUDA 13.5 declares `unsigned long long thread_group::num_threads() const` in `cooperative_groups.h` (line 136) and defines it nowhere: a kernel that calls it on a `thread_group` compiles with `nvcc -arch=sm_121a` and stops at `ptxas fatal: Unresolved extern function '_ZNK18cooperative_groups4__v112thread_group11num_threadsEv'`. So no GB10 can answer for it. The emulator returns `size()`, as `num_threads()` of every other group does, and its tests use it that way. The name stays in the denominator of the coverage table, without GB10 answers, until the supervisor accepts the exclusion.
+CUDA 13.5 declares `unsigned long long thread_group::num_threads() const` in `cooperative_groups.h` (line 136) and defines it nowhere: a kernel that calls it on a `thread_group` compiles with `nvcc -arch=sm_121a` and stops at `ptxas fatal: Unresolved extern function '_ZNK18cooperative_groups4__v112thread_group11num_threadsEv'`. So the name is vendor-unobservable: no GB10 can answer for it, and it gets no GB10 credit in the coverage rows. The emulator keeps the declaration and returns `size()`, as `num_threads()` of every other group does, and its tests use it that way. The name is never dropped from the denominator of the coverage table.
+
+Confirmed on Spark A with CUDA 13.5.79 and driver 580.196.07: `nvcc -std=c++17 -arch=sm_121a -o probe probe.cu` warns `#114-D: function "cooperative_groups::__v1::thread_group::num_threads" was referenced but not defined` and exits 255 at the ptxas message above. With `-ptx` the PTX holds `.extern .func (.param .b64 func_retval0) _ZNK18cooperative_groups4__v112thread_group11num_threadsEv`, and `ptxas -arch=sm_121a` on it alone fails the same way. The same kernel with `thread_group::size()` builds and returns 32 on the GB10.
 
 ## Opt-in race check for shared memory
 
