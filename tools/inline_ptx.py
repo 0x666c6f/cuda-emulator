@@ -1034,6 +1034,14 @@ SCALAR.update(DEFAULT_ROUNDING)
 CUB_SUMS = {'add.f32', 'add.f64'}
 
 
+# SIMD video minimum, maximum and average, every lane of d written, as a GB10 gives them (tests/ptx_video_simd_minmax).
+for _op, _bits, _kind in (('vmin2', 16, 'min'), ('vmax2', 16, 'max'), ('vavrg2', 16, 'average'),
+                          ('vmin4', 8, 'min'), ('vmax4', 8, 'max'), ('vavrg4', 8, 'average')):
+    for _t in ('u32', 's32'):
+        SCALAR[f'{_op}.{_t}.{_t}.{_t}'] = (
+            'rrrr', f'::emu::ptx::video_minmax::simd<{_bits}, {str(_t[0] == "s").lower()}, ::emu::ptx::video_minmax::{_kind}>')
+
+
 def integer_conversions():
     """All 102 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.9 integer-to-integer cvt[.sat] forms."""
     types = [

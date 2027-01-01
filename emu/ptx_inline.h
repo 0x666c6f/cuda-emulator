@@ -28,6 +28,7 @@
 #include "ptx_cvt_f64_short.h"
 #include "ptx_cvt_short_cross.h"
 #include "ptx_cvt_short_f64.h"
+#include "ptx_video_minmax.h"
 #include "ptx_cvt_fp32_short.h"
 #include "ptx_fp8_narrow.h"
 #include "ptx_mov.h"
