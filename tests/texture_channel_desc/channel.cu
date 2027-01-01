@@ -78,9 +78,15 @@ int main() {
   // errors
   cudaArray_t a = nullptr;
   cudaMallocArray(&a, &f4, 8, 8);
-  printf("%d null_desc %d last %d\n", line++, (int)GET_CHANNEL_DESC(nullptr, a), (int)cudaGetLastError());
+  {  // the call, then the last error: as two arguments of printf their order would be the compiler's
+    const int e = (int)GET_CHANNEL_DESC(nullptr, a), last = (int)cudaGetLastError();
+    printf("%d null_desc %d last %d\n", line++, e, last);
+  }
   ask("null_array", nullptr);
-  printf("%d both_null %d last %d\n", line++, (int)GET_CHANNEL_DESC(nullptr, nullptr), (int)cudaGetLastError());
+  {  // the call, then the last error: as two arguments of printf their order would be the compiler's
+    const int e = (int)GET_CHANNEL_DESC(nullptr, nullptr), last = (int)cudaGetLastError();
+    printf("%d both_null %d last %d\n", line++, e, last);
+  }
   cudaFreeArray(a);
   printf("%d end\n", line++);
   return 0;
