@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "approx_unit.h"
@@ -92,6 +93,17 @@ struct Texture {
 };
 std::mutex lock;
 std::unordered_map<cudaTextureObject_t, std::shared_ptr<const Texture>> objects;
+// the arrays and mipmapped arrays not freed: a GB10 answers cudaErrorContextIsDestroyed (709) about a freed one
+std::unordered_set<const cudaArray*> live_arrays;
+std::unordered_set<const cudaMipmappedArray*> live_mipmaps;
+bool live(const cudaArray* a) {
+  const std::lock_guard<std::mutex> hold(lock);
+  return live_arrays.count(a) != 0;
+}
+bool live(const cudaMipmappedArray* m) {
+  const std::lock_guard<std::mutex> hold(lock);
+  return live_mipmaps.count(m) != 0;
+}
 cudaTextureObject_t next_object = 1;
 
 std::shared_ptr<const Texture> find(cudaTextureObject_t object) {
@@ -1063,14 +1075,24 @@ cudaError_t cudaMalloc3DArray(cudaArray_t* array, const cudaChannelFormatDesc* d
   if (!array) return fail(cudaErrorInvalidValue);
   std::unique_ptr<cudaArray> a;
   const cudaError_t e = make_array(&a, desc, extent, flags, false);
-  if (!e) *array = a.release();
+  if (!e) {
+    const std::lock_guard<std::mutex> hold(lock);
+    live_arrays.insert(a.get());
+    *array = a.release();
+  }
   return fail(e);
 }
 cudaError_t cudaMallocArray(cudaArray_t* array, const cudaChannelFormatDesc* desc, size_t width, size_t height, unsigned int flags) {
   return cudaMalloc3DArray(array, desc, {width, height, 0}, flags);
 }
 cudaError_t cudaFreeArray(cudaArray_t array) {
-  if (array && array->of_mipmap) return fail(cudaErrorInvalidValue);
+  if (!array) return cudaSuccess;
+  if (!live(array)) return fail(cudaErrorInvalidValue); // freed already, or never made here
+  if (array->of_mipmap) return fail(cudaErrorInvalidValue);
+  {
+    const std::lock_guard<std::mutex> hold(lock);
+    live_arrays.erase(array);
+  }
   delete array;
   return cudaSuccess;
 }
@@ -1088,20 +1110,32 @@ cudaError_t cudaMallocMipmappedArray(cudaMipmappedArray_t* out, const cudaChanne
     a->of_mipmap = true;
     m->levels.push_back(std::move(a));
   }
+  const std::lock_guard<std::mutex> hold(lock);
+  for (const auto& level : m->levels) live_arrays.insert(level.get());
+  live_mipmaps.insert(m.get());
   *out = m.release();
   return cudaSuccess;
 }
 cudaError_t cudaGetMipmappedArrayLevel(cudaArray_t* out, cudaMipmappedArray_const_t m, unsigned int level) {
+  if (m && !live(m)) return fail(cudaErrorContextIsDestroyed);
   if (!out || !m || level >= m->levels.size()) return fail(cudaErrorInvalidValue);
   *out = m->levels[level].get();
   return cudaSuccess;
 }
 cudaError_t cudaFreeMipmappedArray(cudaMipmappedArray_t m) {
+  if (!m) return cudaSuccess;
+  if (!live(m)) return fail(cudaErrorInvalidValue); // freed already, or never made here
+  {
+    const std::lock_guard<std::mutex> hold(lock);
+    for (const auto& level : m->levels) live_arrays.erase(level.get());
+    live_mipmaps.erase(m);
+  }
   delete m;
   return cudaSuccess;
 }
 cudaError_t cudaArrayGetInfo(cudaChannelFormatDesc* desc, cudaExtent* extent, unsigned int* flags, cudaArray_t a) {
   if (!a) return fail(cudaErrorInvalidValue);
+  if (!live(a)) return fail(cudaErrorContextIsDestroyed);
   if (desc) *desc = a->desc;
   if (extent) *extent = a->extent;
   if (flags) *flags = a->flags;
@@ -1186,6 +1220,9 @@ cudaError_t cudaDestroyTextureObject(cudaTextureObject_t object) {
 cudaError_t cudaGetTextureObjectResourceDesc(cudaResourceDesc* resource, cudaTextureObject_t object) {
   const auto t = find(object);
   if (!t || !resource) return fail(cudaErrorInvalidValue);
+  // a texture over an array that is freed is refused, as on a GB10 (tests/texture_array_capture)
+  if (t->resource.resType == cudaResourceTypeArray && !live(t->resource.res.array.array)) return fail(cudaErrorInvalidValue);
+  if (t->resource.resType == cudaResourceTypeMipmappedArray && !live(t->resource.res.mipmap.mipmap)) return fail(cudaErrorInvalidValue);
   *resource = t->resource;
   return cudaSuccess;
 }
@@ -1202,3 +1239,15 @@ cudaError_t cudaGetTextureObjectTextureDesc(cudaTextureDesc* texture, cudaTextur
   return cudaSuccess;
 }
 }
+
+/* ---- for the arrays of the driver (emu/texture_driver_arrays.cpp) ---------------------------------------- */
+
+namespace emu {
+bool array_live(const cudaArray* a) { return live(a); }
+bool array_is_level(const cudaArray* a) { return a->of_mipmap; }
+unsigned char* array_row(cudaArray* a, size_t* row_bytes) {
+  *row_bytes = a->texel() * a->width();
+  return a->bytes.data();
+}
+void array_add_flags(cudaArray* a, unsigned flags) { a->flags |= flags; }
+} // namespace emu
