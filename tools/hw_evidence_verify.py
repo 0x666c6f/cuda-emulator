@@ -27,6 +27,7 @@ from tools.hw_evidence import (
     EXIT_INVALID,
     EXIT_OK,
     MAINTAINER_LOGIN,
+    SCHEMA_VERSION,
     SIGNING_NAMESPACE,
     TRUSTED_MAINTAINER_IDS,
     TRUSTED_MAINTAINERS,
@@ -54,6 +55,7 @@ from tools.hw_evidence.common import (
     SHA256_RE,
     TOOLKIT_VER_RE,
     EvidenceError,
+    canonical_json_bytes,
     check_cubin_elf,
     check_exact_int,
     check_exact_int_list,
@@ -376,21 +378,212 @@ def load_canonical_cubins(repo_root: Path) -> dict[str, str]:
     return out
 
 
+def _check_registry_key(key: Any, label: str) -> None:
+    need(isinstance(key, str), f"{label} must be a string")
+    parts = key.split("/")
+    need(
+        len(parts) == 3
+        and parts[0] in KERNELS
+        and parts[1] in ALLOWED_ARCHS
+        and BUNDLE_NAME_RE.fullmatch(parts[2]) is not None,
+        f"{label} is not a valid <kernel_id>/<target_arch>/<bundle> path: {key!r}",
+    )
+
+
+def validate_accepted_bundles(data: Any) -> dict[str, Any]:
+    """Strictly validate the maintainer-owned accepted-bundle registry."""
+    label = "accepted_bundles.json"
+    check_exact_keys(
+        data,
+        {"schema", "bundles", "redeemed_challenge_ids", "redeemed_comment_ids", "redeemed_batches_sha256"},
+        set(),
+        label,
+    )
+    need(data["schema"] == SCHEMA_VERSION, f"{label}.schema must be {SCHEMA_VERSION!r}, got {data['schema']!r}")
+    for field in ("bundles", "redeemed_challenge_ids", "redeemed_comment_ids", "redeemed_batches_sha256"):
+        need(isinstance(data[field], dict), f"{label}.{field} must be a JSON object")
+
+    maps = (
+        ("redeemed_challenge_ids", "challenge_id", CHALLENGE_ID_RE),
+        ("redeemed_comment_ids", "challenge_comment_id", re.compile(r"^[1-9][0-9]*$")),
+        ("redeemed_batches_sha256", "batches_sha256", SHA256_RE),
+    )
+    bundles = data["bundles"]
+    for key, rec in bundles.items():
+        where = f"{label}.bundles[{key!r}]"
+        _check_registry_key(key, where)
+        check_exact_keys(
+            rec,
+            {
+                "receipt_sha256", "contributor", "account_key", "key_fingerprint", "source_sha256",
+                "challenge_id", "challenge_comment_id", "batches_sha256", "verdict",
+            },
+            set(),
+            where,
+        )
+        for field in ("receipt_sha256", "source_sha256", "batches_sha256"):
+            need(isinstance(rec[field], str) and SHA256_RE.fullmatch(rec[field]) is not None,
+                 f"{where}.{field} must be a SHA-256 hex digest")
+        need(
+            isinstance(rec["contributor"], str)
+            and LOGIN_RE.fullmatch(rec["contributor"]) is not None
+            and rec["contributor"] == rec["contributor"].lower(),
+            f"{where}.contributor must be a lowercase GitHub login",
+        )
+        need(
+            isinstance(rec["account_key"], str) and re.fullmatch(r"ghid:[1-9][0-9]*", rec["account_key"]) is not None,
+            f"{where}.account_key must be 'ghid:<numeric user id>'",
+        )
+        need(
+            isinstance(rec["key_fingerprint"], str)
+            and re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", rec["key_fingerprint"]) is not None,
+            f"{where}.key_fingerprint must be an SSH SHA256 fingerprint",
+        )
+        need(
+            isinstance(rec["challenge_id"], str) and CHALLENGE_ID_RE.fullmatch(rec["challenge_id"]) is not None,
+            f"{where}.challenge_id is invalid",
+        )
+        check_exact_int(rec["challenge_comment_id"], f"{where}.challenge_comment_id", min_val=1)
+        need(rec["verdict"] in ("AGREES", "DISAGREES"), f"{where}.verdict must be AGREES or DISAGREES")
+
+    for map_name, field, pattern in maps:
+        entries = data[map_name]
+        for ident, owner in entries.items():
+            need(isinstance(ident, str) and pattern.fullmatch(ident) is not None,
+                 f"{label}.{map_name} has an invalid key: {ident!r}")
+            _check_registry_key(owner, f"{label}.{map_name}[{ident!r}]")
+            if owner in bundles:
+                need(str(bundles[owner][field]) == ident,
+                     f"{label}.{map_name}[{ident!r}] disagrees with bundles[{owner!r}].{field}")
+        for key, rec in bundles.items():
+            ident = str(rec[field])
+            need(entries.get(ident) == key,
+                 f"{label}.{map_name} must map {ident!r} to {key!r}")
+    return data
+
+
 def load_accepted_bundles(repo_root: Path) -> dict[str, Any]:
     p = repo_root / "tools" / "hw_evidence" / "accepted_bundles.json"
-    if not p.is_file():
-        return {"bundles": {}, "redeemed_challenge_ids": {}, "redeemed_comment_ids": {}}
+    need(not p.is_symlink(), f"{p} must not be a symlink")
+    if not p.exists():
+        return {
+            "schema": SCHEMA_VERSION,
+            "bundles": {},
+            "redeemed_challenge_ids": {},
+            "redeemed_comment_ids": {},
+            "redeemed_batches_sha256": {},
+        }
     data = load_json_strict(p, "tools/hw_evidence/accepted_bundles.json")
-    need(isinstance(data, dict), "accepted_bundles.json must be a JSON object")
-    return {
-        "bundles": data.get("bundles") if isinstance(data.get("bundles"), dict) else {},
-        "redeemed_challenge_ids": (
-            data.get("redeemed_challenge_ids") if isinstance(data.get("redeemed_challenge_ids"), dict) else {}
-        ),
-        "redeemed_comment_ids": (
-            data.get("redeemed_comment_ids") if isinstance(data.get("redeemed_comment_ids"), dict) else {}
-        ),
-    }
+    return validate_accepted_bundles(data)
+
+
+def _git_bytes(repo_root: Path, *argv: str) -> bytes:
+    res = subprocess.run(["git", "-C", str(repo_root), *argv], capture_output=True, timeout=30)
+    need(res.returncode == 0,
+         f"git {' '.join(argv)} failed: {res.stderr.decode('utf-8', errors='replace').strip()}")
+    return res.stdout
+
+
+def check_bundle_is_merged(repo_root: Path, key: str, bundle_dir: Path) -> None:
+    """Require the local bundle to be byte-identical to the bundle in origin/main."""
+    prefix = f"evidence/hardware/{key}"
+    ref = "refs/remotes/origin/main"
+    listing = _git_bytes(repo_root, "ls-tree", "-r", "-z", ref, "--", prefix)
+    merged: dict[str, str] = {}
+    for item in listing.split(b"\x00"):
+        if not item:
+            continue
+        meta, _, name = item.partition(b"\t")
+        mode, kind, obj = meta.decode("ascii").split()
+        full = name.decode("utf-8")
+        need(mode in ("100644", "100755") and kind == "blob" and full.startswith(prefix + "/"),
+             f"origin/main entry is not a regular bundle file: {full}")
+        merged[full[len(prefix) + 1:]] = obj
+    need(bool(merged), f"{prefix} is not present in origin/main; merge the bundle first and run git fetch origin main")
+    local = {p.name: p for p in bundle_dir.iterdir()}
+    need(set(local) == set(merged), f"{prefix} differs from origin/main (file list mismatch)")
+    for name, obj in merged.items():
+        p = local[name]
+        need(not p.is_symlink() and p.is_file(), f"{prefix}/{name} is not a regular file")
+        data = _git_bytes(repo_root, "cat-file", "blob", obj)
+        need(data == p.read_bytes(), f"{prefix}/{name} differs from origin/main")
+
+
+def record_bundles(repo_root: Path, bundles: list[str], *, repo_slug: str, emulator_bin: Path | None) -> int:
+    """Verify bundles already merged to main and write their records. All-or-nothing."""
+    reg_path = repo_root / "tools" / "hw_evidence" / "accepted_bundles.json"
+    try:
+        need(not reg_path.is_symlink(), f"{reg_path} must not be a symlink")
+        need(reg_path.is_file(), f"registry file not found: {reg_path}")
+        registry = load_accepted_bundles(repo_root)
+        scan_root = repo_root / "evidence" / "hardware"
+        check_no_symlink_to_root(scan_root)
+        for arg in bundles:
+            given = Path(arg)
+            if given.is_absolute():
+                try:
+                    rel = given.relative_to(repo_root)
+                except ValueError as exc:
+                    raise EvidenceError(f"bundle is outside the repository: {given}") from exc
+            else:
+                rel = given
+            parts = list(rel.parts)
+            need(parts[:2] == ["evidence", "hardware"] and len(parts) == 5,
+                 f"--record-bundle expects evidence/hardware/<kernel_id>/<target_arch>/<bundle>, got {arg!r}")
+            key = "/".join(parts[2:])
+            _check_registry_key(key, "--record-bundle")
+            bdir = scan_root
+            for part in parts[2:]:
+                bdir = bdir / part
+                need(not bdir.is_symlink(), f"symlink not allowed: {bdir}")
+            need(bdir.is_dir(), f"bundle directory not found: {bdir}")
+            need(key not in registry["bundles"], f"{key} is already recorded; records are immutable")
+            check_bundle_is_merged(repo_root, key, bdir)
+            verdict = verify_bundle(
+                bdir,
+                repo_root=repo_root,
+                require_real_gpu=True,
+                verify_github_challenge=True,
+                enforce_live_expiry=False,
+                repo_slug=repo_slug,
+                emulator_bin=emulator_bin,
+                accepted_registry=registry,
+                is_existing_in_base=True,
+            )
+            check_bundle_layout(bdir, scan_root, verdict)
+            manifest = load_json_strict(bdir / "manifest.json", "manifest.json")
+            registry["bundles"][key] = {
+                "receipt_sha256": sha256_file(bdir / "receipt.json"),
+                "contributor": verdict["contributor"],
+                "account_key": verdict["account_key"],
+                "key_fingerprint": verdict["key_fingerprint"],
+                "source_sha256": manifest["source"]["sha256"],
+                "challenge_id": verdict["challenge_id"],
+                "challenge_comment_id": verdict["challenge_comment_id"],
+                "batches_sha256": verdict["batches_sha256"],
+                "verdict": verdict["status"],
+            }
+            registry["redeemed_challenge_ids"][verdict["challenge_id"]] = key
+            registry["redeemed_comment_ids"][str(verdict["challenge_comment_id"])] = key
+            registry["redeemed_batches_sha256"][verdict["batches_sha256"]] = key
+            validate_accepted_bundles(registry)
+
+        fd, tmp_name = tempfile.mkstemp(prefix=".accepted_bundles-", suffix=".tmp", dir=str(reg_path.parent))
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(canonical_json_bytes(registry))
+            os.chmod(tmp_name, 0o644)
+            os.replace(tmp_name, reg_path)
+        except BaseException:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+    except Exception as exc:
+        sys.stderr.write(f"error: could not record bundle: {exc}\n")
+        return EXIT_INVALID
+    for arg in bundles:
+        print(f"Recorded {arg} in {reg_path.relative_to(repo_root).as_posix()}")
+    return EXIT_OK
 
 
 def check_commit_on_repo_head(repo_root: Path, commit_sha: str) -> None:
@@ -784,6 +977,11 @@ def verify_bundle(
             if str(comment_id) in redeemed_cmids:
                 raise EvidenceError(
                     f"challenge_comment_id {comment_id} was already redeemed by {redeemed_cmids[str(comment_id)]}"
+                )
+            redeemed_batches = accepted_registry.get("redeemed_batches_sha256") or {}
+            if receipt["batches_sha256"] in redeemed_batches:
+                raise EvidenceError(
+                    f"batches_sha256 was already recorded by {redeemed_batches[receipt['batches_sha256']]}"
                 )
         if verify_github_challenge:
             verify_github_challenge_online(challenge, comment_id, repo_slug)
@@ -1464,21 +1662,67 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--allow-self-test", action="store_true", help="Allow mode=self-test bundles")
     p.add_argument("--require-real-gpu", action="store_true", help="Reject any self-test bundle")
     p.add_argument("--offline-no-github", action="store_true", help="Disable online GitHub challenge verification (offline tests only)")
-    p.add_argument("--no-live-expiry", action="store_true", help="Disable live-UTC expiry check (offline tests only)")
+    p.add_argument("--no-live-expiry", action="store_true", help="Disable live-UTC expiry check (CI pushes to main, where bundles were already checked in their PR, or offline tests)")
     p.add_argument("--repo-slug", default="0x666c6f/cuda-emulator")
     p.add_argument("--emulator-bin", help="Compiled emu_runner binary (recommended; required in CI)")
     p.add_argument("--json-out", help="Write structured JSON report to path")
     p.add_argument("--markdown-out", help="Write Markdown report to path")
+    p.add_argument(
+        "--record-bundle",
+        action="append",
+        metavar="PATH",
+        help="Maintainer only: verify a bundle merged to origin/main and add it to tools/hw_evidence/accepted_bundles.json (repeatable)",
+    )
+    p.add_argument("--validate-registry", action="store_true", help="Validate tools/hw_evidence/accepted_bundles.json and exit")
     args = p.parse_args(argv)
+    if args.record_bundle or args.validate_registry:
+        if args.bundles or args.scan or args.base_scan or (args.record_bundle and args.validate_registry):
+            p.error("--record-bundle and --validate-registry cannot be combined with other verification modes")
+        root = Path(args.repo_root).resolve()
+        if args.validate_registry:
+            try:
+                need((root / "tools" / "hw_evidence" / "accepted_bundles.json").is_file(), "accepted_bundles.json not found")
+                reg = load_accepted_bundles(root)
+            except Exception as exc:
+                print('error:', exc, file=sys.stderr)
+                return EXIT_INVALID
+            print(f"tools/hw_evidence/accepted_bundles.json is valid ({len(reg['bundles'])} recorded bundles)")
+            return EXIT_OK
+        if args.offline_no_github or args.allowed_signers or args.allow_self_test:
+            p.error("--record-bundle always uses online GitHub verification")
+        return record_bundles(
+            root,
+            args.record_bundle,
+            repo_slug=args.repo_slug,
+            emulator_bin=Path(args.emulator_bin).resolve() if args.emulator_bin else None,
+        )
 
     repo_root = Path(args.repo_root).resolve()
     allowed_signers = Path(args.allowed_signers).resolve() if args.allowed_signers else None
     emu_bin = Path(args.emulator_bin).resolve() if args.emulator_bin else None
     verify_gh = not args.offline_no_github
     enforce_live_expiry = not args.no_live_expiry
-    accepted_registry = load_accepted_bundles(repo_root)
-
     results: list[dict[str, Any]] = []
+    try:
+        accepted_registry = load_accepted_bundles(repo_root)
+        if args.scan:
+            scan = Path(args.scan)
+            if scan.name == "hardware" and scan.parent.name == "evidence":
+                for key in accepted_registry["bundles"]:
+                    if not (scan / key).is_dir():
+                        results.append({
+                            "bundle": str(scan / key),
+                            "status": "INVALID",
+                            "error": f"recorded bundle is missing from the evidence tree: {key}",
+                        })
+    except Exception as exc:
+        accepted_registry = {"bundles": {}, "redeemed_challenge_ids": {}, "redeemed_comment_ids": {}, "redeemed_batches_sha256": {}}
+        results.append({
+            "bundle": str(repo_root / "tools" / "hw_evidence" / "accepted_bundles.json"),
+            "status": "INVALID",
+            "error": f"invalid accepted-bundle registry: {exc}",
+        })
+
     bundle_dirs: list[tuple[Path, Path | None, str | None]] = [(Path(b), None, None) for b in args.bundles]
     diff_info: dict[str, Any] | None = None
     existing_in_base: set[str] = set()

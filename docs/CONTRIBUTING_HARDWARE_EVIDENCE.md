@@ -61,12 +61,16 @@ python3 tools/hw_evidence_harness.py sign \
 
 ### 4. Verify locally before opening a PR
 
-Run with `--scan evidence/hardware` so directory layout (`<kernel_id>/<target_arch>/<handle>-<id>`) is checked locally too:
+Check out the current `main` in a separate temporary worktree and pass it with `--base-scan`. This checks the directory layout (`<kernel_id>/<target_arch>/<handle>-<id>`) and applies live expiry only to new bundles, so older merged bundles do not fail your local check:
 
 ```sh
+git fetch origin main
+git worktree add --detach /tmp/cuda-emulator-main origin/main
 python3 tools/hw_evidence_verify.py \
   --scan evidence/hardware \
+  --base-scan /tmp/cuda-emulator-main/evidence/hardware \
   --require-real-gpu
+git worktree remove /tmp/cuda-emulator-main
 ```
 
 This runs with online GitHub signing-key, challenge-comment, and live-expiry verification enabled by default. Without `--emulator-bin`, local verification uses the Python reference evaluator; CI always builds and runs the compiled C++ `emu_runner`.
@@ -93,6 +97,24 @@ python3 tools/hw_evidence_harness.py challenge \
   --issue-number <ISSUE_NUM> \
   --valid-days 7
 ```
+
+## Maintainer Flow: Recording a Merged Bundle
+
+Example for a merged bundle named `alice-01`; replace the directory with the bundle you just merged.
+
+Record each evidence bundle **immediately after its PR is merged**, before the contributor rotates a signing key, renames the account, or the challenge comment is removed. Recorded bundles are verified against the recorded identity instead of live GitHub data.
+
+```sh
+git fetch origin main
+git switch -c record-alice-01 origin/main
+python3 tools/hw_evidence_verify.py \
+  --record-bundle evidence/hardware/block_sum/sm_90a/alice-01
+python3 tools/hw_evidence_verify.py --validate-registry
+git add tools/hw_evidence/accepted_bundles.json
+git commit -S -m "Record merged hardware evidence bundle"
+```
+
+The command refuses bundles that are not byte-identical to `origin/main`, verifies the bundle online (signature, GitHub account, challenge comment, artifacts, and outputs), and writes the registry only if every requested bundle passes. Repeat `--record-bundle` to record several bundles in one atomic update. Open a PR to `main` containing only `tools/hw_evidence/accepted_bundles.json` and merge it. The same validation runs on every CI verification: unknown fields, missing fields, wrong types, or inconsistent redeemed-challenge entries make the check fail. Do not edit or delete existing records.
 
 ## Self-Test Mode (No GPU Required)
 

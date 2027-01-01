@@ -4,7 +4,10 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'evidence/hardware/**'
+      - 'evidence/**'
+      - '.gitattributes'
+      - '**/.gitattributes'
+      - 'tools/__init__.py'
       - 'tools/hw_evidence/**'
       - 'tools/hw_evidence_harness.py'
       - 'tools/hw_evidence_verify.py'
@@ -20,7 +23,10 @@ on:
   push:
     branches: [main]
     paths:
-      - 'evidence/hardware/**'
+      - 'evidence/**'
+      - '.gitattributes'
+      - '**/.gitattributes'
+      - 'tools/__init__.py'
       - 'tools/hw_evidence/**'
       - 'tools/hw_evidence_harness.py'
       - 'tools/hw_evidence_verify.py'
@@ -78,6 +84,9 @@ jobs:
     steps:
       - name: Checkout PR head (data under review)
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        env:
+          # Empty tree: ignore .gitattributes so the PR cannot rewrite line endings during checkout.
+          GIT_ATTR_SOURCE: 4b825dc642cb6eb9a060e54bf8d69288fbee4904
         with:
           path: pr
           persist-credentials: false
@@ -156,7 +165,7 @@ jobs:
             EXPIRY_ARGS=(--no-live-expiry)
           fi
           set +e
-          python3 "$VROOT/tools/hw_evidence_verify.py"             --scan "$PWD/pr/evidence/hardware"             "${BASE_SCAN_ARGS[@]}" "${EXPIRY_ARGS[@]}"             --repo-root "$VROOT"             --require-real-gpu             --emulator-bin "$PWD/build-runner/emu_runner"             --markdown-out "$RUNNER_TEMP/hw-report.md"             --json-out "$RUNNER_TEMP/hw-report.json"
+          python3 -P "$VROOT/tools/hw_evidence_verify.py"             --scan "$PWD/pr/evidence/hardware"             "${BASE_SCAN_ARGS[@]}" "${EXPIRY_ARGS[@]}"             --repo-root "$VROOT"             --require-real-gpu             --emulator-bin "$PWD/build-runner/emu_runner"             --markdown-out "$RUNNER_TEMP/hw-report.md"             --json-out "$RUNNER_TEMP/hw-report.json"
           rc=$?
           set -e
           if [ -f "$RUNNER_TEMP/hw-report.md" ]; then

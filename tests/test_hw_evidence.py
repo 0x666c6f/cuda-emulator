@@ -318,6 +318,16 @@ def build_gpu_bundle(
     return challenge
 
 
+def load_empty_registry() -> dict:
+    return {
+        "schema": SCHEMA_VERSION,
+        "bundles": {},
+        "redeemed_challenge_ids": {},
+        "redeemed_comment_ids": {},
+        "redeemed_batches_sha256": {},
+    }
+
+
 class HardwareEvidenceTests(unittest.TestCase):
     def setUp(self) -> None:
         verifier.clear_api_cache()
@@ -767,7 +777,7 @@ class HardwareEvidenceTests(unittest.TestCase):
             m["artifacts"]["challenge"]["sha256"] = sha256_file(bdir_rec / "challenge.json")
             (bdir_rec / "manifest.json").write_bytes(canonical_json_bytes(m))
             resign_receipt(bdir_rec, priv)
-            with self.assertRaises(EvidenceError):
+            with self.assertRaisesRegex(EvidenceError, "challenge.recipient"):
                 verifier.verify_bundle(bdir_rec, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
 
     def test_metadata_flags_arch_family_dup_keys_cc_and_seed_h20(self) -> None:
@@ -809,7 +819,7 @@ class HardwareEvidenceTests(unittest.TestCase):
             b3 = tmp / "dup-key"
             build_gpu_bundle(b3, contributor="alice", priv_key=priv, target_arch="sm_90", product_arch="Hopper", cubin_bytes=cubin, repo_root=repo)
             (b3 / "receipt.json").write_text('{"schema": "x", "schema": "x"}', encoding="utf-8")
-            with self.assertRaises(EvidenceError):
+            with self.assertRaisesRegex(EvidenceError, "duplicate JSON key"):
                 verifier.verify_bundle(b3, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
 
             # Optional cc_attestation is recorded honestly without upgrading trust (H-16).
@@ -976,6 +986,167 @@ class HardwareEvidenceTests(unittest.TestCase):
             st = {Path(r["bundle"]).name: r["status"] for r in json.loads(jout.read_text())["results"]}
             self.assertEqual(st["alice-01"], "AGREES")
             self.assertEqual(st["alice-02"], "INVALID")
+
+    def test_record_merged_bundle_and_survive_key_rotation(self) -> None:
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as td, contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+            tmp = Path(td).resolve()
+            priv, pub = make_ssh_keypair(tmp, "alice")
+            cubin = make_valid_cubin("_Z9block_sumPKjPj", 80)
+            empty = load_empty_registry()
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_80@13.0.88": sha256_bytes(cubin)}, accepted=empty)
+            reg_path = repo / "tools/hw_evidence/accepted_bundles.json"
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "-C", str(repo), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                     "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
+                    check=True, capture_output=True, text=True,
+                ).stdout.strip()
+
+            git("init", "-q")
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            head = git("rev-parse", "HEAD")
+
+            comments = {}
+
+            def make(name: str, cid: str, comment_id: int, expired: bool = False) -> str:
+                key = f"block_sum/sm_80/{name}"
+                bdir = repo / "evidence/hardware" / key
+                times = {}
+                if expired:
+                    times = dict(
+                        issued_at=datetime(2026, 1, 5, 12, 0, tzinfo=timezone.utc),
+                        expires_at=datetime(2026, 1, 12, 12, 0, tzinfo=timezone.utc),
+                        submitted_at=datetime(2026, 1, 6, 12, 0, tzinfo=timezone.utc),
+                    )
+                ch = build_gpu_bundle(
+                    bdir, contributor="alice", priv_key=priv, cubin_bytes=cubin,
+                    challenge_id=cid, comment_id=comment_id, repo_root=repo, **times,
+                )
+                m = json.loads((bdir / "manifest.json").read_text(encoding="utf-8"))
+                m["emulator_commit"] = head
+                (bdir / "manifest.json").write_bytes(canonical_json_bytes(m))
+                resign_receipt(bdir, priv)
+                comments[comment_id] = {
+                    "user": {"login": MAINTAINER_LOGIN, "id": MAINTAINER_USER_ID},
+                    "created_at": ch["issued_at"],
+                    "body": json.dumps(ch),
+                }
+                return f"evidence/hardware/{key}"
+
+            rel1 = make("alice-01", "gh-rec-1", 7001, expired=True)
+            rel2 = make("alice-02", "gh-rec-2", 7002)
+            key1 = rel1.split("/", 2)[2]
+            key2 = rel2.split("/", 2)[2]
+            b1 = repo / rel1
+
+            def api(url: str):
+                return comments[int(url.rsplit("/", 1)[1])]
+
+            def run(*args: str) -> int:
+                verifier.clear_api_cache()
+                return verifier.main([*args, "--repo-root", str(repo)])
+
+            scan = str(repo / "evidence/hardware")
+            md = str(tmp / "report.md")
+
+            with mock.patch.object(verifier, "github_api_get_json", side_effect=api), mock.patch.object(
+                verifier, "fetch_github_account_and_signing_keys", return_value=(12345, [pub])
+            ) as account:
+                original = reg_path.read_bytes()
+                # Not merged yet.
+                self.assertEqual(run("--record-bundle", rel1), EXIT_INVALID)
+                self.assertEqual(reg_path.read_bytes(), original)
+
+                git("add", ".")
+                git("commit", "-q", "-m", "merge bundles")
+                git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+                for bad in ("evidence/hardware/block_sum/sm_80/alice-typo", "../outside", "evidence/hardware/examples/block_sum-self-test"):
+                    self.assertEqual(run("--record-bundle", bad), EXIT_INVALID)
+                self.assertEqual(reg_path.read_bytes(), original)
+
+                # A local change after merge is refused.
+                receipt_path = b1 / "receipt.json"
+                saved = receipt_path.read_bytes()
+                receipt_path.write_bytes(saved + b" ")
+                self.assertEqual(run("--record-bundle", rel1), EXIT_INVALID)
+                receipt_path.write_bytes(saved)
+
+                # All-or-nothing: one bad entry leaves the registry unchanged.
+                self.assertEqual(run("--record-bundle", rel1, "--record-bundle", "evidence/hardware/block_sum/sm_80/missing"), EXIT_INVALID)
+                self.assertEqual(reg_path.read_bytes(), original)
+
+                self.assertEqual(run("--record-bundle", rel1), EXIT_OK, err.getvalue())
+                reg = json.loads(reg_path.read_text(encoding="utf-8"))
+                self.assertEqual(list(reg["bundles"]), [key1])
+                rec = reg["bundles"][key1]
+                self.assertEqual(rec["receipt_sha256"], sha256_file(b1 / "receipt.json"))
+                self.assertEqual(rec["account_key"], "ghid:12345")
+                self.assertEqual(rec["key_fingerprint"], verifier.ssh_key_fingerprint(pub))
+                self.assertEqual(reg["redeemed_challenge_ids"], {"gh-rec-1": key1})
+                self.assertEqual(reg["redeemed_comment_ids"], {"7001": key1})
+                self.assertEqual(reg["redeemed_batches_sha256"], {sha256_file(b1 / "batches.json"): key1})
+                self.assertEqual(run("--validate-registry"), EXIT_OK)
+
+                recorded = reg_path.read_bytes()
+                self.assertEqual(run("--record-bundle", rel1), EXIT_INVALID)
+                self.assertEqual(reg_path.read_bytes(), recorded)
+                self.assertEqual(run("--record-bundle", rel2), EXIT_OK, err.getvalue())
+
+                # Replay of recorded batches under another challenge is rejected.
+                replay = dict(verifier.load_accepted_bundles(repo))
+                replay["redeemed_challenge_ids"] = {}
+                replay["redeemed_comment_ids"] = {}
+                with self.assertRaisesRegex(EvidenceError, "batches_sha256 was already recorded"):
+                    verifier.verify_bundle(
+                        b1, repo_root=repo, require_real_gpu=True, verify_github_challenge=True,
+                        enforce_live_expiry=False, accepted_registry=replay,
+                    )
+
+                # Once recorded, the contributor can rotate keys or rename the account.
+                account.side_effect = EvidenceError("HTTP error 404")
+                comments.clear()
+                self.assertEqual(run("--scan", scan, "--require-real-gpu", "--markdown-out", md), EXIT_OK)
+
+                full = json.loads(reg_path.read_text(encoding="utf-8"))
+
+                def mutate(fn) -> bytes:
+                    d = json.loads(json.dumps(full))
+                    fn(d)
+                    return canonical_json_bytes(d)
+
+                bad_files = [
+                    mutate(lambda d: d.update({"bundels": d.pop("bundles")})),
+                    mutate(lambda d: d.update({"bundles": []})),
+                    mutate(lambda d: d.update({"schema": "cuda-emulator-hw-evidence/1"})),
+                    mutate(lambda d: d["bundles"][key1].pop("source_sha256")),
+                    mutate(lambda d: d["bundles"][key1].update({"source_sha56": d["bundles"][key1].pop("source_sha256")})),
+                    mutate(lambda d: d["bundles"][key1].update({"receipt_sha256": "0" * 10})),
+                    mutate(lambda d: d["bundles"][key1].update({"account_key": "login:alice"})),
+                    mutate(lambda d: d["bundles"][key1].update({"key_fingerprint": "SHA256:testfp"})),
+                    mutate(lambda d: d["bundles"][key1].update({"challenge_comment_id": "7001"})),
+                    mutate(lambda d: d["bundles"].update({"block_sum/sm_80/alice-typo": d["bundles"].pop(key2)})),
+                    mutate(lambda d: d["redeemed_comment_ids"].pop("7001")),
+                    mutate(lambda d: d["redeemed_challenge_ids"].update({"gh-rec-1": key2})),
+                    b'{"schema": "x", "schema": "x"}',
+                ]
+                good = reg_path.read_bytes()
+                for data in bad_files:
+                    reg_path.write_bytes(data)
+                    with self.subTest(data=data[:80]):
+                        self.assertEqual(run("--validate-registry"), EXIT_INVALID)
+                        self.assertEqual(run("--scan", scan, "--require-real-gpu", "--markdown-out", md), EXIT_INVALID)
+                        self.assertIn("invalid accepted-bundle registry", Path(md).read_text(encoding="utf-8"))
+                reg_path.write_bytes(good)
+
+                shutil.rmtree(repo / rel2)
+                self.assertEqual(run("--scan", scan, "--require-real-gpu", "--markdown-out", md), EXIT_INVALID)
+                self.assertIn("recorded bundle is missing", Path(md).read_text(encoding="utf-8"))
 
 if __name__ == "__main__":
     unittest.main()
