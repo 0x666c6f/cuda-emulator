@@ -75,7 +75,7 @@ void surface::extent(cudaSurfaceObject_t object, unsigned& width, unsigned& heig
 }
 
 void surface::transfer(cudaSurfaceObject_t object, int kind, int x, int y, int z, cudaSurfaceBoundaryMode mode,
-                       void* value, size_t bytes, bool write) {
+                       void* value, size_t bytes, bool write, bool cuda_api) {
   running_lane();
   if (!value) stop("null surface read destination");
   if (mode != cudaBoundaryModeZero && mode != cudaBoundaryModeClamp && mode != cudaBoundaryModeTrap)
@@ -87,7 +87,16 @@ void surface::transfer(cudaSurfaceObject_t object, int kind, int x, int y, int z
   const View& v = it->second;
   if (kind != v.kind) stop("surface geometry mismatch");
   if (bytes != size_t(v.element)) stop("surface access size differs from element size");
-  if (x % v.element) stop("misaligned surface byte offset");
+  if (x % v.element) {
+    // GB10 (gpuq 3627 and 3629): surf3Dwrite of 4 bytes on 4-byte texels at an in-bounds byte offset one past a texel
+    // start faults (cudaErrorMisalignedAddress) and leaves the value in the texel that holds the offset, in Trap, default
+    // and Clamp modes. Other misaligned forms and offsets were not measured for memory: they stop without a store.
+    const int texel = x / v.element;
+    if (cuda_api && write && kind == cudaSurfaceType3D && v.element == 4 && x % 4 == 1 && x > 0 && texel < v.width &&
+        y >= 0 && y < v.height && z >= 0 && z < v.depth)
+      memcpy(v.data + ((size_t(z) * v.height + y) * v.width + texel) * bytes, value, bytes);
+    stop("misaligned surface byte offset");
+  }
   x /= v.element;
   // GB10 uses an unsigned 16-bit array index for layers and faces, before applying the boundary mode.
   if (kind != cudaSurfaceType3D) z = uint16_t(z);

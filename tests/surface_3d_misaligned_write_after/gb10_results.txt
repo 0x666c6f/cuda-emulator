@@ -1,0 +1,27 @@
+# GB10 gpuq gate jobs 3627 and 3629 (identical observation rows), NVIDIA GB10 12.1, kernel module 580.196.11, nvcc 13.5 -std=c++17 -O3 -arch=sm_121 -lcuda probe.cu.
+# observe: bytes of the whole 2 MiB allocation (guards 0xE5 x65536 before the 64 KiB array window, 0x5E after) that differ after the case process ended.
+device=NVIDIA GB10 cc=12.1 driver_api=13000 runtime=13050
+array_requirements size=65536 alignment=65536 granularity=2097152 allocation=2097152 window_offset=65536
+path=external_memory seed_exit=0 seed_words_visible_to_parent=18/18 guards_intact=1
+layout: 0@0 1@4 2@8 3@16 4@20 5@24 6@512 7@516 8@520 9@528 10@532 11@536 12@1024 13@1028 14@1032 15@1040 16@1044 17@1048
+case=misaligned_write_explicit launch_err=0 sync_err=716 sync_name=cudaErrorMisalignedAddress
+observe case=misaligned_write_explicit seed_exit=0 case_exit=70 bytes_changed=4 first_changed_window_offset=532 bytes=01>21 01>03 01>de b9>c0 02>02 01>01 01>01 b9>b9  guards_before=1 guards_after=1
+case=misaligned_write_default launch_err=0 sync_err=716 sync_name=cudaErrorMisalignedAddress
+observe case=misaligned_write_default seed_exit=0 case_exit=70 bytes_changed=4 first_changed_window_offset=532 bytes=01>21 01>03 01>de b9>c0 02>02 01>01 01>01 b9>b9  guards_before=1 guards_after=1
+case=misaligned_read_ptr_explicit launch_err=0 sync_err=716 sync_name=cudaErrorMisalignedAddress
+observe case=misaligned_read_ptr_explicit seed_exit=0 case_exit=70 bytes_changed=0 guards_before=1 guards_after=1
+case=misaligned_read_ptr_default launch_err=0 sync_err=716 sync_name=cudaErrorMisalignedAddress
+observe case=misaligned_read_ptr_default seed_exit=0 case_exit=70 bytes_changed=0 guards_before=1 guards_after=1
+case=misaligned_read_val_explicit launch_err=0 sync_err=716 sync_name=cudaErrorMisalignedAddress
+observe case=misaligned_read_val_explicit seed_exit=0 case_exit=70 bytes_changed=0 guards_before=1 guards_after=1
+case=misaligned_read_val_default launch_err=0 sync_err=716 sync_name=cudaErrorMisalignedAddress
+observe case=misaligned_read_val_default seed_exit=0 case_exit=70 bytes_changed=0 guards_before=1 guards_after=1
+case=misaligned_clamp_write launch_err=0 sync_err=716 sync_name=cudaErrorMisalignedAddress
+observe case=misaligned_clamp_write seed_exit=0 case_exit=70 bytes_changed=4 first_changed_window_offset=532 bytes=01>21 01>03 01>de b9>c0 02>02 01>01 01>01 b9>b9  guards_before=1 guards_after=1
+case=misaligned_zero_read launch_err=0 sync_err=716 sync_name=cudaErrorMisalignedAddress
+observe case=misaligned_zero_read seed_exit=0 case_exit=70 bytes_changed=0 guards_before=1 guards_after=1
+case=aligned_control_write launch_err=0 sync_err=0 sync_name=cudaSuccess out=cafebabe
+observe case=aligned_control_write seed_exit=0 case_exit=0 bytes_changed=4 first_changed_window_offset=532 bytes=01>21 01>03 01>de b9>c0 02>02 01>01 01>01 b9>b9  guards_before=1 guards_after=1
+case=aligned_control_read launch_err=0 sync_err=0 sync_name=cudaSuccess out=b9010101
+observe case=aligned_control_read seed_exit=0 case_exit=0 bytes_changed=0 guards_before=1 guards_after=1
+seed payload=b9000000,b9000001,b9000002,b9000100,b9000101,b9000102,b9010000,b9010001,b9010002,b9010100,b9010101,b9010102,b9020000,b9020001,b9020002,b9020100,b9020101,b9020102
