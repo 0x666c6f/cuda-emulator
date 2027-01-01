@@ -3,6 +3,9 @@
 
 #include "cuda_builtins.h"
 
+struct __half2;
+struct __nv_bfloat162;
+
 namespace cooperative_groups {
 namespace details {
 
@@ -66,8 +69,18 @@ unsigned match(unsigned mask, T value) {
 
 // For a partial warp, broadcast one source at a time. Every caller executes
 // the same sequence even if every destination chooses a different source.
+// CUDA 13.5 rejects group shuffles, reductions and scans of the paired
+// 16-bit types: they are not trivially copyable in its headers.
+template <class T>
+inline constexpr bool paired_half = false;
+template <>
+inline constexpr bool paired_half<::__half2> = true;
+template <>
+inline constexpr bool paired_half<::__nv_bfloat162> = true;
+
 template <class T>
 T exchange(unsigned mask, T value, unsigned src) {
+  static_assert(!paired_half<T>, "Type is not compatible with device shuffle (CUDA rejects __half2 and __nv_bfloat162)");
   static_assert(std::is_trivially_copyable_v<T> && sizeof(T) <= 32,
                 "group shuffle requires a trivially copyable value of at most 32 bytes");
   if (src >= count(mask)) emu::stop("group shuffle source is outside the group");
@@ -137,21 +150,41 @@ class collectives {
 }  // namespace details
 
 class thread_group {
-  // A zero mask denotes a block. Every warp group contains its caller.
+  // Every mask bit is needed for sparse groups. Preserve the grid and
+  // cluster operations when sliced to thread_group without downcasting the
+  // copy. The generic representation is identical with the switch on or off.
+ protected:
+  struct group_ops {
+    unsigned type;
+    unsigned long long (*size)();
+    unsigned long long (*rank)();
+    void (*sync)();
+  };
+
+ private:
+  const group_ops* ops_;
   unsigned mask_;
   friend thread_group tiled_partition(const thread_group&, unsigned);
 
  protected:
-  explicit thread_group(unsigned mask) : mask_(mask) {}
+  explicit thread_group(unsigned mask, const group_ops* ops = nullptr)
+      : ops_(ops), mask_(mask) {}
   unsigned members() const { return mask_; }
 
  public:
-  unsigned long long size() const { return mask_ ? details::count(mask_) : emu::block_threads(); }
+  unsigned long long size() const {
+    if (ops_) return ops_->size();
+    return mask_ ? details::count(mask_) : emu::block_threads();
+  }
   unsigned long long num_threads() const { return size(); }
-  unsigned long long thread_rank() const { return mask_ ? details::rank(mask_) : details::thread(); }
-  unsigned get_type() const { return mask_ ? 1u : 4u; }
+  unsigned long long thread_rank() const {
+    if (ops_) return ops_->rank();
+    return mask_ ? details::rank(mask_) : details::thread();
+  }
+  unsigned get_type() const { return ops_ ? ops_->type : (mask_ ? 1u : 4u); }
   void sync() const {
-    if (mask_) __syncwarp(mask_);
+    if (ops_) ops_->sync();
+    else if (mask_) __syncwarp(mask_);
     else __syncthreads();
   }
 };
@@ -181,7 +214,137 @@ inline thread_block this_thread_block() {
   return thread_block();
 }
 
+// The whole grid. Only a cooperative launch can synchronize it; is_valid()
+// says whether this launch is one, and sync() stops in any other launch,
+// where CUDA traps. CUDA 13.5 stores the grid workspace pointer over the
+// type field of thread_group, so get_type() reads 0, and a copy sliced to
+// thread_group reports size 0 and rank 0 and its sync() does nothing, as
+// measured on GB10. The grid_group's own members are unaffected.
+class grid_group : public thread_group {
+  static unsigned long long product(dim3 d) { return (unsigned long long)d.x * (d.y * d.z); }
+  static unsigned long long linear(dim3 i, dim3 d) {
+    return ((unsigned long long)i.z * d.y + i.y) * d.x + i.x;
+  }
+  static void require() {
+    if (!emu::cooperative()) emu::stop("grid_group synchronization outside a cooperative launch");
+  }
+
+ public:
+  static constexpr unsigned id = 3;
+  using arrival_token = unsigned int;
+
+  bool is_valid() const { return emu::cooperative(); }
+  void sync() const {
+    require();
+    emu::grid_sync();
+  }
+  arrival_token barrier_arrive() const {
+    require();
+    const unsigned long long generation = emu::grid_arrive();
+    if (generation > 0xffffffffull) emu::stop("grid_group arrival token out of range");
+    return arrival_token(generation);
+  }
+  void barrier_wait(arrival_token&& token) const {
+    require();
+    emu::grid_wait(token);
+  }
+
+  static unsigned long long num_blocks() { return product(gridDim); }
+  static unsigned long long num_threads() { return num_blocks() * thread_block::num_threads(); }
+  static unsigned long long size() { return num_threads(); }
+  static unsigned long long block_rank() { return linear(block_index(), gridDim); }
+  static unsigned long long thread_rank() {
+    return block_rank() * thread_block::num_threads() + thread_block::thread_rank();
+  }
+  static dim3 dim_blocks() { return dim3(gridDim.x, gridDim.y, gridDim.z); }
+  static dim3 group_dim() { return dim_blocks(); }
+  static dim3 block_index() { return dim3(blockIdx.x, blockIdx.y, blockIdx.z); }
+  static dim3 dim_threads() {
+    return dim3(gridDim.x * blockDim.x, gridDim.y * blockDim.y, gridDim.z * blockDim.z);
+  }
+  static dim3 thread_index() {
+    return dim3(blockIdx.x * blockDim.x + threadIdx.x, blockIdx.y * blockDim.y + threadIdx.y,
+                blockIdx.z * blockDim.z + threadIdx.z);
+  }
+#ifdef CUDA_EMU_ENABLE_CLUSTER
+  static dim3 dim_clusters() { return __clusterGridDimInClusters(); }
+  static unsigned long long num_clusters() {
+    const dim3 d = dim_clusters();
+    return d.x * d.y * d.z;
+  }
+  static dim3 cluster_index() { return __clusterIdx(); }
+  static unsigned long long cluster_rank() { return linear(cluster_index(), dim_clusters()); }
+#endif
+
+ private:
+  inline static constexpr group_ops ops{0, [] { return 0ull; }, [] { return 0ull; }, [] {}};
+  grid_group() : thread_group(0, &ops) {}
+  friend grid_group this_grid();
+};
+
+inline grid_group this_grid() {
+  emu::running_lane();
+  return grid_group();
+}
+
+#ifdef CUDA_EMU_ENABLE_CLUSTER
+class cluster_group : public thread_group {
+ public:
+  static constexpr unsigned id = 6;
+  struct arrival_token {};
+
+  static arrival_token barrier_arrive() {
+    __cluster_barrier_arrive();
+    return {};
+  }
+  static void barrier_wait() { __cluster_barrier_wait(); }
+  static void barrier_wait(arrival_token&&) { barrier_wait(); }
+  static void sync() { barrier_wait(barrier_arrive()); }
+
+  static unsigned query_shared_rank(const void* addr) {
+    return __cluster_query_shared_rank(addr);
+  }
+  template <class T>
+  static T* map_shared_rank(T* addr, int rank) {
+    return static_cast<T*>(__cluster_map_shared_rank(addr, rank));
+  }
+
+  static dim3 block_index() { return __clusterRelativeBlockIdx(); }
+  static unsigned block_rank() { return __clusterRelativeBlockRank(); }
+  static dim3 dim_blocks() { return __clusterDim(); }
+  static unsigned num_blocks() { return __clusterSizeInBlocks(); }
+  static dim3 thread_index() {
+    const auto b = block_index();
+    return {b.x * blockDim.x + threadIdx.x, b.y * blockDim.y + threadIdx.y, b.z * blockDim.z + threadIdx.z};
+  }
+  static dim3 dim_threads() {
+    const auto d = dim_blocks();
+    return {d.x * blockDim.x, d.y * blockDim.y, d.z * blockDim.z};
+  }
+  // CUDA orders whole blocks by rank, even in a multidimensional cluster.
+  static unsigned thread_rank() {
+    return block_rank() * thread_block::num_threads() + thread_block::thread_rank();
+  }
+  static unsigned num_threads() { return num_blocks() * thread_block::num_threads(); }
+  static unsigned size() { return num_threads(); }
+
+ private:
+  inline static constexpr group_ops ops{id, [] { return (unsigned long long)num_threads(); },
+                                        [] { return (unsigned long long)thread_rank(); }, sync};
+  cluster_group() : thread_group(0, &ops) {}
+  friend cluster_group this_cluster();
+};
+
+inline cluster_group this_cluster() {
+  emu::running_lane();
+  return cluster_group();
+}
+#endif
+
 inline thread_group tiled_partition(const thread_group& parent, unsigned n) {
+  if (parent.ops_)
+    emu::stop(parent.ops_->type == 6 ? "tiled_partition cannot partition a cluster group"
+                                     : "tiled_partition cannot partition a grid group");
   details::check_width(n);
   return thread_group(parent.mask_ ? details::slice(parent.mask_, n) : details::tile_mask(n));
 }

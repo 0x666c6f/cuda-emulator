@@ -1,0 +1,647 @@
+before cuInit 3 3 3 3 3
+pop from nothing 201 output kept 201, push none 1, release 201 reset 0 active 0
+flags after the last release 0 0
+cudaGetDevice 0 0 <> 0 cudaSetDevice 0 <P> 1 released <P> 0
+inactive cudaGetDevice <> 0 <> 0
+inactive cudaGetDevice <A> 0 <A> 0
+inactive cudaGetDevice <P> 0 <P> 0
+inactive cudaGetDevice <AB> 0 <AB> 0
+inactive cudaGetDevice <PA> 0 <PA> 0
+inactive cudaGetDevice <AP> 0 <AP> 0
+inactive cudaSetDevice <> 0 <P> 1
+inactive cudaSetDevice <A> 0 <P> 1
+inactive cudaSetDevice <P> 0 <P> 1
+inactive cudaSetDevice <AB> 0 <AP> 1
+inactive cudaSetDevice <PA> 0 <PP> 1
+inactive cudaSetDevice <AP> 0 <AP> 1
+inactive cudaSetDevice_bad <> 101 <> 0
+inactive cudaSetDevice_bad <A> 101 <A> 0
+inactive cudaSetDevice_bad <P> 101 <P> 0
+inactive cudaSetDevice_bad <AB> 101 <AB> 0
+inactive cudaSetDevice_bad <PA> 101 <PA> 0
+inactive cudaSetDevice_bad <AP> 101 <AP> 0
+inactive cudaSetValidDevices <> 0 <> 0
+inactive cudaSetValidDevices <A> 0 <> 0
+inactive cudaSetValidDevices <P> 0 <> 0
+inactive cudaSetValidDevices <AB> 0 <A> 0
+inactive cudaSetValidDevices <PA> 0 <P> 0
+inactive cudaSetValidDevices <AP> 0 <A> 0
+inactive cudaDeviceSynchronize <> 0 <P> 1
+inactive cudaDeviceSynchronize <A> 0 <A> 0
+inactive cudaDeviceSynchronize <P> 0 <P> 1
+inactive cudaDeviceSynchronize <AB> 0 <AB> 0
+inactive cudaDeviceSynchronize <PA> 0 <PA> 0
+inactive cudaDeviceSynchronize <AP> 0 <AP> 1
+inactive cudaDeviceGetLimit <> 0 <P> 1
+inactive cudaDeviceGetLimit <A> 0 <A> 0
+inactive cudaDeviceGetLimit <P> 0 <P> 1
+inactive cudaDeviceGetLimit <AB> 0 <AB> 0
+inactive cudaDeviceGetLimit <PA> 0 <PA> 0
+inactive cudaDeviceGetLimit <AP> 0 <AP> 1
+inactive cudaMalloc <> of P 0 <P> 1
+inactive cudaMalloc <A> of A 0 <A> 0
+inactive cudaMalloc <P> of P 0 <P> 1
+inactive cudaMalloc <AB> of B 0 <AB> 0
+inactive cudaMalloc <PA> of A 0 <PA> 0
+inactive cudaMalloc <AP> of P 0 <AP> 1
+inactive cudaMallocHost <> of P 0 <P> 1
+inactive cudaMallocHost <A> of A 0 <A> 0
+inactive cudaMallocHost <P> of P 0 <P> 1
+inactive cudaMallocHost <AB> of B 0 <AB> 0
+inactive cudaMallocHost <PA> of A 0 <PA> 0
+inactive cudaMallocHost <AP> of P 0 <AP> 1
+inactive cudaStreamCreate <> of P 0 <P> 1
+inactive cudaStreamCreate <A> of A 0 <A> 0
+inactive cudaStreamCreate <P> of P 0 <P> 1
+inactive cudaStreamCreate <AB> of B 0 <AB> 0
+inactive cudaStreamCreate <PA> of A 0 <PA> 0
+inactive cudaStreamCreate <AP> of P 0 <AP> 1
+inactive cudaEventCreate <> 0 <P> 1
+inactive cudaEventCreate <A> 0 <A> 0
+inactive cudaEventCreate <P> 0 <P> 1
+inactive cudaEventCreate <AB> 0 <AB> 0
+inactive cudaEventCreate <PA> 0 <PA> 0
+inactive cudaEventCreate <AP> 0 <AP> 1
+inactive cudaDeviceReset <> 0 <> 0
+inactive cudaDeviceReset <A> 0 <A> 0
+inactive cudaDeviceReset <P> 0 <P> 0
+inactive cudaDeviceReset <AB> 0 <AB> 0
+inactive cudaDeviceReset <PA> 0 <PA> 0
+inactive cudaDeviceReset <AP> 0 <AP> 0
+inactive cuMemAlloc <> 201 <> 0
+inactive cuMemAlloc <A> 0 <A> 0
+inactive cuMemAlloc <P> 709 <P> 0
+inactive cuMemAlloc <AB> 0 <AB> 0
+inactive cuMemAlloc <PA> 0 <PA> 0
+inactive cuMemAlloc <AP> 709 <AP> 0
+inactive cuCtxSynchronize <> 201 <> 0
+inactive cuCtxSynchronize <A> 0 <A> 0
+inactive cuCtxSynchronize <P> 709 <P> 0
+inactive cuCtxSynchronize <AB> 0 <AB> 0
+inactive cuCtxSynchronize <PA> 0 <PA> 0
+inactive cuCtxSynchronize <AP> 709 <AP> 0
+inactive cuCtxGetLimit <> 201 <> 0
+inactive cuCtxGetLimit <A> 0 <A> 0
+inactive cuCtxGetLimit <P> 709 <P> 0
+inactive cuCtxGetLimit <AB> 0 <AB> 0
+inactive cuCtxGetLimit <PA> 0 <PA> 0
+inactive cuCtxGetLimit <AP> 709 <AP> 0
+inactive cuCtxGetDevice <> 201 <> 0
+inactive cuCtxGetDevice <A> 0 <A> 0
+inactive cuCtxGetDevice <P> 0 <P> 0
+inactive cuCtxGetDevice <AB> 0 <AB> 0
+inactive cuCtxGetDevice <PA> 0 <PA> 0
+inactive cuCtxGetDevice <AP> 0 <AP> 0
+inactive cuCtxGetFlags <> 201 <> 0
+inactive cuCtxGetFlags <A> 0 <A> 0
+inactive cuCtxGetFlags <P> 0 <P> 0
+inactive cuCtxGetFlags <AB> 0 <AB> 0
+inactive cuCtxGetFlags <PA> 0 <PA> 0
+inactive cuCtxGetFlags <AP> 0 <AP> 0
+inactive cuCtxGetApiVersion <> 201 <> 0
+inactive cuCtxGetApiVersion <A> 0 <A> 0
+inactive cuCtxGetApiVersion <P> 709 <P> 0
+inactive cuCtxGetApiVersion <AB> 0 <AB> 0
+inactive cuCtxGetApiVersion <PA> 0 <PA> 0
+inactive cuCtxGetApiVersion <AP> 709 <AP> 0
+inactive cuCtxGetId <> 201 <> 0
+inactive cuCtxGetId <A> 0 <A> 0
+inactive cuCtxGetId <P> 709 <P> 0
+inactive cuCtxGetId <AB> 0 <AB> 0
+inactive cuCtxGetId <PA> 0 <PA> 0
+inactive cuCtxGetId <AP> 709 <AP> 0
+inactive cuStreamCreate <> 201 <> 0
+inactive cuStreamCreate <A> 0 <A> 0
+inactive cuStreamCreate <P> 709 <P> 0
+inactive cuStreamCreate <AB> 0 <AB> 0
+inactive cuStreamCreate <PA> 0 <PA> 0
+inactive cuStreamCreate <AP> 709 <AP> 0
+inactive cuCtxSetCurrent_none <> 0 <> 0
+inactive cuCtxSetCurrent_none <A> 0 <> 0
+inactive cuCtxSetCurrent_none <P> 0 <> 0
+inactive cuCtxSetCurrent_none <AB> 0 <A> 0
+inactive cuCtxSetCurrent_none <PA> 0 <P> 0
+inactive cuCtxSetCurrent_none <AP> 0 <A> 0
+inactive cuCtxPushCurrent_none <> 1 <> 0
+inactive cuCtxPushCurrent_none <A> 1 <A> 0
+inactive cuCtxPushCurrent_none <P> 1 <P> 0
+inactive cuCtxPushCurrent_none <AB> 1 <AB> 0
+inactive cuCtxPushCurrent_none <PA> 1 <PA> 0
+inactive cuCtxPushCurrent_none <AP> 1 <AP> 0
+inactive cuCtxDestroy_P <> 201 <> 0
+inactive cuCtxDestroy_P <A> 201 <A> 0
+inactive cuCtxDestroy_P <P> 201 <P> 0
+inactive cuCtxDestroy_P <AB> 201 <AB> 0
+inactive cuCtxDestroy_P <PA> 201 <PA> 0
+inactive cuCtxDestroy_P <AP> 201 <AP> 0
+inactive cuDevicePrimaryCtxRelease <> 0 <> 0
+inactive cuDevicePrimaryCtxRelease <A> 201 <A> 0
+inactive cuDevicePrimaryCtxRelease <P> 201 <P> 0
+inactive cuDevicePrimaryCtxRelease <AB> 201 <AB> 0
+inactive cuDevicePrimaryCtxRelease <PA> 201 <PA> 0
+inactive cuDevicePrimaryCtxRelease <AP> 201 <AP> 0
+inactive cuDevicePrimaryCtxReset <> 0 <> 0
+inactive cuDevicePrimaryCtxReset <A> 0 <A> 0
+inactive cuDevicePrimaryCtxReset <P> 0 <P> 0
+inactive cuDevicePrimaryCtxReset <AB> 0 <AB> 0
+inactive cuDevicePrimaryCtxReset <PA> 0 <PA> 0
+inactive cuDevicePrimaryCtxReset <AP> 0 <AP> 0
+inactive cuDevicePrimaryCtxRetain <> 0 <> 1
+inactive cuDevicePrimaryCtxRetain <A> 0 <A> 1
+inactive cuDevicePrimaryCtxRetain <P> 0 <P> 1
+inactive cuDevicePrimaryCtxRetain <AB> 0 <AB> 1
+inactive cuDevicePrimaryCtxRetain <PA> 0 <PA> 1
+inactive cuDevicePrimaryCtxRetain <AP> 0 <AP> 1
+active cudaGetDevice <> 0 <> 1
+active cudaGetDevice <A> 0 <A> 1
+active cudaGetDevice <P> 0 <P> 1
+active cudaGetDevice <AB> 0 <AB> 1
+active cudaGetDevice <PA> 0 <PA> 1
+active cudaGetDevice <AP> 0 <AP> 1
+active cudaSetDevice <> 0 <P> 1
+active cudaSetDevice <A> 0 <P> 1
+active cudaSetDevice <P> 0 <P> 1
+active cudaSetDevice <AB> 0 <AP> 1
+active cudaSetDevice <PA> 0 <PP> 1
+active cudaSetDevice <AP> 0 <AP> 1
+active cudaSetDevice_bad <> 101 <> 1
+active cudaSetDevice_bad <A> 101 <A> 1
+active cudaSetDevice_bad <P> 101 <P> 1
+active cudaSetDevice_bad <AB> 101 <AB> 1
+active cudaSetDevice_bad <PA> 101 <PA> 1
+active cudaSetDevice_bad <AP> 101 <AP> 1
+active cudaSetValidDevices <> 0 <> 1
+active cudaSetValidDevices <A> 0 <> 1
+active cudaSetValidDevices <P> 0 <> 1
+active cudaSetValidDevices <AB> 0 <A> 1
+active cudaSetValidDevices <PA> 0 <P> 1
+active cudaSetValidDevices <AP> 0 <A> 1
+active cudaDeviceSynchronize <> 0 <P> 1
+active cudaDeviceSynchronize <A> 0 <A> 1
+active cudaDeviceSynchronize <P> 0 <P> 1
+active cudaDeviceSynchronize <AB> 0 <AB> 1
+active cudaDeviceSynchronize <PA> 0 <PA> 1
+active cudaDeviceSynchronize <AP> 0 <AP> 1
+active cudaDeviceGetLimit <> 0 <P> 1
+active cudaDeviceGetLimit <A> 0 <A> 1
+active cudaDeviceGetLimit <P> 0 <P> 1
+active cudaDeviceGetLimit <AB> 0 <AB> 1
+active cudaDeviceGetLimit <PA> 0 <PA> 1
+active cudaDeviceGetLimit <AP> 0 <AP> 1
+active cudaMalloc <> of P 0 <P> 1
+active cudaMalloc <A> of A 0 <A> 1
+active cudaMalloc <P> of P 0 <P> 1
+active cudaMalloc <AB> of B 0 <AB> 1
+active cudaMalloc <PA> of A 0 <PA> 1
+active cudaMalloc <AP> of P 0 <AP> 1
+active cudaMallocHost <> of P 0 <P> 1
+active cudaMallocHost <A> of A 0 <A> 1
+active cudaMallocHost <P> of P 0 <P> 1
+active cudaMallocHost <AB> of B 0 <AB> 1
+active cudaMallocHost <PA> of A 0 <PA> 1
+active cudaMallocHost <AP> of P 0 <AP> 1
+active cudaStreamCreate <> of P 0 <P> 1
+active cudaStreamCreate <A> of A 0 <A> 1
+active cudaStreamCreate <P> of P 0 <P> 1
+active cudaStreamCreate <AB> of B 0 <AB> 1
+active cudaStreamCreate <PA> of A 0 <PA> 1
+active cudaStreamCreate <AP> of P 0 <AP> 1
+active cudaEventCreate <> 0 <P> 1
+active cudaEventCreate <A> 0 <A> 1
+active cudaEventCreate <P> 0 <P> 1
+active cudaEventCreate <AB> 0 <AB> 1
+active cudaEventCreate <PA> 0 <PA> 1
+active cudaEventCreate <AP> 0 <AP> 1
+active cudaDeviceReset <> 0 <> 1
+active cudaDeviceReset <A> 0 <A> 1
+active cudaDeviceReset <P> 0 <P> 0
+active cudaDeviceReset <AB> 0 <AB> 1
+active cudaDeviceReset <PA> 0 <PA> 1
+active cudaDeviceReset <AP> 0 <AP> 0
+active cuMemAlloc <> 201 <> 1
+active cuMemAlloc <A> 0 <A> 1
+active cuMemAlloc <P> 0 <P> 1
+active cuMemAlloc <AB> 0 <AB> 1
+active cuMemAlloc <PA> 0 <PA> 1
+active cuMemAlloc <AP> 0 <AP> 1
+active cuCtxSynchronize <> 201 <> 1
+active cuCtxSynchronize <A> 0 <A> 1
+active cuCtxSynchronize <P> 0 <P> 1
+active cuCtxSynchronize <AB> 0 <AB> 1
+active cuCtxSynchronize <PA> 0 <PA> 1
+active cuCtxSynchronize <AP> 0 <AP> 1
+active cuCtxGetLimit <> 201 <> 1
+active cuCtxGetLimit <A> 0 <A> 1
+active cuCtxGetLimit <P> 0 <P> 1
+active cuCtxGetLimit <AB> 0 <AB> 1
+active cuCtxGetLimit <PA> 0 <PA> 1
+active cuCtxGetLimit <AP> 0 <AP> 1
+active cuCtxGetDevice <> 201 <> 1
+active cuCtxGetDevice <A> 0 <A> 1
+active cuCtxGetDevice <P> 0 <P> 1
+active cuCtxGetDevice <AB> 0 <AB> 1
+active cuCtxGetDevice <PA> 0 <PA> 1
+active cuCtxGetDevice <AP> 0 <AP> 1
+active cuCtxGetFlags <> 201 <> 1
+active cuCtxGetFlags <A> 0 <A> 1
+active cuCtxGetFlags <P> 0 <P> 1
+active cuCtxGetFlags <AB> 0 <AB> 1
+active cuCtxGetFlags <PA> 0 <PA> 1
+active cuCtxGetFlags <AP> 0 <AP> 1
+active cuCtxGetApiVersion <> 201 <> 1
+active cuCtxGetApiVersion <A> 0 <A> 1
+active cuCtxGetApiVersion <P> 0 <P> 1
+active cuCtxGetApiVersion <AB> 0 <AB> 1
+active cuCtxGetApiVersion <PA> 0 <PA> 1
+active cuCtxGetApiVersion <AP> 0 <AP> 1
+active cuCtxGetId <> 201 <> 1
+active cuCtxGetId <A> 0 <A> 1
+active cuCtxGetId <P> 0 <P> 1
+active cuCtxGetId <AB> 0 <AB> 1
+active cuCtxGetId <PA> 0 <PA> 1
+active cuCtxGetId <AP> 0 <AP> 1
+active cuStreamCreate <> 201 <> 1
+active cuStreamCreate <A> 0 <A> 1
+active cuStreamCreate <P> 0 <P> 1
+active cuStreamCreate <AB> 0 <AB> 1
+active cuStreamCreate <PA> 0 <PA> 1
+active cuStreamCreate <AP> 0 <AP> 1
+active cuCtxSetCurrent_none <> 0 <> 1
+active cuCtxSetCurrent_none <A> 0 <> 1
+active cuCtxSetCurrent_none <P> 0 <> 1
+active cuCtxSetCurrent_none <AB> 0 <A> 1
+active cuCtxSetCurrent_none <PA> 0 <P> 1
+active cuCtxSetCurrent_none <AP> 0 <A> 1
+active cuCtxPushCurrent_none <> 1 <> 1
+active cuCtxPushCurrent_none <A> 1 <A> 1
+active cuCtxPushCurrent_none <P> 1 <P> 1
+active cuCtxPushCurrent_none <AB> 1 <AB> 1
+active cuCtxPushCurrent_none <PA> 1 <PA> 1
+active cuCtxPushCurrent_none <AP> 1 <AP> 1
+active cuCtxDestroy_P <> 201 <> 1
+active cuCtxDestroy_P <A> 201 <A> 1
+active cuCtxDestroy_P <P> 201 <P> 1
+active cuCtxDestroy_P <AB> 201 <AB> 1
+active cuCtxDestroy_P <PA> 201 <PA> 1
+active cuCtxDestroy_P <AP> 201 <AP> 1
+active cuDevicePrimaryCtxRelease <> 0 <> 1
+active cuDevicePrimaryCtxRelease <A> 0 <A> 1
+active cuDevicePrimaryCtxRelease <P> 0 <P> 1
+active cuDevicePrimaryCtxRelease <AB> 0 <AB> 1
+active cuDevicePrimaryCtxRelease <PA> 0 <PA> 1
+active cuDevicePrimaryCtxRelease <AP> 0 <AP> 1
+active cuDevicePrimaryCtxReset <> 0 <> 0
+active cuDevicePrimaryCtxReset <A> 0 <A> 0
+active cuDevicePrimaryCtxReset <P> 0 <P> 0
+active cuDevicePrimaryCtxReset <AB> 0 <AB> 0
+active cuDevicePrimaryCtxReset <PA> 0 <PA> 0
+active cuDevicePrimaryCtxReset <AP> 0 <AP> 0
+active cuDevicePrimaryCtxRetain <> 0 <> 1
+active cuDevicePrimaryCtxRetain <A> 0 <A> 1
+active cuDevicePrimaryCtxRetain <P> 0 <P> 1
+active cuDevicePrimaryCtxRetain <AB> 0 <AB> 1
+active cuDevicePrimaryCtxRetain <PA> 0 <PA> 1
+active cuDevicePrimaryCtxRetain <AP> 0 <AP> 1
+flags of an inactive context 0 0 0 0
+references retain 0 <> 0 201 <> 0 201 <> 0 201 <> 0
+references retain_twice 0 <> 1 0 <> 0 201 <> 0 201 <> 0
+references cudaSetDevice 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references cudaSetDevice_twice 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references cudaMalloc 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references cudaSetDevice_retain 0 <P> 1 0 <P> 0 201 <P> 0 201 <P> 0
+references retain_cudaSetDevice 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references retain_cudaMalloc 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references retain_current_cudaMalloc 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references retain_reset 0 <> 0 201 <> 0 201 <> 0 201 <> 0
+references cudaSetDevice_reset 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references cudaSetDevice_reset_cudaSetDevice 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references cudaSetDevice_reset_cudaMalloc 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references cudaSetDevice_cudaDeviceReset 201 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references cudaSetDevice_cudaDeviceReset_cudaSetDevice 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references cudaSetDevice_release_cudaSetDevice 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references cudaSetDevice_release_retain_cudaSetDevice 0 <P> 0 201 <P> 0 201 <P> 0 201 <P> 0
+references cudaSetDevice_cudaDeviceReset_retain_current_cudaMalloc 0 <P> 1 0 <P> 0 201 <P> 0 201 <P> 0
+references retain_twice_reset_cudaSetDevice 0 <P> 1 0 <P> 0 201 <P> 0 201 <P> 0
+numbers 1 1 1 1 1 0 1 1
+others after a reset 0 0 A B
+events <A> stream 0 0 A 0 0 0 400 400 0 400 400 0
+events <A> stream 1 0 B 400 400 0 0 0 0 400 400 0
+events <A> stream 2 0 P 400 400 0 400 400 0 0 0 0
+events <A> stream 3 0 A 0 0 0 400 400 0 400 400 0
+events <A> stream 4 0 A 0 0 0 400 400 0 400 400 0
+times <A> 0 0 400 400 400 400 400 400 0 0 400 400 400 400 400 400 0 0 contexts 0 0 400 0 400 0 400 0 0 0 400 0 400 0 400 0 0 0
+events <B> stream 0 0 A 0 0 0 400 400 0 400 400 0
+events <B> stream 1 0 B 400 400 0 0 0 0 400 400 0
+events <B> stream 2 0 P 400 400 0 400 400 0 0 0 0
+events <B> stream 3 0 B 400 400 0 0 0 0 400 400 0
+events <B> stream 4 0 B 400 400 0 0 0 0 400 400 0
+times <B> 0 0 400 400 400 400 400 400 0 0 400 400 400 400 400 400 0 0 contexts 0 0 400 0 400 0 400 0 0 0 400 0 400 0 400 0 0 0
+events <P> stream 0 0 A 0 0 0 400 400 0 400 400 0
+events <P> stream 1 0 B 400 400 0 0 0 0 400 400 0
+events <P> stream 2 0 P 400 400 0 400 400 0 0 0 0
+events <P> stream 3 0 P 400 400 0 400 400 0 0 0 0
+events <P> stream 4 0 P 400 400 0 400 400 0 0 0 0
+times <P> 0 0 400 400 400 400 400 400 0 0 400 400 400 400 400 400 0 0 contexts 0 0 400 0 400 0 400 0 0 0 400 0 400 0 400 0 0 0
+recording, event 0: 0 1 0
+recording, event 1: 400 1 0
+recording, event 2: 400 1 0
+step 0: 10 201 none <> 0
+step 1: 12 0 none <P> 1
+step 2: 5 0 none <P> 1
+step 3: 9 0 none <P> 1
+step 4: 7 0 none <> 1
+step 5: 7 0 none <> 1
+step 6: 2 0 none <P> 1
+step 7: 7 0 none <> 1
+step 8: 8 0 none <P> 1
+step 9: 12 0 none <P> 1
+step 10: 5 0 none <P> 1
+step 11: 13 0 none <P> 0
+step 12: 0 0 none <PA> 0
+step 13: 11 0 none <PA> 0
+step 14: 9 0 none <PA> 1
+step 15: 9 0 none <PA> 1
+step 16: 1 0 none <PAB> 1
+step 17: 10 0 none <PAB> 1
+step 18: 10 0 none <PAB> 1
+step 19: 2 0 none <PABP> 1
+step 20: 13 0 none <PABP> 0
+step 21: 13 0 none <PABP> 0
+step 22: 7 0 none <PAB> 0
+step 23: 7 0 none <PA> 0
+step 24: 2 0 none <PAP> 0
+step 25: 12 0 none <PAP> 1
+step 26: 12 0 none <PAP> 1
+step 27: 9 0 none <PAP> 1
+step 28: 10 0 none <PAP> 1
+step 29: 10 0 none <PAP> 1
+step 30: 9 0 none <PAP> 1
+step 31: 7 0 none <PA> 1
+step 32: 0 0 none <PAA> 1
+step 33: 13 0 none <PAA> 1
+step 34: 6 0 A <PA> 1
+step 35: 0 0 none <PAA> 1
+step 36: 12 0 none <PAA> 1
+step 37: 11 0 none <PAA> 1
+step 38: 9 0 none <PAA> 1
+step 39: 4 0 none <PAB> 1
+step 40: 9 0 none <PAB> 1
+step 41: 13 0 none <PAB> 1
+step 42: 12 0 none <PAB> 1
+step 43: 7 0 none <PA> 1
+step 44: 4 0 none <PB> 1
+step 45: 0 0 none <PBA> 1
+step 46: 3 0 none <PBA> 1
+step 47: 4 0 none <PBB> 1
+step 48: 12 0 none <PBB> 1
+step 49: 2 0 none <PBBP> 1
+step 50: 3 0 none <PBBA> 1
+step 51: 13 0 none <PBBA> 1
+step 52: 3 0 none <PBBA> 1
+step 53: 9 0 none <PBBA> 1
+step 54: 5 0 none <PBBP> 1
+step 55: 10 0 none <PBBP> 1
+step 56: 8 0 none <PBBP> 1
+step 57: 13 0 none <PBBP> 1
+step 58: 1 0 none <PBBPB> 1
+step 59: 5 0 none <PBBPP> 1
+step 60: 6 0 P <PBBP> 1
+step 61: 12 0 none <PBBP> 1
+step 62: 4 0 none <PBBB> 1
+step 63: 0 0 none <PBBBA> 1
+step 64: 0 0 none <PBBBAA> 1
+step 65: 0 0 none <PBBBAAA> 1
+step 66: 12 0 none <BBBAAA> 1
+step 67: 2 0 none <BBBAAAP> 1
+step 68: 5 0 none <BBAAAP> 1
+step 69: 3 0 none <BBAAAA> 1
+step 70: 10 0 none <BBAAAA> 1
+step 71: 3 0 none <BBAAAA> 1
+step 72: 8 0 none <BBAAAP> 1
+step 73: 13 0 none <BBAAAP> 0
+step 74: 10 0 none <BBAAAP> 0
+step 75: 5 0 none <BBAAAP> 0
+step 76: 1 0 none <BBAAAPB> 0
+step 77: 5 0 none <BAAAPP> 0
+step 78: 8 0 none <BAAAPP> 1
+step 79: 13 0 none <BAAAPP> 1
+step 80: 3 0 none <BAAAPA> 1
+step 81: 7 0 none <BAAAP> 1
+step 82: 0 0 none <BAAAPA> 1
+step 83: 1 0 none <BAAAPAB> 1
+step 84: 11 0 none <AAAPAB> 1
+step 85: 7 0 none <AAAPA> 1
+step 86: 10 0 none <AAAPA> 1
+step 87: 13 0 none <AAAPA> 1
+step 88: 1 0 none <AAAPAB> 1
+step 89: 10 0 none <AAAPAB> 0
+step 90: 3 0 none <AAAPAA> 0
+step 91: 6 0 A <AAAPA> 0
+step 92: 11 0 none <AAAPA> 0
+step 93: 1 0 none <AAAPAB> 0
+step 94: 8 0 none <AAAPAP> 1
+step 95: 6 0 P <AAAPA> 1
+step 96: 7 0 none <AAAP> 1
+step 97: 6 0 P <AAA> 1
+step 98: 13 0 none <AAA> 1
+step 99: 3 0 none <AAA> 1
+step 100: 12 0 none <AAA> 1
+step 101: 10 0 none <AAA> 0
+step 102: 0 0 none <AAAA> 0
+step 103: 12 0 none <AAAA> 0
+step 104: 11 0 none <AAAA> 0
+step 105: 2 0 none <AAAAP> 0
+step 106: 8 0 none <AAAAP> 1
+step 107: 3 0 none <AAAAA> 1
+step 108: 9 0 none <AAAAA> 1
+step 109: 6 0 A <AAAA> 1
+step 110: 7 0 none <AAA> 1
+step 111: 11 0 none <AAA> 1
+step 112: 3 0 none <AAA> 1
+step 113: 7 0 none <AA> 1
+step 114: 0 0 none <AAA> 1
+step 115: 0 0 none <AAAA> 1
+step 116: 2 0 none <AAAAP> 1
+step 117: 10 0 none <AAAAP> 1
+step 118: 11 0 none <AAAAP> 0
+step 119: 12 0 none <AAAAP> 1
+step 120: 1 0 none <AAAAPB> 1
+step 121: 4 0 none <AAAAPB> 1
+step 122: 11 0 none <AAAAPB> 1
+step 123: 11 0 none <AAAAPB> 1
+step 124: 2 0 none <AAAAPBP> 1
+step 125: 5 0 none <AAAPBP> 1
+step 126: 8 0 none <AAAPBP> 1
+step 127: 1 0 none <AAAPBPB> 1
+step 128: 1 0 none <AAPBPBB> 1
+step 129: 1 0 none <APBPBBB> 1
+step 130: 11 0 none <PBPBBB> 1
+step 131: 1 0 none <PBPBBBB> 1
+step 132: 7 0 none <BPBBB> 1
+step 133: 13 0 none <BPBBB> 1
+step 134: 3 0 none <BPBBA> 1
+step 135: 13 0 none <BPBBA> 1
+step 136: 11 0 none <BPBBA> 1
+step 137: 7 0 none <BPBB> 1
+step 138: 13 0 none <BPBB> 1
+step 139: 12 0 none <BPBB> 1
+step 140: 5 0 none <BPBP> 1
+step 141: 2 0 none <BPBPP> 1
+step 142: 0 0 none <BPBPPA> 1
+step 143: 0 0 none <BPBPPAA> 1
+step 144: 0 0 none <PBPPAAA> 1
+step 145: 12 0 none <BPPAAA> 1
+step 146: 12 0 none <BPPAAA> 1
+step 147: 3 0 none <BPPAAA> 1
+step 148: 1 0 none <BPPAAAB> 1
+step 149: 3 0 none <PPAAAA> 1
+step 150: 13 0 none <PPAAAA> 1
+step 151: 12 0 none <PPAAAA> 1
+step 152: 3 0 none <PPAAAA> 1
+step 153: 3 0 none <PPAAAA> 1
+step 154: 6 0 A <PPAAA> 1
+step 155: 12 0 none <PPAAA> 1
+step 156: 0 0 none <PPAAAA> 1
+step 157: 3 0 none <PPAAAA> 1
+step 158: 1 0 none <PPAAAAB> 1
+step 159: 7 0 none <PAAAA> 1
+step 160: 13 0 none <PAAAA> 1
+step 161: 13 0 none <PAAAA> 1
+step 162: 1 0 none <PAAAAB> 1
+step 163: 7 0 none <PAAAA> 1
+step 164: 8 0 none <PAAAP> 1
+step 165: 9 0 none <PAAAP> 1
+step 166: 3 0 none <PAAAA> 1
+step 167: 9 0 none <PAAAA> 1
+step 168: 13 0 none <PAAAA> 1
+step 169: 1 0 none <PAAAAB> 1
+step 170: 4 0 none <PAAAAB> 1
+step 171: 5 0 none <PAAAAP> 1
+step 172: 6 0 P <PAAAA> 1
+step 173: 10 0 none <PAAAA> 1
+step 174: 1 0 none <PAAAAB> 1
+step 175: 11 0 none <PAAAAB> 0
+step 176: 5 0 none <PAAAAP> 0
+step 177: 6 0 P <PAAAA> 0
+step 178: 11 0 none <PAAAA> 0
+step 179: 2 0 none <PAAAAP> 0
+step 180: 10 0 none <PAAAAP> 0
+step 181: 9 0 none <PAAAAP> 1
+step 182: 2 0 none <PAAAAPP> 1
+step 183: 4 0 none <AAAAPB> 1
+step 184: 0 0 none <AAAAPBA> 1
+step 185: 0 0 none <AAAPBAA> 1
+step 186: 5 0 none <AAPBAP> 1
+step 187: 13 0 none <AAPBAP> 1
+step 188: 0 0 none <AAPBAPA> 1
+step 189: 11 0 none <APBAPA> 1
+step 190: 10 0 none <APBAPA> 1
+step 191: 4 0 none <APBAPB> 1
+step 192: 7 0 none <APBAP> 1
+step 193: 4 0 none <APBAB> 1
+step 194: 9 0 none <APBAB> 1
+step 195: 5 0 none <APBAP> 1
+step 196: 5 0 none <APBAP> 1
+step 197: 10 0 none <APBAP> 1
+step 198: 2 0 none <APBAPP> 1
+step 199: 1 0 none <APBAPPB> 1
+step 200: 4 0 none <PBAPPB> 1
+step 201: 2 0 none <PBAPPBP> 1
+step 202: 6 0 P <BAPPB> 1
+step 203: 3 0 none <BAPPA> 1
+step 204: 4 0 none <BAPPB> 1
+step 205: 9 0 none <BAPPB> 1
+step 206: 13 0 none <BAPPB> 1
+step 207: 11 0 none <BAPPB> 0
+step 208: 2 0 none <BAPPBP> 0
+step 209: 8 0 none <BAPPBP> 1
+step 210: 3 0 none <BAPPBA> 1
+step 211: 9 0 none <BAPPBA> 1
+step 212: 0 0 none <BAPPBAA> 1
+step 213: 4 0 none <APPBAB> 1
+step 214: 0 0 none <APPBABA> 1
+step 215: 1 0 none <PPBABAB> 1
+step 216: 10 0 none <PBABAB> 1
+step 217: 1 0 none <PBABABB> 1
+step 218: 9 0 none <BABABB> 1
+step 219: 11 0 none <BABABB> 1
+step 220: 0 0 none <BABABBA> 1
+step 221: 0 0 none <ABABBAA> 1
+step 222: 13 0 none <BABBAA> 1
+step 223: 3 0 none <BABBAA> 1
+step 224: 1 0 none <BABBAAB> 1
+step 225: 11 0 none <ABBAAB> 1
+step 226: 6 0 B <ABBAA> 1
+step 227: 7 0 none <ABBA> 1
+step 228: 2 0 none <ABBAP> 1
+step 229: 5 0 none <ABBAP> 1
+step 230: 3 0 none <ABBAA> 1
+step 231: 3 0 none <ABBAA> 1
+step 232: 1 0 none <ABBAAB> 1
+step 233: 0 0 none <ABBAABA> 1
+step 234: 6 0 A <BBAAB> 1
+step 235: 13 0 none <BBAAB> 1
+step 236: 1 0 none <BBAABB> 1
+step 237: 8 0 none <BBAABP> 1
+step 238: 12 0 none <BBAABP> 1
+step 239: 1 0 none <BBAABPB> 1
+step 240: 6 0 B <BAABP> 1
+step 241: 5 0 none <BAABP> 1
+step 242: 5 0 none <BAABP> 1
+step 243: 5 0 none <BAABP> 1
+step 244: 1 0 none <BAABPB> 1
+step 245: 12 0 none <BAABPB> 1
+step 246: 2 0 none <BAABPBP> 1
+step 247: 13 0 none <AABPBP> 1
+step 248: 9 0 none <AABPBP> 1
+step 249: 6 0 P <AABPB> 1
+step 250: 8 0 none <AABPP> 1
+step 251: 4 0 none <AABPB> 1
+step 252: 13 0 none <AABPB> 1
+step 253: 13 0 none <AABPB> 1
+step 254: 3 0 none <AABPA> 1
+step 255: 7 0 none <AABP> 1
+step 256: 2 0 none <AABPP> 1
+step 257: 9 0 none <AABPP> 1
+step 258: 0 0 none <AABPPA> 1
+step 259: 11 0 none <AABPPA> 1
+step 260: 0 0 none <AABPPAA> 1
+step 261: 10 0 none <ABPPAA> 1
+step 262: 8 0 none <ABPPAP> 1
+step 263: 8 0 none <ABPPAP> 1
+step 264: 1 0 none <ABPPAPB> 1
+step 265: 3 0 none <BPPAPA> 1
+step 266: 4 0 none <BPPAPB> 1
+step 267: 3 0 none <BPPAPA> 1
+step 268: 10 0 none <BPPAPA> 1
+step 269: 1 0 none <BPPAPAB> 1
+step 270: 7 0 none <PPAPA> 1
+step 271: 6 0 A <PPAP> 1
+step 272: 3 0 none <PPAA> 1
+step 273: 3 0 none <PPAA> 1
+step 274: 11 0 none <PPAA> 1
+step 275: 5 0 none <PPAP> 1
+step 276: 12 0 none <PPAP> 1
+step 277: 2 0 none <PPAPP> 1
+step 278: 13 0 none <PPAPP> 1
+step 279: 9 0 none <PPAPP> 1
+step 280: 11 0 none <PPAPP> 0
+step 281: 8 0 none <PPAPP> 1
+step 282: 3 0 none <PPAPA> 1
+step 283: 9 0 none <PPAPA> 1
+step 284: 3 0 none <PPAPA> 1
+step 285: 12 0 none <PPAPA> 1
+step 286: 11 0 none <PPAPA> 1
+step 287: 11 0 none <PPAPA> 0
+step 288: 3 0 none <PPAPA> 0
+step 289: 3 0 none <PPAPA> 0
+step 290: 11 0 none <PPAPA> 0
+step 291: 1 0 none <PPAPAB> 0
+step 292: 4 0 none <PPAPAB> 0
+step 293: 12 0 none <PPAPAB> 0
+step 294: 13 0 none <PPAPAB> 0
+step 295: 13 0 none <PPAPAB> 0
+step 296: 5 0 none <PPAPAP> 0
+step 297: 11 709 none <PPAPAP> 0
+step 298: 13 0 none <PPAPAP> 0
+step 299: 8 0 none <PPAPAP> 1

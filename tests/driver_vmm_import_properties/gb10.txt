@@ -1,0 +1,9 @@
+import 200000 0 0 own 111 first 0(1 1 1 0 0) a 0(1 0 3 0 0) b 0(1 0 3 0 0) export 1 -1
+map 200000 1 0 retained 1 c 0(1 0 3 0 0)
+first_gone 200000 0 c 0(1 0 3 0 0) all_gone 0 c 0(1 0 3 0 0)
+import 400000 0 0 own 111 first 0(1 1 1 0 0) a 0(1 0 3 0 0) b 0(1 0 3 0 0) export 1 -1
+map 400000 1 0 retained 1 c 0(1 0 3 0 0)
+first_gone 400000 0 c 0(1 0 3 0 0) all_gone 0 c 0(1 0 3 0 0)
+descriptor 999 999 999 999 999 kept 1
+type 1/1/1 0/999/1 801/801/1 1/1/1 801/801/1 1/1/1 1/1/1 1/1/1 1/1/1 1/1/1 1/1/1
+not_shared 1 7

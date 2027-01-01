@@ -13,6 +13,7 @@ import dataclasses
 import json
 import pathlib
 import re
+import struct
 import sys
 
 
@@ -31,8 +32,12 @@ def require(ok, message):
 MARKER = 'cuda_emu_ptx_asm'
 START = 'cuda_emu_ptx_translation_required'
 ASM = {'asm', '__asm', '__asm__'}
+# GCC's line markers (`# 149 "file" 3`) stand on lines of their own. Without -P they also appear inside an asm
+# statement that a macro of a system header writes. They are one token each, so that they never look like C++.
+LINE_MARKER = re.compile(r'# (\d+) ("(?:[^"\\]|\\.)*")((?: \d)*)')
 TOKEN = re.compile(
-    r'(?:u8|[uUL])?R"(?P<tag>[^ ()\\\t\r\n]{0,16})\(.*?\)(?P=tag)"'
+    r'(?<![^\n])# \d+ "(?:[^"\\\n]|\\.)*"(?: \d)*(?=\n|$)'
+    r'|(?:u8|[uUL])?R"(?P<tag>[^ ()\\\t\r\n]{0,16})\(.*?\)(?P=tag)"'
     r'|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\''
     r'|[a-zA-Z_$]\w*|\d[\w\']*|\S', re.S)
 
@@ -43,6 +48,7 @@ class Asm:
     def __init__(self, source, tokens):
         self.source = source
         self.tokens = tokens
+        self.markers = []
         self.advance()
         self.volatile = self.text in ('volatile', '__volatile__', '__volatile')
         if self.volatile:
@@ -66,9 +72,13 @@ class Asm:
         self.memory = False
 
     def advance(self):
-        self.token = next(self.tokens, None)
-        require(self.token is not None, 'incomplete inline asm')
-        self.text = self.token[0]
+        while True:
+            self.token = next(self.tokens, None)
+            require(self.token is not None, 'incomplete inline asm')
+            self.text = self.token[0]
+            if not LINE_MARKER.fullmatch(self.text):
+                return
+            self.markers.append(self.token)
 
     def expect(self, token):
         require(self.text == token, 'expected ' + token + ', got ' + self.text)
@@ -82,7 +92,7 @@ class Asm:
             require(self.text != MARKER and self.text not in ASM, 'nested asm in an operand')
             depth += (self.text == '(') - (self.text == ')')
             if not depth:
-                value = self.source[start:self.token.start()].strip()
+                value = re.sub(r'(?m)^# \d+ "(?:[^"\\\n]|\\.)*"(?: \d)*$', ' ', self.source[start:self.token.start()]).strip()
                 require(value, 'empty C++ operand')
                 self.advance()
                 return value
@@ -147,9 +157,23 @@ SPECIAL = {'%%' + name + '.' + d: '::emu::B.' + field + '.' + d
 SPECIAL.update({f'%%{name}.{d}': f'::emu::bulk::here().{field}.{d}' for name, field in [
     ('clusterid', 'index'), ('nclusterid', 'grid'), ('cluster_ctaid', 'block'), ('cluster_nctaid', 'dims')] for d in 'xyz'})
 SPECIAL.update({'%%cluster_ctarank': '::emu::bulk::here().rank', '%%cluster_nctarank': '::emu::bulk::here().size',
-                '%%nwarpid': '48u',  # as on a GB10, whatever the launch. %warpid is a place in the device, which is not here
+                '%%nwarpid': '48u',  # as on a GB10, whatever the launch
+                '%%warpid': '::emu::ptx::sreg::warp_id()',
+                '%%smid': '::emu::ptx::sreg::sm_id()',
+                '%%globaltimer_lo': '::emu::ptx::sreg::global_timer_lo()',
+                '%%globaltimer_hi': '::emu::ptx::sreg::global_timer_hi()',
+                '%%tid.w': '0u', '%%ntid.w': '0u', '%%ctaid.w': '0u', '%%nctaid.w': '0u',
                 '%%clock': '::uint32_t(::emu::clock_cycles())', '%%clock_hi': '::uint32_t(::emu::clock_cycles() >> 32)',
                 '%%dynamic_smem_size': '::uint32_t(::emu::B.sm_size)'})
+SPECIAL.update({f'%%envreg{i}': f'::emu::ptx::sreg::envreg({i}u)' for i in range(32)})
+SPECIAL.update({f'%%pm{i}': f'::emu::ptx::sreg::pm32({i}u)' for i in range(8)})
+SPECIAL64 = {
+    '%%clock64': '::emu::clock_cycles()',
+    '%%gridid': '::emu::ptx::sreg::grid_id()',
+    '%%globaltimer': '::emu::ptx::sreg::global_timer()',
+    '%%current_graph_exec': '::emu::ptx::sreg::current_graph_exec()',
+}
+SPECIAL64.update({f'%%pm{i}_64': f'::emu::ptx::sreg::pm64({i}u)' for i in range(8)})
 LANE = '::emu::ptx::lane_id()'
 SPECIAL['%%laneid'] = LANE
 SPECIAL.update({'%%lanemask_' + name: expr for name, expr in [
@@ -181,11 +205,28 @@ SCALAR = {
     'add.rn.bf16x2': ('rrr', '::emu::add_rn_bf16x2'),
     'cvt.rn.satfinite.e4m3x2.f32': ('hff', '::emu::ptx::e4m3_pair'),
     'cvt.rn.f16x2.e4m3x2': ('rh', '::emu::cvt_rn_f16x2_e4m3x2'),
+    'cvt.rn.relu.f16x2.e4m3x2': ('rh', '::emu::ptx::fp8_pair_relu<false>'),
+    'cvt.rn.f16x2.e5m2x2': ('rh', '::emu::cvt_rn_f16x2_e5m2x2'),
+    'cvt.rn.relu.f16x2.e5m2x2': ('rh', '::emu::ptx::fp8_pair_relu<true>'),
     'cvt.rn.f16x2.e2m1x2': ('rb', '::emu::cvt_rn_f16x2_e2m1x2'),
+    'cvt.rn.satfinite.e4m3x2.f16x2': ('hr', '::emu::cvt_rn_satfinite_e4m3x2_f16x2'),
+    'cvt.rn.satfinite.relu.e4m3x2.f16x2': ('hr', '::emu::ptx::fp8_pair_narrow_relu<false>'),
+    'cvt.rn.satfinite.e5m2x2.f16x2': ('hr', '::emu::cvt_rn_satfinite_e5m2x2_f16x2'),
+    'cvt.rn.satfinite.relu.e5m2x2.f16x2': ('hr', '::emu::ptx::fp8_pair_narrow_relu<true>'),
     'cvt.u8.u32': ('br', '::uint8_t'),
     'cvt.u32.u16': ('rh', '::uint32_t'),
     'cvt.u32.u8': ('rb', '::uint32_t'),
 }
+# TF32 operands hold binary32-layout bits. The assembler permits ReLU for
+# nearest-even and toward-zero, and finite saturation for all three modes.
+for rnd, mode in (('rn', 'even'), ('rna', 'away'), ('rz', 'zero')):
+    for sat in ('', '.satfinite'):
+        for relu in (('',) if rnd == 'rna' else ('', '.relu')):
+            flags = f'{str(bool(sat)).lower()}, {str(bool(relu)).lower()}'
+            SCALAR[f'cvt.{rnd}{sat}{relu}.tf32.f32'] = (
+                'rf', f'::emu::ptx::tf32_narrow<::emu::ptx::Tf32Round::{mode}, {flags}>')
+
+
 # Two- and three-source FP32 forms share a mnemonic. Keep arity in
 # the key so the absolute and XOR-sign modifiers cannot be interchanged.
 EXTREMA = {}
@@ -215,6 +256,14 @@ for kind, bf in (('f16', 'false'), ('bf16', 'true')):
             op = f'cvt.{ptx}{suffix}.{kind}.{kind}'
             fn = f'::emu::ptx::round_short_integral<{bf}, ::emu::rounding::{mode}, {sat}>'
             SCALAR[op] = ('hh', fn)
+
+
+# The signed and unsigned wrapping forms have the same encoded result.
+for _wrap_sign in ('s', 'u'):
+    SCALAR[f'add.{_wrap_sign}8x4'] = ('rrr', '::emu::ptx::packed_wrap<8, false>')
+    SCALAR[f'add.{_wrap_sign}16x2'] = ('rrr', '::emu::ptx::packed_wrap<16, false>')
+    SCALAR[f'sub.{_wrap_sign}8x4'] = ('rrr', '::emu::ptx::packed_wrap<8, true>')
+SCALAR['neg.s8x4'] = ('rr', '::emu::ptx::packed_negate_s8')
 
 
 def approximate_ops():
@@ -247,6 +296,14 @@ def approximate_ops():
 
 SCALAR.update(approximate_ops())
 
+for dtype, exponent, fraction, source in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h'),
+        ('e4m3x2', 4, 3, 'h'), ('e5m2x2', 5, 2, 'h')):
+    for relu_modifier, relu in (('', 'false'), ('.relu', 'true')):
+        for sat_modifier, sat in (('', 'false'), ('.satfinite', 'true')):
+            SCALAR[f'cvt.rn{relu_modifier}{sat_modifier}.bf16x2.{dtype}'] = (
+                'r' + source, f'::emu::ptx::expand_to_bf16_pair<{exponent}, {fraction}, {relu}, {sat}>')
+
 MMA = {
     'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32': ('f', 'mma_fp16'),
     'mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32': ('f', 'mma_k16<8, 7>'),
@@ -257,6 +314,14 @@ MMA = {
         ('f', 'mma_gb10::e4m3<>'),
 }
 MATRIX = {'ldmatrix.sync.aligned.m8n8.x2.shared.b16': 2, 'ldmatrix.sync.aligned.m8n8.x4.shared.b16': 4}
+
+# Direct integer-to-BF16 rounding for the two wide register classes.
+for source, reg, ctype in (('s32', 'r', '::int32_t'), ('u32', 'r', '::uint32_t'),
+                           ('s64', 'l', '::int64_t'), ('u64', 'l', '::uint64_t')):
+    for ptx, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        op = f'cvt.{ptx}.bf16.{source}'
+        SCALAR[op] = ('h' + reg, f'::emu::ptx::wide_int_to_bfloat<{ctype}, ::emu::rounding::{mode}>')
+
 
 def tensor_names():
     """The matrix products and row instructions of an sm_121a, as emu/mma_forms.h spells them."""
@@ -348,6 +413,14 @@ OUTWARD = set(BULK_OPS) - {'add.s64', 'add.f16', 'add.bf16', 'min.f32', 'max.f32
 IN_CLUSTER = {f'{op}.{t}' for op in ('add', 'min', 'max') for t in ('u32', 's32')} | {'add.u64', 'inc.u32', 'dec.u32', 'and.b32', 'or.b32', 'xor.b32'}
 STORES = {vector + t: (n, 'r' if t[1:] == '32' else 'l') for vector, n in (('', 1), ('v2.', 2), ('v4.', 4))
           for t in ('b32', 'u32', 's32', 'f32', 'b64', 'u64', 's64', 'f64') if n < 4 or t[1:] == '32'}
+
+for dtype, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
+    for modifier, relu, sat in (('.relu', 'true', 'false'),
+                                ('.satfinite', 'false', 'true'),
+                                ('.relu.satfinite', 'true', 'true')):
+        SCALAR[f'cvt.rn{modifier}.{dtype}.f32'] = (
+            'rff', f'::emu::ptx::fp32_half_pair_rn<{bfloat}, {relu}, {sat}>')
+
 # Without operands
 PLAIN = {'trap': '::emu::stop("the kernel ran trap")', 'exit': '::emu::bulk::exit_lane()',
          **{'barrier.cluster.arrive' + x: f'::emu::bulk::cluster_arrive({str(x == ".relaxed").lower()})' for x in ('', '.release', '.relaxed')},
@@ -358,6 +431,22 @@ PLAIN = {'trap': '::emu::stop("the kernel ran trap")', 'exit': '::emu::bulk::exi
          'membar.cta': '::emu::fence(false)', 'membar.gl': '::emu::fence()', 'membar.sys': '::emu::fence()',
          'fence.alias.sync_restrict::read.release.sys': '::emu::fence()'}
 SCALAR['cvt.rn.bf16x2.ue8m0x2'] = ('rh', '::emu::cvt_rn_bf16x2_ue8m0x2')
+# Sign operations and classification of FP32 and FP64 registers, as a GB10 gives them.
+SCALAR.update({
+    'abs.f32': ('ff', '::emu::ptx::sign::abs32<false>'), 'abs.ftz.f32': ('ff', '::emu::ptx::sign::abs32<true>'),
+    'neg.f32': ('ff', '::emu::ptx::sign::neg32<false>'), 'neg.ftz.f32': ('ff', '::emu::ptx::sign::neg32<true>'),
+    'abs.f64': ('dd', '::emu::ptx::sign::abs64'), 'neg.f64': ('dd', '::emu::ptx::sign::neg64'),
+    'copysign.f32': ('fff', '::emu::ptx::sign::copy32'), 'copysign.f64': ('ddd', '::emu::ptx::sign::copy64'),
+})
+for _op, _neg in (('abs', 'false'), ('neg', 'true')):
+    for _type, _bf, _ftzs in (('f16', 'false', ('', '.ftz')), ('bf16', 'true', ('',))):
+        for _ftz in _ftzs:
+            _args = f'{_bf}, {_neg}, {str(bool(_ftz)).lower()}'
+            SCALAR[f'{_op}{_ftz}.{_type}'] = ('hh', f'::emu::ptx::sign::half16<{_args}>')
+            SCALAR[f'{_op}{_ftz}.{_type}x2'] = ('rr', f'::emu::ptx::sign::half16x2<{_args}>')
+for _class in ('finite', 'infinite', 'number', 'notanumber', 'normal', 'subnormal'):
+    SCALAR[f'testp.{_class}.f32'] = ('pf', f'::emu::ptx::sign::test<::emu::ptx::sign::{_class}>')
+    SCALAR[f'testp.{_class}.f64'] = ('pd', f'::emu::ptx::sign::test<::emu::ptx::sign::{_class}>')
 for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
     for mode in ('rz', 'rp'):
         for sat in ('', '.satfinite'):
@@ -366,10 +455,42 @@ for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
                       if source == 'f32' else '::emu::' + opcode.replace('.', '_'))
             SCALAR[opcode] = (signature, helper)
 
+# Scalar FP32 narrowing with finite saturation and rectification.
+for _dest, _fraction in (('f16', 10), ('bf16', 7)):
+    for _round in ('rn', 'rz'):
+        for _policy in ('relu', 'satfinite', 'satfinite.relu'):
+            _finite = str('satfinite' in _policy).lower()
+            _relu = str(_policy.endswith('relu')).lower()
+            SCALAR[f'cvt.{_round}.{_policy}.{_dest}.f32'] = (
+                'hf', f'::emu::ptx::narrow_fp32_limits<{_fraction}, ::emu::rounding::{_round}, {_finite}, {_relu}>')
+
+
+# FP16 encoded in the low word of a 32- or 64-bit bit register.
+WIDE_HALF_WIDEN = {
+    f'cvt{mode}.{dest}.f16': (kind, f'::emu::ptx::widen_fp16_register<{ty}, {str(mode.endswith(".sat")).lower()}>')
+    for dest, kind, ty, modes in (('f32', 'f', 'float', ('', '.sat', '.ftz', '.ftz.sat')),
+                                  ('f64', 'd', 'double', ('', '.sat')))
+    for mode in modes
+}
+
+
+# These quantities describe the GB10 device model and the running launch.
+GB10_SMEM_SPECIAL = {
+    '%%nsmid': '48u',
+    '%%total_smem_size': '::emu::ptx::gb10_total_shared_bytes()',
+    '%%aggr_smem_size': '::emu::ptx::gb10_aggregate_shared_bytes()',
+}
+
 PREFETCH = {'prefetch.global.' + x for x in ('L1', 'L2', 'L1::32B.valid_addr', 'L2::evict_last', 'L2::evict_normal')}
 # The fields of a tensor map: a dimension first where there are several (n), and the new value as a register of 32 or 64 bits or as an immediate
 MAP_FIELDS = {'global_address': 'l', 'rank': 'r', 'box_dim': 'nr', 'global_dim': 'nr', 'global_stride': 'nl', 'element_stride': 'nr',
               **dict.fromkeys(('elemtype', 'interleave_layout', 'swizzle_mode', 'fill_mode', 'swizzle_atomicity'), 'n')}
+
+for source, signature in (('f32', 'hff'), ('bf16x2', 'hr')):
+    for mod, relu in (('', 'false'), ('.relu', 'true')):
+        SCALAR[f'cvt.rn.satfinite{mod}.s2f6x2.{source}'] = (
+            signature, f'::emu::ptx::s2f6_encode<{relu}>')
+
 FENCES = {'fence.proxy.' + x for x in (
     'alias', 'alias.acquire.sys', 'alias.release.sys', 'async', 'async.global', 'async.shared::cta', 'async.shared::cluster', 'async::generic.acquire.sync_restrict::shared::cluster.cluster',
     'async::generic.release.sync_restrict::shared::cta.cluster', 'async::generic.release.sync_restrict::shared::cluster::read.cta',
@@ -378,6 +499,13 @@ FENCES = {'fence.proxy.' + x for x in (
 
 # Only ordinary implicit/explicit relaxed access. CUDA 13.5 emits the
 # space-first order for its block and system variants.
+# E2M1 widening with two independent UE8M0 scale bytes.
+for relu, r in (('', 'false'), ('.relu', 'true')):
+    for sat, s in (('', 'false'), ('.satfinite', 'true')):
+        op = f'cvt.rn{relu}{sat}.scaled::n2::ue8m0.bf16x2.e2m1x2'
+        SCALAR[op] = ('rbh', f'::emu::ptx::scale_fp4_to_bfloat_pair<{r}, {s}>')
+
+
 def floating_forms():
     for field in ('f16', 'bf16', 'f16x2', 'bf16x2', 'f32'):
         kind = 'h' if field in ('f16', 'bf16') else 'r'
@@ -398,7 +526,20 @@ def floating_forms():
                                 yield op + space + scope + tail, (mode, level, n, field, kind, False)
 
 
+for mod, relu in (('', 'false'), ('.relu', 'true')):
+    for sat in ('', '.satfinite'):
+        # Every S2F6 value is finite and exactly representable in BF16.
+        SCALAR[f'cvt.rn{mod}{sat}.bf16x2.s2f6x2'] = ('rh', f'::emu::ptx::s2f6_decode<{relu}>')
+
 FLOAT_ADDS = dict(floating_forms())
+
+
+# Scalar FP16/BF16 to FP32 widening and its measured modifiers.
+for source, bf in (('f16', 'false'), ('bf16', 'true')):
+    for ftz, f in (('', 'false'), ('.ftz', 'true')):
+        for sat, s in (('', 'false'), ('.sat', 'true')) if source == 'f16' else (('', 'false'),):
+            op = f'cvt{ftz}{sat}.f32.{source}'
+            SCALAR[op] = ('fh', f'::emu::ptx::short_to_float<{bf}, {f}, {s}>')
 
 
 def atomic_forms():
@@ -414,6 +555,63 @@ def atomic_forms():
 
 
 ATOM128 = dict(atomic_forms())
+
+
+def atom_f64_forms():
+    """All 114 unowned ptxas sm_121a-accepted .global/.shared/.shared::cta atom/red .add.f64 forms
+    (75 atom + 39 red across plain and {relaxed,acquire,release,acq_rel}.{cta,gpu,sys} in both orders)."""
+    table = {}
+    orders = [('relaxed', 'Relaxed'), ('acquire', 'Acquire'), ('release', 'Release'), ('acq_rel', 'AcqRel')]
+    for dirm in ('atom', 'red'):
+        is_red = dirm == 'red'
+        for sp in ('global', 'shared', 'shared::cta'):
+            shared = sp != 'global'
+            table[f'{dirm}.{sp}.add.f64'] = (is_red, shared, 'Plain')
+            for sem, ord_name in orders:
+                if is_red and sem in ('acquire', 'acq_rel'):
+                    continue
+                for sc in ('cta', 'gpu', 'sys'):
+                    table[f'{dirm}.{sem}.{sc}.{sp}.add.f64'] = (is_red, shared, ord_name)
+                    table[f'{dirm}.add.{sem}.{sc}.{sp}.f64'] = (is_red, shared, ord_name)
+    return table
+
+
+ATOM_F64 = atom_f64_forms()
+
+
+def atom_generic_forms():
+    """All 94 unowned ptxas sm_121a-accepted plain generic atom/red (44) and
+    16-bit cas.b16 (50: generic + global, plain + ordered/scoped in both modifier orders)."""
+    table = {}
+    op_types = [
+        ('add', 'Add', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('f64', 'd', False)]),
+        ('min', 'Min', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('max', 'Max', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('inc', 'Inc', [('u32', 'r', False)]),
+        ('dec', 'Dec', [('u32', 'r', False)]),
+        ('and', 'And', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('or',  'Or',  [('b32', 'r', False), ('b64', 'l', False)]),
+        ('xor', 'Xor', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('exch', 'Exch', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('cas',  'Cas',  [('b32', 'r', False), ('b64', 'l', False)]),
+    ]
+    for op_name, enum_name, tys in op_types:
+        for ty, kind, signed in tys:
+            table[f'atom.{op_name}.{ty}'] = (False, enum_name, kind, signed, True, 'Plain')
+            if op_name not in ('exch', 'cas'):
+                table[f'red.{op_name}.{ty}'] = (True, enum_name, kind, signed, True, 'Plain')
+    # 16-bit cas.b16: generic (25) + global (25); shared/shared::cta rejected by ptxas sm_121a
+    orders = [('relaxed', 'Relaxed'), ('acquire', 'Acquire'), ('release', 'Release'), ('acq_rel', 'AcqRel')]
+    for sp in ('', '.global'):
+        table[f'atom{sp}.cas.b16'] = (False, 'Cas', 'h', False, False, 'Plain')
+        for sem, ord_name in orders:
+            for sc in ('cta', 'gpu', 'sys'):
+                table[f'atom.{sem}.{sc}{sp}.cas.b16'] = (False, 'Cas', 'h', False, False, ord_name)
+                table[f'atom.cas.{sem}.{sc}{sp}.b16'] = (False, 'Cas', 'h', False, False, ord_name)
+    return table
+
+
+ATOM_GENERIC = atom_generic_forms()
 TYPES['q'] = '::emu::ptx::Register128'
 
 
@@ -445,8 +643,55 @@ def generic_forms():
                 yield f'{"ld" if op == "load" else "st"}{how}.{t}', (op, of, f'::emu::ptx::generic::Order::{order}, ::emu::ptx::generic::Scope::{scope}')
 
 
+# PTX ISA packed saturating integer arithmetic accepted on sm_121a.
+for _packed_op, _width in (('add', 8), ('add', 16), ('sub', 8)):
+    for _signedness in ('s', 'u'):
+        _packed_name = f'{_packed_op}.sat.{_signedness}{_width}x{32 // _width}'
+        SCALAR[_packed_name] = (
+            'rrr', f'::emu::ptx::packed_integer_saturate<{_width}, '
+                   f'{str(_signedness == "s").lower()}, {str(_packed_op == "sub").lower()}>')
+
+
 GENERIC = {name: how for name, how in generic_forms() if name not in ATOM128 and name not in FLOAT_ADDS}
+
+# Eviction priorities, an L2 cache policy and prefetch sizes on global loads and stores. They change where
+# a GB10 keeps the line, not the bytes, so a spelling that ptxas 13.5 takes for sm_121a is lowered as the
+# same access without them, where that access is lowered at all; .weak is the default order. ptxas's rules, exact over 179,520 spellings
+# (tests/ptx_global_hints): a store takes no prefetch size, .volatile takes no .L1:: and no cache hint, and
+# .L2::evict_* goes only with v4 of a 64-bit type. Spellings with a lowering of their own keep it.
+HINTED = re.compile(r'(ld|st)(\.weak|\.volatile|\.(?:relaxed|acquire|release)\.(?:cta|cluster|gpu|sys))?\.global'
+                    r'(\.L1::(?:evict_normal|evict_unchanged|evict_first|evict_last|no_allocate))?'
+                    r'(\.L2::evict_(?:normal|first|last))?(\.L2::cache_hint)?(\.L2::(?:64|128|256)B)?'
+                    r'\.((?:v[24]\.)?(?:[bsu](?:8|16|32|64)|f32|f64|b128))')
+
+
+def hinted_base(op):
+    """The access that a hinted global load or store makes, or None."""
+    m = HINTED.fullmatch(op)
+    if not m or not (m[2] == '.weak' or any(m.group(i) for i in (3, 4, 5, 6))):
+        return None
+    load, order, l1, l2, hint, size, field = m[1] == 'ld', m[2] or '', m[3], m[4], m[5], m[6], m[7]
+    if order.startswith('.acquire') and not load or order.startswith('.release') and load:
+        return None
+    if (size and not load) or (order == '.volatile' and (l1 or hint)):
+        return None
+    if l2 and not re.fullmatch(r'v4\.[bsuf]64', field):
+        return None
+    return f'{m[1]}{"" if order == ".weak" else order}.global.{field}'
+
 LOCAL['.b128'] = 'q'
+
+# A scalar FP16 conversion zero-extends its bits when the destination
+# is a 32- or 64-bit bit register.
+WIDE_FP16_DEST = {
+    f'cvt.{rnd}{policy}.f16.f32': (
+        f'::emu::ptx::fp16_wide_destination<::emu::rounding::{mode}, '
+        f'{str(policy == ".sat").lower()}, {str(policy == ".relu").lower()}, '
+        f'{str(policy == ".satfinite").lower()}>')
+    for rnd, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru'))
+    for policy in (('', '.sat', '.relu', '.satfinite') if rnd in ('rn', 'rz') else ('', '.sat'))
+}
+
 
 LOADS = {'ld.global.u32': ('r', 1),
          'ld.global.nc.L1::no_allocate.L2::evict_first.L2::256B.v8.b32': ('r', 8),
@@ -470,9 +715,41 @@ for suffix, kind, generic in [('.u64', 'l', True), ('.shared::cluster.u32', 'r',
     ADDRESS['getctarank' + suffix] = ('rank', 'cluster', 'r' + kind, generic)
 
 
-POLICIES = {'createpolicy.fractional.L2::evict_first.b64': 'evict_first',
-            'createpolicy.fractional.L2::evict_last.b64': 'evict_last'}
+# Each packed extremum selects an integer lane independently.
+for _pick in ('min', 'max'):
+    for _width in (8, 16):
+        for _sign, _relu in (('s', ''), ('u', ''), ('s', '.relu')):
+            SCALAR[f'{_pick}{_relu}.{_sign}{_width}x{32 // _width}'] = (
+                'rrr', f'::emu::ptx::packed_extrema<{_width}, {str(_sign == "s").lower()}, '
+                       f'{str(_pick == "max").lower()}, {str(bool(_relu)).lower()}>')
+
+
+# Every createpolicy spelling that ptxas 13.5 takes for sm_121a: the kind and the top bits of the word.
+POLICIES = {'createpolicy.cvt.L2.b64': ('cvt', None)}
+for _kind, _spaces, _mode in (('fractional', ('',), 'fractional_mode'), ('range', ('', '.global'), 'range_mode')):
+    for _space in _spaces:
+        for _primary in ('evict_last', 'evict_normal', 'evict_first', 'evict_unchanged'):
+            for _secondary in ('', 'evict_first', 'evict_unchanged'):
+                _ns = '::emu::ptx::createpolicy::'
+                POLICIES[f'createpolicy.{_kind}{_space}.L2::{_primary}{".L2::" * bool(_secondary)}{_secondary}.b64'] = (
+                    _kind, f'{_ns}hint({_ns}{_mode}, {_ns}{_primary}, {_ns}{_secondary or "evict_unchanged"})')
+# Round either 16-bit floating format to a signed or unsigned int64.
+for source, bf in (('f16', 'false'), ('bf16', 'true')):
+    for dest, ctype in (('s64', '::int64_t'), ('u64', '::uint64_t')):
+        for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+            op = f'cvt.{ptx}.{dest}.{source}'
+            fn = f'::emu::ptx::short_to_int64<{ctype}, {bf}, ::emu::rounding::{mode}>'
+            SCALAR[op] = ('lh', fn)
+
+
 # Full-CTA barrier, optionally with a voting predicate.
+SCALAR.update({
+    'cvt.rn.satfinite.relu.e4m3x2.f32': ('hff', '::emu::ptx::fp32_to_fp8_pair<false, true>'),
+    'cvt.rn.satfinite.e5m2x2.f32': ('hff', '::emu::ptx::fp32_to_fp8_pair<true, false>'),
+    'cvt.rn.satfinite.relu.e5m2x2.f32': ('hff', '::emu::ptx::fp32_to_fp8_pair<true, true>'),
+})
+
+
 BARRIER = {}
 for family in ('bar', 'bar.cta', 'barrier', 'barrier.cta'):
     for align in (('', '.aligned') if family.startswith('barrier') else ('',)):
@@ -488,6 +765,14 @@ COPIES = {f'cp.async.{mode}.shared{scope}.global{hint}{size}': widths
           for size in ('', '.L2::64B', '.L2::128B', '.L2::256B')}
 
 
+
+
+# Wide signed and unsigned integers to FP16 with directed overflow.
+for source, reg, ctype in (('s32', 'r', '::int32_t'), ('u32', 'r', '::uint32_t'),
+                           ('s64', 'l', '::int64_t'), ('u64', 'l', '::uint64_t')):
+    for ptx, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        op = f'cvt.{ptx}.f16.{source}'
+        SCALAR[op] = ('h' + reg, f'::emu::ptx::wide_integer_to_half<{ctype}, ::emu::rounding::{mode}>')
 
 
 # Precision conversions between FP32/64 and 32/64-bit integers. Each form
@@ -514,6 +799,53 @@ def conversions():
 
 
 SCALAR.update(conversions())
+
+for dtype, exponent, fraction, target in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h')):
+    for source, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
+        for modifier, relu in (('', 'false'), ('.relu', 'true')):
+            SCALAR[f'cvt.rn.satfinite{modifier}.{dtype}.{source}'] = (
+                target + 'r', f'::emu::ptx::pack_half_fp46<{exponent}, {fraction}, {bfloat}, {relu}>')
+
+# FP64 narrowing uses a bit register for the two short destinations.
+for _dest, _fraction in (('f16', 10), ('bf16', 7)):
+    for _suffix, _mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        for _policy in (('', '.sat') if _dest == 'f16' else ('',)):
+            _op = f'cvt.{_suffix}{_policy}.{_dest}.f64'
+            _saturate = 'true' if _policy else 'false'
+            _fn = f'::emu::ptx::narrow_double<{_fraction}, ::emu::rounding::{_mode}, {_saturate}>'
+            SCALAR[_op] = ('hd', _fn)
+
+
+# Scalar FP16 and BF16 use 16-bit registers in both directions.
+for _dest, _source, _fraction in (('f16', 'bf16', 10), ('bf16', 'f16', 7)):
+    for _suffix, _mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        _name = f'cvt.{_suffix}.{_dest}.{_source}'
+        SCALAR[_name] = ('hh', f'::emu::ptx::cross_short<{_fraction}, ::emu::rounding::{_mode}>')
+
+
+SCALAR.update({
+    'cvt.f64.f16': ('dh', '::emu::ptx::widen_short_f64<10, false>'),
+    'cvt.sat.f64.f16': ('dh', '::emu::ptx::widen_short_f64<10, true>'),
+    'cvt.f64.bf16': ('dh', '::emu::ptx::widen_short_f64<7, false>'),
+})
+
+
+# FP32 narrowing to short scalar bit registers.
+for _dest, _fraction in (('f16', 10), ('bf16', 7)):
+    for _suffix, _mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')):
+        for _ftz, _flush in (('', 'false'), ('.ftz', 'true')):
+            _name = f'cvt.{_suffix}{_ftz}.{_dest}.f32'
+            _fn = f'::emu::ptx::narrow_fp32_short<{_fraction}, ::emu::rounding::{_mode}, {_flush}>'
+            SCALAR[_name] = ('hf', _fn)
+
+
+
+for dtype, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
+    for relu_modifier, relu in (('', 'false'), ('.relu', 'true')):
+        for sat_modifier, sat in (('', 'false'), ('.satfinite', 'true')):
+            SCALAR[f'cvt.rz{relu_modifier}{sat_modifier}.{dtype}.f32'] = (
+                'rff', f'::emu::ptx::fp32_half_pair_rz<{bfloat}, {relu}, {sat}>')
 # Only the shape and policy combinations measured in the nvcc inventory.
 # Width refers to a memory element. Integer registers may be wider.
 CACHE = {}
@@ -538,6 +870,15 @@ for direction, orders in (('ld', ('relaxed', 'acquire')), ('st', ('relaxed', 're
         for scope in ('cta', 'cluster', 'gpu', 'sys'):
             for n, field in [(1, 'u8'), (1, 'u16'), (1, 'u32'), (1, 'u64'), (1, 'b8'), (1, 'b16'), (1, 'b32'), (1, 'b64'), (1, 'f32'), (1, 'f64'), (1, 'b128'), (2, 'u32'), (2, 'u64'), (4, 'u16'), (4, 'u32')]:
                 CACHE[f'{direction}.{order}.{scope}.{"" if n == 1 else f"v{n}."}{field}'] = (n, field)
+# FP32 to signed and unsigned 16-bit integers, including input FTZ.
+for dest, ctype in (('s16', '::int16_t'), ('u16', '::uint16_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        for suffix, ftz in (('', 'false'), ('.ftz', 'true')):
+            op = f'cvt.{ptx}{suffix}.{dest}.f32'
+            fn = f'::emu::ptx::convert<{ctype}, float, ::emu::rounding::{mode}, {ftz}, false>'
+            SCALAR[op] = ('hf', fn)
+
+
 # As <cuda/ptx> of CUDA 13.5 has them: which cache keeps the line changes no value here.
 for head in ('ld.global', 'ld.global.nc', 'st.global'):
     for keep in ('', '.L1::evict_first', '.L1::evict_last', '.L1::no_allocate'):
@@ -547,6 +888,43 @@ for head in ('ld.global', 'ld.global.nc', 'st.global'):
                     name = f'{head}{keep}{hint}{more}{".v4" if size == 4 else ""}.{field}'
                     if name not in LOADS:
                         CACHE.setdefault(name, (size, field))
+
+
+# FP16 quantization to bytes held in 16-bit registers.
+for dest, ctype in (('s8', '::int8_t'), ('u8', '::uint8_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        op = f'cvt.{ptx}.{dest}.f16'
+        SCALAR[op] = ('hh', f'::emu::ptx::half_to_int8<{ctype}, ::emu::rounding::{mode}>')
+
+
+def generic_ldst_forms():
+    """All 188 legal PTX ISA 9.5 Section 9.7.8 plain/.volatile generic ld/st forms on sm_121a,
+    including Blackwell 256-bit .v4.{b64,u64,s64,f64} and .v8.{b32,u32,s32,f32}.
+    All 52 invalid forms fail closed (34 rejected by ptxas + 18 illegal .v8.*8 / st.v8.*16
+    forms where ptxas 13.5 either ICEs with C7907 or silently miscompiles)."""
+    table = {}
+    types = [
+        ('b8', 1, False), ('u8', 1, False), ('s8', 1, True),
+        ('b16', 2, False), ('u16', 2, False), ('s16', 2, True),
+        ('b32', 4, False), ('u32', 4, False), ('s32', 4, True), ('f32', 4, False),
+        ('b64', 8, False), ('u64', 8, False), ('s64', 8, True), ('f64', 8, False),
+        ('b128', 16, False),
+    ]
+    for dirm in ('ld', 'st'):
+        is_load = dirm == 'ld'
+        for qual in ('', '.volatile'):
+            volatile = qual == '.volatile'
+            for vec, n in (('', 1), ('.v2', 2), ('.v4', 4), ('.v8', 8)):
+                for t, width, signed in types:
+                    if t == 'b128' and n > 1:
+                        continue
+                    if n == 8 and width != 4:
+                        continue
+                    table[f'{dirm}{qual}{vec}.{t}'] = (is_load, n, t, width, signed, volatile)
+    return table
+
+
+GENERIC_LDST = generic_ldst_forms()
 
 
 def const_ld_forms():
@@ -570,8 +948,18 @@ def const_ld_forms():
 CONST_LD = const_ld_forms()
 
 
+# Scalar FP16/BF16 to signed or unsigned 16-bit integers.
+for source, bfloat in (('f16', 'false'), ('bf16', 'true')):
+    for dest, ctype in (('s16', '::int16_t'), ('u16', '::uint16_t')):
+        for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+            op = f'cvt.{ptx}.{dest}.{source}'
+            fn = f'::emu::ptx::short_to_int16<{ctype}, {bfloat}, ::emu::rounding::{mode}>'
+            SCALAR[op] = ('hh', fn)
+
+
 # Explicit modes prevent contraction across instructions. The default-mode
 # multiply and add are not in this allowlist.
+# Explicit modes prevent contraction across instructions.
 def arithmetic_forms():
     for name in ('add', 'sub', 'mul', 'fma', 'mad', 'div', 'rcp', 'sqrt'):
         arity = 1 if name in ('rcp', 'sqrt') else 3 if name in ('fma', 'mad') else 2
@@ -589,9 +977,61 @@ def arithmetic_forms():
 
 
 ARITHMETIC = dict(arithmetic_forms())
-# Other names of the same instructions. A sum without a rounding is one the compiler may join with a product before it, and CUB has it without one.
-SPELLINGS = {'vote.ballot.sync.b32': 'vote.sync.ballot.b32', 'selp.s32': 'selp.b32', 'add.f32': 'add.rn.f32', 'add.f64': 'add.rn.f64'}
+
+
+def mixed_forms():
+    """add, sub and fma with FP16 or BF16 operands and an FP32 result: the 48 with a rounding mode (docs/PTX_MIXED_F32.md)"""
+    for name, kinds in (('add', 'fhf'), ('sub', 'fhf'), ('fma', 'fhhf')):
+        for rnd, mode in [('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru')]:
+            for clip in ('', '.sat'):
+                for half in ('f16', 'bf16'):
+                    fn = (f'::emu::ptx::mixed<::emu::ptx::Arithmetic::{name}, ::emu::rounding::{mode}, '
+                          f'{"true" if clip else "false"}, {"true" if half == "bf16" else "false"}>')
+                    yield f'{name}.{rnd}{clip}.f32.{half}', (kinds, fn)
+
+
+MIXED = dict(mixed_forms())  # add.f32.f16 and the others without a mode follow as DEFAULT_ROUNDING below
+SCALAR.update(MIXED)
+# Other names of the same instructions.
+SPELLINGS = {'vote.ballot.sync.b32': 'vote.sync.ballot.b32', 'selp.s32': 'selp.b32'}
 SCALAR.update(ARITHMETIC)
+
+for dtype, exponent, fraction, source in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h')):
+    for modifier, relu in (('', 'false'), ('.relu', 'true')):
+        if source == 'b' and not modifier:
+            continue  # The plain E2M1 form is already in SCALAR.
+        SCALAR[f'cvt.rn{modifier}.f16x2.{dtype}'] = (
+            'r' + source, f'::emu::ptx::expand_fp46_to_half<{exponent}, {fraction}, {relu}>')
+
+
+
+# FP64 to signed and unsigned 8- and 16-bit integers in an h register.
+for dest, ctype in (('s8', '::int8_t'), ('u8', '::uint8_t'),
+                    ('s16', '::int16_t'), ('u16', '::uint16_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        op = f'cvt.{ptx}.{dest}.f64'
+        SCALAR[op] = ('hd', f'::emu::ptx::double_to_short_integer<{ctype}, ::emu::rounding::{mode}>')
+
+
+# Wide physical sources are verified for narrow integer inputs widened to
+# a word or doubleword. The instruction's source type still selects the
+# low byte or halfword and its signedness.
+WIDE_INT_SOURCES = {
+    f'cvt{sat}.{dest}.{source}'
+    for dest in ('s32', 'u32', 's64', 'u64') for source in ('s8', 'u8', 's16', 'u16')
+    for sat in (('', '.sat') if dest.startswith('u') and source.startswith('s') else ('',))
+}
+
+
+# PTX defines add, sub and mul without a rounding modifier as nearest-even, but
+# ptxas may fuse an unqualified product into an unqualified sum, across asm
+# statements and C++ code too (docs/PTX_DEFAULT_ROUNDING.md). The sums CUB writes,
+# add.f32 and add.f64, are lowered as before; the others need --fmad-off.
+DEFAULT_ROUNDING = {name.replace('.rn', '', 1): form for name, form in {**ARITHMETIC, **MIXED}.items()
+                    if name.startswith(('add.rn.', 'sub.rn.', 'mul.rn.'))}
+SCALAR.update(DEFAULT_ROUNDING)
+CUB_SUMS = {'add.f32', 'add.f64'}
 
 
 def integer_conversions():
@@ -627,6 +1067,20 @@ for dest, reg, dtype in (('f32', 'f', 'float'), ('f64', 'd', 'double')):
 
 SCALAR.update(integer_conversions())
 
+for dtype, exponent, fraction, reg in (
+        ('e2m1x2', 2, 1, 'b'), ('e2m3x2', 2, 3, 'h'), ('e3m2x2', 3, 2, 'h')):
+    for modifier, relu in (('', 'false'), ('.relu', 'true')):
+        SCALAR[f'cvt.rn.satfinite{modifier}.{dtype}.f32'] = (
+            reg + 'ff', f'::emu::ptx::fp32_to_fp46_pair<{exponent}, {fraction}, {relu}>')
+
+
+# Register widths explicitly verified for a byte or halfword conversion
+# from a word-sized source. Other scalar instructions still match exactly.
+WIDE_INT_DESTS = {
+    f'cvt{sat}.{dest}.{source}': dest.startswith('s')
+    for sat in ('', '.sat') for dest in ('s8', 'u8', 's16', 'u16') for source in ('s32', 'u32')
+}
+
 
 
 # Scalar signed or unsigned 16-bit integers to FP16/BF16.
@@ -637,6 +1091,55 @@ for dest, bfloat in (('f16', 'false'), ('bf16', 'true')):
                 op = f'cvt.{ptx}{suffix}.{dest}.{source}'
                 fn = f'::emu::ptx::int16_to_short<{ctype}, {bfloat}, ::emu::rounding::{mode}, {sat}>'
                 SCALAR[op] = ('hh', fn)
+
+
+def integer_arithmetic_forms():
+    """PTX ISA 9.5 Section 9.7.1 integer arithmetic forms accepted by ptxas for sm_121a."""
+    ns = '::emu::ptx::intops::'
+    all_types = [('u16', 'h', 'false'), ('s16', 'h', 'true'),
+                 ('u32', 'r', 'false'), ('s32', 'r', 'true'),
+                 ('u64', 'l', 'false'), ('s64', 'l', 'true')]
+    for t, k, s in all_types:
+        yield f'add.{t}', (k * 3, f'{ns}add')
+        yield f'sub.{t}', (k * 3, f'{ns}sub')
+        yield f'mul.lo.{t}', (k * 3, f'{ns}mul_lo')
+        yield f'mul.hi.{t}', (k * 3, f'{ns}mul_hi<{s}>')
+        yield f'mad.lo.{t}', (k * 4, f'{ns}mad_lo')
+        yield f'mad.hi.{t}', (k * 4, f'{ns}mad_hi<{s}>')
+        yield f'div.{t}', (k * 3, f'{ns}div_int<{s}>')
+        yield f'rem.{t}', (k * 3, f'{ns}rem_int<{s}>')
+        yield f'min.{t}', (k * 3, f'{ns}min_int<{s}>')
+        yield f'max.{t}', (k * 3, f'{ns}max_int<{s}>')
+        if s == 'true':
+            yield f'abs.{t}', (k * 2, f'{ns}abs_s')
+            yield f'neg.{t}', (k * 2, f'{ns}neg_s')
+    for t, k, wk, s in [('u16', 'h', 'r', 'false'), ('s16', 'h', 'r', 'true'),
+                        ('u32', 'r', 'l', 'false'), ('s32', 'r', 'l', 'true')]:
+        yield f'mul.wide.{t}', (wk + k * 2, f'{ns}mul_wide<{s}>')
+        yield f'mad.wide.{t}', (wk + k * 2 + wk, f'{ns}mad_wide<{s}>')
+    for t, s in [('u32', 'false'), ('s32', 'true')]:
+        for mode, hi in [('lo', 'false'), ('hi', 'true')]:
+            yield f'mul24.{mode}.{t}', ('rrr', f'{ns}mul24<{s}, {hi}>')
+            yield f'mad24.{mode}.{t}', ('rrrr', f'{ns}mad24<{s}, {hi}>')
+        yield f'sad.{t}', ('rrrr', f'{ns}sad<{s}>')
+    # sad on 16- and 64-bit registers and cvt.pack.sat, as a GB10 gives them (tests/ptx_sad_pack).
+    for t, k in (('u16', 'h'), ('s16', 'h'), ('u64', 'l'), ('s64', 'l')):
+        yield f'sad.{t}', (k * 4, f'{ns}sad_wide<{TYPES[k]}, {str(t[0] == "s").lower()}>')
+    for t in ('u16', 's16'):
+        yield f'cvt.pack.sat.{t}.s32', ('rrr', f'{ns}pack_sat<16, {str(t[0] == "s").lower()}>')
+    for t in ('u2', 's2', 'u4', 's4', 'u8', 's8'):
+        yield f'cvt.pack.sat.{t}.s32.b32', ('rrrr', f'{ns}pack_sat_c<{t[1:]}, {str(t[0] == "s").lower()}>')
+    yield 'add.sat.s32', ('rrr', f'{ns}add_sat_s32')
+    yield 'sub.sat.s32', ('rrr', f'{ns}sub_sat_s32')
+    yield 'mad.hi.sat.s32', ('rrrr', f'{ns}mad_hi_sat_s32')
+    yield 'mad24.hi.sat.s32', ('rrrr', f'{ns}mad24_hi_sat_s32')
+    yield 'min.relu.s32', ('rrr', f'{ns}min_relu_s32')
+    yield 'max.relu.s32', ('rrr', f'{ns}max_relu_s32')
+
+
+INT_ARITH = dict(integer_arithmetic_forms())
+# Forms that main already lowers keep their lowering; the GB10 replay of these forms holds both.
+SCALAR.update({op: form for op, form in INT_ARITH.items() if op not in SCALAR})
 
 
 # Physical register bindings used by CUDA's saturated byte conversions
@@ -676,6 +1179,88 @@ MB_WAIT = {f'mbarrier.{name}{parity}{order}{space}.b64': (name == 'try_wait', bo
            for name in ('test_wait', 'try_wait') for parity in ('', '.parity')
            for order in ('', '.acquire.cta') for space in MB_SPACE}
 MB_OPS = set(MB_ARRIVE) | set(MB_WAIT) | MB_INIT | MB_INVAL | MB_COPY | {'mbarrier.pending_count.b64'}
+
+
+# The scale register has one UE8M0 byte per output byte.
+for _source, _args in (('f32', 'hffh'), ('bf16x2', 'hrh')):
+    for _relu, _flag in (('', 'false'), ('.relu', 'true')):
+        _op = f'cvt.rn.satfinite{_relu}.scaled::n2::ue8m0.s2f6x2.{_source}'
+        SCALAR[_op] = (_args, f'::emu::ptx::scaled_s2f6<{_flag}>')
+
+
+# FP8 pairs expand with an independent UE8M0 scale in each lane.
+for _fmt, _fraction in (('e4m3', 3), ('e5m2', 2)):
+    for _policy in ('', '.relu', '.satfinite', '.relu.satfinite'):
+        _name = f'cvt.rn{_policy}.scaled::n2::ue8m0.bf16x2.{_fmt}x2'
+        _flags = ', '.join(str(mod in _policy).lower() for mod in ('.relu', '.satfinite'))
+        SCALAR[_name] = ('rhh', f'::emu::ptx::expand_scaled_fp8<{_fraction}, {_flags}>')
+
+# FP6 lanes have zero padding and each has its own UE8M0 scale.
+for _fmt, _fraction in (('e2m3', 3), ('e3m2', 2)):
+    for _policy in ('', '.relu', '.satfinite', '.relu.satfinite'):
+        _name = f'cvt.rn{_policy}.scaled::n2::ue8m0.bf16x2.{_fmt}x2'
+        _flags = ', '.join(str(mod in _policy).lower() for mod in ('.relu', '.satfinite'))
+        SCALAR[_name] = ('rhh', f'::emu::ptx::expand_scaled_fp6<{_fraction}, {_flags}>')
+
+# S2F6 pairs decode with separate UE8M0 multiplication in each lane.
+for _policy in ('', '.relu', '.satfinite', '.satfinite.relu'):
+    _name = f'cvt.rn{_policy}.scaled::n2::ue8m0.bf16x2.s2f6x2'
+    _flags = ', '.join(str(mod in _policy).lower() for mod in ('.relu', '.satfinite'))
+    SCALAR[_name] = ('rhh', f'::emu::ptx::expand_scaled_s2f6<{_flags}>')
+
+# FP32 to signed and unsigned 8-bit integers, including input FTZ.
+for dest, ctype in (('s8', '::int8_t'), ('u8', '::uint8_t')):
+    for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+        for suffix, ftz in (('', 'false'), ('.ftz', 'true')):
+            op = f'cvt.{ptx}{suffix}.{dest}.f32'
+            fn = f'::emu::ptx::float_to_byte<{ctype}, ::emu::rounding::{mode}, {ftz}>'
+            SCALAR[op] = ('hf', fn)
+
+
+# Moves, lane-wise integer arithmetic and comparisons. A bit type can
+# transport a float without any numeric conversion. Use unsigned storage
+# for signed lanes and compare after flipping their sign bit.
+BY_WIDTH = {8: 'b', 16: 'h', 32: 'r', 64: 'l', 128: 'q'}
+for sign in 'su':
+    for width in (16, 32, 64):
+        LOCAL[f'.{sign}{width}'] = BY_WIDTH[width]
+SELECT_TYPES = {f'{sign}{width}' for sign in 'bsu' for width in (16, 32, 64)} | {'f32', 'f64'}
+SELECT = {'selp.' + t: t for t in SELECT_TYPES}
+MOVES = {'mov.' + t: t for t in SELECT_TYPES | {'b128', 'pred'}}
+INTEGER_RELATIONS = {
+    'eq': '==', 'ne': '!=', 'lt': '<', 'le': '<=', 'gt': '>', 'ge': '>=',
+    'lo': '<', 'ls': '<=', 'hi': '>', 'hs': '>='}
+
+
+def integer_tests():
+    table = {}
+    for w in (16, 32, 64):
+        for sign, cmp in [('s', 'eq ne lt le gt ge'), ('b', 'eq ne'), ('u', 'eq ne lt le gt ge lo ls hi hs')]:
+            t = f'{sign}{w}'
+            for relation in cmp.split():
+                for op in ('', '.and', '.or', '.xor'):
+                    for dest in ('pred', 'u32', 's32', 'f32'):
+                        name = 'setp.' + relation + op if dest == 'pred' else 'set.' + relation + op + '.' + dest
+                        table[name + '.' + t] = t, relation, op, dest
+    return table
+
+
+def integer_lanes():
+    table = {}
+    for t, w, kind in [('16', 16, 'h'), ('32', 32, 'r'), ('64', 64, 'l'),
+                       ('16x2', 16, 'r'), ('8x4', 8, 'r')]:
+        for op in ('min', 'max', 'add'):
+            for sign in 'su':
+                table[op + '.' + sign + t] = kind, w, op, sign == 's', False
+            if op != 'add' and t in ('32', '16x2', '8x4'):
+                for spelling in (f'{op}.relu.s{t}', f'{op}.s{t}.relu'):
+                    table[spelling] = kind, w, op, True, True
+    return table
+
+
+INTEGER_TESTS = integer_tests()
+# Keep any scalar implementation already present on the main branch.
+INTEGER_LANES = {op: desc for op, desc in integer_lanes().items() if op not in SCALAR}
 
 
 def bit_operations():
@@ -725,6 +1310,148 @@ BIT_OPS = bit_operations()
 LOP3 = {'lop3.b32': None, 'lop3.or.b32': '||', 'lop3.and.b32': '&&'}
 
 
+def global_ldst_forms():
+    """All 171 missing (172 total with ld.global.u32 in LOADS) ptxas sm_121a plain/.volatile global ld/st forms,
+    including Blackwell 256-bit .v4.{b64,u64,s64,f64} loads and stores."""
+    table = {}
+    types = [
+        ('b8', 1, False), ('u8', 1, False), ('s8', 1, True),
+        ('b16', 2, False), ('u16', 2, False), ('s16', 2, True),
+        ('b32', 4, False), ('u32', 4, False), ('s32', 4, True), ('f32', 4, False),
+        ('b64', 8, False), ('u64', 8, False), ('s64', 8, True), ('f64', 8, False),
+        ('b128', 16, False),
+    ]
+    for dirm in ('ld', 'st'):
+        for qual in ('', '.volatile'):
+            volatile = qual == '.volatile'
+            for vec, n in (('', 1), ('.v2', 2), ('.v4', 4)):
+                for t, width, signed in types:
+                    if t == 'b128' and n > 1:
+                        continue
+                    op = f'{dirm}{qual}.global{vec}.{t}'
+                    if op == 'ld.global.u32':
+                        continue  # already handled in LOADS
+                    table[op] = (dirm == 'ld', n, t, width, signed, volatile)
+    return table
+
+
+GLOBAL_LDST = global_ldst_forms()
+
+
+def atom_order_forms():
+    """All 1,170 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.12 ordered/scoped integer scalar atom/red forms."""
+    table = {}
+    op_types = [
+        ('add', 'Add', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False)]),
+        ('min', 'Min', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('max', 'Max', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('inc', 'Inc', [('u32', 'r', False)]),
+        ('dec', 'Dec', [('u32', 'r', False)]),
+        ('and', 'And', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('or',  'Or',  [('b32', 'r', False), ('b64', 'l', False)]),
+        ('xor', 'Xor', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('exch', 'Exch', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('cas',  'Cas',  [('b32', 'r', False), ('b64', 'l', False)]),
+    ]
+    orders = [
+        ('relaxed', '::emu::ptx::atom_order::Order::Relaxed'),
+        ('acquire', '::emu::ptx::atom_order::Order::Acquire'),
+        ('release', '::emu::ptx::atom_order::Order::Release'),
+        ('acq_rel', '::emu::ptx::atom_order::Order::AcqRel'),
+    ]
+    for sem, ord_expr in orders:
+        for scope in ('cta', 'gpu', 'sys'):
+            for sp in ('global', 'shared', 'shared::cta'):
+                shared = sp != 'global'
+                for op_name, enum_name, tys in op_types:
+                    for ty, vk, signed in tys:
+                        table[f'atom.{sem}.{scope}.{sp}.{op_name}.{ty}'] = (
+                            False, enum_name, vk, signed, shared, ord_expr
+                        )
+                        if sem in ('relaxed', 'release') and op_name not in ('exch', 'cas'):
+                            table[f'red.{sem}.{scope}.{sp}.{op_name}.{ty}'] = (
+                                True, enum_name, vk, signed, shared, ord_expr
+                            )
+    return table
+
+
+ATOM_ORDER = atom_order_forms()
+
+
+def local_ldst_forms():
+    """All 156 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 plain/.volatile local ld/st forms."""
+    table = {}
+    types = [
+        ('b8', 1, False), ('u8', 1, False), ('s8', 1, True),
+        ('b16', 2, False), ('u16', 2, False), ('s16', 2, True),
+        ('b32', 4, False), ('u32', 4, False), ('s32', 4, True), ('f32', 4, False),
+        ('b64', 8, False), ('u64', 8, False), ('s64', 8, True), ('f64', 8, False),
+        ('b128', 16, False),
+    ]
+    for dirm in ('ld', 'st'):
+        for qual in ('', '.volatile'):
+            volatile = qual == '.volatile'
+            for vec, n in (('', 1), ('.v2', 2), ('.v4', 4)):
+                for t, width, signed in types:
+                    if width * n > 16:
+                        continue
+                    table[f'{dirm}{qual}.local{vec}.{t}'] = (dirm == 'ld', n, t, width, signed, volatile)
+    return table
+
+
+LOCAL_LDST = local_ldst_forms()
+
+
+def atom_scalar_forms():
+    """All 126 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.12 plain integer scalar atom/red forms."""
+    table = {}
+    op_types = [
+        ('add', 'Add', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False)]),
+        ('min', 'Min', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('max', 'Max', [('u32', 'r', False), ('s32', 'r', True), ('u64', 'l', False), ('s64', 'l', True)]),
+        ('inc', 'Inc', [('u32', 'r', False)]),
+        ('dec', 'Dec', [('u32', 'r', False)]),
+        ('and', 'And', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('or',  'Or',  [('b32', 'r', False), ('b64', 'l', False)]),
+        ('xor', 'Xor', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('exch', 'Exch', [('b32', 'r', False), ('b64', 'l', False)]),
+        ('cas',  'Cas',  [('b32', 'r', False), ('b64', 'l', False)]),
+    ]
+    for sp in ('global', 'shared', 'shared::cta'):
+        shared = sp != 'global'
+        for op_name, enum_name, tys in op_types:
+            for ty, vk, signed in tys:
+                table[f'atom.{sp}.{op_name}.{ty}'] = (False, enum_name, vk, signed, shared)
+                if op_name not in ('exch', 'cas'):
+                    table[f'red.{sp}.{op_name}.{ty}'] = (True, enum_name, vk, signed, shared)
+    return table
+
+
+ATOM_SCALAR = atom_scalar_forms()
+
+
+def mem_order_forms():
+    """All 396 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 memory-ordered ld/st forms."""
+    table = {}
+    types = [
+        ('b16', 'h', '::uint16_t'), ('u16', 'h', '::uint16_t'), ('s16', 'h', '::uint16_t'),
+        ('b32', 'r', '::uint32_t'), ('u32', 'r', '::uint32_t'), ('s32', 'r', '::uint32_t'), ('f32', 'f', '::uint32_t'),
+        ('b64', 'l', '::uint64_t'), ('u64', 'l', '::uint64_t'), ('s64', 'l', '::uint64_t'), ('f64', 'd', '::uint64_t'),
+    ]
+    for dirm, sems in [('ld', [('relaxed', '::emu::ptx::memorder::Order::Relaxed'), ('acquire', '::emu::ptx::memorder::Order::Acquire')]),
+                       ('st', [('relaxed', '::emu::ptx::memorder::Order::Relaxed'), ('release', '::emu::ptx::memorder::Order::Release')])]:
+        for sem, order in sems:
+            for scope in ('cta', 'gpu', 'sys'):
+                for sp in ('global', 'shared', 'shared::cta'):
+                    shared = sp != 'global'
+                    for t, k, raw in types:
+                        table[f'{dirm}.{sem}.{scope}.{sp}.{t}'] = (dirm == 'ld', k, raw, shared, order)
+    return table
+
+
+MEM_ORDER = mem_order_forms()
+
+
 def shared_ldst_forms():
     """All 312 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 plain and .volatile shared ld/st forms."""
     table = {}
@@ -747,7 +1474,45 @@ def shared_ldst_forms():
     return table
 
 
+WIDE_DOUBLE_TO_HALF = {
+    f'cvt.{rnd}{policy}.f16.f64': (
+        f'::emu::ptx::narrow_double_to_wide_half<::emu::rounding::{mode}, {str(bool(policy)).lower()}>')
+    for rnd, mode in (('rn', 'rn'), ('rz', 'rz'), ('rm', 'rd'), ('rp', 'ru'))
+    for policy in ('', '.sat')
+}
+
+
 SHARED_LDST = shared_ldst_forms()
+LOCAL_DISPLACED_OPS = {
+    op.replace('.shared.', '.local.'): shape
+    for op, shape in SHARED_LDST.items() if '.shared.' in op
+}
+
+
+
+# The entry parameter address is a 64-bit state-space register, not a symbol
+# or an argument slot in a called device function.
+ENTRY_PARAM_LD = {
+    f'ld{qual}.{space}.{op[10:]}': (count, field)
+    for op, (_, count, field, _, _, _) in SHARED_LDST.items()
+    if op.startswith('ld.shared.')
+    for qual in ('', '.weak')
+    for space in ('param', 'param::entry')
+}
+
+for dtype, e5 in (('e4m3x2', 'false'), ('e5m2x2', 'true')):
+    for modifier, relu in (('', 'false'), ('.relu', 'true')):
+        SCALAR[f'cvt.rn.satfinite{modifier}.{dtype}.bf16x2'] = (
+            'hr', f'::emu::ptx::bf16_to_fp8_pair<{e5}, {relu}>')
+
+
+
+# Round either 16-bit floating format to a signed or unsigned int32.
+for source, bf in (('f16', 'false'), ('bf16', 'true')):
+    for dest, ctype in (('s32', '::int32_t'), ('u32', '::uint32_t')):
+        for ptx, mode in (('rni', 'rn'), ('rzi', 'rz'), ('rmi', 'rd'), ('rpi', 'ru')):
+            op = f'cvt.{ptx}.{dest}.{source}'
+            SCALAR[op] = ('rh', f'::emu::ptx::short_to_int32<{ctype}, {bf}, ::emu::rounding::{mode}>')
 
 
 def carry_operations():
@@ -773,18 +1538,83 @@ def carry_operations():
     return table
 
 
+GENERIC_DISPLACED_OPS = {
+    op.replace('.shared.', '.'): shape
+    for op, shape in SHARED_LDST.items() if '.shared.' in op
+}
+for _dir in ('ld', 'st'):
+    for _qual in ('', '.volatile'):
+        for _count, _width in ((4, 8), (8, 4)):
+            for _kind in 'busf':
+                _field = f'{_kind}{_width * 8}'
+                GENERIC_DISPLACED_OPS[f'{_dir}{_qual}.v{_count}.{_field}'] = (
+                    _dir == 'ld', _count, _field, _width, _kind == 's', bool(_qual))
+
+
 CARRY_OPS = carry_operations()
+CONST_DISPLACED_OPS = {
+    op.replace('.shared.', '.const.'): shape[1:5]
+    for op, shape in SHARED_LDST.items() if op.startswith('ld.shared.')
+}
 for sign in 'us':
     SCALAR.setdefault(f'add.{sign}32', ('rrr', '::emu::ptx::sum<::uint32_t>'))
     SCALAR.setdefault(f'add.{sign}64', ('lll', '::emu::ptx::sum<::uint64_t>'))
 SCALAR['add.sat.u32'] = ('rrr', '::emu::ptx::saturating_add_u32')
 SCALAR.setdefault('cvt.u16.u8', ('hb', '::uint16_t'))
 SCALAR.setdefault('cvt.u8.u16', ('bh', '::uint8_t'))
+# The scalar sums above take their own route; the lane table keeps only the others.
+for op in INTEGER_LANES.keys() & SCALAR.keys():
+    del INTEGER_LANES[op]
+
+
+# Same-format floating conversions without integer rounding. Bare FP32
+# and FP64 are absent: their NaN bits vary with ptxas optimization.
+for op, reg, dtype, uint, fraction, flush, sat in (
+    ('f16.f16', 'h', '::uint16_t', '::uint16_t', 10, 'false', 'false'),
+    ('sat.f16.f16', 'h', '::uint16_t', '::uint16_t', 10, 'false', 'true'),
+    ('bf16.bf16', 'h', '::uint16_t', '::uint16_t', 7, 'false', 'false'),
+    ('ftz.f32.f32', 'f', 'float', '::uint32_t', 23, 'true', 'false'),
+    ('sat.f32.f32', 'f', 'float', '::uint32_t', 23, 'false', 'true'),
+    ('ftz.sat.f32.f32', 'f', 'float', '::uint32_t', 23, 'true', 'true'),
+    ('sat.f64.f64', 'd', 'double', '::uint64_t', 52, 'false', 'true'),
+):
+    SCALAR[f'cvt.{op}'] = (reg * 2, f'::emu::ptx::fp_self_convert<{dtype}, {uint}, {fraction}, {flush}, {sat}>')
+# The add.sat forms accepted by ptxas for sm_121a: s32 and u32 (u32 above), and per lane
+# for s16x2/u16x2 and s8x4/u8x4, which libcu++ uses for cuda::std::saturating_add.
+for bits, lanes in ((32, ''), (16, 'x2'), (8, 'x4')):
+    for sign in 'su':
+        SCALAR.setdefault(f'add.sat.{sign}{bits}{lanes}', ('rrr', f'::emu::ptx::add_sat<{bits}, {str(sign == "s").lower()}>'))
+
+
+# Float-to-integer cvt already clamps to the destination type on GB10, so .sat changes no result
+# (tests/ptx_cvt_sat: all 80 forms equal their plain form on every captured row).
+for _mode in ('rni', 'rzi', 'rmi', 'rpi'):
+    for _src, _ftz, _dests in (('f32', ('', '.ftz'), ('s8', 'u8', 's16', 'u16')), ('f64', ('',), ('s8', 'u8', 's16', 'u16')),
+                               ('f16', ('',), ('s8', 'u8', 's16', 'u16', 's32', 'u32', 's64', 'u64'))):
+        for _f in _ftz:
+            for _dest in _dests:
+                SCALAR.setdefault(f'cvt.{_mode}{_f}.sat.{_dest}.{_src}', SCALAR[f'cvt.{_mode}{_f}.{_dest}.{_src}'])
+
+# Integers of 8 and 16 bits are exact in FP16 (8-bit only), FP32 and FP64, so the rounding mode changes no result
+# (tests/ptx_cvt_narrow_int: all 65,536 register words on GB10). An 8-bit source is the low byte of its register.
+for _mode in ('rn', 'rz', 'rm', 'rp'):
+    for _src in ('s8', 'u8'):
+        SCALAR.setdefault(f'cvt.{_mode}.f16.{_src}', ('hh', f'::emu::ptx::byte_to_half<::{"int" if _src[0] == "s" else "uint"}8_t>'))
+    for _dest in ('f32', 'f64'):
+        for _src in ('s8', 'u8', 's16', 'u16'):
+            SCALAR.setdefault(f'cvt.{_mode}.{_dest}.{_src}', SCALAR[f'cvt.rn.{_dest}.{_src}'])
+
+# FP32 to FP16 with .sat: the plain result clamped to [+0, 1] (tests/ptx_cvt_half_sat).
+for _mode in ('rn', 'rz', 'rm', 'rp'):
+    for _f in ('', '.ftz'):
+        _kinds, _fn = SCALAR[f'cvt.{_mode}{_f}.f16.f32']
+        SCALAR.setdefault(f'cvt.{_mode}{_f}.sat.f16.f32', (_kinds, _fn.replace('narrow_fp32_short<', 'narrow_fp32_short_sat<')))
 
 
 class Program:
-    def __init__(self, asm):
+    def __init__(self, asm, *, fmad_off=False):
         self.asm = asm
+        self.fmad_off = fmad_off
         self.regs = {}
         self.code = []
         self.outputs = []
@@ -825,6 +1655,9 @@ class Program:
 
     def read(self, token, kind):
         reg = self.regs.get(token)
+        if (reg and reg.readable and kind in ('b', 'h') and reg.kind in ('r', 'l')
+                and self.op in WIDE_INT_SOURCES):
+            return f'{TYPES[kind]}({reg.name})'
         require(reg and reg.kind == kind and reg.readable, f'expected initialized {kind} register, got {token}')
         return reg.name
 
@@ -855,14 +1688,6 @@ class Program:
             else:
                 require(not args[1].startswith('%%'), f'unsupported special register or operand {args[1:]}')
                 self.write(args[0], 'r', self.read(args[1], 'r'))
-            return
-        if op == 'setp.ne.u32':
-            require(len(args) == 3, 'expected predicate and two words')
-            self.write(args[0], 'p', f'{self.word(args[1])} != {self.word(args[2])}')
-            return
-        if op in ('selp.u32', 'selp.b32'):
-            require(len(args) == 4, 'expected destination, two words and predicate')
-            self.write(args[0], 'r', f'{self.read(args[3], "p")} ? {self.word(args[1])} : {self.word(args[2])}')
             return
         site = self.prefix + 'site' + str(len(self.opcodes))
         self.code.append(f'static char {site};')
@@ -956,7 +1781,12 @@ class Program:
         error = f'"{op}: invalid shared object, count or phase"'
 
         def pointer(token):
-            addr = self.address(token, 'r' if '.shared' in op else 'l')
+            # CUDA's own cuda::ptx::cp_async_mbarrier_arrive names the barrier by its 32-bit shared address
+            # in the generic spelling. ptxas widens it and arrives at the same shared word, with the machine
+            # code of the .shared spelling, so only that statement takes a 32-bit register as a shared address.
+            reg = self.regs.get(token.strip('[] '))
+            offset = op in MB_COPY and '.shared' not in op and reg is not None and reg.kind == 'r'
+            addr = self.address(token, 'r' if '.shared' in op or offset else 'l')
             if addr in self.shared_inputs:
                 addr = f'{prefix}SharedInput{{{addr}, {addr}_full}}'
             return f'{prefix}mbar_word({addr}, {error})'
@@ -1052,6 +1882,16 @@ class Program:
             return f'({self.read(base, "l")} + static_cast<::uint64_t>({delta}))'
         return self.read(operand, kind)
 
+    def global_nc_address(self, token):
+        if '+' not in token:
+            return self.address(token, 'l')
+        m = re.fullmatch(r'\[\s*(%?\w+)\s*\+\s*(-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9}))\s*\]', token)
+        require(m, 'expected a 64-bit global address register plus a signed byte literal')
+        base, offset = m.groups()
+        delta = int(offset, 0)
+        require(-(1 << 31) <= delta < (1 << 31), 'global byte displacement past signed 32 bits')
+        return f'({self.read(base, "l")} + static_cast<::uint64_t>({delta}))'
+
     @staticmethod
     def vector(token, size):
         require(token.startswith('{') and token.endswith('}'), 'expected register vector')
@@ -1067,6 +1907,34 @@ class Program:
             self.write(item, kind, f'value.v[{i}]')
         self.code.append('}')
 
+    def displaced_generic(self, args):
+        require(len(args) == 2, 'expected a register or vector and a generic address')
+        load, count, field, width, signed, volatile = GENERIC_DISPLACED_OPS[self.op]
+        value, addr = args if load else args[::-1]
+        literal = r'-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9})'
+        match = re.fullmatch(r'\[\s*(%?\w+)\s*\+\s*(' + literal + r')\s*\]', addr)
+        require(match, 'expected a generic address register plus a signed byte literal')
+        base, offset = match.groups()
+        reg = self.regs.get(base)
+        require(reg and reg.kind == 'l', 'expected 64-bit generic address register')
+        delta = int(offset, 0)
+        require(-(1 << 31) <= delta < (1 << 31), 'generic byte displacement past signed 32 bits')
+        ty = TYPES[reg.kind]
+        ptr = f'{ty}({self.read(base, reg.kind)} + static_cast<{ty}>({delta}))'
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if count == 1 else self.vector(value, count)
+        data = self.regs.get(items[0])
+        require(data and data.kind in allowed, f'expected {field} data register')
+        kind, ty = data.kind, TYPES[data.kind]
+        vol = str(volatile).lower()
+        ns = '::emu::ptx::displaced_generic::'
+        if load:
+            sign = str(signed).lower()
+            self.result(value, kind, count, f'{ns}load<{ty}, {width}, {count}, {sign}, {vol}>({ptr})')
+        else:
+            values = ', '.join(self.read(item, kind) for item in items)
+            self.code.append(f'{{ const {ty} v[] = {{{values}}}; {ns}store<{width}, {vol}>({ptr}, v); }}')
+
     def cache(self, args):
         if '.L2::cache_hint' in self.op:
             require(len(args) == 3, 'expected a register or vector, an address and a cache policy')
@@ -1074,8 +1942,10 @@ class Program:
         require(len(args) == 2, 'expected a register or vector and an address')
         load = self.op.startswith('ld.')
         value, address = args if load else args[::-1]
-        ptr = self.address(address, 'l')
-        n, field = CACHE[self.op]
+        ptr = (self.global_nc_address(address) if self.op.startswith('ld.global.nc.')
+               else self.address(address, 'l'))
+        entry = self.op in ENTRY_PARAM_LD
+        n, field = ENTRY_PARAM_LD[self.op] if entry else CACHE[self.op]
         width = int(field[1:]) // 8
         allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
         items = [value] if n == 1 else self.vector(value, n)
@@ -1085,7 +1955,10 @@ class Program:
         if load:
             weights = 'true' if '.nc.' in self.op else 'false'
             sign = 'true' if field.startswith('s') else 'false'
-            call = f'::emu::ptx::{"ordered" if self.op.split(".")[1] in ("relaxed", "acquire") and kind != "q" else "cache"}_load<{ty}, {width}, {n}, {weights}, {sign}>({ptr})'
+            if entry:
+                call = f'::emu::ptx::entry_param_load<{ty}, {width}, {n}, {sign}>({ptr})'
+            else:
+                call = f'::emu::ptx::{"ordered" if self.op.split(".")[1] in ("relaxed", "acquire") and kind != "q" else "cache"}_load<{ty}, {width}, {n}, {weights}, {sign}>({ptr})'
             self.result(value, kind, n, call)
         else:
             values = ', '.join(self.read(x, kind) for x in items)
@@ -1104,6 +1977,34 @@ class Program:
         sgn = 'true' if signed else 'false'
         call = f'::emu::ptx::const_ld::load<{ty}, {width}, {n}, {sgn}>({ptr})'
         self.result(value, kind, n, call)
+
+    def displaced_local(self, args):
+        require(len(args) == 2, 'expected a register or vector and a local address')
+        load, count, field, width, signed, volatile = LOCAL_DISPLACED_OPS[self.op]
+        value, addr = args if load else args[::-1]
+        literal = r'-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9})'
+        match = re.fullmatch(r'\[\s*(%?\w+)\s*\+\s*(' + literal + r')\s*\]', addr)
+        require(match, 'expected a local address register plus a signed byte literal')
+        base, offset = match.groups()
+        reg = self.regs.get(base)
+        require(reg and reg.kind in ('r', 'l'), 'expected 32- or 64-bit local address register')
+        delta = int(offset, 0)
+        require(-(1 << 31) <= delta < (1 << 31), 'local byte displacement past signed 32 bits')
+        ty = TYPES[reg.kind]
+        ptr = f'{ty}({self.read(base, reg.kind)} + static_cast<{ty}>({delta}))'
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if count == 1 else self.vector(value, count)
+        data = self.regs.get(items[0])
+        require(data and data.kind in allowed, f'expected {field} data register')
+        kind, ty = data.kind, TYPES[data.kind]
+        vol = str(volatile).lower()
+        ns = '::emu::ptx::displaced_local::'
+        if load:
+            sign = str(signed).lower()
+            self.result(value, kind, count, f'{ns}load<{ty}, {width}, {count}, {sign}, {vol}>({ptr})')
+        else:
+            values = ', '.join(self.read(item, kind) for item in items)
+            self.code.append(f'{{ const {ty} v[] = {{{values}}}; {ns}store<{width}, {vol}>({ptr}, v); }}')
 
     def shared_ldst(self, args):
         require(len(args) == 2, 'expected a register or vector and a shared address')
@@ -1140,6 +2041,90 @@ class Program:
             values = ', '.join(self.read(x, kind) for x in items)
             self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::shared_ldst::store<{width}, {vol}>({ptr}, v{checked}); }}')
 
+    def global_ldst(self, args):
+        require(len(args) == 2, 'expected a register or vector and a global address')
+        is_load, n, field, width, signed, volatile = GLOBAL_LDST[self.op]
+        value, address = args if is_load else args[::-1]
+        ptr = self.address(address, 'l')
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        vol = 'true' if volatile else 'false'
+        if is_load:
+            sgn = 'true' if signed else 'false'
+            call = f'::emu::ptx::global_ldst::load<{ty}, {width}, {n}, {sgn}, {vol}>({ptr})'
+            self.result(value, kind, n, call)
+        else:
+            values = ', '.join(self.read(x, kind) for x in items)
+            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::global_ldst::store<{width}, {vol}>({ptr}, v); }}')
+
+    def generic_ldst(self, args):
+        require(len(args) == 2, 'expected a register or vector and a generic address')
+        is_load, n, field, width, signed, volatile = GENERIC_LDST[self.op]
+        value, address = args if is_load else args[::-1]
+        ptr = self.address(address, 'l')
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        vol = 'true' if volatile else 'false'
+        if is_load:
+            sgn = 'true' if signed else 'false'
+            call = f'::emu::ptx::generic_ldst::load<{ty}, {width}, {n}, {sgn}, {vol}>({ptr})'
+            self.result(value, kind, n, call)
+        else:
+            values = ', '.join(self.read(x, kind) for x in items)
+            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::generic_ldst::store<{width}, {vol}>({ptr}, v); }}')
+
+    def local_ldst(self, args):
+        require(len(args) == 2, 'expected a register or vector and a local address')
+        is_load, n, field, width, signed, volatile = LOCAL_LDST[self.op]
+        value, address = args if is_load else args[::-1]
+        require(address.startswith('[') and address.endswith(']'), 'expected [address]')
+        inner = address[1:-1].strip()
+        areg = self.regs.get(inner)
+        require(areg and areg.kind in ('r', 'l'), f'expected local address register, got {inner}')
+        ptr = self.read(inner, areg.kind)
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'bhrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if n == 1 else self.vector(value, n)
+        reg = self.regs.get(items[0])
+        require(reg and reg.kind in allowed, f'expected {field} data register, got {items[0]}')
+        kind, ty = reg.kind, TYPES[reg.kind]
+        vol = 'true' if volatile else 'false'
+        if is_load:
+            sgn = 'true' if signed else 'false'
+            call = f'::emu::ptx::local_ldst::load<{ty}, {width}, {n}, {sgn}, {vol}>({ptr})'
+            self.result(value, kind, n, call)
+        else:
+            values = ', '.join(self.read(x, kind) for x in items)
+            self.code.append(f'{{ const {ty} v[{n}] = {{{values}}}; ::emu::ptx::local_ldst::store<{width}, {vol}>({ptr}, v); }}')
+
+    def displaced_const(self, args):
+        require(len(args) == 2, 'expected a register or vector and a constant address')
+        count, field, width, signed = CONST_DISPLACED_OPS[self.op]
+        value, addr = args
+        literal = r'-?(?:0[xX][0-9a-fA-F]{1,8}|0|[1-9][0-9]{0,9})'
+        match = re.fullmatch(r'\[\s*(%?\w+)\s*\+\s*(' + literal + r')\s*\]', addr)
+        require(match, 'expected a constant address register plus a signed byte literal')
+        base, offset = match.groups()
+        reg = self.regs.get(base)
+        require(reg and reg.kind in ('r', 'l'), 'expected 32- or 64-bit constant address register')
+        delta = int(offset, 0)
+        require(-(1 << 31) <= delta < (1 << 31), 'constant byte displacement past signed 32 bits')
+        ty = TYPES[reg.kind]
+        ptr = f'{ty}({self.read(base, reg.kind)} + static_cast<{ty}>({delta}))'
+        allowed = {'f32': 'fr', 'f64': 'dl'}.get(field, {1: 'hrl', 2: 'hrl', 4: 'rl', 8: 'l', 16: 'q'}[width])
+        items = [value] if count == 1 else self.vector(value, count)
+        data = self.regs.get(items[0])
+        require(data and data.kind in allowed, f'expected {field} data register')
+        kind, ty = data.kind, TYPES[data.kind]
+        sign = str(signed).lower()
+        self.result(value, kind, count,
+                    f'::emu::ptx::load_displaced_constant<{ty}, {width}, {count}, {sign}>({ptr})')
+
     def atomic(self, args):
         space, level, compare = ATOM128[self.op]
         require(len(args) == (4 if compare else 3), 'wrong atomic operand count')
@@ -1147,6 +2132,102 @@ class Program:
         values = ', '.join(self.read(x, 'q') for x in args[2:])
         fn = f'::emu::ptx::update128<::emu::ptx::AtomicSpace::{space}, {level}, {str(compare).lower()}>'
         self.write(args[0], 'q', f'{fn}("{self.op}", {ptr}, {values})')
+
+    def atom_order(self, args):
+        is_red, enum_name, vk, signed, shared, ord_expr = ATOM_ORDER[self.op]
+        is_cas = enum_name == 'Cas'
+        expected = 2 if is_red else (4 if is_cas else 3)
+        require(len(args) == expected, f'expected {expected} operands for {self.op}')
+        addr_tok = args[0] if is_red else args[1]
+        require(addr_tok.startswith('[') and addr_tok.endswith(']'), 'expected [address]')
+        inner = addr_tok[1:-1].strip()
+        areg = self.regs.get(inner)
+        require(areg and areg.kind in (('r', 'l') if shared else ('l',)), f'invalid address register {inner}')
+        ptr = self.read(inner, areg.kind)
+        ty = TYPES[vk]
+        sh = 'true' if shared else 'false'
+        ns = '::emu::ptx::atom_order::'
+        if is_cas:
+            cmp_val = self.read(args[2], vk)
+            new_val = self.read(args[3], vk)
+            self.write(args[0], vk, f'{ns}cas<{ty}, {sh}, {ord_expr}>({ptr}, {cmp_val}, {new_val})')
+        else:
+            arg_val = self.read(args[1] if is_red else args[2], vk)
+            sgn = 'true' if signed else 'false'
+            call = f'{ns}rmw<{ty}, {ns}Op::{enum_name}, {sgn}, {sh}, {ord_expr}>({ptr}, {arg_val})'
+            if is_red:
+                self.code.append(f'(void){call};')
+            else:
+                self.write(args[0], vk, call)
+
+    def atom_f64(self, args):
+        is_red, shared, ord_name = ATOM_F64[self.op]
+        require(len(args) == (2 if is_red else 3), 'wrong f64 atomic operand count')
+        ns = '::emu::ptx::atom_f64::'
+        sh = 'true' if shared else 'false'
+        addr_kind = 'r' if shared else 'l'
+        if is_red:
+            ptr = self.address(args[0], addr_kind)
+            val = self.read(args[1], 'd')
+            self.code.append(f'{ns}red_add<{sh}, {ns}Order::{ord_name}>({ptr}, {val});')
+        else:
+            ptr = self.address(args[1], addr_kind)
+            val = self.read(args[2], 'd')
+            self.write(args[0], 'd', f'{ns}atom_add<{sh}, {ns}Order::{ord_name}>({ptr}, {val})')
+
+    def atom_generic(self, args):
+        is_red, enum_name, kind, signed, allow_shared, ord_name = ATOM_GENERIC[self.op]
+        is_cas = enum_name == 'Cas'
+        expected = 2 if is_red else (4 if is_cas else 3)
+        require(len(args) == expected, 'wrong generic atomic operand count')
+        ns = '::emu::ptx::atom_generic::'
+        sh = 'true' if allow_shared else 'false'
+        if is_red:
+            ptr = self.address(args[0], 'l')
+            val = self.read(args[1], kind)
+            if kind == 'd':
+                self.code.append(f'{ns}red_f64<{sh}>({ptr}, {val});')
+            else:
+                sgn = 'true' if signed else 'false'
+                self.code.append(f'{ns}red_int<{ns}Op::{enum_name}, {TYPES[kind]}, {sgn}, {sh}>({ptr}, {val});')
+        else:
+            ptr = self.address(args[1], 'l')
+            if kind == 'd':
+                val = self.read(args[2], 'd')
+                self.write(args[0], 'd', f'{ns}atom_f64<{sh}>({ptr}, {val})')
+            else:
+                sgn = 'true' if signed else 'false'
+                v1 = self.read(args[2], kind)
+                v2 = f', {self.read(args[3], kind)}' if is_cas else ''
+                fn = f'{ns}atom_int<{ns}Op::{enum_name}, {TYPES[kind]}, {sgn}, {sh}, {ns}Order::{ord_name}>'
+                self.write(args[0], kind, f'{fn}({ptr}, {v1}{v2})')
+
+    def atom_scalar(self, args):
+        is_red, enum_name, vk, signed, shared = ATOM_SCALAR[self.op]
+        is_cas = enum_name == 'Cas'
+        expected = 2 if is_red else (4 if is_cas else 3)
+        require(len(args) == expected, f'expected {expected} operands for {self.op}')
+        addr_tok = args[0] if is_red else args[1]
+        require(addr_tok.startswith('[') and addr_tok.endswith(']'), 'expected [address]')
+        inner = addr_tok[1:-1].strip()
+        areg = self.regs.get(inner)
+        require(areg and areg.kind in (('r', 'l') if shared else ('l',)), f'invalid address register {inner}')
+        ptr = self.read(inner, areg.kind)
+        ty = TYPES[vk]
+        sh = 'true' if shared else 'false'
+        ns = '::emu::ptx::atom_scalar::'
+        if is_cas:
+            cmp_val = self.read(args[2], vk)
+            new_val = self.read(args[3], vk)
+            self.write(args[0], vk, f'{ns}cas<{ty}, {sh}>({ptr}, {cmp_val}, {new_val})')
+        else:
+            arg_val = self.read(args[1] if is_red else args[2], vk)
+            sgn = 'true' if signed else 'false'
+            call = f'{ns}rmw<{ty}, {ns}Op::{enum_name}, {sgn}, {sh}>({ptr}, {arg_val})'
+            if is_red:
+                self.code.append(f'(void){call};')
+            else:
+                self.write(args[0], vk, call)
 
     def generic(self, args):
         name, of, how = GENERIC[self.op]
@@ -1186,15 +2267,178 @@ class Program:
         else:
             self.result(args[0], kind, n, call)
 
-    def move128(self, args):
-        require(len(args) == 2, 'expected a pair of operands')
+    def declare(self, text):
+        pair = text.split(None, 1)
+        require(len(pair) == 2 and pair[0] in LOCAL, 'expected a register type and names')
+        kind = LOCAL[pair[0]]
+        for part in pair[1].split(','):
+            m = re.fullmatch(r'((?:%%)?[a-zA-Z_$][a-zA-Z_0-9$]*)(?:<([1-9][0-9]?)>)?', part.strip())
+            require(m and m[1] != '_' and (not m[2] or int(m[2]) <= 64), 'invalid local register declaration')
+            for token in ([m[1] + str(i) for i in range(int(m[2]))] if m[2] else [m[1]]):
+                require(token not in self.regs and token not in SPECIAL,
+                        f'duplicate or reserved register {token}')
+                name = self.prefix + str(len(self.regs))
+                self.regs[token] = Register(kind, name, False, True)
+                # A register vector or list may define spare lanes.
+                attr = '[[maybe_unused]] ' if m[2] or ',' in pair[1] else ''
+                self.code.append(f'{attr}{TYPES[kind]} {name};')
+
+    def predicate(self, token):
+        if token.startswith('!'):
+            return '!' + self.read(token[1:], 'p')
+        return self.read(token, 'p')
+
+    @staticmethod
+    def allowed(t):
+        kind = BY_WIDTH[int(t[1:])]
+        if t[0] == 'f':
+            return LOCAL['.' + t]
+        return kind + ({'b32': 'f', 'b64': 'd'}.get(t, ''))
+
+    def bits_in(self, token, t):
+        width = int(t[1:])
+        ty = TYPES[BY_WIDTH[width]]
+        allowed = self.allowed(t)
+        if ('f' in allowed and re.fullmatch('0f[0-9a-fA-F]{8}', token) or
+                'd' in allowed and re.fullmatch('0d[0-9a-fA-F]{16}', token)):
+            return f'{ty}(0x{token[2:]}ull)'
+        if t[0] != 'f' and width <= 64 and re.fullmatch(r'-?(0|[1-9][0-9]{0,19}|0[xX][0-9a-fA-F]{1,16})', token):
+            value = int(token, 0)
+            require(-(1 << (width - 1)) <= value < (1 << width), f'immediate outside {width} bits')
+            return f'{ty}({value % (1 << width)}ull)'
+        reg = self.regs.get(token)
+        if reg and reg.kind == 'n' and t[0] != 'f' and width == 32:
+            return self.word(token)
+        require(reg and reg.kind in allowed, f'expected {t} operand, got {token}')
+        value = self.read(token, reg.kind)
+        return f'::emu::bits<{ty}>({value})' if reg.kind in 'fd' else value
+
+    def bits_out(self, dest, t, value):
+        reg = self.regs.get(dest)
+        require(reg and reg.kind in self.allowed(t), f'expected {t} destination, got {dest}')
+        ty = TYPES[BY_WIDTH[int(t[1:])]]
+        value = f'{ty}({value})'
+        if reg.kind in 'fd':
+            value = f'::emu::bits<{TYPES[reg.kind]}>({value})'
+        self.write(dest, reg.kind, value)
+
+    def move(self, args):
+        require(len(args) == 2, 'expected two move operands')
         dst, src = args
-        if dst.startswith('{'):
-            value = self.read(src, 'q')
-            self.result(dst, 'l', 2, f'::emu::ptx::split128({value})')
+        t = MOVES[self.op]
+        if self.op == 'mov.u32' and src in SPECIAL:
+            self.warp(args)
+        elif src.startswith('%%') and src not in self.regs:
+            # Delegate special registers to their current handlers. A closed
+            # list of supported names here could shadow a newer handler.
+            require(self.bulk(args), 'unavailable special register')
+        elif self.basic_move(dst, src) or self.immediate_pack(dst, src):
+            self.mov_pack(args)
+        elif t == 'pred':
+            value = {'0': 'false', '1': 'true'}.get(src)
+            self.write(dst, 'p', value or self.predicate(src))
+        elif src.startswith('{') or dst.startswith('{'):
+            require(t[0] == 'b' and (src.startswith('{') != dst.startswith('{')),
+                    'a bit move can have one operand in braces')
+            pack = src.startswith('{')
+            group = self.group(src if pack else dst)
+            width = int(t[1:])
+            require(len(group) in (2, 4) and width // len(group) >= 8, 'invalid register group size')
+            step = width // len(group)
+            part = f'b{step}'
+            if pack:
+                ty = TYPES[BY_WIDTH[width]]
+                terms = [f'({ty}({self.bits_in(r, part)}) << {i * step})' for i, r in enumerate(group)]
+                self.bits_out(dst, t, ' | '.join(terms))
+            else:
+                outputs = [r for r in group if r != '_']
+                require(outputs and len(set(outputs)) == len(outputs), 'empty or duplicate move destination')
+                value = self.bits_in(src, t)
+                for i, r in enumerate(group):
+                    if r != '_':
+                        self.bits_out(r, part, f'({value} >> {i * step})')
         else:
-            lo, hi = (self.read(x, 'l') for x in self.vector(src, 2))
-            self.write(dst, 'q', f'::emu::ptx::pack128({lo}, {hi})')
+            self.bits_out(dst, t, self.bits_in(src, t))
+
+    def immediate_pack(self, dst, src):
+        """A pack of mov.b16/b32/b64 with an immediate lane takes the vector route, which truncates it as a GB10 does."""
+        if self.op not in ('mov.b16', 'mov.b32', 'mov.b64') or not src.startswith('{') or dst.startswith('{'):
+            return False
+        lanes = self.group(src)
+        return '_' not in lanes and any(r not in self.regs or self.regs[r].kind == 'n' for r in lanes)
+
+    def basic_move(self, dst, src):
+        # Keep the existing register-only paths. The extended forms below
+        # include immediates, sink operands, escaped locals and wider groups.
+        if self.op in ('mov.u32', 'mov.b128') or any(r.startswith('%%') for r in (src, dst)):
+            return False
+        if dst in self.regs and src in self.regs and self.regs[src].kind != 'n':
+            return True
+        if self.op not in ('mov.b16', 'mov.b32', 'mov.b64'):
+            return False
+        group, scalar = (src, dst) if src.startswith('{') else (dst, src)
+        if scalar not in self.regs or self.regs[scalar].kind == 'n' or not group.startswith('{'):
+            return False
+        lanes = self.group(group)
+        return (len(lanes) == 2 or self.op == 'mov.b64' and len(lanes) == 4) and all(
+            r in self.regs and self.regs[r].kind != 'n' for r in lanes)
+
+    def select(self, args):
+        require(len(args) == 4, 'expected destination, two sources and predicate')
+        dst, a, b, control = args
+        t = SELECT[self.op]
+        v = f'{self.predicate(control)} ? {self.bits_in(a, t)} : {self.bits_in(b, t)}'
+        self.bits_out(dst, t, v)
+
+    def emit_test(self, dst, dest_type, result, combine, extra):
+        # setp gives BoolOp(condition, c) and BoolOp(!condition, c).
+        # Neither the condition nor c may change between target writes.
+        name = self.prefix + 'cond' + str(len(self.opcodes))
+        self.code.append(f'const bool {name} = {result};')
+        if combine:
+            gate = name + '_input'
+            self.code.append(f'const bool {gate} = {self.predicate(extra[0])};')
+            op = {'.or': '||', '.and': '&&', '.xor': '!='}[combine]
+
+        def joined(expr):
+            return f'(({expr}) {op} {gate})' if combine else expr
+
+        if dest_type == 'pred':
+            parts = dst.split('|')
+            require(len(parts) <= 2 and len(set(parts)) == len(parts) and parts != ['_'],
+                    'expected one or two distinct predicate outputs')
+            for r, expr in zip(parts, [name, '!' + name]):
+                if r != '_':
+                    self.write(r, 'p', joined(expr))
+        elif dest_type == 'f32':
+            self.write(dst, 'f', joined(name) + ' ? 1.0f : 0.0f')
+        else:
+            self.write(dst, 'r', joined(name) + ' ? 0xffffffffu : 0u')
+
+    def integer_test(self, args):
+        t, relation, combine, dest_type = INTEGER_TESTS[self.op]
+        require(len(args) == 3 + bool(combine), 'wrong comparison operand count')
+        a, b = [self.bits_in(x, t) for x in args[1:3]]
+        if t[0] == 's' and relation not in ('eq', 'ne'):
+            sign = str(1 << (int(t[1:]) - 1)) + 'ull'
+            a, b = f'({a} ^ {sign})', f'({b} ^ {sign})'
+        # Self-comparison is legal in PTX, including the case where
+        # both operands alias one output. Snapshot before emitting C++.
+        if a == b:
+            saved = self.prefix + 'rhs' + str(len(self.opcodes))
+            self.code.append(f'const auto {saved} = {b};')
+            b = saved
+        result = f'{a} {INTEGER_RELATIONS[relation]} {b}'
+        self.emit_test(args[0], dest_type, result, combine, args[3:])
+
+    def integer_lane(self, args):
+        require(len(args) == 3, 'expected one destination and two integer sources')
+        k, width, operation, signed, clamp = INTEGER_LANES[self.op]
+        t = 'b' + {'h': '16', 'r': '32', 'l': '64'}[k]
+        src = ', '.join(self.bits_in(x, 'u' + t[1:]) for x in args[1:])
+        ns = '::emu::ptx::'
+        flags = f'{str(signed).lower()}, {str(clamp).lower()}'
+        self.write(args[0], k, f'{ns}integer_lanes<{width}, {ns}LaneOp::{operation}, {flags}>({src})')
 
     def mma(self, args):
         kind, fn = MMA[self.op]
@@ -1239,6 +2483,28 @@ class Program:
         self.code.append('}')
         return True
 
+    def pack_lane(self, token, width):
+        reg = self.regs.get(token)
+        kind = {8: 'b', 16: 'h', 32: 'r'}[width]
+        ty = TYPES[kind]
+        ns = '::emu::ptx::movops::'
+        if reg and reg.kind == 'n':
+            return f'{ns}pack_immediate<{ty}, {self.read(token, "n")}>()', 'integer'
+        if width == 32 and re.fullmatch(r'0[fF][0-9a-fA-F]{8}', token):
+            return f'0x{token[2:]}u', 'float'
+        literal = re.fullmatch(
+            r'([+-]?)(0[xX][0-9a-fA-F]+|0[bB][01]+|0[0-7]*|[1-9][0-9]*)U?', token)
+        if literal:
+            sign, digits = literal.groups()
+            base = 0 if digits.lower().startswith(('0x', '0b')) else (8 if digits.startswith('0') else 10)
+            value = int(digits, base)
+            require(value < (1 << 64), 'pack integer literal exceeds 64 bits')
+            value = (-value if sign == '-' else value) & ((1 << width) - 1)
+            return f'{ty}({value}u)', 'integer'
+        if width == 32 and reg and reg.kind == 'f':
+            return f'{ns}copy_bits<::uint32_t>({self.read(token, "f")})', None
+        return self.read(token, kind), None
+
     def mov_pack(self, args):
         """Scalar register mov and vector pack/unpack mov.b16/b32/b64 (PTX ISA 9.5 Section 9.7.8)."""
         op = self.op
@@ -1269,28 +2535,22 @@ class Program:
             dk = self.regs[dst].kind if dst in self.regs else ''
             require(dk in allowed, f'invalid pack destination for {op}')
             items = [x.strip() for x in src[1:-1].split(',') if x.strip()]
-            if op == 'mov.b16':
-                require(len(items) == 2, 'mov.b16 pack expects 2 8-bit registers')
-                v = f'{ns}pack16_2x8({self.read(items[0], "b")}, {self.read(items[1], "b")})'
-                self.write(dst, 'h', v)
-            elif op == 'mov.b32':
-                require(len(items) == 2, 'mov.b32 pack expects 2 16-bit registers')
-                raw = f'{ns}pack32_2x16({self.read(items[0], "h")}, {self.read(items[1], "h")})'
-                self.write(dst, dk, raw if dk == 'r' else f'{ns}copy_bits<float>({raw})')
-            else:
-                if len(items) == 2:
-                    raws = []
-                    for it in items:
-                        ik = self.regs[it].kind if it in self.regs else ''
-                        require(ik in ('r', 'f'), 'mov.b64 2-way pack expects 32-bit registers')
-                        rval = self.read(it, ik)
-                        raws.append(rval if ik == 'r' else f'{ns}copy_bits<::uint32_t>({rval})')
-                    raw = f'{ns}pack64_2x32({raws[0]}, {raws[1]})'
-                elif len(items) == 4:
-                    raw = f'{ns}pack64_4x16(' + ', '.join(self.read(it, 'h') for it in items) + ')'
-                else:
-                    require(False, 'mov.b64 pack expects 2x32-bit or 4x16-bit registers')
-                self.write(dst, dk, raw if dk == 'l' else f'{ns}copy_bits<double>({raw})')
+            shapes = {'mov.b16': {2: (8, 'pack16_2x8')},
+                      'mov.b32': {2: (16, 'pack32_2x16')},
+                      'mov.b64': {2: (32, 'pack64_2x32'), 4: (16, 'pack64_4x16')}}
+            shape = shapes[op].get(len(items))
+            require(shape, {
+                'mov.b16': 'mov.b16 pack expects 2 8-bit registers',
+                'mov.b32': 'mov.b32 pack expects 2 16-bit registers',
+                'mov.b64': 'mov.b64 pack expects 2x32-bit or 4x16-bit registers',
+            }[op])
+            width, helper = shape
+            lanes, types = zip(*(self.pack_lane(item, width) for item in items))
+            require(not ('integer' in types and 'float' in types), 'mixed pack immediate types')
+            raw = f'{ns}{helper}(' + ', '.join(lanes) + ')'
+            if dk in ('f', 'd'):
+                raw = f'{ns}copy_bits<{TYPES[dk]}>({raw})'
+            self.write(dst, dk, raw)
             return True
         # Unpack
         sk = self.regs[src].kind if src in self.regs else ''
@@ -1351,15 +2611,13 @@ class Program:
                 self.write(x, 'r', '0u' if field == '0' else 'at.' + field)
             self.code.append('}')
             return True
-        if op == 'mov.u64' and args[1:] == ['%%clock64']:
+        if op == 'mov.u64' and len(args) == 2 and args[1] in SPECIAL64:
             self.code.append('::emu::running_lane();')
-            self.write(args[0], 'l', '::emu::clock_cycles()')
+            self.write(args[0], 'l', SPECIAL64[args[1]])
             return True
         if op == 'mov.pred' and args[1:] == ['%%is_explicit_cluster']:
             self.write(args[0], 'p', '::emu::bulk::here().given')
             return True
-        if op in ('mov.pred', 'mov.b16', 'mov.b32', 'mov.b64', 'mov.u16', 'mov.s16', 'mov.s32', 'mov.u64', 'mov.s64', 'mov.f32', 'mov.f64'):
-            return self.mov_pack(args)
         if op == 'elect.sync':
             require(len(args) == 2 and args[0].startswith('_|'), 'expected _|predicate and a mask')
             site, mask = self.prefix + 'site' + str(len(self.opcodes)), self.word(args[1])
@@ -1625,6 +2883,43 @@ class Program:
                 if name:
                     self.write(name, kind, 'false' if kind == 'p' else '::uint8_t(0)')
         return True
+
+    def createpolicy(self, op, args):
+        """A cache-policy word as a GB10 computes it. ptxas folds what it knows, so a literal size takes its classes."""
+        kind, base = POLICIES[op]
+        ns = '::emu::ptx::createpolicy::'
+        if kind == 'cvt':
+            require(len(args) == 2, 'expected destination and access property')
+            self.write(args[0], 'l', self.read(args[1], 'l'))  # the GB10 keeps the word
+            return
+        if kind == 'fractional':
+            require(len(args) in (1, 2), 'expected destination and fraction')
+            fraction = '0x3f800000u' if len(args) == 1 else None
+            if fraction is None and (re.fullmatch(r'0[fF][0-9a-fA-F]{8}', args[1]) or
+                                     re.fullmatch(r'[0-9]+\.[0-9]*([eE][-+]?[0-9]+)?|[0-9]+[eE][-+]?[0-9]+', args[1])):
+                bits = int(args[1][2:], 16) if args[1][1] in 'fF' and args[1][0] == '0' else \
+                    struct.unpack('<I', struct.pack('<f', float(args[1])))[0]
+                value = struct.unpack('<f', struct.pack('<I', bits))[0]
+                require(0 < value <= 1, 'fraction outside (0, 1]')  # ptxas refuses it
+                fraction = f'0x{bits:08x}u'
+            if fraction is None:
+                fraction = f'::emu::bits<::uint32_t>({self.read(args[1], "f")})'
+            self.write(args[0], 'l', f'{ns}fractional({base}, {fraction})')
+            return
+        require(len(args) == 4, 'expected destination, address, primary and total size')
+        m = re.fullmatch(r'\[\s*(%\w+)\s*\]', args[1])
+        require(m, 'expected [register] address')
+        address = self.read(m[1], 'l')
+        sizes = []
+        for token in args[2:]:
+            literal = re.fullmatch(r'0|[1-9][0-9]{0,9}|0[xX][0-9a-fA-F]{1,8}', token)
+            reg = self.regs.get(token)
+            sizes.append((int(token, 0) if literal else None, bool(literal) or bool(reg and reg.kind == 'n'),
+                          self.word(token)))
+        (primary, _, primary_code), (total, known, total_code) = sizes
+        if primary is not None and total is not None:
+            require(primary <= total, 'primary size above total size')  # ptxas refuses it
+        self.write(args[0], 'l', f'{ns}range({base}, {address}, {primary_code}, {total_code}, {str(known).lower()})')
 
     def raw(self, token, allowed):
         """The bits of a register, or of a constant 0f… where a register may be FP32."""
@@ -1914,6 +3209,27 @@ class Program:
 
     def instruction(self, args):
         op = self.op
+        base = None if op in CACHE or op in LOADS or op in GLOBAL_LDST or op in GENERIC else hinted_base(op)
+        if base:
+            if '.L2::cache_hint' in op:
+                require(args, 'expected a cache policy')
+                self.code.append(f'::emu::ptx::policy({self.read(args.pop(), "l")});')
+            self.op = base
+            try:
+                self.instruction(args)
+            except Refuse:
+                self.op = op
+                raise
+            self.op = op
+            return
+        wide_fp16 = self.regs.get(args[0]) if op in WIDE_FP16_DEST and len(args) == 2 else None
+        if wide_fp16 and wide_fp16.kind in ('r', 'l'):
+            source = self.read(args[1], 'f')
+            self.write(args[0], wide_fp16.kind, f'{WIDE_FP16_DEST[op]}({source})')
+            return
+        if op in LOCAL_DISPLACED_OPS and any(arg.startswith('[') and '+' in arg for arg in args):
+            self.displaced_local(args)
+            return
         # An explicit barrier update retires local states. An async data
         # operation with implicit byte completion does not overwrite the
         # saved pre-arrival count or the phase named by a local state.
@@ -1921,17 +3237,55 @@ class Program:
                                            'mbarrier.expect_tx.', 'mbarrier.complete_tx.'))
                             or op in MB_COPY):
             self.tokens.clear()
-        if op in SCALAR:
+        wide_half = self.regs.get(args[1]) if op in WIDE_HALF_WIDEN and len(args) == 2 else None
+        if wide_half and wide_half.kind in ('r', 'l'):
+            kind, fn = WIDE_HALF_WIDEN[op]
+            value = self.read(args[1], wide_half.kind)
+            self.write(args[0], kind, f'{fn}(::uint16_t({value}))')
+        elif op in CONST_DISPLACED_OPS and any(arg.startswith('[') and '+' in arg for arg in args):
+            self.displaced_const(args)
+        elif op in SCALAR:
             kinds, fn = SCALAR[op]
+            if op in DEFAULT_ROUNDING and op not in CUB_SUMS:
+                require(self.fmad_off, 'default rounding requires --fmad-off and CUDA --fmad=false')
             require(len(args) == len(kinds), 'wrong scalar operand count')
             if op in MIXED_SAT_BYTE and self.mixed_sat_byte(args, kinds, fn):
                 return
             src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
-            if op in ARITHMETIC:
+            if op in ARITHMETIC or op in MIXED or op in DEFAULT_ROUNDING:
                 src = f'"{op}: ambiguous NaN payloads", {src}'
-            self.write(args[0], kinds[0], f'{fn}({src})')
+            value = f'{fn}({src})'
+            kind = kinds[0]
+            dest = self.regs.get(args[0])
+            if op in WIDE_INT_DESTS and dest and dest.kind in ('r', 'l'):
+                kind = dest.kind
+                signed = str(WIDE_INT_DESTS[op]).lower()
+                value = f'::emu::ptx::cvtint::extend<{TYPES[kind]}, {signed}>({value})'
+            self.write(args[0], kind, value)
         elif op in BIT_OPS:
             self.bit_operation(args)
+        elif op in GLOBAL_LDST and op not in CACHE:  # forms of CACHE keep their lowering
+            self.global_ldst(args)
+        elif op in ATOM_ORDER:
+            self.atom_order(args)
+        elif op in LOCAL_LDST:
+            self.local_ldst(args)
+        elif op in ATOM_SCALAR:
+            self.atom_scalar(args)
+        elif op in MEM_ORDER:
+            is_load, vk, raw, shared, order = MEM_ORDER[op]
+            require(len(args) == 2, 'expected two operands for memory-ordered ld/st')
+            addr_tok = args[1] if is_load else args[0]
+            require(addr_tok.startswith('[') and addr_tok.endswith(']'), 'expected bracketed address')
+            inner = addr_tok[1:-1].strip()
+            ak = self.regs[inner].kind if inner in self.regs else ''
+            require(ak in (('r', 'l') if shared else ('l',)), 'invalid address register kind')
+            addr_expr = self.read(inner, ak)
+            ns = '::emu::ptx::memorder::'
+            if is_load:
+                self.write(args[0], vk, f'{ns}load<{TYPES[vk]}, {raw}, {str(shared).lower()}, {order}>({addr_expr})')
+            else:
+                self.code.append(f'{ns}store<{TYPES[vk]}, {raw}, {str(shared).lower()}, {order}>({addr_expr}, {self.read(args[1], vk)});')
         elif op in SHARED_LDST:
             self.shared_ldst(args)
         elif op in CARRY_OPS:
@@ -1942,7 +3296,8 @@ class Program:
             if not self.cc_declared:
                 self.code.append(f'::uint32_t {cc} = 0u;')
                 self.cc_declared = True
-            src = ', '.join(self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
+            # A 32-bit source can be an immediate, as in libcu++'s `addc.u32 %1, 0, 0;`.
+            src = ', '.join(self.word(x) if k == 'r' else self.read(x, k) for x, k in zip(args[1:], kinds[1:]))
             self.write(args[0], kinds[0], f'{fn}({src}, {cc})')
             if writes_cc:
                 self.has_cc = True
@@ -1952,11 +3307,28 @@ class Program:
             self.add_components(args)
         elif op in ATOM128:
             self.atomic(args)
+        elif op in GENERIC_DISPLACED_OPS and any(arg.startswith('[') and '+' in arg for arg in args):
+            self.displaced_generic(args)
+        elif op in GENERIC_LDST:  # after displaced forms, before GENERIC: generic addresses of every space that a GB10 reads
+            self.generic_ldst(args)
+        elif op in ATOM_F64:
+            self.atom_f64(args)
+        elif op in ATOM_GENERIC and op not in GENERIC:  # forms of GENERIC keep their lowering
+            self.atom_generic(args)
         elif op in GENERIC:
             self.generic(args)
-        elif op == 'mov.b128':
-            self.move128(args)
-        elif op in CACHE:
+        elif op in ('mov.u32', 'mov.b32') and len(args) == 2 and args[1] in GB10_SMEM_SPECIAL:
+            self.code.append('::emu::running_lane();')
+            self.write(args[0], 'r', GB10_SMEM_SPECIAL[args[1]])
+        elif op in MOVES:
+            self.move(args)
+        elif op in SELECT:
+            self.select(args)
+        elif op in INTEGER_TESTS:
+            self.integer_test(args)
+        elif op in INTEGER_LANES:
+            self.integer_lane(args)
+        elif op in CACHE or op in ENTRY_PARAM_LD:
             self.cache(args)
         elif op in CONST_LD:
             self.const_ld(args)
@@ -1988,8 +3360,7 @@ class Program:
             msg = f'{op}: invalid, unbound or unavailable address space or rank'
             self.write(args[0], kinds[0], f'{fn}("{msg}", {src})')
         elif op in POLICIES:
-            require(len(args) == 2 and args[1] == '1.0', 'expected fraction 1.0')
-            self.write(args[0], 'l', '::emu::ptx::' + POLICIES[op])
+            self.createpolicy(op, args)
         elif op in LOADS or op in COPIES:
             if '.L2::cache_hint' in op:
                 require(args, 'expected a cache policy')
@@ -1998,7 +3369,7 @@ class Program:
                 require(len(args) == 2, 'expected destination and address')
                 kind, n = LOADS[op]
                 weights = 'true' if '.nc.' in op else 'false'
-                ptr = self.address(args[1], 'l')
+                ptr = self.global_nc_address(args[1]) if weights else self.address(args[1], 'l')
                 self.result(args[0], kind, n, f'::emu::ptx::load<{TYPES[kind]}, {n}, {weights}>({ptr})')
             else:
                 size = self.regs.get(args[2]) if len(args) in (3, 4) else None
@@ -2040,7 +3411,7 @@ class Program:
         fields = rest.split(None, 1)
         self.op = SPELLINGS.get(fields[0], fields[0])
         truth = self.read(guard[2], 'p')
-        require(self.op in SCALAR or self.op in BIT_OPS or self.op.startswith('mov.'), 'a predicate before this instruction is not supported')
+        require(self.op in SCALAR or self.op in WIDE_HALF_WIDEN or self.op in BIT_OPS or self.op.startswith('mov.'), 'a predicate before this instruction is not supported')
         self.opcodes.append(self.op)
         before = {name: (reg.readable, reg.written) for name, reg in self.regs.items()}
         self.code.append(f'if ({guard[1]}{truth}) {{')
@@ -2048,6 +3419,14 @@ class Program:
         self.code.append('}')
         for name, reg in self.regs.items():
             reg.readable, reg.written = before[name]
+
+    def wide_double_to_half(self, args):
+        dest = self.regs.get(args[0]) if len(args) == 2 else None
+        if not dest or dest.kind not in ('r', 'l'):
+            return False
+        source = self.read(args[1], 'd')
+        self.write(args[0], dest.kind, f'{WIDE_DOUBLE_TO_HALF[self.op]}({source})')
+        return True
 
     def compile(self):
         text = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', self.asm.template, flags=re.S).strip()
@@ -2071,19 +3450,20 @@ class Program:
                 self.op = line.strip()
                 raise Refuse('predicates and labels are not supported')
             if self.op == '.reg':
-                pair = args.split()
-                require(scoped and not self.opcodes and len(pair) == 2 and pair[0] in LOCAL and
-                        (re.fullmatch(r'[a-zA-Z_]\w*', pair[1]) or
-                         (pair[0] == '.pred' and re.fullmatch(r'%%[a-zA-Z_]\w*', pair[1]))) and
-                        pair[1] not in self.regs and pair[1] not in SPECIAL,
-                        'invalid or duplicate local register')
-                name, kind = self.prefix + str(len(self.regs)), LOCAL[pair[0]]
-                self.regs[pair[1]] = Register(kind, name, False, True)
-                self.code.append(f'{TYPES[kind]} {name};')
+                require(scoped and not self.opcodes, 'expected local register declarations at block start')
+                self.declare(args)
             else:
                 self.opcodes.append(self.op)
-                self.instruction(operands(args))
+                operands_list = operands(args)
+                if self.op not in WIDE_DOUBLE_TO_HALF or not self.wide_double_to_half(operands_list):
+                    self.instruction(operands_list)
         require(self.opcodes, 'asm without instructions')
+        # An escaped name may mask a special register. Only an initialized
+        # local may do so, even in a template that also writes other outputs.
+        for name, reg in self.regs.items():
+            if name.startswith('%%') and not reg.written:
+                self.op = '.reg'
+                raise Refuse(f'uninitialized escaped register {name}')
         for i, name in enumerate(self.outputs):
             require(self.regs['%' + str(i)].written, f'output %{i} never written')
             if self.asm.volatile:
@@ -2093,7 +3473,7 @@ class Program:
         return 'do { ' + fence + ' '.join(self.code) + fence + ' } while (false)'
 
 
-def translate(source, strict=False):
+def translate(source, strict=False, *, fmad_off=False):
     """Return GNU C++ preprocessed source and counts of lowered or refused opcodes."""
     # Search lexically: a raw string can contain the marker on its own line.
     # Before the marker only the statements of <cuda/ptx> are of PTX, and the others belong to the host.
@@ -2120,7 +3500,7 @@ def translate(source, strict=False):
         if not statement.operands and re.fullmatch(r'\.globl \w+', statement.template):
             out.append('__asm__(' + json.dumps(statement.template) + ')')  # not PTX: libstdc++'s <iostream> links its start with this
             continue
-        program = Program(statement)
+        program = Program(statement, fmad_off=fmad_off)
         try:
             code = program.compile()
         except Refuse as error:
@@ -2132,23 +3512,32 @@ def translate(source, strict=False):
         else:
             report['lowered'].update(program.opcodes)
         out.append(code)
-        out.append('\n' * max(0, source.count('\n', token.start(), pos) - code.count('\n')))
-    require(started or out, 'expected ptx_traps.h translation marker (use -E -P -DCUDA_EMULATOR_TRANSLATE_PTX)')
+        if statement.markers:
+            # The statement held line markers. Restate where the rest of its last line is, without the include flags 1 and 2.
+            last = statement.markers[-1]
+            line, name, flags = LINE_MARKER.fullmatch(last[0]).groups()
+            keep = ''.join(' ' + f for f in flags.split() if f in ('3', '4'))
+            out.append(f'\n# {int(line) + source.count(chr(10), last.end() + 1, pos)} {name}{keep}\n')
+        else:
+            out.append('\n' * max(0, source.count('\n', token.start(), pos) - code.count('\n')))
+    require(started or out, 'expected ptx_traps.h translation marker (use -E -DCUDA_EMULATOR_TRANSLATE_PTX)')
     out.append(source[pos:])
     return ''.join(out), report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('input', type=pathlib.Path, help='marked g++ -E -P output')
+    parser.add_argument('input', type=pathlib.Path, help='marked g++ -E output, with or without -P')
     parser.add_argument('-o', '--output', type=pathlib.Path, required=True, help='translated .ii file')
     parser.add_argument('--strict', action='store_true', help='fail translation instead of trapping an unsupported opcode at use')
+    parser.add_argument('--fmad-off', action='store_true',
+                        help='declare CUDA --fmad=false: lower default-rounding add, sub and mul')
     parser.add_argument('--report', type=pathlib.Path, help='write JSON instruction counts')
     args = parser.parse_args()
     try:
         paths = [args.input, args.output] + ([args.report] if args.report else [])
         require(len({p.resolve() for p in paths}) == len(paths), 'use separate input, output and report files')
-        result, report = translate(args.input.read_text(), args.strict)
+        result, report = translate(args.input.read_text(), args.strict, fmad_off=args.fmad_off)
         args.output.write_text(result)
         if args.report:
             args.report.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')

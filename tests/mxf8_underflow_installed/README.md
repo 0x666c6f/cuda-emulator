@@ -35,3 +35,5 @@ same modified code. It lowers the underflow grid from 2^-158 to 2^-159.
 The expected differences per path are 1,144 E4M3 words and 1,152 BF16 words.
 A future refactor of the grid constant may require updating the injection
 site. The fixture uses no inline PTX lowering.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).

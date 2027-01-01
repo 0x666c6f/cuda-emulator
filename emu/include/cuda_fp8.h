@@ -5,6 +5,13 @@
 #include "../small_float.h"
 #include "cuda_bf16.h"
 
+#include <type_traits>
+
+// CUDA announces the FP8 types to C++ code that tests for them.
+#if defined(__cplusplus)
+#define __CUDA_FP8_TYPES_EXIST__
+#endif
+
 using __nv_fp8_storage_t = uint8_t;
 using __nv_fp8x2_storage_t = uint16_t;
 using __nv_fp8x4_storage_t = uint32_t;
@@ -90,6 +97,10 @@ inline uint8_t ue5m3(uint64_t x, __nv_saturation_t sat, cudaRoundMode mode) {
   const uint64_t mag = x & ((uint64_t(1) << (M + E)) - 1);
   if (mag > inf) return 255;
   if (mag == inf) return sat == __NV_NOSAT ? 255 : 254;
+  // CUDA 13.5 uses nearest-even for unrecognized UE5M3 rounding codes.
+  using RoundBits = std::make_unsigned_t<std::underlying_type_t<cudaRoundMode>>;
+  if (bits<RoundBits>(mode) > cudaRoundMinInf)
+    mode = cudaRoundNearest;
   unsigned code = narrow<E, M>(mag, {5, 3}, mode);
   if (code == 255 && (sat != __NV_NOSAT || mode == cudaRoundZero || mode == cudaRoundMinInf))
     return 254;
@@ -106,6 +117,10 @@ inline uint8_t e8m0(uint64_t x, __nv_saturation_t sat, cudaRoundMode mode) {
   const uint64_t frac = x & (unit - 1);
   const unsigned top = sat == __NV_NOSAT ? 255 : 254;
   if (field == max_exp) return frac ? 255 : top;
+  // CUDA documents round-up as the defensive fallback for an unknown mode.
+  using RoundBits = std::make_unsigned_t<std::underlying_type_t<cudaRoundMode>>;
+  if (bits<RoundBits>(mode) > cudaRoundMinInf)
+    mode = cudaRoundPosInf;
   const bool up = mode == cudaRoundPosInf, nearest = mode == cudaRoundNearest;
   if (E == 8 && !field) return up ? frac > unit / 2 : nearest && frac >= 3 * (unit / 4);
   const int base = int(field) - int(max_exp / 2) + 127;
@@ -204,6 +219,76 @@ static inline uint16_t __nv_cvt_bfloat162raw_to_ue5m3x2(__nv_bfloat162_raw x, __
   return __nv_cvt_bfloat16raw_to_ue5m3(__nv_bfloat16_raw{x.x}, sat, mode) |
          (__nv_cvt_bfloat16raw_to_ue5m3(__nv_bfloat16_raw{x.y}, sat, mode) << 8);
 }
+
+// One E5M2 value occupies all eight bits (0x7C/0xFC are +/-Inf; 0x7D..0x7F
+// and 0xFD..0xFF are NaN). A default-initialized object leaves its storage
+// untouched, while value initialization zeroes the byte.
+struct __nv_fp8_e5m2 {
+  __nv_fp8_storage_t __x;
+  __nv_fp8_e5m2() = default;
+
+#ifndef __CUDA_NO_FP8_CONVERSIONS__
+  explicit __nv_fp8_e5m2(__half x)
+      : __x(__nv_cvt_halfraw_to_fp8({__half_as_ushort(x)}, __NV_SATFINITE, __NV_E5M2)) {}
+  explicit __nv_fp8_e5m2(__nv_bfloat16 x)
+      : __x(__nv_cvt_bfloat16raw_to_fp8({__bfloat16_as_ushort(x)}, __NV_SATFINITE, __NV_E5M2)) {}
+  explicit __nv_fp8_e5m2(float x) : __x(__nv_cvt_float_to_fp8(x, __NV_SATFINITE, __NV_E5M2)) {}
+  explicit __nv_fp8_e5m2(double x) : __x(__nv_cvt_double_to_fp8(x, __NV_SATFINITE, __NV_E5M2)) {}
+
+  explicit __nv_fp8_e5m2(short x) : __nv_fp8_e5m2(float(x)) {}
+  explicit __nv_fp8_e5m2(int x) : __nv_fp8_e5m2(float(x)) {}
+  explicit __nv_fp8_e5m2(long x) : __nv_fp8_e5m2(float(x)) {}
+  explicit __nv_fp8_e5m2(long long x) : __nv_fp8_e5m2(float(x)) {}
+  explicit __nv_fp8_e5m2(unsigned short x) : __nv_fp8_e5m2(float(x)) {}
+  explicit __nv_fp8_e5m2(unsigned x) : __nv_fp8_e5m2(float(x)) {}
+  explicit __nv_fp8_e5m2(unsigned long x) : __nv_fp8_e5m2(float(x)) {}
+  explicit __nv_fp8_e5m2(unsigned long long x) : __nv_fp8_e5m2(float(x)) {}
+
+#ifndef __CUDA_NO_FP8_CONVERSION_OPERATORS__
+  explicit operator __half() const { return __ushort_as_half(__nv_cvt_fp8_to_halfraw(__x, __NV_E5M2).x); }
+  explicit operator __nv_bfloat16() const {
+    return __ushort_as_bfloat16(__nv_cvt_fp8_to_bf16raw(__x, __NV_E5M2).x);
+  }
+  explicit operator float() const { return __half2float(static_cast<__half>(*this)); }
+  explicit operator double() const { return static_cast<float>(*this); }
+  explicit operator bool() const { return (__x & 0x7Fu) != 0u; }
+
+  explicit operator unsigned char() const {
+    if ((__x & 0x7Fu) > 0x7Cu) return 0u;
+    const float f = static_cast<float>(*this);
+    if (f > 255.0f) return 255u;
+    if (f < 0.0f) return 0u;
+    return static_cast<unsigned char>(f);
+  }
+  explicit operator signed char() const {
+    if ((__x & 0x7Fu) > 0x7Cu) return 0;
+    const float f = static_cast<float>(*this);
+    if (f > 127.0f) return 127;
+    if (f < -128.0f) return -128;
+    return static_cast<signed char>(f);
+  }
+  explicit operator char() const {
+    return char(-1) < 0 ? static_cast<char>(static_cast<signed char>(*this))
+                        : static_cast<char>(static_cast<unsigned char>(*this));
+  }
+  explicit operator unsigned short() const { return __half2ushort_rz(static_cast<__half>(*this)); }
+  explicit operator unsigned() const { return __half2uint_rz(static_cast<__half>(*this)); }
+  explicit operator unsigned long() const {
+    return sizeof(unsigned long) == sizeof(unsigned long long)
+               ? static_cast<unsigned long>(__half2ull_rz(static_cast<__half>(*this)))
+               : static_cast<unsigned long>(__half2uint_rz(static_cast<__half>(*this)));
+  }
+  explicit operator unsigned long long() const { return __half2ull_rz(static_cast<__half>(*this)); }
+  explicit operator short() const { return __half2short_rz(static_cast<__half>(*this)); }
+  explicit operator int() const { return __half2int_rz(static_cast<__half>(*this)); }
+  explicit operator long() const {
+    return sizeof(long) == sizeof(long long) ? static_cast<long>(__half2ll_rz(static_cast<__half>(*this)))
+                                             : static_cast<long>(__half2int_rz(static_cast<__half>(*this)));
+  }
+  explicit operator long long() const { return __half2ll_rz(static_cast<__half>(*this)); }
+#endif
+#endif
+};
 
 // One E8M0 scale factor occupies eight bits: 0..254 represent 2^-127..2^127,
 // and 0xFF is NaN. Constructors use __NV_SATFINITE with cudaRoundPosInf;

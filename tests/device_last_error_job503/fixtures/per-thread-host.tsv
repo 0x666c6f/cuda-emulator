@@ -1,0 +1,4 @@
+scenario	peek_1	peek_2	get_1	peek_after_get	get_2	synchronize	copy
+idle	0	0	0	0	0	0	0
+default-child	0	0	0	0	0	0	0
+fire-and-forget-child	0	0	0	0	0	0	0

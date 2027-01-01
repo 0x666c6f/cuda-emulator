@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Run python3 -IB tests/shfl_up_sync/verify.py with GNU C++17. No toolkit required.
 
+With the archive of a build as argument, that one is checked, and the faults are left out: each needs the emulator built again.
+
 Checks __shfl_up_sync against words worked out here, its refusals, and that seeded faults in it are noticed where
 predicted. README.md says what this does and does not show.
 """
@@ -79,7 +81,7 @@ def first_wrong(want, got):
     return next((place for (place, word), (other,) in zip(want, struct.iter_unpack("<I", got)) if word != other), None)
 
 
-def verify(folder):
+def verify(folder, built=None):
     want, wrong = expected(), 0
     raw = struct.pack(f"<{len(want)}I", *(word for _, word in want))
     digests = tuple(hashlib.sha256(part).hexdigest() for part in (raw[:4 * LEGAL_WORDS], raw[4 * LEGAL_WORDS:]))
@@ -109,8 +111,8 @@ def verify(folder):
         ran = run(name, "own")
         return "right" if ran.returncode == 0 and ran.stdout == struct.pack("<32I", *up(words()[:32], 1)) else "wrong"
 
-    library = []
-    for file in ("api.cpp", "cuda_emu.cpp"):
+    library = [built] if built else []
+    for file in () if built else ("api.cpp", "cuda_emu.cpp"):
         library.append(folder / f"{file}.o")
         subprocess.run([*compiler(CORE), "-c", CORE / file, "-o", library[-1]], check=True)
     program("check")
@@ -130,6 +132,9 @@ def verify(folder):
     if wrong:
         print("UP SHUFFLE CHANGED; no faults tried")
         return 1
+    if built:
+        print(f"UP SHUFFLE MATCHES; {len(STOPS)} refusals, no faults tried")
+        return 0
 
     texts = {file: (CORE / file).read_text() for file in ("cuda_emu.h", "cuda_emu.cpp")}
     for i, (name, (old, new, *predicted)) in enumerate(FAULTS.items()):
@@ -155,4 +160,4 @@ def verify(folder):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
-        sys.exit(verify(Path(work)))
+        sys.exit(verify(Path(work), *(Path(a).resolve(strict=True) for a in sys.argv[1:])))

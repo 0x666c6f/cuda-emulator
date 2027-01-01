@@ -67,8 +67,8 @@ cudaError_t cudaFuncSetAttribute(F* kernel, cudaFuncAttribute attribute, int val
   emu::rt::take_last_error();  // on a GB10 cudaGetLastError() then has forgotten an earlier error
   return cudaSuccess;
 }
-template <class F>
-cudaError_t cudaOccupancyMaxActiveBlocksPerMultiprocessor(int* blocks, F* kernel, int threads, size_t bytes) {
+template <class... P>
+cudaError_t cudaOccupancyMaxActiveBlocksPerMultiprocessor(int* blocks, void (*kernel)(P...), int threads, size_t bytes) {
   if (!blocks || threads < 1) return emu::rt::record_error(cudaErrorInvalidValue);
   *blocks = emu::occupancy::active(reinterpret_cast<const void*>(kernel), threads, bytes);
   return cudaSuccess;
@@ -87,8 +87,8 @@ cudaError_t cudaOccupancyMaxPotentialBlockSizeVariableSMem(int* grid, int* block
   return cudaSuccess;
 }
 /* What each block can have if so many of them are to run at once on one processor */
-template <class F>
-cudaError_t cudaOccupancyAvailableDynamicSMemPerBlock(size_t* bytes, F* kernel, int blocks, int threads) {
+template <class... P>
+cudaError_t cudaOccupancyAvailableDynamicSMemPerBlock(size_t* bytes, void (*kernel)(P...), int blocks, int threads) {
   using namespace emu::occupancy;
   if (!bytes || blocks < 1 || threads < 1 || blocks > kBlocks || threads > 1024 || blocks * warps(threads) > kWarps) return emu::rt::record_error(cudaErrorInvalidValue);
   *bytes = std::min(size_t(most_shared(reinterpret_cast<const void*>(kernel))), kMemory / blocks / 128 * 128);

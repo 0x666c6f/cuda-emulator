@@ -1,0 +1,7 @@
+fixture_tests(NAMES texture_one_edge texture_one_edge_installed)
+add_executable(texture_one_edge_replay tests/texture_one_edge/replay.cpp)
+target_link_libraries(texture_one_edge_replay PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME texture_one_edge COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_one_edge/check.py" "$<TARGET_FILE:texture_one_edge_replay>")
+add_test(NAME texture_one_edge_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_one_edge/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(texture_one_edge PROPERTIES TIMEOUT 120)
+set_tests_properties(texture_one_edge_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)

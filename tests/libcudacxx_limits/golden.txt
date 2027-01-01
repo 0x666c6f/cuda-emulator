@@ -1,0 +1,7 @@
+# Frozen independent reference digests for CUDA 13.5 <cuda/std/limits> (32 boundary & IEEE-754 cases)
+integer_bounds 8 47dba5e93dc9458084e2fabd04ed3a4cc0ac4020daca0a38ddcfadb82ac7f36a
+float_bits 8 8c482a0e18a9ae2ebf507dfd695989054124e2e7e16adf50baa825ecf6e8d56d
+double_bits 8 2a611a1d401cc2a9818dff99fe1d6bebad28057a3800acff7340f903b67af6b8
+cv_and_traits 8 198f5a508bc00ffc1a34b41f6785ee3d60fa01218621169e18363e796d91036b
+TOTAL 32 8345f8731be6fba9cdeb6ed25233861884cdb09b9954bc2581f18edf7901a01d
+WRONG_CONSTANT 32 87ac5bf686044181cebb0d81d0fb8bf8f16eeaaf01e81612923698ed51aeb56f

@@ -34,6 +34,11 @@ All three operations matched every binary32 input word in one complete capture,
 including NaN results. This is specific to the measured device and instructions.
 See [replay interfaces and limits](../tests/approx_ftz/README.md).
 
+For the CUDA 13.5 division functions and the sine and cosine of a phase in
+cycles, include `gb10_math.h`. The three cycle functions and `__fdividef`
+require [measured tables on the calling thread](../tests/cycles/README.md).
+The default precision functions `fdivide` and `fdividef` need no tables.
+
 [FP32 division](INTEGRATION_FDIV_RN.md) rounds once to nearest even and preserves subnormals.
 
 | Part | Supported | Limits |
@@ -41,7 +46,7 @@ See [replay interfaces and limits](../tests/approx_ftz/README.md).
 | Launch | `emu::run_grid` with a grid, a block size, dynamic shared memory and a body | Blocks of up to 1,024 threads in [any shape](#the-shape-of-a-block). At most 101,376 bytes of shared memory. See [the size of a launch](#the-size-of-a-launch). |
 | Blocks | One after the other, in configurable order. Opt-in [clusters](#clusters-and-distributed-shared-memory). | By default blocks never overlap in time, and a kernel whose blocks wait for each other does not end. For that there are [blocks side by side](#blocks-side-by-side). |
 | Threads | Fibers on one host thread. The default warp order is drawn anew at block barriers; opt-in fixed, seeded and interleaved orders are available. | A wrong order can be found, but one run does not show that there is no race. See [adversarial scheduling](#adversarial-scheduling-and-byte-comparison) and the [shared/registered-global race check](#opt-in-race-check-for-shared-memory). |
-| Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). |
+| Barriers | `__syncthreads`, `__syncwarp(mask = 0xffffffffu)` | Checks source site, participant membership and rendezvous generations. Calls from the host or a warp callback stop outside a running lane. A warp mask synchronizes only its named lanes; disjoint groups can progress independently. Refuses missing participants, deadlocked mask/site disagreements, and mixed warp instructions. Arbitrary skipped source-loop iterations at a single site are not inferable if every participant still makes the same number of rendezvous. See [barrier controls](../tests/barrier_guard/README.md). Outside API 1, `emu::last_warp_sync_site()` and `emu::last_warp_sync_site(lane)` read the site of the last `__syncwarp` that a lane of the calling warp passed in its block, or null, and `emu::last_warp_sync_mask()` and `(lane)` its mask, or 0: a key that does not depend on the host compiler's code layout ([warp_sync_site](../tests/warp_sync_site/README.md)). |
 | Block count and all-true vote | Opt-in `__syncthreads_count(int)` returns how many threads of the block have a nonzero predicate. Opt-in `__syncthreads_and(int)` returns 1 if all have one and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_COUNT` or `CUDA_EMU_ENABLE_SYNCTHREADS_AND` before `cuda_builtins.h`. Outside API 1. All threads must take part: a kernel in which a thread ends before the vote stops. Same site limits as block barriers. They are macros of one argument, as `__syncthreads_or` is: put a predicate with a comma outside round brackets, such as `pick<1, 2>(x)`, in brackets of its own, or it does not compile. See [tests](../tests/block_votes/README.md). |
 | Block vote | Opt-in `__syncthreads_or(int)` returns 1 for any nonzero predicate in the block and 0 otherwise. | Define `CUDA_EMU_ENABLE_SYNCTHREADS_OR` before `cuda_builtins.h`. Outside API 1. Same site and participation limits as block barriers. See [tests](../tests/syncthreads_or/README.md). |
 | Warp | `__shfl_xor_sync`, `__shfl_up_sync`, `__ballot_sync` | Also over [a part of a warp](#shuffles-of-a-part-of-a-warp). |
@@ -138,6 +143,9 @@ In a `cudaMemcpy3D` with an array on one side, `srcPos.x` or `dstPos.x` of the m
 `cuda_runtime_api.h` says bytes. Layers of a 1D array in device memory need `cudaMemcpyDeviceToDevice` as `kind` to lie one pitch apart, as a
 GB10 has them for every `kind`. See [what was measured](../tests/texture/README.md#copies).
 
+`texCubemapLayeredGrad<short>` reads with `dPdx.y` in place of `dPdy.z`, as a GB10 does with CUDA 13.5: nvcc builds the `tex.grad.acube` instruction of that
+type, and of no other type or read, with that register. The emulator does the same. See [texture_texcubemaplayeredgrad_types](../tests/texture_texcubemaplayeredgrad_types/README.md).
+
 Results are the bits of a GB10, also where that is not what the CUDA guide's formula gives:
 
 - **Weights** have 8 bits. A coordinate that is not normalized is taken as floor(256x - 127.5). A normalized one is first cut to 21 bits,
@@ -148,6 +156,8 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
 - **sRGB** codes become floats of 8 digits, and a filtered result has 11.
 - **Normalized integers** are blended as integers and divided once.
 - **NaN** coordinates are 0. So are infinite ones with wrap or mirror. Without normalized coordinates, wrap and mirror act as clamp.
+- **`normalizedCoords = 0`** is taken for an array with several mipmap levels too, though CUDA says that it must be set there. Coordinates then count in shares of a side all the same,
+  also through a view of one level. See [what was measured](../tests/texture_mip_unnormalized/README.md).
 - **Sizes** have the limits of a GB10: 131,072 texels for a line, 131,072 x 65,536 for a plane, 131,072 x 65,000 and a pitch of 2,097,120 bytes for pitched
   memory, 16,384 on each side of a volume, or 8,192 x 8,192 x 32,768, and 32,768 with layers, levels, gather or six faces. Layers end at 2,048, those of
   cubemaps at 2,046 faces. More gives `cudaErrorInvalidValue`. See [what was measured](../tests/texture/README.md#long-sides).
@@ -160,8 +170,8 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
   so they lose what that float cannot hold.
 - **`maxAnisotropy`** may have any value, and is cut to 16. From 2 on it makes the step between two mipmap levels steeper, unless
   `disableTrilinearOptimization` is set. `tex2DGrad`, `tex2DLayeredGrad` and the derivatives of cubemaps then take up to 16 samples in each
-  level, along the longer side of the footprint, and add them all before they round. They need normalized coordinates and texels of four channels that are floating point, normalized
-  or sRGB, without a level bias or clamps that change a level, and cubemaps the address mode clamp. From 2 on, a read without a filter also
+  level, along the longer side of the footprint, and add them all before they round. They need normalized coordinates on cubemaps and through resource views, and texels that are floating point, normalized
+  or sRGB, and cubemaps the address mode clamp. From 2 on, a read without a filter also
   has the arithmetic of one, except of a volume or of whole numbers. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
 Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
@@ -289,6 +299,17 @@ Define `CUDA_EMU_ENABLE_DDIV_RN` before including `cuda_builtins.h` for
 nearest-even division with gradual underflow, signed zero and infinity.
 A NaN operand comes out quiet, with its sign and other bits, and of two the first. Zero over zero and infinity
 over infinity give fff8000000000000, as on a GB10. See the [division checks](../tests/ddiv_rn/README.md).
+
+## Packed integer set on GB10
+
+[PTX ISA 9.5 on `set`](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#comparison-and-selection-instructions-set)
+requires the `sm_107f` family for packed integer `set`. The [assembler
+probe](../tests/ptx_pick/unsupported.py) builds all 32 tested spellings
+for `sm_107f` with CUDA 13.5.79 and rejects each for `sm_121a`. They
+cover the six signed and ten unsigned comparison relations at both
+16x2 and 8x4. Inline PTX refuses them by name. Keep them in coverage
+counts as unsupported. This restriction does not apply to the measured
+[packed integer add, minimum and maximum](PTX_PICK.md).
 
 ## Inline warp reductions on GB10
 
@@ -461,6 +482,8 @@ eleven functions `__mbarrier_…`, and in `nvcuda::experimental` the classes `pi
 | `CUDA_EMU_ENABLE_ADDRESS_SPACES` | `__isShared`, `__isLocal`, `__isGlobal`, `__isConstant`, `__isGridConstant`, `__cvta_generic_to_global`, `__cvta_generic_to_local`, `__cvta_generic_to_constant`, `__cvta_generic_to_grid_constant`, and [back to a pointer](#from-an-address-back-to-a-pointer) `__cvta_shared_to_generic`, `__cvta_local_to_generic`, `__cvta_global_to_generic`, `__cvta_constant_to_generic`, `__cvta_grid_constant_to_generic`. Those of constant memory and of parameters need [a step of their own](#constant-memory-and-__grid_constant__-parameters) |
 | `CUDA_EMU_ENABLE_CLOCK` | `clock64()`, `clock()` and `__nanosleep`. **This is the time of no device.** It goes up at each look at it and over a sleep. `clock` is a macro, so `std::clock()` does not compile behind it |
 
+- **Copies in groups:** a wait for all but the last 0 to 8 groups brings exactly the older ones. A group without a copy counts, and a copy that was issued behind the last commit is in none yet. The others stay at the pattern 0xA5 until their own wait. On a device they can come before,
+  and [on a GB10](../tests/async_groups/depths/README.md) most have. So a wait that leaves one group too many is seen here each time, and there now and then.
 - **Copies that a barrier tracks** come when a lane waits at that barrier, one after the other in a drawn order, and never before. So a kernel that reads too early finds the pattern 0xA5 and not, by luck, the right bytes.
 - **Waits:** a lane that waits lets the others go on, also those of its warp, and looks again. When all that is left to a block is to wait, and nothing changes any more, the launch stops: `what they wait for never comes`. A loop that looks at a word without
   `__nanosleep` or a wait does not end.
@@ -545,6 +568,9 @@ header these names are the host's C library, which gives other last bits than a 
 and `ilogb(double)`, which give a GB10's answers for 0, infinities and NaNs too: [tests](../tests/logb_double/README.md). Where the C library has
 none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on, but for `min`, `max` and the six beside them, `normf`, `rnormf`, `j0`, `j1`, `jn`, `y0`, `y1`, `yn`,
 `cyl_bessel_i0` and `cyl_bessel_i1`, which are functions and overloads for `float`. The last two do not compile for a `double`.
+`__signbit`, `__isnan`, `__isinf`, `__finite` and the same with an f give 1 or 0 as on a GB10, where glibc's give other numbers: [tests](../tests/sign_class/README.md).
+
+`remainder`, `fmod` and `remquo` of a `double` are exact and give a GB10's quotient bits and NaNs, without the C library: [tests](../tests/remainder_double/README.md).
 
 A function of one operand has a GB10's bits for all 2^32 inputs. The others have them for 2^32 sets of operands, chosen near each other, near 1, at the edges of the
 format and at random. Both hold with subnormals kept and, with `CUDA_EMU_FTZ`, as under `nvcc -ftz=true`. See the [tests](../tests/fast_math/README.md).
@@ -1180,13 +1206,27 @@ All of this is held to [captures of a GB10](../tests/wmma/README.md) that ran th
 | Names | What is there |
 |---|---|
 | `fragment` | The 75 kinds that CUDA 13.5 has, for the products below. Another one does not compile. `x`, `num_elements`, `num_storage_elements` and the types in it are CUDA's |
-| `load_matrix_sync`, `store_matrix_sync` | Global and shared memory, both layouts, any stride that CUDA allows |
+| `load_matrix_sync`, `store_matrix_sync` | Global and shared memory, both layouts, any address and stride that a GB10 takes, see below |
 | `mma_sync` | `__half` in 16x16x16, 32x8x16 and 8x32x16 with `__half` or `float` for each of C and D; `__nv_bfloat16` in the same shapes with `float`; `signed char` or `unsigned char` in the same shapes, `precision::tf32` in 16x16x8, `double` in 8x8x4, `experimental::precision::u4` or `s4` in 8x8x32. Integers with and without `satf` |
 | `bmma_sync` | `experimental::precision::b1` in 8x8x128 with `bmmaBitOpXOR` and `bmmaBitOpAND` |
 | `fill_fragment`, `__float_to_tf32`, `helper_traits` | As in CUDA |
 
-What CUDA leaves undefined stops: an address not on 32 bytes, a stride that is no multiple of 16 bytes, lanes with different addresses, strides, layouts or `satf`, a lane that does not take part, and a
-store with a stride shorter than a line. The guide asks for 256 bits of alignment. A kernel that has less stops here, even if it ran on a device. `__CUDA_ARCH__` changes nothing: the header has what an `sm_121a` has.
+What a GB10 refuses, or CUDA leaves undefined, stops: lanes with different addresses, strides, layouts or `satf`, a lane that does not take part, and a
+store with a stride shorter than a line. `__CUDA_ARCH__` changes nothing: the header has what an `sm_121a` has.
+
+**Addresses and strides:** the guide asks for an address on 32 bytes and a stride in steps of 16. A GB10 takes more, and programs rely on it: NVIDIA's own sample `immaTensorCoreGemm` loads from every 16th byte. So here an address or a stride works
+where it does on a GB10 with the bits of plain arithmetic, for `wmma.load` and `wmma.store` in inline PTX too:
+
+| Fragment | Address on | Stride in steps of |
+|---|---|---|
+| A by rows and B by columns, of 8 bits | 4 bytes | 4 bytes |
+| A by columns and B by rows, of 8 bits | any | any |
+| A and B of 1, 4, 16 and 32 bits, and `__half` accumulators | 4 bytes | 4 bytes |
+| A and B of `double` | 8 bytes | 8 bytes |
+| Accumulators of 32 and 64 bits by rows, or by columns in 8x32x16 | two elements | two elements |
+| The same with the other layout | one element | one element |
+
+Other addresses are error 716 on a GB10, and so are other strides of 8 and 64 bits. Of 1, 4, 16 and 32 bits a GB10 cuts such a stride down to the step without a word, and then reads the wrong lines. All of that stops here.
 The [race check](#opt-in-race-check-for-shared-memory) sees each lane load and store its own elements, as on a GB10.
 
 ## Finite tensor reference
@@ -1253,6 +1293,13 @@ The numbers are plain structs: write `__float2half(1.5f)` for `half(1.5f)`, and 
 ## Rounding with a direction, and conversions between numbers
 
 Include [rounding.h](../emu/rounding.h). It works in integers, so an answer does not depend on the rounding of the host, and subnormals stay. Outside API 1.
+
+The [FP64 functions taking cudaRoundMode](../tests/double_modes/README.md)
+use the same arithmetic. This includes the four-argument overload of `fma`.
+Omitting the mode on a conversion to an integer truncates. Other optional
+modes default to nearest even. Widening a float preserves the sign and
+payload of a NaN and sets its quiet bit.
+
 `rn` is to nearest with ties to even, `rz` toward zero, `ru` up and `rd` down.
 
 | Names | Directions |

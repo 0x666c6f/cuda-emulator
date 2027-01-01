@@ -178,6 +178,43 @@ def falsify(cxx, library):
     print(f"{len(FAULTS) + len(RACE_FAULTS)} faults are found, {len(REFUSED)} calls do not compile")
 
 
+WAITS = ("a load", "a failed compare_exchange", "an exchange that changes nothing")
+NO_TURN = {"a load gives no turn": "  emu::nv_atomics::polled(word, old);  // a load in a loop that waits gives the others a turn\n",
+           "a failed compare_exchange gives no turn": "  if (!done) emu::nv_atomics::polled(word, want);  // one that fails is a load\n",
+           "an exchange that changes nothing gives no turn": "  if (!memcmp(&old, &value, sizeof old)) emu::nv_atomics::polled(address, old);  // one that changes nothing is a load\n"}
+
+
+def waits(cxx, library):
+    """Lane 0 waits for lane 32 with each of three __nv_atomic functions: each wait ends. With the turn taken away from one, that wait never ends."""
+    bad = []
+    with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        work = pathlib.Path(folder)
+        def made(name, emu):
+            p = subprocess.run([cxx, *FLAGS, f"-I{emu}", f"-I{emu}/include", HERE / "waits.cpp", library, "-o", work / name], capture_output=True, text=True)
+            if p.returncode: raise SystemExit(p.stderr[-800:])
+            return work / name
+        def ends(program, how, limit):
+            try:
+                p = subprocess.run([program, str(how)], capture_output=True, text=True, timeout=limit, env={**os.environ, "CUDA_EMU_WARP_ORDER": "ascending"})
+                return p.returncode == 0 and p.stdout == "42\n"
+            except subprocess.TimeoutExpired:
+                return False
+        def changed(i, old):
+            emu = work / f"turn{i}"; shutil.copytree(EMU, emu); text = (emu / NAMES).read_text()
+            if text.count(old) != 1: raise SystemExit(f"the fault is in {text.count(old)} places")
+            (emu / NAMES).write_text(text.replace(old, ""))
+            return made(f"w{i}", emu)
+        right = made("waits", EMU)
+        for how, what in enumerate(WAITS):
+            if not ends(right, how, 60): bad.append(f"the wait with {what} does not end")
+        faulty = {n: pool.submit(changed, i, old) for i, (n, old) in enumerate(NO_TURN.items())}
+        for how, (n, f) in enumerate(faulty.items()):
+            if ends(f.result(), how, 10): bad.append(f"not noticed: {n}")
+            else: print(f"{n}: the wait does not end in 10 s")
+    if bad: sys.exit("\n".join(bad))
+    print(f"{len(WAITS)} waits end, {len(NO_TURN)} without a turn do not")
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "judge": sys.exit(judge(pathlib.Path(sys.argv[2]).read_bytes(), rule()) or None)
-    {"run": run, "falsify": falsify}[sys.argv[1]](*sys.argv[2:])
+    {"run": run, "falsify": falsify, "waits": waits}[sys.argv[1]](*sys.argv[2:])

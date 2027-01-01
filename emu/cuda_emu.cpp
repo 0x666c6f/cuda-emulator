@@ -246,6 +246,8 @@ struct WarpBarrierGroup {
   uint64_t generation = 1;
 };
 thread_local std::vector<std::vector<WarpBarrierGroup>> warp_barriers;
+thread_local std::vector<const void*> warp_sync_sites;  // by thread of the block: the site of the last __syncwarp it passed
+thread_local std::vector<uint32_t> warp_sync_masks;     // and its mask
 thread_local uint64_t block_generation = 1;
 thread_local uint32_t block_arrived = 0;
 
@@ -315,6 +317,8 @@ void reset_barriers(uint32_t warps) {
   looks = 0;
   warp_barriers.resize(warps);
   for (auto& groups : warp_barriers) groups.clear();
+  warp_sync_sites.assign(size_t(warps) * 32u, nullptr);
+  warp_sync_masks.assign(size_t(warps) * 32u, 0u);
   block_generation = 1;
   block_arrived = 0;
   partial_warps.assign(warps, 0);
@@ -379,6 +383,26 @@ void warp_barrier(const void* site, uint32_t mask) {
   yield(WARP);
 }
 
+namespace {
+size_t warp_sync_slot(uint32_t lane, const char* what) {  // of a lane of the calling warp
+  Fiber* f = B.cur;
+  if (!f || f->state != RUN) stop((std::string("emu::") + what + " outside a running lane").c_str());
+  if (lane >= 32u) stop((std::string("emu::") + what + " of a lane that is not 0 to 31").c_str());
+  const uint32_t warp = thread_number(*f) / 32u;
+  const size_t at = size_t(warp) * 32u + lane;
+  if (at >= warp_sync_sites.size() || !(lanes_of(warp) >> lane & 1u)) stop((std::string("emu::") + what + " of a lane that the warp does not have").c_str());
+  return at;
+}
+uint32_t own_lane(const char* what) {
+  if (!B.cur || B.cur->state != RUN) stop((std::string("emu::") + what + " outside a running lane").c_str());
+  return thread_number(*B.cur) % 32u;
+}
+}  // namespace
+const void* last_warp_sync_site(uint32_t lane) { return warp_sync_sites[warp_sync_slot(lane, "last_warp_sync_site")]; }
+const void* last_warp_sync_site() { return last_warp_sync_site(own_lane("last_warp_sync_site")); }
+uint32_t last_warp_sync_mask(uint32_t lane) { return warp_sync_masks[warp_sync_slot(lane, "last_warp_sync_mask")]; }
+uint32_t last_warp_sync_mask() { return last_warp_sync_mask(own_lane("last_warp_sync_mask")); }
+
 void look_again() {
   if (!B.cur || B.cur->state != RUN) stop("a wait outside a running lane");
   cycles += 16 + looks++;  // faster and faster, so that a wait with a time of its own comes to its end before the limit here
@@ -389,6 +413,12 @@ void look_again() {
 uint64_t clock_cycles() {
   if (!B.cur || B.cur->state != RUN) stop("a look at the clock outside a running lane");
   return cycles += 8;
+}
+static uint64_t next_grid_id = 1ULL;
+static uint64_t active_grid_id = 0ULL;
+uint64_t grid_id() {
+  if (!B.cur || B.cur->state != RUN) stop("a look at gridid outside a running lane");
+  return __atomic_load_n(&active_grid_id, __ATOMIC_RELAXED);
 }
 void sleep_lane(uint32_t nanoseconds) {
   if (!B.cur || B.cur->state != RUN) stop("__nanosleep outside a running lane");
@@ -1714,7 +1744,11 @@ static Step step_warp(uint32_t w) {
     else if (races_warp)
       races_warp(w);
     for (uint32_t i = 0; i < 32; ++i)
-      if (mask & (1u << i)) f[i]->state = RUN;
+      if (mask & (1u << i)) {
+        f[i]->state = RUN;
+        warp_sync_sites[size_t(w) * 32u + i] = group.site;
+        warp_sync_masks[size_t(w) * 32u + i] = mask;
+      }
     group.arrived = 0;
     advance_generation(group.generation);
     released = true;
@@ -2447,6 +2481,7 @@ void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limi
 
 static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred, bool meets = false) {
   const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
+  __atomic_store_n(&active_grid_id, __atomic_fetch_add(&next_grid_id, 1ULL, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
   B.cur = nullptr;
   B.idx = {0, 0, 0};
   if (!dims.x || !dims.y || !dims.z) stop("a launch of empty blocks");
@@ -2672,3 +2707,26 @@ int32_t emu_float2int(uint32_t v) { return __float2int_rn(__uint_as_float(v)); }
 uint16_t emu_float2half(uint32_t v) { return emu::half_rn(__uint_as_float(v)); }
 uint32_t emu_half2float(uint16_t h) { return __float_as_uint(emu::float_of_half(h)); }
 }
+
+namespace emu {
+/* A lane that loads the same words again and again, and finds the same there, waits for another one: that one gets its turn here. Nothing of what is waited for in a block can
+ * take a hundred thousand turns, so then the wait is for something that never comes, such as a block that this order of the blocks has behind this one. */
+void polled(uint64_t address, uint64_t value) {
+  struct Seen { uint64_t address, value; };
+  struct Lane { Seen seen[64]; uint32_t same; };
+  // On the heap: a megabyte in thread-local memory would move the program's __shared__ variables away from the first one.
+  static thread_local std::unique_ptr<Lane[]> lanes;
+  if (!lanes) lanes.reset(new Lane[1024]());
+  static thread_local uint32_t turns = 0;
+  Lane& l = lanes[thread_number(*B.cur)];
+  Seen& s = l.seen[address * 0x9E3779B97F4A7C15u >> 58];
+  if (s.address != address || s.value != value) {
+    s = {address, value};
+    l.same = turns = 0;
+  } else if (++l.same > 32) {
+    l.same = 0;
+    if (++turns > 1u << 17) stop("lanes load the same words again and again, and nothing changes: what they wait for never comes. CUB needs the blocks in their own order");
+    look_again();
+  }
+}
+}  // namespace emu

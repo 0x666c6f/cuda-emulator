@@ -35,6 +35,7 @@ def main():
         env.pop(key, None)
 
     golden = json.loads((HERE / 'golden.json').read_text())
+    fallback = bytes.fromhex(golden['rounding_fallback_gb10_hex'])
 
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -58,6 +59,7 @@ def main():
         cbld = td / 'consumer-build'
         csrc.mkdir()
         shutil.copy(HERE / 'boundaries.cpp', csrc / 'boundaries.cpp')
+        shutil.copy(HERE / 'fallback.cu', csrc / 'fallback.cpp')
         (csrc / 'CMakeLists.txt').write_text(
             'cmake_minimum_required(VERSION 3.16)\n'
             'project(e8m0_scalar_boundaries_relocated LANGUAGES CXX)\n'
@@ -66,6 +68,8 @@ def main():
             'add_executable(e8m0_scalar_boundaries_consumer boundaries.cpp)\n'
             'target_link_libraries(e8m0_scalar_boundaries_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
             'target_compile_options(e8m0_scalar_boundaries_consumer PRIVATE -Wall -Wextra -Werror)\n'
+            'add_executable(e8m0_rounding_fallback fallback.cpp)\n'
+            'target_link_libraries(e8m0_rounding_fallback PRIVATE cuda_emulator::cuda_emulator)\n'
         )
         run([cmake, '-S', str(csrc), '-B', str(cbld),
              f'-DCMAKE_CXX_COMPILER={cxx}',
@@ -73,8 +77,17 @@ def main():
              f'-DCMAKE_BUILD_TYPE={config or "Release"}'], env=env)
         run([cmake, '--build', str(cbld), '--parallel'], env=env)
 
-        out = run([str(cbld / 'e8m0_scalar_boundaries_consumer')], env=env).stdout
-        verify_output(out, golden)
+        def verify_boundaries():
+            out = run([str(cbld / 'e8m0_scalar_boundaries_consumer')], env=env).stdout
+            verify_output(out, golden)
+
+        def verify_fallback():
+            out = run([str(cbld / 'e8m0_rounding_fallback')], env=env).stdout
+            if out != fallback:
+                raise ValueError(f'rounding fallback differs from GB10: {out.hex()}')
+
+        verify_boundaries()
+        verify_fallback()
 
         # Negative controls on the disposable relocated installation.
         orig = fp8_h.read_text()
@@ -83,28 +96,36 @@ def main():
                 'wrong-round-mode',
                 'const bool up = mode == cudaRoundPosInf, nearest = mode == cudaRoundNearest;',
                 'const bool up = mode == cudaRoundZero, nearest = mode == cudaRoundNearest;',
+                verify_boundaries,
             ),
             (
                 'wrong-saturation-mode',
                 'const unsigned top = sat == __NV_NOSAT ? 255 : 254;',
                 'const unsigned top = 254;',
+                verify_boundaries,
             ),
             (
                 'wrong-subnormal-widening',
                 'return {uint16_t(x == 255 ? 0x7fff : x == 0 ? 0x0040 : x << 7)};',
                 'return {uint16_t(x == 255 ? 0x7fff : x == 0 ? 0x0000 : x << 7)};',
+                verify_boundaries,
+            ),
+            (
+                'wrong-rounding-fallback',
+                '    mode = cudaRoundPosInf;',
+                '    mode = cudaRoundZero;',
+                verify_fallback,
             ),
         ]
-        for label, target, repl in controls:
+        for label, target, repl, verify in controls:
+            if orig.count(target) != 1:
+                raise SystemExit(f'cannot uniquely inject control {label}')
             mut = orig.replace(target, repl, 1)
-            if mut == orig:
-                raise SystemExit(f'failed to inject control {label}')
             fp8_h.write_text(mut)
             try:
                 run([cmake, '--build', str(cbld), '--parallel'], env=env)
-                bad = run([str(cbld / 'e8m0_scalar_boundaries_consumer')], env=env).stdout
                 try:
-                    verify_output(bad, golden)
+                    verify()
                 except ValueError:
                     pass
                 else:
@@ -112,7 +133,8 @@ def main():
             finally:
                 fp8_h.write_text(orig)
 
-    print(f"relocated scalar E8M0 boundaries: {golden['line_count']} CUDA 13.5 lines exact, 3 controls rejected")
+    print(f"relocated E8M0: {golden['line_count']} CUDA 13.5 boundary lines and "
+          f"{len(fallback)} GB10 rounding-fallback bytes exact, {len(controls)} controls rejected")
 
 
 if __name__ == '__main__':

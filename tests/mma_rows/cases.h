@@ -26,9 +26,11 @@ inline uint64_t next(uint64_t& s) {
   z = (z ^ z >> 27) * 0x94D049BB133111EBu;
   return z ^ z >> 31;
 }
-// The rows lie in a mixed order, side by side or apart. A lane that gives no row has an address far outside. Several lanes load the same row in every fourth case.
+// The rows lie in a mixed order, side by side or apart. A lane that gives no row has an address far outside, but with kIdle in the seed that of a place of its own, as good as a row. Several lanes load the
+// same row in every fourth case.
+constexpr uint64_t kIdle = 1ull << 32, kIdleWrites = 1ull << 33;  // the second for the control in check.cpp
 inline void make(const emu::mma::Rows& f, uint32_t number, uint64_t seed, Case& c) {
-  uint64_t s = seed * 1000003u + number;
+  uint64_t s = (seed & ~kIdleWrites) * 1000003u + number;
   uint32_t order[32];
   for (uint32_t i = 0; i < 32; i++) order[i] = i;
   for (uint32_t i = 31; i > 0; i--) {
@@ -37,7 +39,7 @@ inline void make(const emu::mma::Rows& f, uint32_t number, uint64_t seed, Case& 
   }
   const uint32_t step = uint32_t(f.bytes()) * (1 + number % 3);
   for (uint32_t i = 0; i < 32; i++) {
-    c.offset[i] = i < uint32_t(f.addresses()) ? step * order[i] : 0x40000001u + i;
+    c.offset[i] = i < uint32_t(f.addresses()) ? step * order[i] : seed & kIdle ? step * order[i] : 0x40000001u + i;
     if (number % 4 == 3 && f.what == emu::mma::Rows::load && i < uint32_t(f.addresses())) c.offset[i] = step * (order[i] / 5);
     for (uint32_t& x : c.r[i]) x = uint32_t(next(s));
   }

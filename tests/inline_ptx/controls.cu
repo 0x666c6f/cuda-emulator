@@ -53,12 +53,12 @@ cuda_emu_ptx_asm volatile("bad;");
   if (MODE("read")) asm("add.rn.bf16x2 %0,%0,%0;" : "=r"(out));
   if (MODE("write")) asm("add.rn.bf16x2 %0,%0,%0;" :: "r"(out));
   if (MODE("unset")) asm("griddepcontrol.wait;" : "+r"(out));
-  if (MODE("wrong")) asm("cvt.u32.u16 %0,%1;" : "=r"(out) : "r"(out));
+  if (MODE("wrong")) asm("cvt.u32.u16 %0,%1;" : "=r"(out) : "f"(float(out)));
   if (MODE("local")) asm("{.reg .b16 t; cvt.u32.u16 %0,t;}" : "=r"(out));
   if (MODE("vector")) asm("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%0,%0},[%1];" : "=r"(out) : "r"(out));
   if (MODE("policy")) {
     L hint;
-    asm("createpolicy.fractional.L2::evict_last.b64 %0,0.5;" : "=l"(hint));
+    asm("createpolicy.fractional.L2::evict_last.b64 %0,1.5;" : "=l"(hint));
   }
   if (MODE("suffix")) asm("cvt.rn.f16x2.f32.extra %0,%1,%1;" : "=r"(out) : "f"(0.f));
   if (MODE("width")) asm("cp.async.cg.shared.global [%0],[%1],8;" :: "r"(out), "l"(data));

@@ -13,8 +13,8 @@ struct Nothing {
 #define LAUNCH(call, n) Nothing{}
 #include "modes.cu"
 
-/* What a wrong caller could ask for. check.py wants each to be noticed. */
-enum Fault { NONE, NEXT_TEXEL, SWAPPED_SIDES, NUMBERS_AS_FP32, NO_OFFSET, OPPOSITE_OFFSET, OFFSET_IN_X_ONLY, OFFSET_IN_THE_COORDINATE };
+/* What a wrong caller could ask for. check.py wants each to be noticed, but WHOLE_ON_MEMORY: linear memory by whole coordinates is as tex1Dfetch. */
+enum Fault { NONE, NEXT_TEXEL, SWAPPED_SIDES, NUMBERS_AS_FP32, NO_OFFSET, OPPOSITE_OFFSET, OFFSET_IN_X_ONLY, OFFSET_IN_THE_COORDINATE, WHOLE_ON_MEMORY, NEXT_ON_MEMORY };
 
 static emu::TextureRead read_of(const Case& c, const Query& q) {
   using emu::Detail;
@@ -36,6 +36,10 @@ static std::vector<unsigned> words_of(cudaTextureObject_t t, const Case& c, int 
   for (const Query& q : c.queries) {
     const Asked a = asked_of(q);
     emu::TextureRead r = read_of(c, q);
+    if (c.op == FETCH1D && (fault == WHOLE_ON_MEMORY || fault == NEXT_ON_MEMORY)) {
+      r.shape = emu::Shape::D1, r.whole = true, r.texel[0] = fault == NEXT_ON_MEMORY ? (int)((unsigned)r.layer + 1) : r.layer;
+      r.layer = 0;
+    }
     if (way == WHOLE || way == BOTH) {
       r.whole = true, r.level = (float)a.level;
       for (int i = 0; i < dims; i++) r.texel[i] = a.texel[i];
@@ -64,8 +68,35 @@ static std::vector<unsigned> words_of(cudaTextureObject_t t, const Case& c, int 
   return words;
 }
 
+/* replay limit SIDE OFFSET: a volume of 16x16x16 texels, each with its own number, is read at the texel 8, 8, 8 with an offset along one side. The number is printed. */
+static int limit(int side, int offset) {
+  const int n = 16;
+  const cudaChannelFormatDesc f = cudaCreateChannelDesc<float>();
+  std::vector<float> texels(n * n * n);
+  for (size_t i = 0; i < texels.size(); i++) texels[i] = (float)i;
+  cudaMemcpy3DParms p = {};
+  ok(cudaMalloc3DArray(&p.dstArray, &f, make_cudaExtent(n, n, n), 0), "cudaMalloc3DArray", 0);
+  p.srcPtr = make_cudaPitchedPtr(texels.data(), n * sizeof(float), n, n), p.extent = make_cudaExtent(n, n, n), p.kind = cudaMemcpyHostToDevice;
+  ok(cudaMemcpy3D(&p), "cudaMemcpy3D", 0);
+  cudaResourceDesc d = {};
+  d.resType = cudaResourceTypeArray, d.res.array.array = p.dstArray;
+  cudaTextureDesc t = {};
+  for (auto& mode : t.addressMode) mode = cudaAddressModeClamp;
+  cudaTextureObject_t o = 0;
+  ok(cudaCreateTextureObject(&o, &d, &t, 0), "cudaCreateTextureObject", 0);
+  emu::TextureRead r;
+  r.shape = emu::Shape::D3;
+  r.at[0] = r.at[1] = r.at[2] = n / 2 + 0.5f;
+  r.offset[side] = offset;
+  float value;
+  memcpy(&value, emu::read_texture(o, r).word, sizeof value);
+  printf("%g\n", value);
+  return 0;
+}
+
 /* replay [FAULT], or replay stop NUMBER: a read that is not there and must stop with its name. */
 int main(int argc, char** argv) {
+  if (argc == 4) return limit(atoi(argv[2]), atoi(argv[3]));
   if (argc < 3) return modes(argc, argv);
   const int number = atoi(argv[2]);
   const bool cube = number == 0 || number == 1, gather = number == 2, memory = number == 3;
