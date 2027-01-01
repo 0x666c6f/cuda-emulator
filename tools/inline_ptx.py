@@ -413,6 +413,35 @@ OUTWARD = set(BULK_OPS) - {'add.s64', 'add.f16', 'add.bf16', 'min.f32', 'max.f32
 IN_CLUSTER = {f'{op}.{t}' for op in ('add', 'min', 'max') for t in ('u32', 's32')} | {'add.u64', 'inc.u32', 'dec.u32', 'and.b32', 'or.b32', 'xor.b32'}
 STORES = {vector + t: (n, 'r' if t[1:] == '32' else 'l') for vector, n in (('', 1), ('v2.', 2), ('v4.', 4))
           for t in ('b32', 'u32', 's32', 'f32', 'b64', 'u64', 's64', 'f64') if n < 4 or t[1:] == '32'}
+STORES['b128'] = (1, 'q')  # PTX ISA 9.2
+# st.async and red.async to global memory (PTX ISA 9.5, sections 9.7.10.12 and 9.7.15.7): only .release at .gpu or .sys,
+# or .mmio.release.sys, and red.async only as add. As a GB10 has them they are the strong store and add of st.release
+# and red.release, which the translator lowers: the rest of the store or add waits for nothing.
+ASYNC_GLOBAL = re.compile(r'(st|red)\.async(\.mmio)?((?:\.(?:weak|relaxed|release|acquire|acq_rel))?)((?:\.(?:cta|cluster|gpu|sys))?)(\.global)?\.(\w+(?:\.\w+)?)')
+ASYNC_STORE_TYPES = {'b16', 'u16', 's16', 'b32', 'u32', 's32', 'f32', 'b64', 'u64', 's64', 'f64'}
+ASYNC_ADD_TYPES = {'u32': 'u32', 's32': 's32', 'u64': 'u64', 's64': 'u64'}  # red.release has no add.s64: the same bits
+
+
+def async_global(op):
+    """For st.async or red.async to global memory: (the synchronous spelling that does the same, None), or (None, why it is refused). None if op is another."""
+    m = ASYNC_GLOBAL.fullmatch(op)
+    if not m or 'mbarrier' in op or 'shared' in op:
+        return None
+    store, mmio, sem, scope, space, tail = m[1] == 'st', m[2], m[3], m[4], m[5] or '', m[6]
+    if store and tail in ASYNC_STORE_TYPES or not store and tail.startswith('add.') and tail[4:] in ASYNC_ADD_TYPES:
+        pass
+    elif not store and tail.split('.')[0] in ('min', 'max', 'inc', 'dec', 'and', 'or', 'xor'):
+        return None, (f'{op}: PTX has red.async to global memory only as add. ptxas 13.5 takes this spelling for an sm_121a and '
+                      'makes it an add (REDG.E.ADD): a GB10 adds, so the emulator refuses it rather than do either')
+    else:
+        return None
+    if sem != '.release' or scope not in ('.gpu', '.sys') or mmio and scope != '.sys':
+        dropped = store and sem in ('', '.weak') and not scope
+        return None, (f'{op}: PTX has st.async and red.async to global memory only with .release and .gpu or .sys (.mmio only with .sys). '
+                      + ('ptxas 13.5 takes this spelling for an sm_121a and emits no store at all: a GB10 leaves the memory as it was'
+                         if dropped else 'ptxas 13.5 takes this spelling for an sm_121a, but it is not PTX'))
+    tail = tail if store else 'add.' + ASYNC_ADD_TYPES[tail[4:]]
+    return f'{m[1]}.release{scope}{space}.{tail}', None
 
 for dtype, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
     for modifier, relu, sat in (('.relu', 'true', 'false'),
@@ -2663,20 +2692,23 @@ class Program:
                 policy()
             emit(f'prefetch({self.spot(args[0], "")}, {self.word(args[1])})')
             return True
-        m = re.fullmatch(r'(st\.async\.weak|red\.async\.relaxed\.cluster)((?:\.(?:shared::cluster|' + COMPLETE + r')){2})\.([\w.]+)', op)
-        if m and sorted(m[2][1:].split('.')) == [COMPLETE, 'shared::cluster']:
+        m = re.fullmatch(r'(st\.async(?:\.weak)?(\.cluster)?|red\.async\.relaxed\.cluster)((?:\.(?:shared::cluster|' + COMPLETE + r'))+)\.([\w.]+)', op)
+        if m and sorted(m[3][1:].split('.')) in ([COMPLETE], [COMPLETE, 'shared::cluster']):
             store = m[1].startswith('st')
-            if m[3] not in (STORES if store else IN_CLUSTER | {'add.s64'}):
+            if m[4] not in (STORES if store else IN_CLUSTER | {'add.s64'}):
                 return False
+            require(not m[2], f'{op}: PTX has st.async with an mbarrier but without a scope. ptxas 13.5 takes .cluster for an sm_121a, but it is not PTX')
             require(len(args) == 3, 'wrong operand count')
-            to, word = cluster(args[0]), cluster(args[2])
+            # Without .shared::cluster both addresses are generic ones, of 64 bits, as they come from mapa.u64.
+            at = cluster if 'shared::cluster' in m[3] else (lambda token: self.spot(token, ''))
+            to, word = at(args[0]), at(args[2])
             if store:
-                n, kind = STORES[m[3]]
+                n, kind = STORES[m[4]]
                 items = [args[1]] if n == 1 else self.vector(args[1], n)
-                values = ', '.join(self.raw(x, {'r': 'rf', 'l': 'ld'}[kind]) for x in items)
+                values = ', '.join(self.read(x, 'q') if kind == 'q' else self.raw(x, {'r': 'rf', 'l': 'ld'}[kind]) for x in items)
                 self.code.append(f'{{ const {TYPES[kind]} value[] = {{{values}}}; {ns}store({to}, value, {word}); }}')
             else:
-                emit(f'reduce_one<{BULK_OPS[m[3]]}>({to}, {self.raw(args[1], "l" if m[3].endswith("64") else "r")}, {word})')
+                emit(f'reduce_one<{BULK_OPS[m[4]]}>({to}, {self.raw(args[1], "l" if m[4].endswith("64") else "r")}, {word})')
             return True
         m = re.fullmatch(r'cp\.(reduce\.)?async\.bulk\.(global\.shared::cta|shared::(?:cta|cluster)\.global|shared::cluster\.shared::cta)\.(.+)', op)
         if not m:
@@ -3209,6 +3241,16 @@ class Program:
 
     def instruction(self, args):
         op = self.op
+        plain = async_global(op)
+        if plain:
+            require(plain[0], plain[1])
+            require(not any(arg.startswith('[') and '+' in arg for arg in args), f'{op}: an address with an offset is not lowered, as on {plain[0]}')
+            self.op = plain[0]
+            try:
+                self.instruction(args)
+            finally:
+                self.op = op
+            return
         base = None if op in CACHE or op in LOADS or op in GLOBAL_LDST or op in GENERIC else hinted_base(op)
         if base:
             if '.L2::cache_hint' in op:
