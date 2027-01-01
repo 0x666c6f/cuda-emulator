@@ -1,0 +1,1 @@
+Acceptance probe for the merge receipts of the merge queue.
