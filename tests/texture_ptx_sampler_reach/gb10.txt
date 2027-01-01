@@ -1,0 +1,33 @@
+array 0
+copy 0
+object filter0 0
+object filter1 0
+independent_objects load 0 CUDA_SUCCESS log [] info []
+independent_objects functions 1
+independent_objects enumerate 0 name 0 [k] regs 0 12
+independent_objects enumerated_k launch 500 sync 0 copy 0 read 1.53652e+16 (5a5a5a5a) q1 5a5a5a5a q2 5a5a5a5a
+independent_objects runtime_library 0 last 0
+independent_objects runtime_kernel 0 last 0
+independent_objects runtime_launch 500 sync 0 last 500 word 5a5a5a5a
+independent_objects function 0
+independent_objects sampler0 launch 999 sync 0 copy 0 read 1.53652e+16 (5a5a5a5a) q1 5a5a5a5a q2 5a5a5a5a
+independent_objects sampler1 launch 999 sync 0 copy 0 read 1.53652e+16 (5a5a5a5a) q1 5a5a5a5a q2 5a5a5a5a
+independent_objects sampler2 launch 999 sync 0 copy 0 read 1.53652e+16 (5a5a5a5a) q1 5a5a5a5a q2 5a5a5a5a
+independent_objects texlinear_samplerpoint launch 999 sync 0 copy 0 read 1.53652e+16 (5a5a5a5a) q1 5a5a5a5a q2 5a5a5a5a
+independent_refs load 500 CUDA_ERROR_NOT_FOUND log [] info []
+independent_refs runtime_library 0 last 0
+independent_refs runtime_kernel 0 last 0
+independent_refs runtime_launch 500 sync 0 last 500 word 5a5a5a5a
+unified_texref load 0 CUDA_SUCCESS log [] info []
+unified_texref functions 1
+unified_texref enumerate 0 name 0 [k] regs 0 8
+unified_texref runtime_library 0 last 0
+unified_texref runtime_kernel 0 last 0
+unified_texref runtime_launch 0 sync 0 last 0 word 00000000
+unified_texref function 0
+unified_texref gettexref 0
+unified_texref setarray 0
+unified_texref setformat 0
+unified_texref setfilter 0
+unified_texref launch 0 sync 0 copy 0 read 2 (40000000) q1 5a5a5a5a q2 5a5a5a5a
+end last 0

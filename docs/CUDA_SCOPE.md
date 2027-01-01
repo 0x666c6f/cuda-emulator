@@ -178,6 +178,11 @@ Texture references do not compile: CUDA 12 removed them. These stop with their n
 except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, `tex2Dgather` of anything but a 2D array or the first level of a 2D mipmapped one, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.
 
+PTX of `texmode_independent`, where a texture read names a sampler of its own (`[tex, sampler, coords]`), or module-scope
+`.samplerref` is taken by ptxas for sm_121a but does not run from CUDA 13.5 on a GB10. A launch of such a kernel over texture objects returns
+`CUDA_ERROR_NOT_FOUND`, then `CUDA_ERROR_UNKNOWN`, and a module with `.samplerref` does not load. See
+[what was measured](../tests/texture_ptx_sampler_reach/README.md). These forms stay in the count until the supervisor accepts their exclusion.
+
 ## Opt-in FP16 and BF16 classes
 
 Define `CUDA_EMU_ENABLE_HALF_CLASSES` for the whole build, and `half`, `half2`, `__nv_bfloat16` and `__nv_bfloat162`

@@ -8,5 +8,6 @@ installed_driver_launch_attribute_abi: run by tests/driver_launch_abi_hosted
 installed_memory_pool_descriptor_abi: run by tests/memory_pool_descriptor_hosted
 installed_runtime_array_descriptor_layout: run by tests/runtime_array_descriptor_hosted
 k07_ring: runs a kernel of the engine, whose source is in another repository, and takes one to three minutes
+texture_ptx_sampler_reach: the GB10 evidence of a note in docs/CUDA_SCOPE.md (texture PTX with a sampler of its own does not run); nothing of the emulator to replay
 warp_match: named by a variable in CMakeLists.txt
 warp_reductions: named by a variable in CMakeLists.txt
