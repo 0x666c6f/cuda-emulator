@@ -3,7 +3,7 @@
 // others below, and __builtin_sincosf). In front of those
 // headers, emu/include/cuda/std/__cmath/ sends each builtin here: in a kernel the function has the bits of a GB10 (emu/device_math.h, with
 // CUDA_EMU_FTZ as nvcc -ftz=true), and on the host those of the host's C library, as nvcc's host code has them. So cuda::std::sin(float) and
-// cuda::std::complex<float>, which calls it, give a kernel what a GB10 gives; so do remquo, with its quotient, and fma. Not for -use_fast_math, whose __sinf and the like are other functions.
+// cuda::std::complex<float>, which calls it, give a kernel what a GB10 gives; so do remquo, with its quotient, fma, and lrint, llrint, lround and llround of float, which __half and __nv_bfloat16 take too. Not for -use_fast_math, whose __sinf and the like are other functions.
 #ifndef CUDA_EMULATOR_CCCL_MATH_H
 #define CUDA_EMULATOR_CCCL_MATH_H
 
@@ -11,6 +11,8 @@
   X(expf) X(exp2f) X(expm1f) X(logf) X(log10f) X(log2f) X(log1pf) X(cbrtf) X(erff) X(erfcf) X(tgammaf) X(lgammaf)
 #define CUDA_EMU_CCCL_MATH_BINARY(X) X(atan2f) X(powf) X(hypotf)
 #define CUDA_EMU_CCCL_MATH_TERNARY(X) X(fmaf)
+// To a whole number of a type of its own: past the range the nearest end of it, for a NaN the least number, as a GB10 (the x86 C library gives the least number for both)
+#define CUDA_EMU_CCCL_MATH_WHOLE(X) X(lrintf, long) X(llrintf, long long) X(lroundf, long) X(llroundf, long long)
 
 namespace emu::cccl_math {
 #define CUDA_EMU_CCCL_MATH_DECLARE1(name) float kernel_##name(float) noexcept; float kernel_##name##_ftz(float) noexcept;
@@ -19,6 +21,9 @@ namespace emu::cccl_math {
 CUDA_EMU_CCCL_MATH_UNARY(CUDA_EMU_CCCL_MATH_DECLARE1)
 CUDA_EMU_CCCL_MATH_BINARY(CUDA_EMU_CCCL_MATH_DECLARE2)
 CUDA_EMU_CCCL_MATH_TERNARY(CUDA_EMU_CCCL_MATH_DECLARE3)
+#define CUDA_EMU_CCCL_MATH_DECLAREW(name, type) type kernel_##name(float) noexcept; type kernel_##name##_ftz(float) noexcept;
+CUDA_EMU_CCCL_MATH_WHOLE(CUDA_EMU_CCCL_MATH_DECLAREW)
+#undef CUDA_EMU_CCCL_MATH_DECLAREW
 float kernel_remquof(float, float, int*) noexcept;  // its quotient bits are those of a GB10 in a kernel
 float kernel_remquof_ftz(float, float, int*) noexcept;
 void kernel_sincosf(float, float*, float*) noexcept;  // for cuda::sincos, which complex<float> takes for exp, sinh, cosh, polar and others
