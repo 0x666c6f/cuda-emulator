@@ -9,7 +9,7 @@ allpairs.cu is unchanged CUDA source, built here as C++ with the emulator's head
 writes the SHA-256 of the 65,536 results of a / b, b = 0 .. 65535. gb10.txt holds, for each result, the SHA-256 of the concatenated row digests
 of the subset rows and of all 65,536 rows (GB10, gpuq gate job, twice the same bytes). The subset: every a of __half or __nv_bfloat16 whose
 exponent field is all zeros or all ones (zeros, subnormals, infinities, NaN), 0x3C00, and 256 rows from a fixed seed. Controls that must be
-refused, on 4 rows that include 0x3C00: one result bit changed in row 0x3C00 (FAULT_FLIP), and the lanes of __h2div exchanged (FAULT_SWAP). With BUILD and CONFIG the headers
+refused, on 4 rows that include 0x3C00: one result bit changed in row 0x3C00 of each result (FAULT_FLIP), and the lanes of __h2div exchanged (FAULT_SWAP). With BUILD and CONFIG the headers
 come from the package of that build, installed and then moved."""
 import hashlib, pathlib, random, subprocess, sys, tempfile
 
@@ -78,7 +78,7 @@ def main():
         wrong = compare(digests(exe, rows, work), "subset")
         print(f"{len(rows)} rows of 65,536 pairs: {len(RESULTS) - len(wrong)} of {len(RESULTS)} results equal GB10" + (f", NOT {wrong}" if wrong else ""))
         bad = bool(wrong)
-        for name, define, refused in (("flip", "-DFAULT_FLIP", ["hdiv_half"]), ("swap", "-DFAULT_SWAP", [n for n in RESULTS if "h2div" in n])):
+        for name, define, refused in (("flip", "-DFAULT_FLIP", list(RESULTS)), ("swap", "-DFAULT_SWAP", [n for n in RESULTS if "h2div" in n])):
             got = compare(digests(build(cxx, emu, work, name, define), CONTROL_ROWS, work), "control")
             ok = got == refused
             bad |= not ok

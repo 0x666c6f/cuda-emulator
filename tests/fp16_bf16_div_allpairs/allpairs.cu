@@ -31,8 +31,9 @@ __host__ __device__ inline void answers(uint32_t a, uint32_t b, uint16_t* out) {
                                     __halves2bfloat162(bb, __ushort_as_bfloat16((unsigned short)Q(b))));
   out[4] = __bfloat16_as_ushort(__low2bfloat16(b2));
   out[5] = __bfloat16_as_ushort(__high2bfloat16(b2));
-#ifdef FAULT_FLIP  // one result bit changed: the pair (0x3C00, 0x4000) of hdiv_half, whose row is in the CTest subset
-  if (a == 0x3C00 && b == 0x4000) out[0] ^= 1;
+#ifdef FAULT_FLIP  // one result bit changed in each of the 6 results: the pair (0x3C00, 0x4000), whose row is in the CTest subset
+  if (a == 0x3C00 && b == 0x4000)
+    for (int r = 0; r < kResults; ++r) out[r] ^= 1;
 #endif
 #ifdef FAULT_SWAP  // the lanes of __h2div exchanged
   const uint16_t l1 = out[1], l4 = out[4];
