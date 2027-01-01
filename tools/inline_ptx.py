@@ -1207,6 +1207,24 @@ for _source, _args in (('f32', 'hffh'), ('bf16x2', 'hrh')):
         SCALAR[_op] = (_args, f'::emu::ptx::scaled_s2f6<{_flag}>')
 
 
+# SIMD video instructions with mixed operand types, with and without .sat, default lane selectors and mask, as a GB10
+# gives them (tests/ptx_video_simd_mixed): all 144 forms.
+def video_simd_mixed_forms():
+    import itertools
+    ns = '::emu::ptx::video_simd_mixed::'
+    for op, kind in (('vadd', 'add'), ('vsub', 'sub'), ('vavrg', 'average'), ('vabsdiff', 'absdiff'), ('vmin', 'min'), ('vmax', 'max')):
+        for n, width in (('2', 16), ('4', 8)):
+            for d, a, b in itertools.product(('u32', 's32'), repeat=3):
+                if d == a == b:
+                    continue
+                for sat in ('', '.sat'):
+                    s = [str(t == 's32').lower() for t in (d, a, b)]
+                    yield f'{op}{n}.{d}.{a}.{b}{sat}', ('rrrr', f'{ns}word<{width}, {s[0]}, {s[1]}, {s[2]}, {ns}{kind}, {str(bool(sat)).lower()}>')
+
+
+SCALAR.update(video_simd_mixed_forms())
+
+
 # FP8 pairs expand with an independent UE8M0 scale in each lane.
 for _fmt, _fraction in (('e4m3', 3), ('e5m2', 2)):
     for _policy in ('', '.relu', '.satfinite', '.relu.satfinite'):
