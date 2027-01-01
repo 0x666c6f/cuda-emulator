@@ -70,6 +70,12 @@ extern cudaError_t CUDARTAPI cudaOccupancyAvailableDynamicSMemPerBlock(
 extern cudaError_t CUDARTAPI cudaFuncGetParamInfo(
     const void* func, size_t paramIndex, size_t* paramOffset, size_t* paramSize);
 
+/* A kernel's configuration as a GB10 keeps it: tests/func_config_installed. */
+extern cudaError_t CUDARTAPI cudaFuncSetCacheConfig(const void* func, enum cudaFuncCache cacheConfig);
+extern cudaError_t CUDARTAPI cudaFuncSetSharedMemConfig(const void* func, enum cudaSharedMemConfig config);
+extern cudaError_t CUDARTAPI cudaFuncSetAttribute(const void* func, enum cudaFuncAttribute attr, int value);
+extern cudaError_t CUDARTAPI cudaFuncGetAttributes(struct cudaFuncAttributes* attr, const void* func);
+
 /* ---- Stream management and host callbacks ------------------------------------------------- */
 extern cudaError_t CUDARTAPI cudaStreamCreate(cudaStream_t* pStream);
 extern cudaError_t CUDARTAPI cudaStreamCreateWithFlags(cudaStream_t* pStream, unsigned int flags);
