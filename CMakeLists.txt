@@ -679,7 +679,7 @@ if(BUILD_TESTING)
 
   # The FP32 functions as nvcc compiles them by default, and as with -ftz=true: the fast ones, and those of <math.h>
   # with one operand and with several. The Bessel functions are there for two CUDA toolkits,
-  # and accurate-13.5 has the functions that CUDA 13.5 computes in another way.
+  # and accurate-13.5 has the functions that CUDA 13.5 computes in another way. The names are 13.5's; accurate and bessel-13.0 set CUDA_EMU_MATH_TOOLKIT=13000.
   foreach(kind fast accurate several accurate-13.5 bessel-13.0 bessel-13.5)
     foreach(mode keep ftz)
       set(test ${kind}_math_${mode})
@@ -690,6 +690,7 @@ if(BUILD_TESTING)
         $<$<STREQUAL:${kind},accurate>:ACCURATE> $<$<STREQUAL:${kind},several>:SEVERAL>
         $<$<STREQUAL:${kind},accurate-13.5>:ACCURATE_13_5>
         $<$<STREQUAL:${kind},bessel-13.0>:BESSEL=13000> $<$<STREQUAL:${kind},bessel-13.5>:BESSEL=13050>
+        $<$<IN_LIST:${kind},accurate;bessel-13.0>:CUDA_EMU_MATH_TOOLKIT=13000>
         $<$<STREQUAL:${mode},ftz>:CUDA_EMU_FTZ>)
       add_test(NAME ${test} COMMAND python3 -IB
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fast_math/check.py" "$<TARGET_FILE:${test}>" ${kind} ${mode})
@@ -705,7 +706,7 @@ if(BUILD_TESTING)
       target_link_libraries(${test} PRIVATE cuda_emulator::cuda_emulator)
       target_compile_options(${test} PRIVATE -Werror)
       target_compile_definitions(${test} PRIVATE
-        TOOLKIT=$<IF:$<STREQUAL:${toolkit},13.0>,13000,13050> $<$<STREQUAL:${mode},ftz>:CUDA_EMU_FTZ>)
+        TOOLKIT=$<IF:$<STREQUAL:${toolkit},13.0>,13000,13050> $<$<STREQUAL:${toolkit},13.0>:CUDA_EMU_MATH_TOOLKIT=13000> $<$<STREQUAL:${mode},ftz>:CUDA_EMU_FTZ>)
       add_test(NAME ${test} COMMAND python3 -IB
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_math/check.py" "$<TARGET_FILE:${test}>" ${toolkit} ${mode})
       set_tests_properties(${test} PROPERTIES TIMEOUT 180)
@@ -1535,6 +1536,18 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_mem_order COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mem_order/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_mem_order PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_mem_order_cluster COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mem_order_cluster/check.py" replay
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_mem_order_cluster PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_mem_order_cluster_handoff COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mem_order_cluster/check.py" handoff
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_mem_order_cluster_handoff PROPERTIES TIMEOUT 240)
+  add_test(NAME inline_ptx_mem_order_cluster_hinted COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mem_order_cluster/check.py" hinted
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_mem_order_cluster_hinted PROPERTIES TIMEOUT 480)
+  add_test(NAME inline_ptx_mem_order_cluster_faults COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_mem_order_cluster/check.py" faults
+    "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
+  set_tests_properties(inline_ptx_mem_order_cluster_faults PROPERTIES TIMEOUT 600)
   add_test(NAME inline_ptx_shared_ldst COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_shared_ldst/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_shared_ldst PROPERTIES TIMEOUT 240)

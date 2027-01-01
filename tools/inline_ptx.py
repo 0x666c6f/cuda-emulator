@@ -863,6 +863,18 @@ for direction, policies in [('ld', ('ca', 'cg', 'cs', 'lu', 'cv')), ('st', ('wb'
 for field, n in [('b8', 1), ('b8', 2), ('b16', 1), ('b32', 1), ('b32', 2), ('b32', 4), ('b64', 1), ('b64', 2)]:
     size = '' if n == 1 else f'v{n}.'
     CACHE[f'ld.global.nc.{size}{field}'] = (n, field)
+# Every other global cache-operator and .nc access that ptxas 13.5 takes for sm_121a (tests/ptx_cop_types):
+# b8, b64 and b128, vectors of b types, 32-byte v4 of 64-bit and v8 of 32-bit types, and .ca/.cg/.cs with .nc.
+# The operator and .nc change where a GB10 keeps the line, not the bytes.
+COP_TYPES = tuple(f'{v}{t}' for v in ('', 'v2.', 'v4.') for t in ('b8', 'u8', 's8', 'b16', 'u16', 's16', 'b32', 'u32',
+                                                                 's32', 'b64', 'u64', 's64', 'f32', 'f64')) + \
+    ('b128',) + tuple(f'v8.{t}' for t in ('b32', 'u32', 's32', 'f32'))
+# Plain ld.global.nc keeps its own type set: the displacement fixture of tests/ptx_global_nc_displacement counts it.
+for _head in ('ld.global.ca', 'ld.global.cg', 'ld.global.cs', 'ld.global.lu', 'ld.global.cv', 'ld.global.ca.nc', 'ld.global.cg.nc', 'ld.global.cs.nc',
+              'st.global.wb', 'st.global.cg', 'st.global.cs', 'st.global.wt'):
+    for _field in COP_TYPES:
+        _m = re.fullmatch(r'(?:v(\d)\.)?(\w+)', _field)
+        CACHE.setdefault(f'{_head}.{_field}', (int(_m[1] or 1), _m[2]))
 
 
 for direction, orders in (('ld', ('relaxed', 'acquire')), ('st', ('relaxed', 'release'))):
@@ -1081,6 +1093,13 @@ WIDE_INT_DESTS = {
     for sat in ('', '.sat') for dest in ('s8', 'u8', 's16', 'u16') for source in ('s32', 'u32')
 }
 
+# Integer cvt with an 8-bit source or destination type takes any register at least as wide as each
+# type (tests/ptx_cvt_byte_regs: all 288 such register shapes on GB10). The source is the low bits
+# of its register; the destination is extended to its register by the signedness of its type.
+BYTE_INT_CVT = {op: dest.startswith('s') for op in dict(integer_conversions())
+                for dest, source in [op.split('.')[-2:]] if '8' in (dest[1:], source[1:])}
+REG_WIDTH = {'b': 8, 'h': 16, 'r': 32, 'l': 64}
+
 
 
 # Scalar signed or unsigned 16-bit integers to FP16/BF16.
@@ -1122,6 +1141,13 @@ def integer_arithmetic_forms():
             yield f'mul24.{mode}.{t}', ('rrr', f'{ns}mul24<{s}, {hi}>')
             yield f'mad24.{mode}.{t}', ('rrrr', f'{ns}mad24<{s}, {hi}>')
         yield f'sad.{t}', ('rrrr', f'{ns}sad<{s}>')
+    # sad on 16- and 64-bit registers and cvt.pack.sat, as a GB10 gives them (tests/ptx_sad_pack).
+    for t, k in (('u16', 'h'), ('s16', 'h'), ('u64', 'l'), ('s64', 'l')):
+        yield f'sad.{t}', (k * 4, f'{ns}sad_wide<{TYPES[k]}, {str(t[0] == "s").lower()}>')
+    for t in ('u16', 's16'):
+        yield f'cvt.pack.sat.{t}.s32', ('rrr', f'{ns}pack_sat<16, {str(t[0] == "s").lower()}>')
+    for t in ('u2', 's2', 'u4', 's4', 'u8', 's8'):
+        yield f'cvt.pack.sat.{t}.s32.b32', ('rrrr', f'{ns}pack_sat_c<{t[1:]}, {str(t[0] == "s").lower()}>')
     yield 'add.sat.s32', ('rrr', f'{ns}add_sat_s32')
     yield 'sub.sat.s32', ('rrr', f'{ns}sub_sat_s32')
     yield 'mad.hi.sat.s32', ('rrrr', f'{ns}mad_hi_sat_s32')
@@ -1424,7 +1450,8 @@ ATOM_SCALAR = atom_scalar_forms()
 
 
 def mem_order_forms():
-    """All 396 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 memory-ordered ld/st forms."""
+    """All 528 ptxas sm_121a-accepted PTX ISA 9.5 Section 9.7.8 memory-ordered ld/st forms of global, shared and shared::cta memory. .cluster
+    orders as .gpu does here: one device, and a cluster is in it. The 44 forms of shared::cluster are not here."""
     table = {}
     types = [
         ('b16', 'h', '::uint16_t'), ('u16', 'h', '::uint16_t'), ('s16', 'h', '::uint16_t'),
@@ -1434,7 +1461,7 @@ def mem_order_forms():
     for dirm, sems in [('ld', [('relaxed', '::emu::ptx::memorder::Order::Relaxed'), ('acquire', '::emu::ptx::memorder::Order::Acquire')]),
                        ('st', [('relaxed', '::emu::ptx::memorder::Order::Relaxed'), ('release', '::emu::ptx::memorder::Order::Release')])]:
         for sem, order in sems:
-            for scope in ('cta', 'gpu', 'sys'):
+            for scope in ('cta', 'cluster', 'gpu', 'sys'):
                 for sp in ('global', 'shared', 'shared::cta'):
                     shared = sp != 'global'
                     for t, k, raw in types:
@@ -1650,6 +1677,9 @@ class Program:
         reg = self.regs.get(token)
         if (reg and reg.readable and kind in ('b', 'h') and reg.kind in ('r', 'l')
                 and self.op in WIDE_INT_SOURCES):
+            return f'{TYPES[kind]}({reg.name})'
+        if (reg and reg.readable and self.op in BYTE_INT_CVT and kind in REG_WIDTH and reg.kind in REG_WIDTH
+                and REG_WIDTH[reg.kind] > REG_WIDTH[kind]):
             return f'{TYPES[kind]}({reg.name})'
         require(reg and reg.kind == kind and reg.readable, f'expected initialized {kind} register, got {token}')
         return reg.name
@@ -1935,7 +1965,8 @@ class Program:
         require(len(args) == 2, 'expected a register or vector and an address')
         load = self.op.startswith('ld.')
         value, address = args if load else args[::-1]
-        ptr = (self.global_nc_address(address) if self.op.startswith('ld.global.nc.')
+        ptr = (self.global_nc_address(address) if self.op.startswith(('ld.global.nc.', 'ld.global.ca.nc.', 'ld.global.cg.nc.',
+                                                                       'ld.global.cs.nc.'))
                else self.address(address, 'l'))
         entry = self.op in ENTRY_PARAM_LD
         n, field = ENTRY_PARAM_LD[self.op] if entry else CACHE[self.op]
@@ -2147,7 +2178,9 @@ class Program:
         else:
             arg_val = self.read(args[1] if is_red else args[2], vk)
             sgn = 'true' if signed else 'false'
-            call = f'{ns}rmw<{ty}, {ns}Op::{enum_name}, {sgn}, {sh}, {ord_expr}>({ptr}, {arg_val})'
+            # red has no result to wait on: only atom counts as a load for emu::polled.
+            fn = 'rmw_once' if is_red else 'rmw'
+            call = f'{ns}{fn}<{ty}, {ns}Op::{enum_name}, {sgn}, {sh}, {ord_expr}>({ptr}, {arg_val})'
             if is_red:
                 self.code.append(f'(void){call};')
             else:
@@ -2906,13 +2939,11 @@ class Program:
         sizes = []
         for token in args[2:]:
             literal = re.fullmatch(r'0|[1-9][0-9]{0,9}|0[xX][0-9a-fA-F]{1,8}', token)
-            reg = self.regs.get(token)
-            sizes.append((int(token, 0) if literal else None, bool(literal) or bool(reg and reg.kind == 'n'),
-                          self.word(token)))
-        (primary, _, primary_code), (total, known, total_code) = sizes
+            sizes.append((int(token, 0) if literal else None, self.word(token)))
+        (primary, primary_code), (total, total_code) = sizes
         if primary is not None and total is not None:
             require(primary <= total, 'primary size above total size')  # ptxas refuses it
-        self.write(args[0], 'l', f'{ns}range({base}, {address}, {primary_code}, {total_code}, {str(known).lower()})')
+        self.write(args[0], 'l', f'{ns}range({base}, {address}, {primary_code}, {total_code})')
 
     def raw(self, token, allowed):
         """The bits of a register, or of a constant 0f… where a register may be FP32."""
@@ -3254,6 +3285,10 @@ class Program:
                 kind = dest.kind
                 signed = str(WIDE_INT_DESTS[op]).lower()
                 value = f'::emu::ptx::cvtint::extend<{TYPES[kind]}, {signed}>({value})'
+            elif (op in BYTE_INT_CVT and dest and dest.kind in REG_WIDTH and kind in REG_WIDTH
+                  and REG_WIDTH[dest.kind] > REG_WIDTH[kind]):
+                kind = dest.kind
+                value = f'::emu::ptx::cvtint::extend<{TYPES[kind]}, {str(BYTE_INT_CVT[op]).lower()}>({value})'
             self.write(args[0], kind, value)
         elif op in BIT_OPS:
             self.bit_operation(args)

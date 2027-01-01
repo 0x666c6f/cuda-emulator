@@ -29,6 +29,8 @@ extern const char* CUDARTAPI cudaGetErrorString(cudaError_t error);
 
 /* ---- Device and version management -------------------------------------------------------- */
 extern cudaError_t CUDARTAPI cudaGetDeviceCount(int* count);
+struct cudaDeviceProp;
+extern cudaError_t CUDARTAPI cudaChooseDevice(int* device, const struct cudaDeviceProp* prop);
 extern cudaError_t CUDARTAPI cudaGetDevice(int* device);
 extern cudaError_t CUDARTAPI cudaSetDevice(int device);
 extern cudaError_t CUDARTAPI cudaInitDevice(int device, unsigned int deviceFlags, unsigned int flags);
@@ -55,6 +57,8 @@ extern cudaError_t CUDARTAPI cudaLaunchKernel(
     const void* func, struct dim3 grid, struct dim3 block, void** args, size_t shared, cudaStream_t stream);
 extern cudaError_t CUDARTAPI cudaLaunchKernel_ptsz(
     const void* func, struct dim3 grid, struct dim3 block, void** args, size_t shared, cudaStream_t stream);
+extern cudaError_t CUDARTAPI cudaLaunchCooperativeKernel(
+    const void* func, struct dim3 grid, struct dim3 block, void** args, size_t shared, cudaStream_t stream);
 
 extern cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessor(
     int* numBlocks, const void* func, int blockSize, size_t dynamicSMemSize);
@@ -69,6 +73,7 @@ extern cudaError_t CUDARTAPI cudaOccupancyAvailableDynamicSMemPerBlock(
 
 extern cudaError_t CUDARTAPI cudaFuncGetParamInfo(
     const void* func, size_t paramIndex, size_t* paramOffset, size_t* paramSize);
+extern cudaError_t CUDARTAPI cudaFuncGetParamCount(const void* func, size_t* paramCount);
 
 /* ---- Stream management and host callbacks ------------------------------------------------- */
 extern cudaError_t CUDARTAPI cudaStreamCreate(cudaStream_t* pStream);
