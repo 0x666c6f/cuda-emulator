@@ -1053,6 +1053,12 @@ cudaError_t emu::copy_with_arrays(const cudaMemcpy3DParms* p) {
   return cudaSuccess;
 }
 
+bool emu::view_array(cudaArray_const_t a, ArrayView* v) {
+  if (!a) return false;
+  *v = {a->bytes.data(), a->texel(), a->width() * a->texel(), a->height(), a->depth(), a->desc, a->extent, a->flags};
+  return true;
+}
+
 static cudaError_t fail(cudaError_t e) { return emu::rt::record_error(e); } // for cudaGetLastError
 
 extern "C" {

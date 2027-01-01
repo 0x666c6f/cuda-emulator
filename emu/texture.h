@@ -34,6 +34,16 @@ struct Texel {
 Texel read_texture(cudaTextureObject_t object, const TextureRead& read);
 /* cudaMemcpy3D where one side or both are CUDA arrays. The runtime has checked the direction, and records the error. */
 cudaError_t copy_with_arrays(const cudaMemcpy3DParms* p);
+/* The storage of a CUDA array, for the runtime's and the driver's surface objects (surface_objects.cpp) and copies: its texels
+ * row by row and slice by slice, without gaps. False if there is no array. The array keeps the bytes. */
+struct ArrayView {
+  unsigned char* data;
+  size_t texel, pitch, rows, slices;
+  cudaChannelFormatDesc desc;
+  cudaExtent extent;
+  unsigned flags;
+};
+bool view_array(cudaArray_const_t array, ArrayView* view);
 
 } // namespace emu
 
