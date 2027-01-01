@@ -53,6 +53,7 @@ CORE.add('emu/ptx_mov.h')  # scalar mov and vector pack/unpack from inline PTX
 CORE.add('emu/ptx_shared_ldst.h')  # shared-memory scalar and vector ld/st from inline PTX
 CORE.add('emu/ptx_atom_generic.h')  # plain generic atom/red with cas.b16 (in the file list in #750)
 CORE.add('emu/ptx_atom_f64.h')  # global and shared f64 atom/red (in the file list in #763)
+CORE.add('emu/ptx_video_scalar_mixed.h')  # scalar video instructions with mixed operand types from inline PTX
 CORE.add('emu/ptx_atom_scalar.h')  # plain integer scalar atom/red from inline PTX
 CORE.add('emu/ptx_dsmem.h')  # ld, st, atom and red of .shared::cluster (distributed shared memory)
 CORE.add('emu/ptx_local_ldst.h')  # plain/.volatile local scalar and vector ld/st from inline PTX
