@@ -9,8 +9,8 @@
 #endif
 
 #include "cccl_math.h"
-#define __builtin_erff(...) CUDA_EMU_CCCL_MATH(erff)(__VA_ARGS__)
-#define __builtin_erfcf(...) CUDA_EMU_CCCL_MATH(erfcf)(__VA_ARGS__)
+#define __builtin_erff(...) CUDA_EMU_CCCL_ROUTE(__builtin_erff, erff, __VA_ARGS__)
+#define __builtin_erfcf(...) CUDA_EMU_CCCL_ROUTE(__builtin_erfcf, erfcf, __VA_ARGS__)
 #include_next <cuda/std/__cmath/error_functions.h>
 #undef __builtin_erff
 #undef __builtin_erfcf

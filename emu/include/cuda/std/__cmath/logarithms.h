@@ -9,10 +9,10 @@
 #endif
 
 #include "cccl_math.h"
-#define __builtin_logf(...) CUDA_EMU_CCCL_MATH(logf)(__VA_ARGS__)
-#define __builtin_log10f(...) CUDA_EMU_CCCL_MATH(log10f)(__VA_ARGS__)
-#define __builtin_log2f(...) CUDA_EMU_CCCL_MATH(log2f)(__VA_ARGS__)
-#define __builtin_log1pf(...) CUDA_EMU_CCCL_MATH(log1pf)(__VA_ARGS__)
+#define __builtin_logf(...) CUDA_EMU_CCCL_ROUTE(__builtin_logf, logf, __VA_ARGS__)
+#define __builtin_log10f(...) CUDA_EMU_CCCL_ROUTE(__builtin_log10f, log10f, __VA_ARGS__)
+#define __builtin_log2f(...) CUDA_EMU_CCCL_ROUTE(__builtin_log2f, log2f, __VA_ARGS__)
+#define __builtin_log1pf(...) CUDA_EMU_CCCL_ROUTE(__builtin_log1pf, log1pf, __VA_ARGS__)
 #include_next <cuda/std/__cmath/logarithms.h>
 #undef __builtin_logf
 #undef __builtin_log10f

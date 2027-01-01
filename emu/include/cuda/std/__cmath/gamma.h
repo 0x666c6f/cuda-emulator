@@ -9,8 +9,8 @@
 #endif
 
 #include "cccl_math.h"
-#define __builtin_tgammaf(...) CUDA_EMU_CCCL_MATH(tgammaf)(__VA_ARGS__)
-#define __builtin_lgammaf(...) CUDA_EMU_CCCL_MATH(lgammaf)(__VA_ARGS__)
+#define __builtin_tgammaf(...) CUDA_EMU_CCCL_ROUTE(__builtin_tgammaf, tgammaf, __VA_ARGS__)
+#define __builtin_lgammaf(...) CUDA_EMU_CCCL_ROUTE(__builtin_lgammaf, lgammaf, __VA_ARGS__)
 #include_next <cuda/std/__cmath/gamma.h>
 #undef __builtin_tgammaf
 #undef __builtin_lgammaf

@@ -9,10 +9,10 @@
 #endif
 
 #include "cccl_math.h"
-#define __builtin_asinf(...) CUDA_EMU_CCCL_MATH(asinf)(__VA_ARGS__)
-#define __builtin_acosf(...) CUDA_EMU_CCCL_MATH(acosf)(__VA_ARGS__)
-#define __builtin_atanf(...) CUDA_EMU_CCCL_MATH(atanf)(__VA_ARGS__)
-#define __builtin_atan2f(...) CUDA_EMU_CCCL_MATH(atan2f)(__VA_ARGS__)
+#define __builtin_asinf(...) CUDA_EMU_CCCL_ROUTE(__builtin_asinf, asinf, __VA_ARGS__)
+#define __builtin_acosf(...) CUDA_EMU_CCCL_ROUTE(__builtin_acosf, acosf, __VA_ARGS__)
+#define __builtin_atanf(...) CUDA_EMU_CCCL_ROUTE(__builtin_atanf, atanf, __VA_ARGS__)
+#define __builtin_atan2f(...) CUDA_EMU_CCCL_ROUTE(__builtin_atan2f, atan2f, __VA_ARGS__)
 #include_next <cuda/std/__cmath/inverse_trigonometric_functions.h>
 #undef __builtin_asinf
 #undef __builtin_acosf

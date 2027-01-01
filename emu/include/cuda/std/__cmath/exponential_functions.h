@@ -9,10 +9,10 @@
 #endif
 
 #include "cccl_math.h"
-#define __builtin_expf(...) CUDA_EMU_CCCL_MATH(expf)(__VA_ARGS__)
-#define __builtin_exp2f(...) CUDA_EMU_CCCL_MATH(exp2f)(__VA_ARGS__)
-#define __builtin_expm1f(...) CUDA_EMU_CCCL_MATH(expm1f)(__VA_ARGS__)
-#define __builtin_powf(...) CUDA_EMU_CCCL_MATH(powf)(__VA_ARGS__)
+#define __builtin_expf(...) CUDA_EMU_CCCL_ROUTE(__builtin_expf, expf, __VA_ARGS__)
+#define __builtin_exp2f(...) CUDA_EMU_CCCL_ROUTE(__builtin_exp2f, exp2f, __VA_ARGS__)
+#define __builtin_expm1f(...) CUDA_EMU_CCCL_ROUTE(__builtin_expm1f, expm1f, __VA_ARGS__)
+#define __builtin_powf(...) CUDA_EMU_CCCL_ROUTE(__builtin_powf, powf, __VA_ARGS__)
 #include_next <cuda/std/__cmath/exponential_functions.h>
 #undef __builtin_expf
 #undef __builtin_exp2f

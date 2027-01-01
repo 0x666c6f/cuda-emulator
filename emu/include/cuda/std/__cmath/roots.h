@@ -9,7 +9,7 @@
 #endif
 
 #include "cccl_math.h"
-#define __builtin_cbrtf(...) CUDA_EMU_CCCL_MATH(cbrtf)(__VA_ARGS__)
+#define __builtin_cbrtf(...) CUDA_EMU_CCCL_ROUTE(__builtin_cbrtf, cbrtf, __VA_ARGS__)
 #include_next <cuda/std/__cmath/roots.h>
 #undef __builtin_cbrtf
 

@@ -9,7 +9,7 @@
 #endif
 
 #include "cccl_math.h"
-#define __builtin_hypotf(...) CUDA_EMU_CCCL_MATH(hypotf)(__VA_ARGS__)
+#define __builtin_hypotf(...) CUDA_EMU_CCCL_ROUTE(__builtin_hypotf, hypotf, __VA_ARGS__)
 #include_next <cuda/std/__cmath/hypot.h>
 #undef __builtin_hypotf
 

@@ -18,6 +18,9 @@ namespace {
 #define CUDA_EMU_CCCL_MATH_HOST2(name) float host_##name(float x, float y) { return ::name(x, y); }
 CUDA_EMU_CCCL_MATH_UNARY(CUDA_EMU_CCCL_MATH_HOST1)
 CUDA_EMU_CCCL_MATH_BINARY(CUDA_EMU_CCCL_MATH_HOST2)
+#define CUDA_EMU_CCCL_MATH_HOST3(name) float host_##name(float x, float y, float z) { return ::name(x, y, z); }
+CUDA_EMU_CCCL_MATH_TERNARY(CUDA_EMU_CCCL_MATH_HOST3)
+float host_remquof(float x, float y, int* q) { return ::remquof(x, y, q); }
 void host_sincosf(float x, float* s, float* c) { ::sincosf(x, s, c); }
 bool in_kernel() { return emu::B.cur && emu::B.cur->state == emu::RUN; }
 }  // namespace
@@ -31,6 +34,10 @@ namespace emu::cccl_math {
   float CUDA_EMU_CCCL_MATH_JOIN(kernel_##name, CUDA_EMU_CCCL_MATH_SUFFIX)(float x, float y) noexcept { return in_kernel() ? cuda_emu_##name(x, y) : host_##name(x, y); }
 CUDA_EMU_CCCL_MATH_UNARY(CUDA_EMU_CCCL_MATH_DEFINE1)
 CUDA_EMU_CCCL_MATH_BINARY(CUDA_EMU_CCCL_MATH_DEFINE2)
+#define CUDA_EMU_CCCL_MATH_DEFINE3(name) \
+  float CUDA_EMU_CCCL_MATH_JOIN(kernel_##name, CUDA_EMU_CCCL_MATH_SUFFIX)(float x, float y, float z) noexcept { return in_kernel() ? cuda_emu_##name(x, y, z) : host_##name(x, y, z); }
+CUDA_EMU_CCCL_MATH_TERNARY(CUDA_EMU_CCCL_MATH_DEFINE3)
+float CUDA_EMU_CCCL_MATH_JOIN(kernel_remquof, CUDA_EMU_CCCL_MATH_SUFFIX)(float x, float y, int* q) noexcept { return in_kernel() ? cuda_emu_remquof(x, y, q) : host_remquof(x, y, q); }
 void CUDA_EMU_CCCL_MATH_JOIN(kernel_sincosf, CUDA_EMU_CCCL_MATH_SUFFIX)(float x, float* s, float* c) noexcept {
   if (in_kernel()) cuda_emu_sincosf(x, s, c); else host_sincosf(x, s, c);
 }

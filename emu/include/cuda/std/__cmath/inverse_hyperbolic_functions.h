@@ -9,9 +9,9 @@
 #endif
 
 #include "cccl_math.h"
-#define __builtin_asinhf(...) CUDA_EMU_CCCL_MATH(asinhf)(__VA_ARGS__)
-#define __builtin_acoshf(...) CUDA_EMU_CCCL_MATH(acoshf)(__VA_ARGS__)
-#define __builtin_atanhf(...) CUDA_EMU_CCCL_MATH(atanhf)(__VA_ARGS__)
+#define __builtin_asinhf(...) CUDA_EMU_CCCL_ROUTE(__builtin_asinhf, asinhf, __VA_ARGS__)
+#define __builtin_acoshf(...) CUDA_EMU_CCCL_ROUTE(__builtin_acoshf, acoshf, __VA_ARGS__)
+#define __builtin_atanhf(...) CUDA_EMU_CCCL_ROUTE(__builtin_atanhf, atanhf, __VA_ARGS__)
 #include_next <cuda/std/__cmath/inverse_hyperbolic_functions.h>
 #undef __builtin_asinhf
 #undef __builtin_acoshf

@@ -9,9 +9,9 @@
 #endif
 
 #include "cccl_math.h"
-#define __builtin_sinf(...) CUDA_EMU_CCCL_MATH(sinf)(__VA_ARGS__)
-#define __builtin_cosf(...) CUDA_EMU_CCCL_MATH(cosf)(__VA_ARGS__)
-#define __builtin_tanf(...) CUDA_EMU_CCCL_MATH(tanf)(__VA_ARGS__)
+#define __builtin_sinf(...) CUDA_EMU_CCCL_ROUTE(__builtin_sinf, sinf, __VA_ARGS__)
+#define __builtin_cosf(...) CUDA_EMU_CCCL_ROUTE(__builtin_cosf, cosf, __VA_ARGS__)
+#define __builtin_tanf(...) CUDA_EMU_CCCL_ROUTE(__builtin_tanf, tanf, __VA_ARGS__)
 #include_next <cuda/std/__cmath/trigonometric_functions.h>
 #undef __builtin_sinf
 #undef __builtin_cosf
