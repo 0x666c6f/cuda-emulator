@@ -47,7 +47,7 @@ int channels_of(CUarray_format format, unsigned channels, cudaChannelFormatDesc*
   case CU_AD_FORMAT_SIGNED_INT32: bits = 32, kind = cudaChannelFormatKindSigned; break;
   case CU_AD_FORMAT_HALF: bits = 16, kind = cudaChannelFormatKindFloat; break;
   case CU_AD_FORMAT_FLOAT: bits = 32, kind = cudaChannelFormatKindFloat; break;
-  default: return unsigned(format) >= CU_AD_FORMAT_UNORM_INT8X1 && unsigned(format) <= CU_AD_FORMAT_BFLOAT16 ? 2 : 1;
+  default: return unsigned(format) >= CU_AD_FORMAT_UNORM_INT8X1 && unsigned(format) <= CU_AD_FORMAT_SNORM_INT16X4 ? 2 : 1; // a GB10 refuses 0xcc to 0xff and other codes with 1
   }
   if (channels != 1 && channels != 2 && channels != 4) return 1;
   *d = cudaCreateChannelDesc(bits, channels > 1 ? bits : 0, channels > 2 ? bits : 0, channels > 2 ? bits : 0, kind);
