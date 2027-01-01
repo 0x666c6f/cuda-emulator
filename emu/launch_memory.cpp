@@ -170,10 +170,12 @@ extern "C" cudaError_t CUDARTAPI cudaFuncGetName(const char** name, const void* 
  * count only up to one block for each processor. The emulator runs at most 256 blocks side by side (emu::blocks_together), so a larger grid that
  * a GB10 would run, and a grid above 48 blocks of a kernel without a profile, fail closed with cudaErrorNotSupported. It sets blocks_together
  * for this launch and the default again after it. */
+namespace emu { bool objects_cooperative_launch(const void* kernel, dim3 grid, dim3 block, void** args, size_t shared, cudaStream_t stream, cudaError_t* answer); }
 extern "C" cudaError_t CUDARTAPI cudaLaunchCooperativeKernel(
     const void* func, dim3 grid, dim3 block, void** args, size_t shared, cudaStream_t stream) {
   using emu::rt::record_error;
   if (emu::launching() || emu::rt::in_host_callback()) return record_error(cudaErrorNotPermitted);
+  if (cudaError_t answer; emu::objects_cooperative_launch(func, grid, block, args, shared, stream, &answer)) return answer;
   if (!func) return record_error(cudaErrorInvalidDeviceFunction);
   const auto invoke = emu::CooperativeLaunchBinding::find(func);
   if (!invoke) return record_error(emu::BasicLaunchBinding::find(func) ? cudaErrorNotSupported : cudaErrorInvalidResourceHandle);

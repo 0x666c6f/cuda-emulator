@@ -13,6 +13,7 @@
 
 #include "cluster.h"
 #include "cuda_emu.h"
+#include "block_occupancy.h"
 #include "cuda_profiler_api.h"
 #include "device_names.h"
 #include "last_error.h"
@@ -307,27 +308,34 @@ cudaError_t objects_set_attribute(const void* f, cudaFuncAttribute attribute, in
   if (!find(f)) return rt::record_error(cudaErrorInvalidResourceHandle);
   return cudaFuncSetAttribute<const void>(f, attribute, value);
 }
-cudaError_t objects_active(int* blocks, const void* f, int threads, size_t bytes) __asm__("cudaOccupancyMaxActiveBlocksPerMultiprocessor");
-cudaError_t objects_active(int* blocks, const void* f, int threads, size_t bytes) {
-  if (!find(f)) return rt::record_error(cudaErrorInvalidResourceHandle);
-  if (!blocks || threads < 1) return rt::record_error(cudaErrorInvalidValue);
-  *blocks = occupancy::active(f, threads, bytes, own_shared(f));
-  return cudaSuccess;
-}
-cudaError_t objects_active_flags(int* blocks, const void* f, int threads, size_t bytes, unsigned flags) __asm__("cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags");
-cudaError_t objects_active_flags(int* blocks, const void* f, int threads, size_t bytes, unsigned flags) {
-  return flags > 1 ? rt::record_error(cudaErrorInvalidValue) : objects_active(blocks, f, threads, bytes);
-}
-cudaError_t objects_available(size_t* bytes, const void* f, int blocks, int threads) __asm__("cudaOccupancyAvailableDynamicSMemPerBlock");
-cudaError_t objects_available(size_t* bytes, const void* f, int blocks, int threads) {
-  if (!find(f)) return rt::record_error(cudaErrorInvalidResourceHandle);
-  const cudaError_t e = cudaOccupancyAvailableDynamicSMemPerBlock<const void>(bytes, f, blocks, threads);
-  if (!e) {
-    const size_t own = own_shared(f), all = occupancy::kMemory / blocks / 128 * 128;
-    *bytes = std::min(size_t(most_shared(f)), all > own ? all - own : 0);
+}  // extern "C": block_occupancy.cpp asks these two first, for the three occupancy queries of CUDA's C names
+bool emu::objects_occupancy_active(int* blocks, const void* f, int threads, size_t bytes, unsigned flags, cudaError_t* answer) {
+  if (!f || !find(f)) {
+    if (!inside_kernel()) return false;
+    // In a kernel a GB10 answers for any kernel, flags or not, and the last error does not hear of it (tests/device_runtime)
+    if (!blocks || !f) stop("cudaOccupancyMaxActiveBlocksPerMultiprocessor in a kernel without a place for the answer or without a kernel: a fault on a GB10");
+    *blocks = occupancy::active(f, threads, bytes);
+    return *answer = threads < 1 ? cudaErrorInvalidValue : cudaSuccess, true;
   }
-  return e;
+  if (flags > 1 || !blocks || threads < 1) return *answer = rt::record_error(cudaErrorInvalidValue), true;
+  *blocks = occupancy::active(f, threads, bytes, own_shared(f));
+  return *answer = cudaSuccess, true;
 }
+bool emu::objects_occupancy_available(size_t* bytes, const void* f, int blocks, int threads, cudaError_t* answer) {
+  if (!f || !find(f)) {
+    if (!inside_kernel()) return false;
+    if (!bytes || blocks < 1 || threads < 1 || blocks > occupancy::kBlocks || threads > 1024 || blocks * occupancy::warps(threads) > occupancy::kWarps)
+      return *answer = rt::record_error(cudaErrorInvalidValue), true;
+    *bytes = std::min(size_t(occupancy::most_shared(f)), occupancy::kMemory / blocks / 128 * 128);
+    return *answer = cudaSuccess, true;
+  }
+  if (!bytes || blocks < 1 || threads < 1 || blocks > occupancy::kBlocks || threads > 1024 || blocks * occupancy::warps(threads) > occupancy::kWarps)
+    return *answer = rt::record_error(cudaErrorInvalidValue), true;
+  const size_t own = own_shared(f), all = occupancy::kMemory / blocks / 128 * 128;
+  *bytes = std::min(size_t(most_shared(f)), all > own ? all - own : 0);
+  return *answer = cudaSuccess, true;
+}
+extern "C" {
 cudaError_t objects_device_attribute(int* value, cudaDeviceAttr attribute, int device) __asm__("cudaDeviceGetAttribute");
 cudaError_t objects_device_attribute(int* value, cudaDeviceAttr attribute, int device) { return cudaDeviceGetAttribute(value, attribute, device); }
 cudaError_t objects_properties(cudaDeviceProp* to, int device) __asm__("cudaGetDeviceProperties");

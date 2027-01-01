@@ -152,13 +152,21 @@ static cudaError_t launch(const cudaKernelNodeParams& p, cudaStream_t stream, co
 cudaError_t launch_kernel(const cudaKernelNodeParams& p, cudaStream_t stream, const cudaLaunchAttribute* attributes, unsigned count) { return record_error(launch(p, stream, attributes, count)); }
 }  // namespace emu::rt
 
-/* By the names of the C functions, for kernels of C++ and those of nvcc's objects */
-extern "C" {
-cudaError_t cudaLaunchCooperativeKernel(const void* f, dim3 grid, dim3 block, void** arguments, size_t shared, cudaStream_t stream) {
+namespace emu { bool objects_cooperative_launch(const void* kernel, dim3 grid, dim3 block, void** args, size_t shared, cudaStream_t stream, cudaError_t* answer); }
+/* cudaLaunchCooperativeKernel of launch_memory.cpp (#1384) asks this first: a kernel that this file can launch runs as a launch with the cooperative
+ * attribute, whose checks count its registers and shared memory (tests/launch_attributes, tests/nvcc_objects); false for any other kernel, which
+ * launch_memory.cpp answers as before. */
+bool emu::objects_cooperative_launch(const void* f, dim3 grid, dim3 block, void** args, size_t shared, cudaStream_t stream, cudaError_t* answer) {
+  if (!f || !rt::kernel_types || !rt::kernel_types->known(f)) return false;
   cudaLaunchAttribute all{};
   all.id = cudaLaunchAttributeCooperative, all.val.cooperative = 1;
-  return emu::rt::launch_kernel({const_cast<void*>(f), grid, block, unsigned(shared), arguments, nullptr}, stream, &all, 1);
+  *answer = rt::launch_kernel({const_cast<void*>(f), grid, block, unsigned(shared), args, nullptr}, stream, &all, 1);
+  return true;
 }
+
+/* By the names of the C functions, for kernels of C++ and those of nvcc's objects */
+extern "C" {
+// cudaLaunchCooperativeKernel itself is in launch_memory.cpp (#1384), with the checks of a GB10.
 cudaError_t cudaLaunchCooperativeKernel_ptsz(const void* f, dim3 grid, dim3 block, void** arguments, size_t shared, cudaStream_t stream) {
   return cudaLaunchCooperativeKernel(f, grid, block, arguments, shared, stream ? stream : cudaStreamPerThread);
 }

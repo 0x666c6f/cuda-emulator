@@ -2001,7 +2001,7 @@ namespace emu {
 namespace rt {
 
 cudaError_t record_error(cudaError_t err) { return rt_ret(err); }
-cudaError_t peek_last_error() { return inside_kernel() ? device_last_error(false) : g_tls.last_error; }
+cudaError_t peek_last_error() { return g_tls.last_error; }  // of the host thread: a kernel asks through last_error.h
 const KernelTypes* kernel_types = nullptr;
 int (*symbol_of)(const void* host, void** place, size_t* size) = nullptr;
 cudaError_t record_kernel(cudaStream_t stream, const cudaKernelNodeParams& node, bool* recorded, LaunchAttributes& attributes) { return capture_record_kernel(stream, node, recorded, attributes); }
@@ -2011,7 +2011,6 @@ cudaError_t event_of_launch(cudaEvent_t event) {
   return event_of_launch_locked(s, event);
 }
 cudaError_t take_last_error() {
-  if (inside_kernel()) return device_last_error(true);
   const cudaError_t e = g_tls.last_error;
   g_tls.last_error = cudaSuccess;
   return e;

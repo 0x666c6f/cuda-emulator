@@ -21,13 +21,17 @@ target_compile_options(cuda_emulator_sim PUBLIC
 )
 target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/ptx_modules.cpp emu/nvcc_objects.cpp emu/device_runtime.cpp emu/launch_attributes.cpp)
-target_link_libraries(cuda_emulator_sim PUBLIC ${CMAKE_DL_LIBS})
+# dlopen for the objects of nvcc: in the C library since glibc 2.34, so a program links with -ldl only where it is not there
+include(CheckSymbolExists)
+check_symbol_exists(dlopen "dlfcn.h" CUDA_EMULATOR_DLOPEN_IN_LIBC)
+if(NOT CUDA_EMULATOR_DLOPEN_IN_LIBC)
+  target_link_libraries(cuda_emulator_sim PUBLIC ${CMAKE_DL_LIBS})
+endif()
 target_sources(cuda_emulator_sim PRIVATE emu/device_math64.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/device_fp128.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/array_functions.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/function_parameters.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/block_occupancy.cpp)
-target_sources(cuda_emulator_sim PRIVATE emu/device_runtime.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)

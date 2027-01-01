@@ -56,6 +56,7 @@ class Function:
         self.results, self.params, self.registers, self.variables, self.body = [], [], {}, {}, []
         self.calls, self.uses = set(), set()
         self.limits, self.defined = {}, False
+        self.prototypes = {}  # label: (sizes of the results, sizes of the parameters) of a .callprototype
 
 
 class Module:
@@ -272,7 +273,14 @@ class Module:
                     kind = self.take()
                     f.body.append(('targets', t, [x for x in self.until(';') if x != ',']))
                 elif self.peek() == '.callprototype':
-                    self.until(';')
+                    self.take()
+                    results = self.parameters() if self.peek() == '(' else []
+                    self.take('_')
+                    params = self.parameters() if self.peek() == '(' else []
+                    if self.peek() == '.noreturn':
+                        self.take()
+                    self.take(';')
+                    f.prototypes[t] = ([x.size for x in results], [x.size for x in params])
                 else:
                     f.body.append(('label', t))
             else:
@@ -844,7 +852,31 @@ class Writer:
         given = ', '.join(spot(x) for x in params) or 'nullptr'
         result = spot(results[0]) if results and results[0] != '_' else 'nullptr'
         if self.register(callee) is not None:
-            target = f'reinterpret_cast<::emu::ptx_module::Function>(::uintptr_t({name_of(callee)}))'
+            # Never the register as a host address: it has to be one of the functions of the module that this call may reach
+            # (GB10 gpuq 2675: another address, or a function that .calltargets does not list, ends the kernel with 700).
+            need(len(args) == 1, f'call through {callee}: an indirect call needs a .callprototype or .calltargets label')
+            label = args.pop(0)[0]
+            lists = {x[1]: x[2] for x in self.f.body if x[0] == 'targets'}
+            if label in lists:
+                allowed = lists[label]
+                for x in allowed:
+                    need(x in self.m.functions, f'{x}: a function of .calltargets that is not there')
+                sizes = None
+            else:
+                need(label in self.f.prototypes, f'{label}: no .callprototype or .calltargets of this name')
+                allowed, sizes = [x for x, g in self.m.functions.items() if g.defined], self.f.prototypes[label]
+            value, cases = name_of(callee), []
+            for x in allowed:
+                g = self.m.functions[x]
+                need(g.defined, f'{x}: an indirect call to a function outside of the module')
+                self.f.calls.add(x)
+                mine = ([r.size for r in g.results], [q.size for q in g.params])
+                if sizes is not None and mine != sizes:
+                    cases.append(f'if ({value} == ::uint64_t(::uintptr_t(&{name_of(x)}))) ::emu::stop("call through {label}: {x} has other sizes of results or parameters than the .callprototype, which PTX leaves undefined");')
+                else:
+                    cases.append(f'if ({value} == ::uint64_t(::uintptr_t(&{name_of(x)}))) {{ {name_of(x)}({result}, given); break; }}')
+            cases.append(f'::emu::stop("call through {callee}: not a function of the module that the call may reach (a GB10 ends the kernel with error 700, CUDA_ERROR_ILLEGAL_ADDRESS)");')
+            return [f'{{ unsigned char* given[] = {{{given}}}; do {{ ' + ' '.join(cases) + ' } while (false); }']
         else:
             need(callee in self.m.functions, f'{callee}: a function that is not there')
             f = self.m.functions[callee]

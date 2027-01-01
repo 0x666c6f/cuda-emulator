@@ -45,7 +45,7 @@ def driver(work):
 
 def stops(work):
     program = build(work / 'stops', 'stops.cu')
-    for i, reason in enumerate(('a cooperative launch of more than 256 blocks', 'a cooperative launch with clusters', 'a preferred cluster of more than 12 blocks', 'a barrier of this_grid() in a launch that is not cooperative')):
+    for i, reason in enumerate(('a cooperative launch of more than 256 blocks', 'a cooperative launch with clusters', 'a preferred cluster of more than 12 blocks', 'grid_group synchronization outside a cooperative launch')):
         done = run(program, i)
         assert done.returncode == -6 and reason in done.stderr, done
         print(reason)

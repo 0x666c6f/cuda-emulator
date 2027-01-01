@@ -1,0 +1,6 @@
+case0: launch 0 sync 0 (CUDA_SUCCESS) copy 0 word 00000006
+case3: launch 0 sync 0 (CUDA_SUCCESS) copy 0 word 00000006
+case6: launch 0 sync 0 (CUDA_SUCCESS) copy 0 word 00000005
+case7: launch 0 sync 0 (CUDA_SUCCESS) copy 0 word 00000006
+case8: launch 0 sync 700 (CUDA_ERROR_ILLEGAL_ADDRESS) copy 700 word 00000000
+case9: launch 0 sync 700 (CUDA_ERROR_ILLEGAL_ADDRESS) copy 700 word 00000000

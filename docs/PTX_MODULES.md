@@ -34,6 +34,9 @@ python3 tools/ptx_module.py module.ptx --strict -o module.cpp   # --strict: ever
 | Case | What happens |
 |---|---|
 | an instruction that is not there | the kernel stops if a thread comes to it, with its name. `--report FILE` lists them, `--strict` refuses the module |
+| an indirect `call` to a value that is no function of the module the call may reach (with `.calltargets`, one of its list; with `.callprototype`, any function of the module) | stops by name. A GB10 ends the kernel with error 700 ([tests](../tests/ptx_module_calls/README.md)). The register is compared with the functions, never called as an address |
+| an indirect `call` to a function whose sizes of results or parameters differ from the `.callprototype` | stops by name: PTX leaves it undefined (a GB10 happened to give a result) |
+| an indirect `call` without a `.callprototype` or `.calltargets` label | the module is refused, as by `ptxas` |
 | a cubin or a fatbin of nvcc | `CUDA_ERROR_INVALID_IMAGE`: it is code of the GPU |
 | a cooperative launch with clusters, or with more than 256 blocks, and a preferred cluster of more than 12 | stops |
 | `cudaGraphLaunch` in a kernel that no graph runs | stops. A GB10 refuses the launch of such a kernel with 801 |

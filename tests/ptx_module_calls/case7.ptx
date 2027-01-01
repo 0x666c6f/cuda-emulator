@@ -1,0 +1,10 @@
+.version 9.5
+.target sm_121a
+.address_size 64
+.func (.param .b32 r) f32(.param .b32 a) { .reg .b32 x; ld.param.b32 x, [a]; add.u32 x, x, 1; st.param.b32 [r], x; ret; }
+.func (.param .b64 r) f64(.param .b64 a) { .reg .b64 x; ld.param.b64 x, [a]; st.param.b64 [r], x; ret; }
+.visible .entry k(.param .u64 o){ .reg .b64 p, fp; .reg .b32 v; ld.param.u64 p, [o];
+tl: .calltargets f32;
+mov.u64 fp, f32;
+{ .param .b32 a0; .param .b32 r0; st.param.b32 [a0], 5; call (r0), fp, (a0), tl; ld.param.b32 v, [r0]; st.global.u32 [p], v; }
+ret; }
