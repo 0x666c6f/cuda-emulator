@@ -1,0 +1,7 @@
+fixture_tests(NAMES texture_gather_layers texture_gather_layers_installed)
+add_executable(texture_gather_layers_replay tests/texture_gather_layers/replay.cpp)
+target_link_libraries(texture_gather_layers_replay PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME texture_gather_layers COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_gather_layers/check.py" "$<TARGET_FILE:texture_gather_layers_replay>")
+add_test(NAME texture_gather_layers_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_gather_layers/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(texture_gather_layers PROPERTIES TIMEOUT 120)
+set_tests_properties(texture_gather_layers_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)

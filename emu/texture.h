@@ -12,7 +12,7 @@
 
 namespace emu {
 
-enum class Shape { Fetch, D1, D2, D3, Layered1, Layered2, Gather, Cube, LayeredCube };
+enum class Shape { Fetch, D1, D2, D3, Layered1, Layered2, Gather, Cube, LayeredCube, LayeredGather, CubeGather, LayeredCubeGather };
 enum class Detail { Base, Level, Gradient }; // which mipmap level: the first, the one asked for, the one the derivatives give
 
 struct TextureRead {
@@ -25,6 +25,8 @@ struct TextureRead {
   /* What only PTX has, and tests/texture_modes holds to a GB10: an offset in texels, -8 to 7, and with `whole` the coordinates `texel` in place of `at`. */
   int32_t offset[3] = {0, 0, 0}, texel[3] = {0, 0, 0};
   bool whole = false;
+  /* The channel of LayeredGather, CubeGather and LayeredCubeGather, which only PTX has (tld4.a2d, .cube, .acube; tests/texture_gather_layers): `layer` is the layer there. */
+  uint32_t component = 0;
 };
 struct Texel {
   uint32_t word[4];
