@@ -70,7 +70,24 @@
   "host": "20 cores, aarch64, g++ 13, -O2"
  },
  "ctest_subset": {
+  "test": "fp16_bf16_div_allpairs",
+  "rows": 210,
+  "seconds_on_4_cores": 22,
+  "timeout": 70,
+  "controls": "FAULT_FLIP refused in all 6 results, FAULT_SWAP refused in the 4 __h2div lanes, on the 4 control rows"
+ },
+ "opt_in_subset": {
+  "command": "python3 -IB tests/fp16_bf16_div_allpairs/check.py subset g++",
   "rows": 4333,
-  "controls": "FAULT_FLIP refused in all 6 results, FAULT_SWAP refused in the 4 __h2div lanes, on the 4 control rows of gb10.txt"
+  "results_equal": 6,
+  "exit_code": 0,
+  "seconds": 52
+ },
+ "ctest_installed": {
+  "test": "fp16_bf16_div_allpairs_installed",
+  "rows": "the 4 control rows",
+  "seconds_on_4_cores": 21,
+  "timeout": 65,
+  "controls": "both, as above"
  }
 }

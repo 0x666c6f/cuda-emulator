@@ -1,5 +1,5 @@
 # GB10, nvcc 13.5 -arch=sm_121, gpuq gate job 2810, twice the same bytes: per result the SHA-256 of the row digests
-# of the 4333 subset rows (check.py subset()), and of all 65,536 rows; a row digest is the SHA-256 of a / b for b = 0 .. 65535 (16-bit little-endian)
+# of each row set (check.py: ctest, subset, control, all); a row digest is the SHA-256 of a / b for b = 0 .. 65535 (16-bit little-endian)
 subset hdiv_half 506b6b0d18cf5d79f15d6e628571017ece634673cea04e25794dfdcd4664c3d5
 all hdiv_half a334d8aa4f6d5ec41e6710aeae5a9a87c59f8acebd2ea81d86dcc4ce42823617
 subset h2div_half_lo 506b6b0d18cf5d79f15d6e628571017ece634673cea04e25794dfdcd4664c3d5
@@ -18,3 +18,9 @@ control h2div_half_hi 29d9722637bfc2ecb67cd39d98169179cb88183fed971faad3ff80339c
 control hdiv_bf16 58b68b727e86124195b07482063dc91e371584dec665135788caeaae04f5ca6a
 control h2div_bf16_lo 58b68b727e86124195b07482063dc91e371584dec665135788caeaae04f5ca6a
 control h2div_bf16_hi cc0cfccbf973c4e2d458ad68254b4f529581b3afcefd7b86246953c92eefbe40
+ctest hdiv_half 46b8349fe34139658579be394da6693a96ecb48f874501a2d164aaaeb42d4a08
+ctest h2div_half_lo 46b8349fe34139658579be394da6693a96ecb48f874501a2d164aaaeb42d4a08
+ctest h2div_half_hi e5b45bcacecaf5c5eba02e9ba48f671e96e7c4f174e08a2d675ff2c1bcce63d5
+ctest hdiv_bf16 86f3d56b70f24fac525d2ca0fd5d3024364cc52b456d2428ea2feaea93ba64e7
+ctest h2div_bf16_lo 86f3d56b70f24fac525d2ca0fd5d3024364cc52b456d2428ea2feaea93ba64e7
+ctest h2div_bf16_hi 4a6c391bf5ea54ddc580d657209f462767aa72618ece5da5748622f3b2bfda63
