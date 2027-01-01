@@ -57,7 +57,7 @@ same inputs, gave the answers of 13.0 for all of `fast` and for all others but t
 | `expm1f` | 22,758,778 |
 | `erff` | 353,987,744, and 352,939,182 with `-ftz=true` |
 
-The names of the emulator have these two as 13.0 does. Those of 13.5 are there as `expm1<13050>(x)` and `erf<13050>(x)` of `emu::device_math::Device<false>`, `true` for `-ftz=true`.
+The unsuffixed names of the emulator remain 13.0's. The f-named `expm1f` and `erff` select `expm1<13050>(x)` and `erf<13050>(x)` of `emu::device_math::Device<false>`, `true` for `-ftz=true`; the explicit `<13000>` templates remain the old controls.
 The answers of the two `expm1f` are 1 place apart for 22,634,790 inputs and 2 for 123,988, all between 2^-24 and 88.72. Zeros, subnormals, infinities, NaNs and the first
 input that gives infinity are the same. The two `erff` are never more than 1 place apart. 13.0 gives 1 from 407A807F (3.9141) on and 13.5 from 407AA81C (3.9165) on. Zeros, infinities and
 NaNs are the same, and subnormals differ only where they are kept. Versions between the two were not compared.

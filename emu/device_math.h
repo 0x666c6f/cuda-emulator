@@ -1154,6 +1154,12 @@ template <class... T> using Doubles = typename std::enable_if<!(std::is_same<T, 
   CUDA_EMU_MATH_FLOAT(name)                                                                                  \
   template <class T> static inline emu::device_math::Doubles<T> cuda_emu_##name(T x) { return ::name(double(x)); } \
   namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
+// CUDA 13.5's f-named float sequences; the unsuffixed float and double overloads stay as they were.
+#define CUDA_EMU_MATH_ONE_13_5F(name)                                                                      \
+  static inline float cuda_emu_##name##f(float x) { return emu::device_math::Functions::name<13050>(x); }   \
+  static inline float cuda_emu_##name(float x) { return emu::device_math::Functions::name(x); }             \
+  template <class T> static inline emu::device_math::Doubles<T> cuda_emu_##name(T x) { return ::name(double(x)); } \
+  namespace std { using ::cuda_emu_##name; using ::cuda_emu_##name##f; }
 #define CUDA_EMU_MATH_OWN(name) CUDA_EMU_MATH_FLOAT(name) template <class T> float cuda_emu_##name(T) = delete;
 #define CUDA_EMU_MATH_TWO(name)                                                                              \
   static inline float cuda_emu_##name##f(float x, float y) { return emu::device_math::Functions::name(x, y); } \
@@ -1165,7 +1171,7 @@ CUDA_EMU_MATH_ONE(cos)
 CUDA_EMU_MATH_ONE(tan)
 CUDA_EMU_MATH_ONE(exp)
 CUDA_EMU_MATH_ONE(exp2)
-CUDA_EMU_MATH_ONE(expm1)
+CUDA_EMU_MATH_ONE_13_5F(expm1)
 CUDA_EMU_MATH_ONE(sinh)
 CUDA_EMU_MATH_ONE(cosh)
 CUDA_EMU_MATH_ONE(tanh)
@@ -1191,7 +1197,7 @@ CUDA_EMU_MATH_ONE(atan)
 CUDA_EMU_MATH_FLOAT(cbrt)
 template <class T> static inline emu::device_math::Doubles<T> cuda_emu_cbrt(T x) { return emu::device_math::Fp64::cbrt(double(x)); }
 namespace std { using ::cuda_emu_cbrt; using ::cuda_emu_cbrtf; }
-CUDA_EMU_MATH_ONE(erf)
+CUDA_EMU_MATH_ONE_13_5F(erf)
 CUDA_EMU_MATH_FLOAT(erfc)
 template <class T> static inline emu::device_math::Doubles<T> cuda_emu_erfc(T x) { return emu::device_math::Fp64::erfc(double(x)); }
 namespace std { using ::cuda_emu_erfc; using ::cuda_emu_erfcf; }
