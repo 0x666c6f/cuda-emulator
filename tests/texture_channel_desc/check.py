@@ -4,6 +4,8 @@ from pathlib import Path
 
 LINES = 55
 FAULTS = {'null': 1}  # lines that each fault changes
+STOPS = ['freed', 'level-freed', 'device', 'mipmapped']  # handles that are no live array: each must stop with the message
+MESSAGE = 'cuda_emu: cudaGetChannelDesc of a handle that is no live CUDA array'
 
 
 def run(*command):
@@ -26,8 +28,12 @@ def main():
         changed = sum(a != b for a, b in zip(out, golden)) + abs(len(out) - len(golden))
         if changed != lines:
             sys.exit(f'the fault {fault} changes {changed} lines, not {lines}')
+    for case in STOPS:
+        done = subprocess.run([sys.argv[1], case], capture_output=True, text=True, timeout=100)
+        if done.returncode == 0 or MESSAGE not in done.stderr:
+            sys.exit(f'{case} did not stop with the message: {done.returncode} {done.stderr[-200:]}')
     answers = sum(line.split(' ')[2:3] == ['0'] for line in golden)
-    print(f'{len(golden)} lines like the GB10, {answers} of them with a format; faults change ' + ', '.join(f'{n} ({f})' for f, n in FAULTS.items()))
+    print(f'{len(golden)} lines like the GB10, {answers} of them with a format; faults change ' + ', '.join(f'{n} ({f})' for f, n in FAULTS.items()) + f'; {len(STOPS)} handles that are no live array stop')
 
 
 if __name__ == '__main__':
