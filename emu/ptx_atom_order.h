@@ -54,16 +54,23 @@ inline T rmw(uint64_t addr, T arg) {
   constexpr int kFailOrd =
       (Ord == Order::Acquire || Ord == Order::AcqRel) ? __ATOMIC_ACQUIRE : __ATOMIC_RELAXED;
   auto* ptr = static_cast<T*>(resolve<Shared, sizeof(T)>(addr));
+  // An atom that leaves the word as it was is a load: in a loop that waits it gives the other warps their turn, as emu::nv_atomics does.
+  const auto kept = [ptr](T old) { ::emu::polled(uint64_t(uintptr_t(ptr)), uint64_t(old)); return old; };
   if constexpr (O == Op::Add) {
-    return __atomic_fetch_add(ptr, arg, kOrd);
+    const T old = __atomic_fetch_add(ptr, arg, kOrd);
+    return arg == 0 ? kept(old) : old;
   } else if constexpr (O == Op::And) {
-    return __atomic_fetch_and(ptr, arg, kOrd);
+    const T old = __atomic_fetch_and(ptr, arg, kOrd);
+    return (old & arg) == old ? kept(old) : old;
   } else if constexpr (O == Op::Or) {
-    return __atomic_fetch_or(ptr, arg, kOrd);
+    const T old = __atomic_fetch_or(ptr, arg, kOrd);
+    return (old | arg) == old ? kept(old) : old;
   } else if constexpr (O == Op::Xor) {
-    return __atomic_fetch_xor(ptr, arg, kOrd);
+    const T old = __atomic_fetch_xor(ptr, arg, kOrd);
+    return arg == 0 ? kept(old) : old;
   } else if constexpr (O == Op::Exch) {
-    return __atomic_exchange_n(ptr, arg, kOrd);
+    const T old = __atomic_exchange_n(ptr, arg, kOrd);
+    return old == arg ? kept(old) : old;
   } else {
     T old = __atomic_load_n(ptr, __ATOMIC_RELAXED);
     for (;;) {
@@ -88,7 +95,7 @@ inline T rmw(uint64_t addr, T arg) {
         next = (old == T(0) || old > arg) ? arg : T(old - 1u);
       }
       if (__atomic_compare_exchange_n(ptr, &old, next, true, kOrd, kFailOrd)) {
-        return old;
+        return next == old ? kept(old) : old;
       }
     }
   }
@@ -102,7 +109,9 @@ inline T cas(uint64_t addr, T cmp, T val) {
       (Ord == Order::Acquire || Ord == Order::AcqRel) ? __ATOMIC_ACQUIRE : __ATOMIC_RELAXED;
   auto* ptr = static_cast<T*>(resolve<Shared, sizeof(T)>(addr));
   T expected = cmp;
-  __atomic_compare_exchange_n(ptr, &expected, val, false, kOrd, kFailOrd);
+  // one that fails, or that writes the value that was there, is a load (see rmw)
+  if (!__atomic_compare_exchange_n(ptr, &expected, val, false, kOrd, kFailOrd) || val == cmp)
+    ::emu::polled(uint64_t(uintptr_t(ptr)), uint64_t(expected));
   return expected;
 }
 
