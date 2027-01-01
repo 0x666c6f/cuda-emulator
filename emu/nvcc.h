@@ -85,4 +85,13 @@ CUDA_EMU_SHUFFLES(unsigned long long)
 CUDA_EMU_SHUFFLES(float)
 CUDA_EMU_SHUFFLES(double)
 
+/* The standard assert headers declare __assert_fail before this redirection.
+ * CCCL repeats that declaration under NDEBUG, so use an object-like macro: a
+ * function-like macro would also rewrite the declaration.  The qualified name
+ * keeps both the declaration and assertion calls valid without changing NDEBUG. */
+#include <cassert>
+namespace emu { extern "C" [[noreturn]] void device_assert(const char* assertion, const char* file, unsigned int line, const char* function) noexcept; }
+#undef __assert_fail
+#define __assert_fail emu::device_assert
+
 #endif

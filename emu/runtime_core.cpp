@@ -1930,6 +1930,10 @@ cudaError_t take_last_error() {
   return e;
 }
 void set_last_error(cudaError_t err) { g_tls.last_error = err; }
+static int device_asserted = 0;  // for all host threads, as a failed assert breaks the device
+void note_device_assert() { __atomic_store_n(&device_asserted, 1, __ATOMIC_RELEASE); }
+void clear_device_assert() { __atomic_store_n(&device_asserted, 0, __ATOMIC_RELEASE); }
+cudaError_t device_assert_error() { return __atomic_load_n(&device_asserted, __ATOMIC_ACQUIRE) ? cudaErrorAssert : cudaSuccess; }
 
 cudaError_t ensure_initialized() {
   RuntimeState& s = state();
@@ -2040,7 +2044,9 @@ cudaError_t CUDARTAPI cudaDeviceSynchronize(void) {
   RuntimeState& s = state();
   std::lock_guard<std::mutex> lock(s.mu);
   (void)s.ensure_rt_ctx_locked();
-  return rt_ret(check_capture_context_sync_locked(s));
+  const cudaError_t capture = check_capture_context_sync_locked(s);
+  if (capture != cudaSuccess) return rt_ret(capture);
+  return rt_ret(emu::rt::device_assert_error());  // GPU gate 2659: 710 from the assert on, also after cudaGetLastError
 }
 
 cudaError_t CUDARTAPI cudaDeviceReset(void) {
@@ -2051,6 +2057,7 @@ cudaError_t CUDARTAPI cudaDeviceReset(void) {
   if (s.runtime_holds_primary && s.primary_refcount > 0) --s.primary_refcount;
   s.runtime_holds_primary = false;
   destroy_primary_locked(s);
+  emu::rt::clear_device_assert();
   return cudaSuccess;
 }
 
@@ -2237,7 +2244,7 @@ cudaError_t CUDARTAPI cudaStreamSynchronize(cudaStream_t stream) {
   const auto work = stream_prerequisites_locked(s, stream);
   lock.unlock();
   wait_for_host_work(work);
-  return cudaSuccess;
+  return rt_ret(emu::rt::device_assert_error());  // GPU gate 2659
 }
 
 cudaError_t CUDARTAPI cudaStreamQuery(cudaStream_t stream) {
