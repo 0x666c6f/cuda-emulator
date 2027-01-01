@@ -21,11 +21,17 @@ if str(REPO_ROOT_DEFAULT) not in sys.path:
 
 from tools.hw_evidence import MAINTAINER_LOGIN, SCHEMA_VERSION, SIGNING_NAMESPACE
 from tools.hw_evidence.common import (
+    CHALLENGE_ID_RE,
     KERNELS,
+    LOGIN_RE,
+    MAX_CHALLENGE_LIFETIME_DAYS,
+    NONCE_HEX_RE,
+    SAFE_BUILD_FLAG_RE,
     SELF_TEST_SENTINEL,
     canonical_json_bytes,
     compute_expected_batches,
     derive_challenge_seed,
+    load_json_strict,
     need,
     parse_nvidia_smi_q,
     parse_target_arch,
@@ -52,6 +58,16 @@ def git_head_commit(repo_root: Path) -> str:
     return res.stdout.strip()
 
 
+def check_git_clean(repo_root: Path) -> None:
+    res = subprocess.run(
+        ["git", "-C", str(repo_root), "status", "--porcelain"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    need(res.stdout.strip() == "", "git working tree is dirty; commit/stash changes or pass --allow-dirty")
+
+
 def detect_cuda_toolkit_version() -> str:
     res = subprocess.run(["nvcc", "--version"], check=True, capture_output=True, text=True)
     m = re.search(r"release\s+([0-9]+\.[0-9]+),\s+V([0-9.]+)", res.stdout)
@@ -63,17 +79,29 @@ def detect_cuda_toolkit_version() -> str:
 
 def cmd_challenge(args: argparse.Namespace) -> int:
     need(args.kernel in KERNELS, f"unknown kernel: {args.kernel}")
+    need(CHALLENGE_ID_RE.fullmatch(args.challenge_id) is not None, f"invalid challenge_id: {args.challenge_id!r}")
+    need(LOGIN_RE.fullmatch(args.recipient) is not None, f"invalid recipient login: {args.recipient!r}")
+    need(LOGIN_RE.fullmatch(args.issued_by) is not None, f"invalid issued_by login: {args.issued_by!r}")
+    need(1 <= args.valid_days <= MAX_CHALLENGE_LIFETIME_DAYS, f"valid_days must be in [1, {MAX_CHALLENGE_LIFETIME_DAYS}]")
     parse_target_arch(args.arch)
-    nonce = args.nonce or secrets.token_hex(16)
+    nonce = (args.nonce or secrets.token_hex(32)).lower()
+    need(NONCE_HEX_RE.fullmatch(nonce) is not None, "nonce must be 32..128 lowercase hex chars")
     now = utc_now()
     expires = now + timedelta(days=args.valid_days)
-    seed_hex = derive_challenge_seed(args.challenge_id, args.kernel, args.arch, nonce)
+    seed_hex = derive_challenge_seed(
+        challenge_id=args.challenge_id,
+        kernel_id=args.kernel,
+        target_arch=args.arch,
+        recipient=args.recipient.lower(),
+        nonce=nonce,
+    )
 
     challenge: dict[str, Any] = {
         "schema": SCHEMA_VERSION,
         "challenge_id": args.challenge_id,
         "source": args.source,
-        "issued_by": args.issued_by,
+        "issued_by": args.issued_by.lower(),
+        "recipient": args.recipient.lower(),
         "issued_at": iso_utc(now),
         "expires_at": iso_utc(expires),
         "kernel_id": args.kernel,
@@ -83,12 +111,6 @@ def cmd_challenge(args: argparse.Namespace) -> int:
     }
     if args.issue_number is not None:
         challenge["issue_number"] = args.issue_number
-    if args.comment_id is not None:
-        challenge["comment_id"] = args.comment_id
-    if args.comment_url:
-        challenge["comment_url"] = args.comment_url
-    if args.base_commit:
-        challenge["base_commit"] = args.base_commit
 
     data = canonical_json_bytes(challenge)
     if args.out:
@@ -125,7 +147,7 @@ def run_emulator_bin(emu_bin: Path, seed_hex: str, batches: int) -> list[dict[st
 def cmd_run(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo_root).resolve()
     challenge_path = Path(args.challenge).resolve()
-    challenge = json.loads(challenge_path.read_text(encoding="utf-8"))
+    challenge = load_json_strict(challenge_path, "challenge.json")
 
     kernel_id = challenge["kernel_id"]
     target_arch = challenge["target_arch"]
@@ -136,6 +158,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     source_path = repo_root / source_rel
     need(source_path.is_file(), f"kernel source not found: {source_path}")
 
+    mode = args.mode
+    is_real_gpu = mode == "gpu"
+    if is_real_gpu:
+        need(args.comment_id is not None and args.comment_id > 0,
+             "gpu mode requires --comment-id <github_issue_comment_id>")
+        if not args.allow_dirty:
+            check_git_clean(repo_root)
+
     batches_count = args.batches or spec["default_batches"]
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -144,9 +174,6 @@ def cmd_run(args: argparse.Namespace) -> int:
     challenge_out.write_bytes(canonical_json_bytes(challenge))
 
     emulator_commit = args.emulator_commit or git_head_commit(repo_root)
-    mode = args.mode
-    is_real_gpu = mode == "gpu"
-
     artifacts: dict[str, dict[str, str]] = {}
     optional_artifacts: dict[str, dict[str, str]] = {}
 
@@ -214,18 +241,23 @@ def cmd_run(args: argparse.Namespace) -> int:
         }
     else:
         need(shutil.which("nvcc") is not None, "nvcc not found in PATH")
+        need(shutil.which("ptxas") is not None, "ptxas not found in PATH")
         need(shutil.which("cuobjdump") is not None, "cuobjdump not found in PATH")
         need(shutil.which("nvidia-smi") is not None, "nvidia-smi not found in PATH")
 
         cuda_toolkit_version = detect_cuda_toolkit_version()
         nvcc_extra = args.nvcc_flags.split() if args.nvcc_flags else ["-O2"]
+        for flag in nvcc_extra:
+            need(SAFE_BUILD_FLAG_RE.fullmatch(flag) is not None, f"disallowed build flag: {flag!r}")
+
         ptx_out = out_dir / "kernel.ptx"
         cubin_out = out_dir / "kernel.cubin"
 
+        # Single pipeline: source -> PTX via nvcc, then THAT exact PTX -> cubin via ptxas.
         ptx_cmd = ["nvcc", "-ptx", f"-arch={target_arch}", *nvcc_extra, str(source_path), "-o", str(ptx_out)]
-        cubin_cmd = ["nvcc", "-cubin", f"-arch={target_arch}", *nvcc_extra, str(source_path), "-o", str(cubin_out)]
         subprocess.run(ptx_cmd, check=True)
-        subprocess.run(cubin_cmd, check=True)
+        ptxas_cmd = ["ptxas", f"-arch={target_arch}", str(ptx_out), "-o", str(cubin_out)]
+        subprocess.run(ptxas_cmd, check=True)
 
         sass_res = subprocess.run(
             ["cuobjdump", "-sass", str(cubin_out)],
@@ -234,15 +266,6 @@ def cmd_run(args: argparse.Namespace) -> int:
             text=True,
         )
         (out_dir / "cuobjdump_sass.txt").write_text(sass_res.stdout, encoding="utf-8")
-
-        smi_res = subprocess.run(
-            ["nvidia-smi", "-q", "-i", str(args.device)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        (out_dir / "nvidia_smi_q.txt").write_text(smi_res.stdout, encoding="utf-8")
-        smi_fields = parse_nvidia_smi_q(smi_res.stdout)
 
         runner_src = repo_root / "tools" / "hw_evidence" / "gpu_runner.cu"
         with tempfile.TemporaryDirectory(prefix="hw-gpu-runner-") as td:
@@ -267,6 +290,21 @@ def cmd_run(args: argparse.Namespace) -> int:
             subprocess.run(run_cmd, check=True)
 
             shutil.copyfile(tmp / "device_props.json", out_dir / "device_props.json")
+            dev_props = load_json_strict(out_dir / "device_props.json", "device_props.json")
+            gpu_uuid = dev_props["uuid"]
+
+            # Query nvidia-smi by exact GPU UUID so CUDA index != nvidia-smi index never mismatches.
+            smi_res = subprocess.run(
+                ["nvidia-smi", "-q", "-i", gpu_uuid],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            (out_dir / "nvidia_smi_q.txt").write_text(smi_res.stdout, encoding="utf-8")
+            smi_parsed = parse_nvidia_smi_q(smi_res.stdout)
+            need(len(smi_parsed["gpus"]) == 1, f"expected 1 GPU block from nvidia-smi -q -i {gpu_uuid}")
+            smi_gpu = smi_parsed["gpus"][0]
+
             timings: dict[int, float] = {}
             for line in (tmp / "gpu_timings.tsv").read_text(encoding="utf-8").splitlines()[1:]:
                 if not line.strip():
@@ -275,14 +313,9 @@ def cmd_run(args: argparse.Namespace) -> int:
                 timings[int(b_str)] = float(ms_str)
 
             batch_rows = []
-            raw_dir = out_dir / "raw_outputs"
-            if args.save_raw_outputs:
-                raw_dir.mkdir(parents=True, exist_ok=True)
             for idx in range(batches_count):
                 bf = tmp / f"batch_{idx:04d}.bin"
                 raw = bf.read_bytes()
-                if args.save_raw_outputs:
-                    (raw_dir / bf.name).write_bytes(raw)
                 batch_rows.append(
                     {
                         "batch_index": idx,
@@ -309,6 +342,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
         if args.cc_attestation:
             cc_src = Path(args.cc_attestation).resolve()
+            load_json_strict(cc_src, "cc_attestation.json")
             cc_dst = out_dir / "cc_attestation.json"
             shutil.copyfile(cc_src, cc_dst)
             optional_artifacts["cc_attestation"] = {
@@ -318,10 +352,10 @@ def cmd_run(args: argparse.Namespace) -> int:
 
         build_flags = [f"-arch={target_arch}", *nvcc_extra]
         hardware = {
-            "product_name": smi_fields.get("product_name", "unknown"),
-            "gpu_uuid": smi_fields.get("gpu_uuid", "unknown"),
-            "vbios_version": smi_fields.get("vbios_version", "unknown"),
-            "driver_version": smi_fields.get("driver_version", "unknown"),
+            "product_name": smi_gpu.get("product_name", "unknown"),
+            "gpu_uuid": smi_gpu.get("gpu_uuid", "unknown"),
+            "vbios_version": smi_gpu.get("vbios_version", "unknown"),
+            "driver_version": smi_parsed.get("driver_version") or "unknown",
         }
 
     batches_doc = {
@@ -378,14 +412,15 @@ def cmd_run(args: argparse.Namespace) -> int:
     manifest_out = out_dir / "manifest.json"
     manifest_out.write_bytes(canonical_json_bytes(manifest))
 
-    receipt = {
+    receipt: dict[str, Any] = {
         "schema": SCHEMA_VERSION,
         "mode": mode,
         "is_real_gpu": is_real_gpu,
-        "contributor": args.contributor,
+        "contributor": args.contributor.lower(),
         "kernel_id": kernel_id,
         "target_arch": target_arch,
         "submitted_at": args.submitted_at or iso_utc(utc_now()),
+        "challenge_comment_id": args.comment_id if is_real_gpu else None,
         "manifest_sha256": sha256_file(manifest_out),
         "challenge_sha256": sha256_file(challenge_out),
         "batches_sha256": sha256_file(batches_out),
@@ -396,7 +431,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"Generated {mode} bundle at {out_dir}")
     print(f"  manifest_sha256 : {receipt['manifest_sha256']}")
     print(f"  batches_sha256  : {receipt['batches_sha256']}")
-    print(f"Next: sign with ssh-keygen -Y sign -f <key> -n {SIGNING_NAMESPACE} {receipt_out}")
+    print(f"Next: sign with ssh-keygen -Y sign -f <signing-key> -n {SIGNING_NAMESPACE} {receipt_out}")
     return 0
 
 
@@ -406,18 +441,21 @@ def cmd_sign(args: argparse.Namespace) -> int:
     need(receipt_path.is_file(), f"receipt.json not found in {bundle_dir}")
     key_path = Path(args.key).expanduser().resolve()
     need(key_path.is_file(), f"SSH key not found: {key_path}")
+    sig_path = bundle_dir / "receipt.json.sig"
+    if sig_path.exists():
+        sig_path.unlink()
     subprocess.run(
         ["ssh-keygen", "-Y", "sign", "-f", str(key_path), "-n", SIGNING_NAMESPACE, str(receipt_path)],
         check=True,
     )
-    print(f"Signed {receipt_path} -> {receipt_path}.sig")
+    print(f"Signed {receipt_path} -> {sig_path}")
     return 0
 
 
 def cmd_recompute(args: argparse.Namespace) -> int:
     bundle_dir = Path(args.bundle_dir).resolve()
-    challenge = json.loads((bundle_dir / "challenge.json").read_text(encoding="utf-8"))
-    batches = json.loads((bundle_dir / "batches.json").read_text(encoding="utf-8"))
+    challenge = load_json_strict(bundle_dir / "challenge.json", "challenge.json")
+    batches = load_json_strict(bundle_dir / "batches.json", "batches.json")
     if args.emulator_bin:
         expected = run_emulator_bin(Path(args.emulator_bin), challenge["seed_hex"], batches["batch_count"])
     else:
@@ -434,14 +472,12 @@ def build_parser() -> argparse.ArgumentParser:
     pc.add_argument("--challenge-id", required=True)
     pc.add_argument("--kernel", required=True, choices=sorted(KERNELS))
     pc.add_argument("--arch", required=True, help="Target SM architecture, e.g. sm_80, sm_90a, sm_121a")
-    pc.add_argument("--source", default="github-issue-comment", choices=["github-issue-comment", "main-commit", "self-test"])
+    pc.add_argument("--recipient", required=True, help="GitHub username of the intended contributor")
+    pc.add_argument("--source", default="github-issue-comment", choices=["github-issue-comment", "self-test"])
     pc.add_argument("--issued-by", default=MAINTAINER_LOGIN)
-    pc.add_argument("--nonce", help="Hex nonce (random 128-bit hex if omitted)")
+    pc.add_argument("--nonce", help="Hex nonce (random 256-bit hex if omitted)")
     pc.add_argument("--valid-days", type=int, default=7)
     pc.add_argument("--issue-number", type=int)
-    pc.add_argument("--comment-id", type=int)
-    pc.add_argument("--comment-url")
-    pc.add_argument("--base-commit")
     pc.add_argument("--out", help="Output path for challenge.json (stdout if omitted)")
     pc.set_defaults(func=cmd_challenge)
 
@@ -450,21 +486,22 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--out-dir", required=True, help="Destination bundle directory")
     pr.add_argument("--contributor", required=True, help="GitHub username of the contributor")
     pr.add_argument("--mode", required=True, choices=["gpu", "self-test"])
+    pr.add_argument("--comment-id", type=int, help="GitHub issue comment ID containing the challenge JSON (required for gpu mode)")
     pr.add_argument("--batches", type=int, help="Number of batches (defaults to kernel spec)")
     pr.add_argument("--repo-root", default=str(REPO_ROOT_DEFAULT))
     pr.add_argument("--emulator-commit", help="Override 40-char git SHA (defaults to git rev-parse HEAD)")
     pr.add_argument("--emulator-bin", help="Optional compiled emu_runner binary for self-test mode")
     pr.add_argument("--device", type=int, default=0, help="CUDA device index (gpu mode)")
     pr.add_argument("--nvcc-flags", default="-O2", help="Extra nvcc flags (gpu mode)")
-    pr.add_argument("--save-raw-outputs", action="store_true")
     pr.add_argument("--with-ncu", action="store_true", help="Capture optional Nsight Compute report")
     pr.add_argument("--cc-attestation", help="Optional NVIDIA CC attestation JSON file to include")
     pr.add_argument("--submitted-at", help="Override ISO-8601 UTC submitted_at timestamp")
+    pr.add_argument("--allow-dirty", action="store_true", help="Allow running from a dirty git checkout")
     pr.set_defaults(func=cmd_run)
 
     ps = sub.add_parser("sign", help="Sign receipt.json using ssh-keygen -Y sign")
     ps.add_argument("bundle_dir")
-    ps.add_argument("--key", required=True, help="Path to SSH private key")
+    ps.add_argument("--key", required=True, help="Path to SSH signing private key")
     ps.set_defaults(func=cmd_sign)
 
     pre = sub.add_parser("recompute", help="Recompute expected batch fingerprints on CPU")

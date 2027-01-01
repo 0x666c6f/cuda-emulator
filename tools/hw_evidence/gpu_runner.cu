@@ -90,7 +90,7 @@ static std::string json_escape(const std::string& s) {
 
 int main(int argc, char** argv) {
   std::string cubin_path;
-  std::string symbol = "block_sum";
+  std::string symbol = "_Z9block_sumPKjPj";
   std::string seed_hex;
   std::string out_dir;
   uint32_t batches = 16;

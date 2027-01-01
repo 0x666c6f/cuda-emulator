@@ -1,12 +1,13 @@
 {
-  "batches_sha256": "8bdab0c7b9f153f450ac0d9f3c4329de19fbd1a572c31d091e509434dbb7c4da",
-  "challenge_sha256": "32db6c682f05124d181583f215abda2500b4375d59a932948ee85972234e2de8",
+  "batches_sha256": "a61d131fd77e0d75ac1e7f321ddbb6034df2c852e36692bb9f13c8932f7aa313",
+  "challenge_comment_id": null,
+  "challenge_sha256": "2e44c3f85bc7b889647752a99a0ee00e963841aaec2a1f9df44f27f98e40a37c",
   "contributor": "selftest-example",
   "is_real_gpu": false,
   "kernel_id": "block_sum",
-  "manifest_sha256": "5a77994d546620ef800f18a2b7b6234f1ec2a7a9544cec3862d56bc9109fdc4a",
+  "manifest_sha256": "444bfe2c164576e2b7505a637ca542b3fb4d333e41cf6a6175ffc29fd3249d1e",
   "mode": "self-test",
-  "schema": "cuda-emulator-hw-evidence/1",
-  "submitted_at": "2027-01-01T17:28:38Z",
+  "schema": "cuda-emulator-hw-evidence/2",
+  "submitted_at": "2027-01-01T18:21:31Z",
   "target_arch": "sm_80"
 }

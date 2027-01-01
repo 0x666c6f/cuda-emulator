@@ -28,34 +28,85 @@ permissions:
 jobs:
   verify-hardware-evidence:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Checkout PR head (data under review)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          path: pr
           persist-credentials: false
 
-      - name: Unit and adversarial tests (CPU)
-        run: |
-          python3 -B -m unittest -v tests/test_hw_evidence.py
+      - name: Checkout base branch (trusted verifier & emulator)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
 
-      - name: Verify self-test example bundle
+      - name: Select trusted verifier root (base on PRs once merged; bootstrap otherwise)
+        id: root
         run: |
-          python3 tools/hw_evidence_verify.py \
-            evidence/hardware/examples/block_sum-self-test \
-            --allowed-signers evidence/hardware/examples/self-test-allowed-signers \
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ -f base/tools/hw_evidence_verify.py ]; then
+            echo "verifier_root=$PWD/base" >> "$GITHUB_OUTPUT"
+            echo "bootstrap=false" >> "$GITHUB_OUTPUT"
+            echo "Using trusted base branch verifier and emulator."
+          else
+            echo "verifier_root=$PWD/pr" >> "$GITHUB_OUTPUT"
+            echo "bootstrap=true" >> "$GITHUB_OUTPUT"
+            echo "Bootstrap/push mode: using checked-out verifier."
+          fi
+
+      - name: Build C++ cuda-emulator and emu_runner
+        run: |
+          VROOT="${{ steps.root.outputs.verifier_root }}"
+          cmake -S "$VROOT" -B build-emu -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build-emu --parallel "$(nproc)"
+          cmake --install build-emu --prefix "$PWD/build-emu/pkg"
+          cmake -S "$VROOT/tools/hw_evidence" -B build-runner -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/build-emu/pkg"
+          cmake --build build-runner --parallel "$(nproc)"
+          ls -la build-runner/emu_runner
+
+      - name: Unit and adversarial tests (CPU + compiled emulator)
+        run: |
+          VROOT="${{ steps.root.outputs.verifier_root }}"
+          HW_EMU_BIN="$PWD/build-runner/emu_runner" python3 -B -m unittest -v "$VROOT/tests/test_hw_evidence.py"
+
+      - name: Verify self-test example bundle with compiled emulator
+        run: |
+          VROOT="${{ steps.root.outputs.verifier_root }}"
+          python3 "$VROOT/tools/hw_evidence_verify.py" \
+            "$PWD/pr/evidence/hardware/examples/block_sum-self-test" \
+            --repo-root "$VROOT" \
+            --allowed-signers "$VROOT/evidence/hardware/examples/self-test-allowed-signers" \
             --allow-self-test \
+            --offline-no-github \
+            --emulator-bin "$PWD/build-runner/emu_runner" \
             --markdown-out "$RUNNER_TEMP/selftest-report.md"
           cat "$RUNNER_TEMP/selftest-report.md"
 
       - name: Verify submitted real-GPU evidence bundles
+        id: verify_gpu
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 tools/hw_evidence_verify.py \
-            --scan evidence/hardware \
+          VROOT="${{ steps.root.outputs.verifier_root }}"
+          set +e
+          python3 "$VROOT/tools/hw_evidence_verify.py" \
+            --scan "$PWD/pr/evidence/hardware" \
+            --repo-root "$VROOT" \
             --require-real-gpu \
-            --verify-github-challenge \
+            --emulator-bin "$PWD/build-runner/emu_runner" \
             --markdown-out "$RUNNER_TEMP/hw-report.md" \
             --json-out "$RUNNER_TEMP/hw-report.json"
-          cat "$RUNNER_TEMP/hw-report.md" >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/hw-report.md"
+          rc=$?
+          set -e
+          if [ -f "$RUNNER_TEMP/hw-report.md" ]; then
+            cat "$RUNNER_TEMP/hw-report.md" >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/hw-report.md"
+          fi
+          if [ "$rc" -eq 2 ]; then
+            echo "::warning::One or more valid hardware bundles DISAGREED with the CPU emulator. See Job Summary."
+            exit 0
+          fi
+          exit "$rc"

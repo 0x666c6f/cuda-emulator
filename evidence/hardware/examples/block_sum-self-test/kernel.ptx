@@ -2,4 +2,4 @@
 .version 8.5
 .target sm_80
 .address_size 64
-.visible .entry block_sum() { ret; }
+.visible .entry _Z9block_sumPKjPj() { ret; }
