@@ -1221,6 +1221,37 @@ def shared_conversion(expr):
     return None
 
 
+# Scalar vmad, as a GB10 gives it (tests/ptx_video_scalar_mad): 14 of the 47 forms besides the plain vmad.u32.u32.u32.
+# The other 33 stay refused: a GB10 gives other words than the PTX ISA rule (GB10 job 3766).
+VIDEO_SCALAR_MAD_REFUSED = frozenset((
+    'vmad.s32.s32.u32.sat', 'vmad.s32.s32.u32.sat.shr15', 'vmad.s32.s32.u32.sat.shr7', 'vmad.s32.s32.u32.shr15',
+    'vmad.s32.s32.u32.shr7', 'vmad.s32.u32.s32.sat', 'vmad.s32.u32.s32.sat.shr15', 'vmad.s32.u32.s32.sat.shr7',
+    'vmad.s32.u32.s32.shr15', 'vmad.s32.u32.s32.shr7', 'vmad.s32.u32.u32.sat', 'vmad.s32.u32.u32.sat.shr15',
+    'vmad.s32.u32.u32.sat.shr7', 'vmad.s32.u32.u32.shr15', 'vmad.s32.u32.u32.shr7', 'vmad.u32.s32.s32.sat',
+    'vmad.u32.s32.s32.sat.shr15', 'vmad.u32.s32.s32.sat.shr7', 'vmad.u32.s32.u32.sat', 'vmad.u32.s32.u32.sat.shr15',
+    'vmad.u32.s32.u32.sat.shr7', 'vmad.u32.s32.u32.shr15', 'vmad.u32.s32.u32.shr7', 'vmad.u32.u32.s32.sat',
+    'vmad.u32.u32.s32.sat.shr15', 'vmad.u32.u32.s32.sat.shr7', 'vmad.u32.u32.s32.shr15', 'vmad.u32.u32.s32.shr7',
+    'vmad.u32.u32.u32.sat', 'vmad.u32.u32.u32.sat.shr15', 'vmad.u32.u32.u32.sat.shr7', 'vmad.u32.u32.u32.shr15',
+    'vmad.u32.u32.u32.shr7',
+))
+
+
+def video_scalar_mad_forms():
+    import itertools
+    ns = '::emu::ptx::video_scalar_mad::'
+    for d, a, b in itertools.product(('u32', 's32'), repeat=3):
+        for sat in ('', '.sat'):
+            for scale, shift in (('', 0), ('.shr7', 7), ('.shr15', 15)):
+                name = f'vmad.{d}.{a}.{b}{sat}{scale}'
+                if name == 'vmad.u32.u32.u32' or name in VIDEO_SCALAR_MAD_REFUSED:
+                    continue
+                s = [str(t == 's32').lower() for t in (d, a, b)]
+                yield name, ('rrrr', f'{ns}word<{s[0]}, {s[1]}, {s[2]}, {shift}, {str(bool(sat)).lower()}>')
+
+
+SCALAR.update(video_scalar_mad_forms())
+
+
 # The private v0 subset uses CTA scope. Local tokens never escape to C++.
 MB_SPACE = ('', '.shared', '.shared::cta')
 MB_INIT = {f'mbarrier.init{space}.b64' for space in MB_SPACE}

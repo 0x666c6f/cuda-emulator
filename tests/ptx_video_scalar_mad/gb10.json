@@ -1,0 +1,25 @@
+{
+ "device": "NVIDIA GB10, sm_121a, CUDA 13.5 (runtime 13050)",
+ "gates": [
+  3766,
+  3767,
+  3769,
+  3770
+ ],
+ "build": "gb10-probe (nvcc 13.5 -std=c++17 -O3 -arch=sm_121 --fmad=false) video_scalar_mad.cu",
+ "runs": "jobs 3769 and 3770 (14-form source, gb10-probe gate jobs): two fresh processes, byte-identical, equal to the digest; jobs 3766 and 3767 (47-form source, generate.py --all, same inputs): byte-identical, the same words for these 14 forms, the PTX ISA rule for none of the other 33",
+ "source": {
+  "video_scalar_mad.cu": "182a735dd5e01f15b9f89ecc1cfa84132543348934adadd15c62087650ac5d9e"
+ },
+ "sha256": {
+  "video_scalar_mad.out": "bd2b496fb65af8e6ade9e6ea1d7e4201913e8b1a50554a7997a0d00c1540113f"
+ },
+ "mutants": {
+  "vmad.s32.s32.s32.sat as vmad.s32.s32.s32": 14121,
+  "vmad.s32.s32.s32.sat.shr7 as vmad.s32.s32.s32.shr7": 12544,
+  "vmad.s32.s32.s32.shr15 as vmad.s32.s32.s32.shr7": 16228,
+  "vmad.u32.s32.s32.shr7 as vmad.u32.s32.s32": 16333,
+  "vmad.s32.s32.s32.sat.shr15 as vmad.s32.s32.s32.sat": 5111,
+  "vmad.u32.s32.s32.shr15 as vmad.s32.s32.s32.sat.shr15": 11230
+ }
+}
