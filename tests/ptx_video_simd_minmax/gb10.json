@@ -1,0 +1,18 @@
+{
+ "device": "NVIDIA GB10, sm_121a, CUDA 13.5 (runtime 13050)",
+ "gates": [
+  2749
+ ],
+ "build": "nvcc -std=c++17 -O3 -arch=sm_121a --fmad=false video_simd_minmax.cu",
+ "runs": "two fresh processes, byte-identical",
+ "source": {
+  "video_simd_minmax.cu": "bba0f438b4eec1146bbd0d7a6e6ffff1bc2377dff7d6e95f6ad9d02a6a81ac90"
+ },
+ "sha256": {
+  "video_simd_minmax.out": "30e9f118b18b793082c820c0bb7bccc98fc12f15cf7ed960326d9fd5ce37c764"
+ },
+ "mutants": {
+  "vavrg2.s32 as u32": 56305,
+  "vmin4.s32 as vmax4": 65536
+ }
+}
