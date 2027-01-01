@@ -150,5 +150,20 @@ inline void store(const char* opcode, uint64_t address, R value) {
     return 0;
   });
 }
+// A shared::cta offset must resolve to a full word in the running block.
+inline uint64_t shared_b128_address(const char* opcode, uint32_t offset) {
+  void* const at = from_shared(offset);
+  if (!cluster_shared(at, true)) refuse(opcode, "address outside the running CTA");
+  check_shared(at, sizeof(Register128), sizeof(Register128), "ordered shared b128: invalid word");
+  return uint64_t(uintptr_t(at));
+}
+
+inline Register128 acquire_shared_b128(const char* opcode, uint32_t offset) {
+  return load<Register128, Order::acquire, Scope::cta, Register128>(opcode, shared_b128_address(opcode, offset));
+}
+
+inline void release_shared_b128(const char* opcode, uint32_t offset, Register128 value) {
+  store<Register128, Order::release, Scope::cta, Register128>(opcode, shared_b128_address(opcode, offset), value);
+}
 }  // namespace emu::ptx::generic
 #endif
