@@ -1,0 +1,7 @@
+fixture_tests(NAMES texture_multisample texture_multisample_installed)
+add_executable(texture_multisample_replay tests/texture_multisample/replay.cpp)
+target_link_libraries(texture_multisample_replay PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME texture_multisample COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_multisample/check.py" "$<TARGET_FILE:texture_multisample_replay>")
+add_test(NAME texture_multisample_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_multisample/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(texture_multisample PROPERTIES TIMEOUT 120)
+set_tests_properties(texture_multisample_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)

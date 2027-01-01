@@ -946,6 +946,23 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
   return out;
 }
 
+Texel read_multisample(cudaTextureObject_t object, int32_t sample, int32_t layer, int32_t x, int32_t y) {
+  const std::shared_ptr<const Texture> found = find(object);
+  if (!found) stop("a read of a texture object that does not live");
+  const Texture& t = *found;
+  Texel out = {{0, 0, 0, 0}, true};
+  if (t.view.format) stop("tex.2dms or tex.a2dms through a resource view is not there");
+  const bool layered = t.flags & cudaArrayLayered;
+  if (sample || t.resource.resType == cudaResourceTypeLinear || t.volume || (t.flags & cudaArrayCubemap) || (layered && t.line)) return out;
+  const Level& l = t.levels[0]; // also of a mipmapped array, whatever the levels of the read say
+  /* A plain line or plane has layer 0 alone. One for tex2Dgather or of a mipmapped array takes the layers below 2,048, and each reads as layer 0. */
+  const uint32_t layers = layered ? l.depth : t.plain ? 1 : 2048;
+  if (uint32_t(x) >= l.width || uint32_t(y) >= (t.line ? 1 : l.height) || uint32_t(layer) >= layers) return out;
+  if (!layered) layer = 0;
+  for (uint32_t c = 0; c < t.format.channels; c++) out.word[c] = point_value(t, raw_channel(t, {&l, x, y, layer, 256, true}, c), c);
+  return out;
+}
+
 } // namespace emu
 
 /* ---- the calls ---------------------------------------------------------------------------------------------- */
