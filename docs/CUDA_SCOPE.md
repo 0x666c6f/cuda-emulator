@@ -575,14 +575,14 @@ none, as for `sinpi(double)`, the call does not compile. The names are macros fr
 A function of one operand has a GB10's bits for all 2^32 inputs. The others have them for 2^32 sets of operands, chosen near each other, near 1, at the edges of the
 format and at random. Both hold with subnormals kept and, with `CUDA_EMU_FTZ`, as under `nvcc -ftz=true`. See the [tests](../tests/fast_math/README.md).
 `nextafter`, `copysign`, `fdim`, `fmax` and `fmin` of a `double` have the steps of CUDA's own, NaNs included, not the C library's: [tests](../tests/pairs_double/README.md).
-The answers are those of CUDA 13.0. CUDA 13.5 has the same but for `expm1f` and `erff`, which it computes in another way,
-and for `j0f`, `y0f`, `jnf`, `ynf`, `cyl_bessel_i0f` and `cyl_bessel_i1f`. Those of 13.5 are there as `emu::device_math::Device<false>::j0<13050>(x)`, `expm1<13050>(x)`, `erf<13050>(x)` and so on, `true` for `-ftz=true`.
+The answers are those of CUDA 13.5, the emulator's `CUDART_VERSION`. CUDA 13.0 has the same but for `expm1f` and `erff`, which it computes in another way,
+and for `j0f`, `y0f`, `jnf`, `ynf`, `cyl_bessel_i0f`, `cyl_bessel_i1f` and the `long double` forms of `__signbitl` and its like. A build that defines `CUDA_EMU_MATH_TOOLKIT=13000` gets 13.0's under these names. Both are there as `emu::device_math::Device<false>::j0<13000>(x)`, `j0<13050>(x)`, `expm1<13050>(x)` and so on, `true` for `-ftz=true`.
 `-use_fast_math`, `-prec-sqrt=false` and `-prec-div=false` make other sequences, which are not here.
 `modf` and `frexp` of a `double` have the steps of CUDA's own, not the C library's: [tests](../tests/parts_double/README.md).
 `abs(float)` and `std::abs(float)` are `fabsf`. For whole numbers, a `double`, `std::complex` and a program's own classes `abs` stays what it was, and it is no macro, so members of that name stay too. For
 this `include/bits/std_abs.h` stands in front of libstdc++'s header. A namespace with a `using std::abs;` from before `device_math.h` keeps the host's there, until it has that line again. A plain `/`, `+`, `*` or the sign in `-x` is not changed by the header, and `-fabsf(x)` or `-abs(x)` of a NaN is 7FFFFFFF on a GB10 and FFFFFFFF here.
 `jnf`, `ynf`, `powif`, `normf` and `rnormf` were compared for 2^23 and 2^24 cases, orders up to 2,000 and vectors of up to 70 components, and the others that give or take a whole number for
-all 2^32 inputs: [tests](../tests/device_math/README.md). `jnf(n, 0)` for n of 2 or more is NaN, as in CUDA 13.0; 13.5 gives 0. nvcc declares no `powif` with libstdc++, so a program does.
+all 2^32 inputs: [tests](../tests/device_math/README.md). `jnf(n, 0)` for n of 2 or more is 0, as in CUDA 13.5; 13.0 gives NaN. nvcc declares no `powif` with libstdc++, so a program does.
 A result past 64 bits is undefined for CUDA. `lroundf` and its like give there what a GB10 does: the nearest end of the range, and -2^63 for a NaN.
 `trunc`, `floor`, `ceil`, `rint`, `nearbyint`, `round`, `lrint`, `llrint`, `lround` and `llround` of a `double` do so too, without the C library: [tests](../tests/whole_double/README.md).
 The host has to round to nearest.
