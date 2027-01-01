@@ -1,0 +1,7 @@
+{
+ "gb10": {"job": 2810, "class": "gate", "compiler": "nvcc 13.5 -arch=sm_121 -O2", "rows": 65536, "results": 6, "runs": 2,
+          "row_digests_sha256": "94e61340d149c541551162967e423e8640673f9404d6be6f45c9c6f3fde5798b", "seconds_per_run": [63, 68]},
+ "full_sweep": {"command": "python3 -IB tests/fp16_bf16_div_allpairs/check.py full g++", "pairs_per_result": 4294967296, "results_equal": 6,
+                "exit_code": 0, "seconds": 616, "host": "20 cores, aarch64, g++ 13, -O2"},
+ "ctest_subset": {"rows": 4333, "results_equal": 6, "controls_refused": ["FAULT_FLIP", "FAULT_SWAP"]}
+}
