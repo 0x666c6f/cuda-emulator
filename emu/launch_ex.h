@@ -14,7 +14,12 @@
  *     changes nothing here. A preferred dimension is what the clusters have, unless `emu::choose_clusters` says otherwise. More than 8 blocks need `emu::non_portable_clusters` for the kernel. The portable cluster size mode
  *     is refused for every value, as driver 580 of a GB10 does, though CUDA 13.5 declares it.
  *   - Refusals: a launch that cannot run stops the process. It does not return an error, because launchers may
- *     discard the result. The call returns 0 (`cudaSuccess`) or not at all. */
+ *     discard the result. The call returns 0 (`cudaSuccess`) or not at all.
+ *
+ * `cudaOccupancyMaxPotentialClusterSize` and `cudaOccupancyMaxActiveClusters` answer for the same configuration as a GB10
+ * with CUDA 13.5 does for a kernel with few registers (tests/cluster_occupancy_runtime). Unlike a launch they return
+ * their errors, and record them for cudaGetLastError(). A null configuration stops the process: the GB10 driver
+ * dereferences it. */
 #ifndef CUDA_EMU_LAUNCH_EX_H
 #define CUDA_EMU_LAUNCH_EX_H
 
@@ -23,6 +28,8 @@
 
 #include "cuda_runtime.h"
 #include "cuda_emu.h"
+#include "device_names.h" /* the dynamic shared memory that cudaFuncSetAttribute lets a kernel have */
+#include "runtime_state.h"
 
 namespace emu {
 
@@ -72,6 +79,59 @@ inline void launch_config(const cudaLaunchConfig_t* config, const void* kernel, 
   if (grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u) stop("a larger grid than a device takes");
   if (too_large(block)) stop("a larger block than a device takes");
   run_grid(grid, block, cluster, smem, std::move(body), non_portable_clusters(kernel), preferred); /* checks the clusters, the rest of the block, and the shared memory */
+}
+
+/* The answers of a GB10 to the two cluster occupancy queries (`active`: cudaOccupancyMaxActiveClusters), measured
+ * over 5,120 shapes of tests/cluster_occupancy_runtime: a cluster launch has at most 2 blocks on each processor, 1
+ * from 769 threads or when 2 blocks with 1,024 bytes reserved each do not fit in 102,400 bytes of shared memory. Its
+ * 48 processors form 4 groups of 12, each with whole clusters, and a cluster has at most 12 blocks. */
+inline cudaError_t cluster_occupancy(const void* kernel, const cudaLaunchConfig_t* config, int* out, bool active) {
+  if (B.cur || launching()) stop("a cluster occupancy query from inside a kernel");
+  if (!config) stop("a cluster occupancy query without a configuration, which the GB10 driver dereferences");
+  const auto& [grid, block, smem, stream, attrs, count] = *config;
+  (void)stream;
+  const auto refuse = [](cudaError_t error) { return rt::record_error(error); };
+  if (!out || (count && !attrs)) return refuse(cudaErrorInvalidValue);
+  dim3 cluster(0, 0, 0);
+  bool has_cluster = false, has_preferred = false;
+  for (unsigned i = 0; i < count; i++) {
+    switch (attrs[i].id) {
+      case cudaLaunchAttributeProgrammaticStreamSerialization:
+      case cudaLaunchAttributePriority: break;
+      case cudaLaunchAttributeClusterDimension: /* the last one counts */
+        cluster = dim3(attrs[i].val.clusterDim.x, attrs[i].val.clusterDim.y, attrs[i].val.clusterDim.z);
+        has_cluster = true;
+        break;
+      case cudaLaunchAttributePreferredClusterDimension: has_preferred = true; break; /* it changes no answer */
+      case cudaLaunchAttributeClusterSchedulingPolicyPreference:
+        if (unsigned(attrs[i].val.clusterSchedulingPolicyPreference) > cudaClusterSchedulingPolicyLoadBalancing) stop("a cluster scheduling policy the emulator does not have");
+        break;
+      case cudaLaunchAttributePortableClusterSizeMode: return refuse(cudaErrorInvalidValue); /* for every value, as driver 580 */
+      default: stop("a launch attribute the emulator does not have");
+    }
+  }
+  if (!grid.x || !grid.y || !grid.z || !block.x || !block.y || !block.z) return refuse(cudaErrorInvalidValue);
+  dim3 declared{};
+  if (declared_cluster_dims(kernel, declared)) {
+    if (!has_cluster) cluster = declared, has_cluster = true;
+    else if (cluster.x != declared.x || cluster.y != declared.y || cluster.z != declared.z) return refuse(cudaErrorInvalidClusterSize);
+  }
+  if (has_preferred && !has_cluster) return refuse(cudaErrorInvalidClusterSize);
+  const bool wide = non_portable_clusters(kernel);
+  const uint64_t size = uint64_t(cluster.x) * cluster.y * cluster.z;
+  if (has_cluster && (!size || grid.x % cluster.x || grid.y % cluster.y || grid.z % cluster.z || (!wide && size > 8)))
+    return refuse(cudaErrorInvalidClusterSize);
+  const uint64_t threads = uint64_t(block.x) * block.y * block.z;
+  const bool fits = threads <= 1024 && smem <= size_t(occupancy::most_shared(kernel));
+  if (!active) {
+    *out = fits ? (wide ? 12 : 8) : 0;
+  } else if (!fits || !has_cluster || size > 12) {
+    *out = 0;
+  } else {
+    const int blocks = int(std::min<uint64_t>({2, 1536 / threads, 102400 / (uint64_t(smem) + 1024)}));
+    *out = 4 * int(12 * blocks / size);
+  }
+  return cudaSuccess;
 }
 
 // Host code compiled as C++ can supply the types discarded by the C launch ABI.
@@ -133,6 +193,15 @@ inline int cudaLaunchKernelEx(const cudaLaunchConfig_t* config, void (*kernel)(K
     emu::launch_config(config, reinterpret_cast<const void*>(kernel), [&] { kernel(given...); });
   }(std::forward<A>(args)...);
   return 0;
+}
+
+template <class T>
+inline cudaError_t cudaOccupancyMaxPotentialClusterSize(int* clusterSize, T* func, const cudaLaunchConfig_t* config) {
+  return emu::cluster_occupancy(reinterpret_cast<const void*>(func), config, clusterSize, false);
+}
+template <class T>
+inline cudaError_t cudaOccupancyMaxActiveClusters(int* numClusters, T* func, const cudaLaunchConfig_t* config) {
+  return emu::cluster_occupancy(reinterpret_cast<const void*>(func), config, numClusters, true);
 }
 
 #endif /* CUDA_EMU_LAUNCH_EX_H */
