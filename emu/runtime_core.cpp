@@ -10749,6 +10749,8 @@ CUresult CUDAAPI cuGraphExecUpdate_v2(CUgraphExec hGraphExec, CUgraph hGraph, CU
   return rt_to_cu(r);
 }
 
+static cudaError_t check_capture_implicit_locked(RuntimeState& s, CUstream stream);
+
 CUresult CUDAAPI cuGraphUpload(CUgraphExec hGraphExec, CUstream hStream) {
   {
     RuntimeState& s = state();
@@ -10756,8 +10758,19 @@ CUresult CUDAAPI cuGraphUpload(CUgraphExec hGraphExec, CUstream hStream) {
     ContextRecord* ctx = nullptr;
     CUresult err = CUDA_SUCCESS;
     if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+    cudaError_t capture_error = check_capture_implicit_locked(s, hStream);
+    if (capture_error != cudaSuccess) return rt_to_cu(capture_error);
+    if (StreamRecord* capture = active_capture_stream_locked(s, hStream, &capture_error)) {
+      invalidate_capture_id_locked(s, capture->capture_id);
+      return CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED;
+    }
+    if (capture_error != cudaSuccess) return rt_to_cu(capture_error);
   }
   return rt_to_cu(cudaGraphUpload(hGraphExec, hStream));
+}
+
+static CUresult CUDAAPI driver_graph_upload_ptsz(CUgraphExec exec, CUstream stream) {
+  return cuGraphUpload(exec, stream ? stream : CU_STREAM_PER_THREAD);
 }
 
 CUresult CUDAAPI cuGraphLaunch(CUgraphExec hGraphExec, CUstream hStream) {
@@ -16553,6 +16566,11 @@ CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVer
         return CUDA_SUCCESS;
       }
       *pfn = reinterpret_cast<void*>(&cuStreamGetCtx_v2_ptsz);
+      if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_SUCCESS;
+      return CUDA_SUCCESS;
+    }
+    if (strcmp(symbol, "cuGraphUpload") == 0 && cudaVersion >= 11010) {
+      *pfn = reinterpret_cast<void*>(&driver_graph_upload_ptsz);
       if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_SUCCESS;
       return CUDA_SUCCESS;
     }
