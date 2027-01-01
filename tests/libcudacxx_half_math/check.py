@@ -15,7 +15,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 BUILDS = {"Debug": ["-O0", "-g"], "Release": ["-O3", "-DNDEBUG"]}
 TYPES = ("half", "bf16")
 GROUPS = {
-    "rounding": ("ceil", "floor", "trunc", "round", "rint", "nearbyint", "lrint", "llrint", "lround", "llround", "frexp", "modf", "sqrt"),
+    "rounding": ("ceil", "floor", "trunc", "round", "rint", "nearbyint", "frexp", "modf", "sqrt"),
     "elementary": ("acos", "acosh", "atanh", "cbrt", "cos", "cosh", "erf", "exp", "expm1", "log", "log1p", "log2", "sin", "tanh"),
     "operands": ("ldexp", "scalbn", "scalbln", "fdim", "fmod", "nextafter", "remainder", "fma", "hypot3"),
 }
@@ -69,15 +69,19 @@ def main():
             miss = wrong(got, names)
             good = not miss
             print(f"{build}: {2 * len(names) - len(miss)} of {2 * len(names)} functions and types of '{group}' equal GB10" + (f", NOT {miss}" if miss else ""))
+            refused = 0
             for f in names:
                 for t in TYPES:
                     n, h = got[(f, t)]
                     flipped = dict(got)
                     flipped[(f, t)] = (n, f"{int(h, 16) ^ 1:016x}")
-                    if wrong(flipped, names) != [(f, t)]:
+                    # refused: the changed function and type is judged wrong, and nothing else is judged other than without the change
+                    if (f, t) in miss or set(wrong(flipped, names)) != set(miss) | {(f, t)}:
                         good = False
-                        print(f"  {f} {t}: a changed bit was NOT refused")
-            print(f"  a changed bit refused for each of {2 * len(names)}")
+                        print(f"  {f} {t}: a changed bit was NOT refused" + (" (it is not equal to GB10 without the change)" if (f, t) in miss else ""))
+                    else:
+                        refused += 1
+            print(f"  a changed bit refused for {refused} of {2 * len(names)}")
         bad += not good
     print(f"{len(done)} builds, {bad} not as due")
     return bad != 0

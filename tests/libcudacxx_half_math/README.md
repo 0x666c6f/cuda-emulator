@@ -14,7 +14,12 @@ function and type must be refused for that function and type alone.
 
 | Test | Functions |
 |---|---|
-| `libcudacxx_half_math_rounding` | ceil, floor, trunc, round, rint, nearbyint, lrint, llrint, lround, llround, frexp, modf, sqrt |
+| `libcudacxx_half_math_rounding` | ceil, floor, trunc, round, rint, nearbyint, frexp, modf, sqrt |
+
+`lrint`, `llrint`, `lround` and `llround` are in no test yet: libcu++ computes them through `float` with GCC's builtins
+(`__builtin_lrintf` and its kin), so the host's conversion answers. A `__nv_bfloat16` beyond the range of `long long` gives the saturated
+integer on a GB10 and on an Arm host, and 0x8000000000000000 on an x86 host, so the emulator equals GB10 only on Arm. They wait for the same
+routing of libcu++'s builtins to the GB10 functions as the functions below.
 
 Not equal to GB10, and so in no test: `asin`, `asinh`, `atan`, `erfc`, `exp2`, `lgamma`, `log10`, `sinh`, `tan`, `tgamma` and `atan2`
 of `__half`, `pow` of `__nv_bfloat16`, and `hypot` and `remquo` of both. libcu++ computes them through `float` with GCC's builtins
