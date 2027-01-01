@@ -1,0 +1,2 @@
+# GB10, CUDA 13.5 (V13.5.79), gate 2823, twice the same: SHA-256 of the 36 answers of 8 bytes
+6c9ef230f0dfa391639a7157ac6eda03d0fa3dcfc03ba1fc7c065e313ac46967
