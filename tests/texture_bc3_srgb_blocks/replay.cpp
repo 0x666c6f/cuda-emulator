@@ -48,7 +48,7 @@ static void textbook(const unsigned char* p, uint32_t words[16][4]) { // the dec
 }
 
 void texels(const unsigned char* blocks, uint4* words) {
-  const emu::Block kinds[] = {emu::Block::BC1, emu::Block::BC1_SRGB, emu::Block::BC2, emu::Block::BC2_SRGB, emu::Block::BC3, emu::Block::BC3_SRGB};
+  const emu::BcFormat kinds[] = {emu::BcFormat::BC1, emu::BcFormat::BC1_SRGB, emu::BcFormat::BC2, emu::BcFormat::BC2_SRGB, emu::BcFormat::BC3, emu::BcFormat::BC3_SRGB};
   for (int n = 0; n < kBlocks; n++) {
     uint32_t w[16][4];
     if (wrong == "thirds") textbook(blocks + n * kBlockBytes, w);

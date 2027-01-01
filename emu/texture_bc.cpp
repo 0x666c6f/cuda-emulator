@@ -42,10 +42,10 @@ void colors(const unsigned char* p, bool three, uint8_t texels[16][4]) {
 
 } // namespace
 
-void decode_block(Block b, const unsigned char* bytes, uint8_t texels[16][4]) {
-  if (b == Block::BC1 || b == Block::BC1_SRGB) return colors(bytes, true, texels);
+void decode_block(BcFormat b, const unsigned char* bytes, uint8_t texels[16][4]) {
+  if (b == BcFormat::BC1 || b == BcFormat::BC1_SRGB) return colors(bytes, true, texels);
   colors(bytes + 8, false, texels);
-  if (b == Block::BC2 || b == Block::BC2_SRGB) {
+  if (b == BcFormat::BC2 || b == BcFormat::BC2_SRGB) {
     for (int i = 0; i < 16; i++) texels[i][3] = uint8_t((bytes[i / 2] >> (4 * (i % 2)) & 15) * 17);
     return;
   }
@@ -61,10 +61,10 @@ void decode_block(Block b, const unsigned char* bytes, uint8_t texels[16][4]) {
   for (int i = 0; i < 16; i++) texels[i][3] = uint8_t(a[indices >> (3 * i) & 7]);
 }
 
-void decode_block_words(Block b, const unsigned char* bytes, uint32_t words[16][4]) {
+void decode_block_words(BcFormat b, const unsigned char* bytes, uint32_t words[16][4]) {
   uint8_t texels[16][4];
   decode_block(b, bytes, texels);
-  const bool srgb = b == Block::BC1_SRGB || b == Block::BC2_SRGB || b == Block::BC3_SRGB;
+  const bool srgb = b == BcFormat::BC1_SRGB || b == BcFormat::BC2_SRGB || b == BcFormat::BC3_SRGB;
   for (int i = 0; i < 16; i++)
     for (int c = 0; c < 4; c++) {
       const float v = float(texels[i][c] / 255.0);

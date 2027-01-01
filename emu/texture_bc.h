@@ -7,15 +7,15 @@
 
 namespace emu {
 
-enum class Block { BC1, BC1_SRGB, BC2, BC2_SRGB, BC3, BC3_SRGB };
+enum class BcFormat { BC1, BC1_SRGB, BC2, BC2_SRGB, BC3, BC3_SRGB };
 
 /* The bytes of one block. */
-inline int block_bytes(Block b) { return b == Block::BC1 || b == Block::BC1_SRGB ? 8 : 16; }
+inline int block_bytes(BcFormat b) { return b == BcFormat::BC1 || b == BcFormat::BC1_SRGB ? 8 : 16; }
 /* The 16 texels of a block, row by row, as 8-bit codes of red, green, blue and alpha. */
-void decode_block(Block b, const unsigned char* bytes, uint8_t texels[16][4]);
+void decode_block(BcFormat b, const unsigned char* bytes, uint8_t texels[16][4]);
 /* The same as a normalized-float read of a texture gives them: the words of four floats, red, green and blue through the sRGB curve of the
  * texture unit for the sRGB kinds. */
-void decode_block_words(Block b, const unsigned char* bytes, uint32_t words[16][4]);
+void decode_block_words(BcFormat b, const unsigned char* bytes, uint32_t words[16][4]);
 
 } // namespace emu
 
