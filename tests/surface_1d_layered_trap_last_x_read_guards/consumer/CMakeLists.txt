@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(surface_1d_layered_read_guards LANGUAGES CXX)
+find_package(cuda_emulator CONFIG REQUIRED)
+add_executable(surface_1d_layered_read_guards consumer.cpp)
+target_compile_features(surface_1d_layered_read_guards PRIVATE cxx_std_17)
+target_link_libraries(surface_1d_layered_read_guards PRIVATE cuda_emulator::cuda_emulator)

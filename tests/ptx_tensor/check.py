@@ -2,9 +2,10 @@
 """The matrix products, row instructions and copies of PTX as nvcc's source has them, through tools/inline_ptx.py. check.py PART CXX OPT LIBRARY...
 
 products   the 424 asm statements that a GB10 ran for tests/mma_forms, against its digests there
-rows       the 91 of tests/mma_rows, the same way
+rows       the 91 of tests/mma_rows, the same way, and once more where the lanes that give no row have a place among the rows. Control: such lanes store there
 pipeline   tiles by cp.async, ldmatrix, products, movmatrix and stmatrix: 120 kernels against gb10.txt, and what must not match
 races      the pipeline under the race check: clean, and stopped where it waits too late
+loads      ldmatrix with one or two matrices under the race check: no lane but those of its rows reads, so another may store at the other places
 operands   the kernel of operands.cu, with what few kernels have as operands
 names      which spellings the translator takes, and what it refuses
 
@@ -13,10 +14,13 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+from itertools import product
+import os
 from pathlib import Path
 import random
 import resource
 import runpy
+import struct
 import subprocess
 import sys
 import tempfile
@@ -49,9 +53,7 @@ def build(work, name, source, *flags, change=None):
     raw, low, report = (work / f'{name}.{end}' for end in ('raw.ii', 'ii', 'json'))
     run(cxx, *FLAGS, *flags, '-x', 'c++', '-E', '-P', '-DCUDA_EMULATOR_TRANSLATE_PTX', source, '-o', raw)
     if change:
-        text = raw.read_text()
-        assert text.count(change[0]) == 1, f'{change[0]}: {text.count(change[0])} times'
-        raw.write_text(text.replace(*change))
+        raw.write_text(change(raw.read_text()))
     run(sys.executable, '-IB', TOOL, raw, '-o', low, '--strict', '--report', report)
     run(cxx, *FLAGS, *flags, f'-O{opt}', '-c', low, '-o', work / f'{name}.o')
     run(cxx, '-pthread', work / f'{name}.o', *(Path(x).resolve() for x in libraries), '-o', work / name)
@@ -88,8 +90,14 @@ def products(work):
 
 
 def rows(work):
-    out = run(replay(work, 'mma_rows', '-DROWS'), stdout=subprocess.PIPE).stdout
-    same(lines(ROOT / 'tests/mma_rows/gb10.txt'), module('mma_rows', 'check').digests(out), len(out))
+    program, checks, want = replay(work, 'mma_rows', '-DROWS'), module('mma_rows', 'check'), lines(ROOT / 'tests/mma_rows/gb10.txt')
+    for more in [], ['near']:
+        out = run(program, *more, stdout=subprocess.PIPE).stdout
+        same(want, checks.digests(out), len(out))
+    control = checks.digests(run(program, 'store', stdout=subprocess.PIPE).stdout)
+    differ = {a.split()[1] for a, b in zip(control, want) if a != b}
+    assert differ == {name for name in checks.TAKEN if name.startswith('stmatrix') and '.x4' not in name}, sorted(differ)
+    print(f'a store by the lanes that give no row shows in the {len(differ)} instructions that have such lanes')
 
 
 def digests(words, names=KERNELS):
@@ -108,22 +116,34 @@ FAULTS = {'the bytes of B not turned': (('ldmatrix.sync.aligned.trans.m8n8.x4.sh
           'and for xor': (('b1.b1.s32.xor.popc', 'b1.b1.s32.and.popc'), {'b1'})}
 
 
+def faulty(text):
+    """each statement of FAULTS with its fault and without it. The program is told which one runs, so one compile has them all."""
+    for i, (change, _) in enumerate(FAULTS.values()):
+        assert text.count(change[0]) == 1, f'{change[0]}: {text.count(change[0])} times'
+        at = text.index(change[0])
+        start, end = text.rindex('cuda_emu_ptx_asm volatile(', 0, at), text.index(');', at) + 2
+        right = text[start:end]
+        text = f'{text[:start]}{{ if (fault({i})) {{ {right.replace(*change)} }} else {{ {right} }} }}{text[end:]}'
+    return text
+
+
 def pipeline(work):
     from concurrent.futures import ThreadPoolExecutor
     want = lines(HERE / 'gb10.txt')
 
-    def words(name, change=None, *more):
-        run(build(work, name, HERE / 'pipeline.cu', change=change), work / f'{name}.bin', *more)
+    def words(program, name, *more):
+        run(program, work / f'{name}.bin', *more)
         return (work / f'{name}.bin').read_bytes()
 
-    right = words('right')
+    right = words(build(work, 'right', HERE / 'pipeline.cu'), 'right')
     same(want, digests(right), len(right))
     run(work / 'right', work / 'early.bin', 'early')
     early, place = (work / 'early.bin').read_bytes(), KERNELS.index('cg 16, 1 ahead, f16')
     assert digests(early, KERNELS[place:place + 1])[0] != want[place]
     print('a wait for one group too few shows')
-    with ThreadPoolExecutor(3) as pool:
-        jobs = {what: pool.submit(words, f'fault{i}', change) for i, (what, (change, _)) in enumerate(FAULTS.items())}
+    program = build(work, 'faulty', HERE / 'pipeline.cu', '-DFAULTS', change=faulty)
+    with ThreadPoolExecutor(3) as pool:  # every kernel in a process of its own for each fault, as one launch may leave something for a later one
+        jobs = {what: pool.submit(words, program, f'fault{i}', i) for i, what in enumerate(FAULTS)}
     for what, (_, noticed) in FAULTS.items():
         differ = {a.split(' ', 1)[1] for a, b in zip(want, digests(jobs[what].result())) if a != b}
         expected = {k for k in KERNELS if (k.startswith('cg partial') if noticed is None else k.split(', ')[2] in noticed)}
@@ -146,6 +166,35 @@ def races(work):
     done = subprocess.run([program, work / 'early.bin', 'early'], stderr=subprocess.PIPE, text=True)
     assert done.returncode == -6 and 'destination of a cp.async in flight' in done.stderr, done.stderr
     print(done.stderr.strip()[:200])
+
+
+# The forms of idle_loads.cu, and how many lanes give a row.
+LOADS = [('ldmatrix.sync.aligned.m8n8.x1.shared.b16', 8), ('ldmatrix.sync.aligned.m8n8.x1.b16', 8), ('ldmatrix.sync.aligned.m8n8.x1.trans.shared.b16', 8),
+         ('ldmatrix.sync.aligned.m8n16.x1.shared.b8x16.b4x16_p64', 8), ('ldmatrix.sync.aligned.m16n16.x1.trans.shared.b8', 16), ('ldmatrix.sync.aligned.m16n16.x1.trans.b8', 16),
+         ('ldmatrix.sync.aligned.m8n8.x2.shared.b16', 16), ('ldmatrix.sync.aligned.m8n8.x2.trans.b16', 16), ('ldmatrix.sync.aligned.m8n16.x2.shared.b8x16.b6x16_p32', 16)]
+
+
+def loads(work):
+    draw, checks = random.Random(3), module('mma_rows', 'check')
+    offsets = [16 * place for place in draw.sample(range(64), 32)]
+    case = struct.pack('<32I', *offsets) + draw.randbytes(512 + 2048)
+    (work / 'case.bin').write_bytes(case)
+    want = b''.join(checks.expected(name, case)[:512] * (2 * (32 - rows)) for name, rows in LOADS)
+    program = build(work, 'idle_loads', HERE / 'idle_loads.cu', *RACES)
+
+    def start(order, *one):
+        out = work / f'idle_loads.{order[0]}.{"".join(map(str, one))}'
+        done = subprocess.run([program, work / 'case.bin', out, *map(str, one)], env={**os.environ, 'CUDA_EMU_WARP_ORDER': order}, stderr=subprocess.PIPE, text=True, timeout=60)
+        return done, out
+
+    for order in 'ascending', 'descending', 'seeded:17':
+        done, out = start(order)
+        assert done.returncode == 0 and out.read_bytes() == want, (order, done.returncode, done.stderr)
+        for form, (name, rows) in enumerate(LOADS):
+            for lane, behind in product((0, rows - 1), (0, 1)):
+                done, _ = start(order, form, lane, behind)
+                assert done.returncode == -6 and 'a data race in shared memory' in done.stderr, (name, order, lane, behind, done.returncode, done.stderr)
+    print(f'{len(want) // 512} loads with a store at the place of a lane without a row, in 3 orders: the right registers and no race. At the first or last row each of {4 * len(LOADS)} stops')
 
 
 def names(work):
@@ -212,4 +261,4 @@ if __name__ == '__main__':
         # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
         resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
         with tempfile.TemporaryDirectory(prefix='ptx-tensor-') as folder:
-            {'products': products, 'rows': rows, 'pipeline': pipeline, 'races': races, 'operands': operands, 'names': names}[sys.argv[1]](Path(folder))
+            {'products': products, 'rows': rows, 'pipeline': pipeline, 'races': races, 'loads': loads, 'operands': operands, 'names': names}[sys.argv[1]](Path(folder))

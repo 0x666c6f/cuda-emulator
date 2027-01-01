@@ -1,0 +1,28 @@
+{
+  "gpuq_gate": 1284,
+  "cuda": "13.5.79",
+  "architecture": "sm_121a",
+  "identical_runs": 2,
+  "bytes": 1536,
+  "sha256": "9f3e0c04bbb5918f1abd55919af0b9522f0bce9511d17284cfb23166d3be4d38",
+  "source_sha256": "5bb30c8da0214d1a48ac9ed50228f158231b5390ea8c4eb7321daa961f20dd88",
+  "columns": [
+    "isspacep.local",
+    "isspacep.shared",
+    "isspacep.shared::cta",
+    "isspacep.shared::cluster"
+  ],
+  "panel_order": [
+    "local start",
+    "local interior",
+    "local last byte",
+    "own shared start",
+    "own shared last byte",
+    "peer lane shared interior"
+  ],
+  "rows": "two CTAs, eight observed lanes per CTA, six consecutive panel rows per lane",
+  "rejection": [
+    "isspacep.local::cta",
+    "isspacep.shared::gpu"
+  ]
+}

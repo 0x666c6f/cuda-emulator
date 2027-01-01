@@ -460,14 +460,13 @@ void same_place(Lane* const l[32]) {
 }
 }  // namespace
 
-void meet_memory(const void* p, unsigned ldm, const Tile& tile, bool rows, bool store, unsigned fragment) {
+void meet_memory(const void* p, unsigned ldm, const Tile& tile, bool rows, bool store) {
   running_lane();
-  // CUDA: an address on 256 bits, and a stride in steps of 128.
-  if (fragment && (!p || uintptr_t(p) % fragment)) stop("wmma.load and wmma.store need an address on a multiple of the fragment's bytes");
-  if (!fragment && (!p || uintptr_t(p) % 32)) stop("load_matrix_sync and store_matrix_sync need an address on 32 bytes");
-  const uint64_t stride = uint64_t(ldm) * uint64_t(tile.bits());
-  if (fragment && stride % (8 * (fragment < 16 ? fragment : 16))) stop("wmma.load and wmma.store need a stride in steps of 16 bytes, or of a smaller fragment");
-  if (!fragment && stride % 128) stop("load_matrix_sync and store_matrix_sync need a stride in steps of 16 bytes");
+  const Steps by = steps(tile, rows);
+  if (!p || uintptr_t(p) % unsigned(by.address)) stop("a load or a store of a matrix fragment: a GB10 refuses this address, and CUDA asks for one on 32 bytes");
+  if (uint64_t(ldm) * uint64_t(tile.bits()) % (8 * uint64_t(by.stride)))
+    stop(by.cut ? "a load or a store of a matrix fragment: a GB10 cuts this stride short, and CUDA asks for steps of 16 bytes"
+                : "a load or a store of a matrix fragment: a GB10 refuses this stride, and CUDA asks for steps of 16 bytes");
   const bool along = tile.use == 'c' ? rows : rows == (tile.use == 'a');  // whether what lies side by side goes through N or K
   const int line = along ? (tile.use == 'c' ? tile.n : tile.k) : tile.use == 'c' ? tile.m : tile.lines();
   if (store && ldm < unsigned(line)) stop("store_matrix_sync: a stride shorter than a line");

@@ -98,9 +98,10 @@ void test_device_management() {
 
   /* cudaInitDevice */
   CHECK(cudaInitDevice(1, 0, 0) == cudaErrorInvalidDevice);
-  CHECK(cudaInitDevice(0, 0, 1) == cudaErrorInvalidValue);
-  CHECK(cudaInitDevice(0, 0xFFFFu, 0) == cudaErrorInvalidValue);
-  CHECK(cudaInitDevice(0, cudaDeviceScheduleYield, 0) == cudaSuccess);
+  CHECK(cudaInitDevice(0, 0, 1) == cudaSuccess);
+  CHECK(cudaInitDevice(0, 0xFFFFu, 0) == cudaSuccess);  // not looked at
+  CHECK(cudaInitDevice(0, 0xFFFFu, cudaInitDeviceFlagsAreValid) == cudaErrorInvalidValue);
+  CHECK(cudaInitDevice(0, cudaDeviceScheduleYield, cudaInitDeviceFlagsAreValid) == cudaSuccess);
 
   unsigned int flags = 0;
   CHECK(cudaGetDeviceFlags(nullptr) == cudaErrorInvalidValue);
@@ -131,7 +132,7 @@ void test_device_management() {
   CHECK(cudaDeviceGetSharedMemConfig(&sc) == cudaSuccess && sc == cudaSharedMemBankSizeFourByte);
   CHECK(cudaDeviceSetSharedMemConfig(static_cast<cudaSharedMemConfig>(99)) == cudaErrorInvalidValue);
   CHECK(cudaDeviceSetSharedMemConfig(cudaSharedMemBankSizeEightByte) == cudaSuccess);
-  CHECK(cudaDeviceGetSharedMemConfig(&sc) == cudaSuccess && sc == cudaSharedMemBankSizeEightByte);
+  CHECK(cudaDeviceGetSharedMemConfig(&sc) == cudaSuccess && sc == cudaSharedMemBankSizeFourByte);
   CHECK(cudaDeviceSetSharedMemConfig(cudaSharedMemBankSizeDefault) == cudaSuccess);
   CHECK(cudaDeviceGetSharedMemConfig(&sc) == cudaSuccess && sc == cudaSharedMemBankSizeFourByte);
 
@@ -203,11 +204,12 @@ void test_memory_and_templates() {
   uint32_t* hp2 = nullptr;
   CHECK(cudaMallocHost(&hp1, 128 * sizeof(uint32_t)) == cudaSuccess && hp1 != nullptr);
   CHECK(cudaHostAlloc(&hp2, 64 * sizeof(uint32_t), cudaHostAllocMapped | cudaHostAllocPortable) == cudaSuccess && hp2 != nullptr);
-  CHECK(cudaHostAlloc(reinterpret_cast<void**>(&hp2), 64, 0x99u) == cudaErrorInvalidValue);
+  void* refused = &stack_x;
+  CHECK(cudaHostAlloc(&refused, 64, 0x99u) == cudaErrorInvalidValue && refused == nullptr);
 
   unsigned int hflags = 999u;
   void* hdev = nullptr;
-  CHECK(cudaHostGetFlags(&hflags, hp2) == cudaSuccess && hflags == cudaHostAllocMapped);
+  CHECK(cudaHostGetFlags(&hflags, hp2) == cudaSuccess && hflags == (cudaHostAllocMapped | cudaHostAllocPortable));  // GB10 gate 2518 keeps Portable
   CHECK(cudaHostGetDevicePointer(&hdev, hp2, 0) == cudaSuccess && hdev == hp2);
   CHECK(cudaHostGetDevicePointer(&hdev, hp2, 1) == cudaErrorInvalidValue);
   CHECK(cudaHostGetFlags(&hflags, &stack_x) == cudaErrorInvalidValue);
@@ -231,13 +233,15 @@ void test_memory_and_templates() {
   /* Managed memory + Advise + Prefetch */
   int* um = nullptr;
   CHECK(cudaMallocManaged(&um, 32 * sizeof(int)) == cudaSuccess && um != nullptr);
-  CHECK(cudaMallocManaged(&um, 16, 99u) == cudaErrorInvalidValue);
+  refused = &stack_x;
+  CHECK(cudaMallocManaged(&refused, 16, 99u) == cudaErrorInvalidValue && refused == nullptr);
   cudaMemLocation loc_dev = {cudaMemLocationTypeDevice, 0};
   cudaMemLocation loc_host = {cudaMemLocationTypeHost, 0};
   cudaMemLocation loc_bad = {cudaMemLocationTypeDevice, 3};
   CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetReadMostly, loc_dev) == cudaSuccess);
   CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetPreferredLocation, loc_host) == cudaSuccess);
-  CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetReadMostly, loc_bad) == cudaErrorInvalidDevice);
+  CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetReadMostly, loc_bad) == cudaSuccess);
+  CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetPreferredLocation, loc_bad) == cudaErrorInvalidValue);
   CHECK(cudaMemAdvise(nullptr, 16, cudaMemAdviseSetReadMostly, loc_dev) == cudaErrorInvalidValue);
   CHECK(cudaMemPrefetchAsync(um, 32 * sizeof(int), loc_dev, 0, nullptr) == cudaSuccess);
   CHECK(cudaMemPrefetchAsync(um, 32 * sizeof(int), loc_host, 0, nullptr) == cudaSuccess);

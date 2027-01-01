@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(surface_3d_trap_x_high_installed LANGUAGES CXX)
+
+find_package(cuda_emulator CONFIG REQUIRED)
+
+add_executable(surface_3d_trap_x_high_consumer consumer.cpp)
+target_link_libraries(surface_3d_trap_x_high_consumer PRIVATE cuda_emulator::cuda_emulator)
+target_compile_features(surface_3d_trap_x_high_consumer PRIVATE cxx_std_17)

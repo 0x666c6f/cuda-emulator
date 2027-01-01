@@ -20,3 +20,5 @@ bash run.sh "$fresh_results" "$debug_install" "$release_install"
 
 The driver builds two new consumers against the supplied installed
 packages. The complete fixture and capture are included. Replay runs on CPU.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).

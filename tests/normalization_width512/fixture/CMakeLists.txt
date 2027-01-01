@@ -11,3 +11,9 @@ install(TARGETS norm_replay RUNTIME DESTINATION "${replay_dir}")
 install(PROGRAMS run-installed.sh DESTINATION "${replay_dir}")
 install(FILES installed_check.py verify_reference.py compare.py freeze.py rational.py
   inputs.bin expect.bin gb10.bin SHA256SUMS gb10.sha256 DESTINATION "${replay_dir}")
+
+# The three commands of run-installed.sh.
+enable_testing()
+add_test(NAME width512_reference COMMAND python3 -B "${CMAKE_CURRENT_SOURCE_DIR}/verify_reference.py")
+add_test(NAME width512_nominal COMMAND python3 -B "${CMAKE_CURRENT_SOURCE_DIR}/installed_check.py" "$<TARGET_FILE:norm_replay>" "nominal")
+add_test(NAME width512_partial-only COMMAND python3 -B "${CMAKE_CURRENT_SOURCE_DIR}/installed_check.py" "$<TARGET_FILE:norm_replay>" "partial-only")

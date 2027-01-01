@@ -5,8 +5,8 @@ standalone emulator core (`emu/api.cpp` and `emu/cuda_emu.cpp`, public API 1 sur
 check multi-row window score staging against independent single-row launches at a `26000`-word
 row stride with `0x7FC01234` untouched tails and `512`-byte buffer guards.
 
-This is a narrow manual fixture: the rows of a window that is scored in one launch must have the
-scores that they have alone. `CMakeLists.txt` and CTest do not know it. It is separate from the
+This is a narrow fixture: the rows of a window that is scored in one launch must have the
+scores that they have alone. CTest runs it without `--falsify`. It is separate from the
 [paged-table hole fixture](../paged_hole/paged_hole.md).
 
 ## Run

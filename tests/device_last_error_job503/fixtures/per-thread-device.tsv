@@ -1,0 +1,10 @@
+scenario	phase	peek_1	peek_2	get_1	peek_after_get	get_2
+idle	before	0	0	0	0	0
+idle	after	0	0	0	0	0
+child-output	idle	0	-99
+default-child	before	0	0	0	0	0
+default-child	after	0	0	0	0	0
+child-output	default-child	1	42
+fire-and-forget-child	before	0	0	0	0	0
+fire-and-forget-child	after	0	0	0	0	0
+child-output	fire-and-forget-child	1	73

@@ -1,0 +1,5 @@
+vmm gran_r=0 gran_nz=1 res_bad=1 map=0,0,0 ga=0,0,0,3,0,0 sa=0,0 swap=11223344,aabbccdd free=0
+pool_loc gdmp=0 same_def=1 create=0 set=0 get=0 same_sp=1 rt=0,1,0,0 exp_def=1 exp=0 imp=0 eptr=0 iptr=0 alias=cafebabe
+memset_err mis16=1 mis32=1 oob16=1 odd32=1
+memset_ok 0 0 0 0 0 0 0 0 0 hash_a=f506c8e1170625d7
+memcpy_2d3d 0 0 0 0 0 0 0 0 0 rt=0,0,0,0 hash_b=3dfa277ce9a379ae

@@ -1,0 +1,44 @@
+{
+  "normal": {
+    "panel": "de50d535879e963f7ef084de5b5102e743ae38bc9b92f3cc548ef9ae506b2648",
+    "columns": {
+      "cvt.f32.f16": "9c552cc3b07f2ddf77aa07755386d33eed1d2636a94ca7ff6724b0834705f961",
+      "cvt.sat.f32.f16": "45c20a20174dc7e3878c825fb1c41ffbce36f4e8a6033bcead3284c09b0481d1",
+      "cvt.ftz.f32.f16": "9c552cc3b07f2ddf77aa07755386d33eed1d2636a94ca7ff6724b0834705f961",
+      "cvt.ftz.sat.f32.f16": "45c20a20174dc7e3878c825fb1c41ffbce36f4e8a6033bcead3284c09b0481d1",
+      "cvt.f32.bf16": "9207d7eb28680a098c73dbe536d1ff7b94311dc417b9a385e0af6660683e93ca",
+      "cvt.ftz.f32.bf16": "cff800e7ce38d66986c19169a71d33ed7eb2e2c247d7c652ffec0b78c0fd3019"
+    }
+  },
+  "low": {
+    "panel": "de50d535879e963f7ef084de5b5102e743ae38bc9b92f3cc548ef9ae506b2648",
+    "columns": {
+      "cvt.f32.f16": "9c552cc3b07f2ddf77aa07755386d33eed1d2636a94ca7ff6724b0834705f961",
+      "cvt.sat.f32.f16": "45c20a20174dc7e3878c825fb1c41ffbce36f4e8a6033bcead3284c09b0481d1",
+      "cvt.ftz.f32.f16": "9c552cc3b07f2ddf77aa07755386d33eed1d2636a94ca7ff6724b0834705f961",
+      "cvt.ftz.sat.f32.f16": "45c20a20174dc7e3878c825fb1c41ffbce36f4e8a6033bcead3284c09b0481d1",
+      "cvt.f32.bf16": "9207d7eb28680a098c73dbe536d1ff7b94311dc417b9a385e0af6660683e93ca",
+      "cvt.ftz.f32.bf16": "cff800e7ce38d66986c19169a71d33ed7eb2e2c247d7c652ffec0b78c0fd3019"
+    }
+  },
+  "mutant": {
+    "panel": "2a70090630ded651d9fcbfe689d13de61e81c3e801f0dc2f42aabfca9d04e32e",
+    "columns": {
+      "cvt.f32.f16": "9c552cc3b07f2ddf77aa07755386d33eed1d2636a94ca7ff6724b0834705f961",
+      "cvt.sat.f32.f16": "9c552cc3b07f2ddf77aa07755386d33eed1d2636a94ca7ff6724b0834705f961",
+      "cvt.ftz.f32.f16": "9c552cc3b07f2ddf77aa07755386d33eed1d2636a94ca7ff6724b0834705f961",
+      "cvt.ftz.sat.f32.f16": "45c20a20174dc7e3878c825fb1c41ffbce36f4e8a6033bcead3284c09b0481d1",
+      "cvt.f32.bf16": "9207d7eb28680a098c73dbe536d1ff7b94311dc417b9a385e0af6660683e93ca",
+      "cvt.ftz.f32.bf16": "9207d7eb28680a098c73dbe536d1ff7b94311dc417b9a385e0af6660683e93ca"
+    }
+  },
+  "source": "fe905dd5d7e3f8845a01aa31384321d4646e7da16a8c4de48c281cf26c52a077",
+  "changed_rows": {
+    "cvt.f32.f16": 0,
+    "cvt.sat.f32.f16": 50175,
+    "cvt.ftz.f32.f16": 0,
+    "cvt.ftz.sat.f32.f16": 0,
+    "cvt.f32.bf16": 0,
+    "cvt.ftz.f32.bf16": 508
+  }
+}

@@ -27,6 +27,7 @@ The only layout is the implicit v0 layout.
 | `mbarrier.test_wait` A S `.b64` and `mbarrier.try_wait` A S `.b64` | Check the phase with the private state and its owning pointer | Current and previous phase, with and without a try-wait hint |
 | `mbarrier.test_wait.parity` A S `.b64` and `mbarrier.try_wait.parity` A S `.b64` | Check a parity bit, allowing other lanes to progress | Both parity values and wraparound, completion of tracked copies |
 | `cp.async.mbarrier.arrive` S `.b64` | Tie prior copies to an extra arrival | Four warps, three generations, each lane reads data from another warp |
+| `cp.async.mbarrier.arrive.b64` with a 32-bit shared address | CUDA's `cuda::ptx::cp_async_mbarrier_arrive` writes the generic spelling with `__as_ptr_smem`. ptxas widens the word and emits the machine code of the `.shared` spelling (`SYNCS.ARRIVE.TRANS64.RED`, `ARRIVES.LDGSTSBAR.64.TRANSCNT`), so it is translated as that one | GB10 gate 2266: the kernel of the other rows with only this statement changed wrote the same 254,803,968 bytes in both input orders, twice |
 | `selp.b32` | Select a word with an initialized local predicate | Distinct non-Boolean sentinels and the escaped `%%p` spelling used in CUDA headers |
 
 The 58 barrier spellings cover three address choices and two ordering
@@ -51,7 +52,9 @@ echoes. It is not that many independent trials.
 and the [GB10 digests](../tests/ptx_mbarrier/gb10.json). It exercises 26
 translation failures in both modes, the six positive cases for visible
 states and other scopes, and 22 execution failures in child
-processes. Reversing the predicate arms changes 65,536 rows. Reading
+processes. The six builds are two programs in the emulator, but for the
+instruction names in their messages, so it compiles all six and runs each of the two once,
+in both input orders. Reversing the predicate arms changes 65,536 rows. Reading
 the wrong completed lane changes 98,304 copied words. Each control
 leaves the other outputs and inputs unchanged.
 
@@ -185,6 +188,22 @@ attempts to move a private state into an output remain errors.
 These limits follow the
 [PTX mbarrier object and instruction rules](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-mbarrier).
 See also the [pending-count input contract](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#parallel-synchronization-and-communication-instructions-mbarrier-pending-count).
+
+## A barrier set up again beside others
+
+[This fixture](../tests/ptx_mbarrier/neighbor/neighbor.cu) makes a barrier invalid and sets it
+up again with another count, six times, in the eight bytes between two barriers that are in
+use, with arrivals, drops and bytes of their own. Another one lies between words of data. The
+neighbors keep what they have and the data stays. All 73,728 words are those of a GB10. The
+control sets a neighbor up again too, which then misses 1,418 counts.
+
+## Bytes for eight barriers side by side
+
+[This fixture](../tests/ptx_mbarrier/beside/beside.cu) has eight barriers in a row that all wait
+for bytes at once. The bytes come in a drawn order, by `complete_tx` from any thread and by bulk
+copies, and at half of the barriers an arrival comes between or after them. After each step a
+thread asks all eight. All 17,408 words are those of a GB10. The control does everything at the
+barrier next to the one that is meant, and 9,841 of 16,384 observations change.
 
 ## Replay
 

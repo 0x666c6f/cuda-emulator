@@ -7,6 +7,7 @@ the production census, which groups several cache modifiers together and stops a
 letters. No CUDA intrinsic name, API number or launch ABI changes.
 
 See [floating min and max](PTX_EXTREMA.md) for the additional scalar, packed and ternary forms.
+[Register groups and selection](PTX_PICK.md) covers integer comparisons, packed choices, register moves and shuffle assembly.
 [Integer bit operations](PTX_BITS.md) covers field limits, offsets, shifts, permutations, truth tables and packed dot products.
 [CTA barrier states](PTX_MBARRIER.md) lists the supported private arrival tokens, waits and copy completion forms.
 
@@ -48,7 +49,7 @@ python3 -IB tools/inline_ptx.py "$work/input.ii" -o "$work/lowered.ii"
 | `multimem`, `fabric` | Not there. They need several GPUs |
 | `tcgen05`, `cta_group`, `gather4` with a multicast, `scatter4`, overrides | Not there, as on an `sm_121a` |
 
-Of the 1,170 statements of the header that `ptxas` 13.5 takes for an `sm_121a`, the translator has 661. [Their list and the replay against a GB10](../tests/cuda_ptx/README.md). `<cuda/tma>` needs DLPack, which the toolkit does not have, and was not tried.
+Of the 1,170 statements of the header that `ptxas` 13.5 takes for an `sm_121a`, the translator has 672 (`cuda_ptx_statements` counts them). Of the 498 it refuses, 497 are `multimem` and `fabric` statements, which need several GPUs; the other is `cp.async.mbarrier.arrive.noinc`, which needs SIMT's scheduler credit model. [Their list and the replay against a GB10](../tests/cuda_ptx/README.md). `<cuda/tma>` needs DLPack, which the toolkit does not have, and was not tried.
 
 ### One file
 
@@ -92,11 +93,11 @@ not translate host launch syntax, implement CUDA scheduling, parse external PTX 
 make arbitrary host pointers safe. It rejects a global load or nonempty copy source
 inside the current registered shared allocation.
 
-See also the [269 global cache load and store opcodes](PTX_CACHE.md) emitted for the CUDA memory intrinsics.
+See also the [269 global cache load and store opcodes](PTX_CACHE.md) emitted for the CUDA memory intrinsics. The same cache operators and `.nc` on global accesses in every type ptxas 13.5 takes: [cache-operator types](PTX_CACHE_TYPES.md).
 
 See [explicit arithmetic](PTX_ARITHMETIC.md) for the underflow experiment and the 20 partial FP64 forms.
 
-See [block synchronization and asynchronous transfers](PTX_CONTROL.md) for full-block votes, waits, predicated copies and policy-qualified loads.
+Eviction priorities, cache policies and prefetch sizes on every type of global load and store: [hinted global accesses](PTX_GLOBAL_HINTS.md). See [block synchronization and asynchronous transfers](PTX_CONTROL.md) for full-block votes, waits, predicated copies and policy-qualified loads.
 
 ## Hardware evidence by instruction
 
@@ -121,7 +122,7 @@ emulator operations and checks. Abbreviations in the table expand only to the li
 | `mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32` | `mma_s8` | T12–15 |
 | `mma.sync.aligned.m16n8k32.row.col.s32.u8.s8.s32` | `mma_u8s8` | T16–19 |
 | `mma.sync.aligned.m16n8k64.row.col.s32.u4.s4.s32` | `mma_u4s4` | T20–23 |
-| `createpolicy.fractional.L2::evict_first.b64`, `createpolicy.fractional.L2::evict_last.b64` | Fraction `1.0` only. Opaque policy words `0x12f0000000000000` and `0x14f0000000000000` measured on GB10 | M0–3, invalid policy control |
+| `createpolicy.fractional`, `createpolicy.range{,.global}` with every primary and secondary priority, `createpolicy.cvt.L2.b64` | The GB10's word for every operand; loads take only words createpolicy makes. See [cache policies](PTX_CREATEPOLICY.md) | M0–3, `tests/ptx_createpolicy`, invalid policy control |
 | `ld.global.u32` | Aligned scalar read | M4 |
 | `ld.global.nc.L1::no_allocate.L2::cache_hint.L2::256B.{b32,b64,v4.u32}` | Check policy and full registered weight range before load | M5–11 |
 | `ld.global.L1::no_allocate.L2::cache_hint.L2::256B.v4.u32` | Checked policy, 16-byte read | M12–15 |
@@ -223,6 +224,7 @@ See [masked warp instructions](PTX_WARP.md) for shuffles, votes, comparisons, re
 See [floating atomic additions](PTX_ATOMIC_ADD.md) for per-component updates and exhaustive short-format tests.
 
 See [address spaces](PTX_ADDRESS.md) for object bindings and cluster address forms.
+[Relaxed memory operands](PTX_RELAXED.md) covers atomic operations, reductions, loads and stores in CUDA templates.
 
 ## Reproducing the evidence
 

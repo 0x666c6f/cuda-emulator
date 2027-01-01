@@ -51,6 +51,10 @@
 #define cudaDeviceLmemResizeToMax           0x10u
 #define cudaDeviceSyncMemops                0x80u
 #define cudaDeviceMask                      0xffu
+#define cudaInitDeviceFlagsAreValid 0x01
+
+#define cudaOccupancyDefault 0x00u
+#define cudaOccupancyDisableCachingOverride 0x01u
 
 #define cudaMemAttachGlobal                 0x01u
 #define cudaMemAttachHost                   0x02u

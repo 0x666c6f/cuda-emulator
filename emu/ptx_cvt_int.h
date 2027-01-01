@@ -22,6 +22,15 @@ inline DstU convert(SrcU raw) {
   return static_cast<DstU>(clamped);
 }
 
+// Extension is governed by the PTX instruction type and the destination
+// register width, independently of the signedness of the C++ operand.
+template <class Reg, bool Signed, class Narrow>
+inline Reg extend(Narrow value) {
+  if constexpr (Signed)
+    return static_cast<Reg>(static_cast<std::make_signed_t<Narrow>>(value));
+  return static_cast<Reg>(value);
+}
+
 }  // namespace emu::ptx::cvtint
 
 #endif

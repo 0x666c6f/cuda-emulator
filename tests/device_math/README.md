@@ -17,8 +17,8 @@ The C library's `ilogbf` is no control: on x86 it gives what a GB10 does.
 `abs(float)`, `::abs(float)` and `std::abs(float)` are one instruction for both toolkits, that of `fabsf`, and have its digests: a NaN of any sign and payload gives 7FFFFFFF. The test also holds the other
 overloads of `abs` to their types, and members called `abs` of classes from before and behind the header to their values.
 
-The two toolkits differ in the set `order` alone. For orders of 2 and more `jnf` is NaN at 0 and near it in 13.0, and 0 or the small value in 13.5. The names of the header are 13.0's, and
-`emu::device_math::Device<false>::jn<13050>(n, x)` is that of 13.5.
+The two toolkits differ in the set `order` alone. For orders of 2 and more `jnf` is NaN at 0 and near it in 13.0, and 0 or the small value in 13.5. The names of the header are 13.5's, and
+13.0's with `CUDA_EMU_MATH_TOOLKIT=13000`, which the 13.0 tests set; `emu::device_math::Device<false>::jn<13000>(n, x)` and `jn<13050>` are each toolkit's.
 
 ```sh
 ctest --test-dir build -R '^device_math_' --output-on-failure --no-tests=error
@@ -32,4 +32,4 @@ nvcc -std=c++17 -O3 -arch=sm_121a -DWITH_DEVICE tests/device_math/device.cu test
 python3 -IB tests/device_math/check.py ./gpu 13.0 keep --freeze 6
 ```
 
-Not compared: orders above 2,000, vectors of more components, a dimension, order or exponent that the compiler knows, `-use_fast_math`.
+Not compared: orders above 2,000 (some are in [jn_large_order](../jn_large_order/README.md)), vectors of more components, a dimension, order or exponent that the compiler knows, `-use_fast_math`.

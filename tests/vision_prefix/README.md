@@ -1,6 +1,6 @@
 # Vision product prefix on the CPU emulator
 
-This manual test runs a matrix product with one shape and two epilogues, on all
+This test, which CTest runs too, has a matrix product with one shape and two epilogues, on all
 rows and on a prefix of them. The prefix must have the bits of the full result.
 It uses synthetic inputs and a standalone kernel, and does not run on a device.
 

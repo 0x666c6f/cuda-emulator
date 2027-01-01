@@ -1,0 +1,3 @@
+case=baseline cuda_err=0 width=6 x0_ptr=a1d00000 x0_val=a1d00000 xm4_ptr=00000000 xm4_val=00000000 xm8_ptr=00000000 xm8_val=00000000 xmin_ptr=00000000 xmin_val=00000000 payload=a1d00000,a1d00001,a1d00002,a1d00003,a1d00004,a1d00005
+case=clamp_substitution cuda_err=0 width=6 x0_ptr=a1d00000 x0_val=a1d00000 xm4_ptr=a1d00000 xm4_val=a1d00000 xm8_ptr=a1d00000 xm8_val=a1d00000 xmin_ptr=a1d00000 xmin_val=a1d00000 payload=a1d00000,a1d00001,a1d00002,a1d00003,a1d00004,a1d00005
+GB10 PASS: gpuq gate job 2293, NVIDIA GB10 (12.1), nvcc 13.5 V13.5.79 -std=c++17 -arch=sm_121a capture.cu; both cases rc=0.
