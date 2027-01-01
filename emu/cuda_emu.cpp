@@ -22,6 +22,16 @@
 extern "C" [[noreturn]] void __assert_fail(const char*, const char*, unsigned int, const char*) noexcept;
 
 namespace emu {
+namespace rt {
+// Standalone scheduler clients link this file without the host runtime.
+extern cudaError_t record_error(cudaError_t) __attribute__((weak));
+
+static int device_asserted = 0;  // for all host threads, as a failed assert breaks the device
+void note_device_assert() { __atomic_store_n(&device_asserted, 1, __ATOMIC_RELEASE); }
+void clear_device_assert() { __atomic_store_n(&device_asserted, 0, __ATOMIC_RELEASE); }
+cudaError_t device_assert_error() { return __atomic_load_n(&device_asserted, __ATOMIC_ACQUIRE) ? cudaErrorAssert : cudaSuccess; }
+}  // namespace rt
+
 
 thread_local Block B;
 static thread_local std::vector<std::unique_ptr<Fiber>> fibers;
@@ -2585,7 +2595,7 @@ void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limi
 static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred, bool meets = false) {
   const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
   if (rt::device_assert_error() != cudaSuccess) {  // after a failed assert nothing runs (GPU gate 2659)
-    (void)rt::record_error(cudaErrorAssert);
+    if (rt::record_error) (void)rt::record_error(cudaErrorAssert);
     return;
   }
   AssertionGuard assertions;

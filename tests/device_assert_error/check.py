@@ -31,6 +31,20 @@ DIAGNOSTIC = re.compile(
 )
 
 
+def check_host_assert_link(cxx, core, work):
+    source = work / "host_assert.cpp"
+    source.write_text(
+        "#include <cassert>\n"
+        "thread_local emu::Block emu::B;\n"
+        "int main(int argc, char**) { assert(argc == 1); }\n"
+    )
+    exe = work / "host_assert"
+    subprocess.run([cxx, *FLAGS, f"-I{core}", f"-I{core / 'include'}",
+                    "-include", "nvcc.h", str(source), "-o", str(exe)], check=True, timeout=90)
+    subprocess.run([str(exe)], check=True, timeout=30)
+    print("host assert links without the emulator archive")
+
+
 def build_and_run(folder, cxx, core, library, work, name, *defines):
     exe = work / name
     command = [cxx, *FLAGS, *defines, f"-I{core}", f"-I{core / 'include'}",
@@ -121,6 +135,7 @@ def installed_run(folder, cxx, build, config, work):
     if len(archives) != 1:
         raise AssertionError(f"expected one installed simulator, got {archives}")
     core = prefix / "include/cuda-emulator"
+    check_host_assert_link(cxx, core, work)
     normal = build_and_run(folder, cxx, core, archives[0], work, "installed", )
     passing = build_and_run(folder, cxx, core, archives[0], work, "installed-passing", "-DPASSING")
     if not fault_result(normal) or not pass_result(passing):
@@ -144,6 +159,7 @@ def main():
             raise SystemExit(__doc__)
         library = Path(sys.argv[4]).resolve()
         if mode == "replay":
+            check_host_assert_link(cxx, ROOT / "emu", work)
             normal = source_run(folder, cxx, library, work, "normal")
             passing = source_run(folder, cxx, library, work, "passing", "-DPASSING")
             if not fault_result(normal) or not pass_result(passing):
