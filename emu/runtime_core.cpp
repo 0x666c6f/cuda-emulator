@@ -3288,6 +3288,7 @@ CUresult CUDAAPI cuGetErrorName(CUresult error, const char** pStr) {
       return CUDA_SUCCESS;
     }
   }
+  *pStr = nullptr;
   return CUDA_ERROR_INVALID_VALUE;
 }
 
@@ -3300,6 +3301,7 @@ CUresult CUDAAPI cuGetErrorString(CUresult error, const char** pStr) {
       return CUDA_SUCCESS;
     }
   }
+  *pStr = nullptr;
   return CUDA_ERROR_INVALID_VALUE;
 }
 
