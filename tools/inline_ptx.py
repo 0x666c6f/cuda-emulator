@@ -1183,6 +1183,12 @@ def integer_arithmetic_forms():
     yield 'mad24.hi.sat.s32', ('rrrr', f'{ns}mad24_hi_sat_s32')
     yield 'min.relu.s32', ('rrr', f'{ns}min_relu_s32')
     yield 'max.relu.s32', ('rrr', f'{ns}max_relu_s32')
+    # SIMD video add and subtract with every lane of d written, as a GB10 gives them (tests/ptx_video_simd_add).
+    for op, bits, sub, sats in (('vadd2', 16, 'false', ('', '.sat')), ('vsub2', 16, 'true', ('',)),
+                                ('vadd4', 8, 'false', ('', '.sat')), ('vsub4', 8, 'true', ('',))):
+        for t in ('u32', 's32'):
+            for sat in sats:
+                yield f'{op}.{t}.{t}.{t}{sat}', ('rrrr', f'::emu::ptx::video::simd_add<{bits}, {str(t[0] == "s").lower()}, {sub}, {str(bool(sat)).lower()}>')
 
 
 INT_ARITH = dict(integer_arithmetic_forms())

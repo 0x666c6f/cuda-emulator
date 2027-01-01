@@ -25,6 +25,7 @@
 #include "ptx_sreg.h"
 #include "ptx_mem_order.h"
 #include "ptx_cvt_int.h"
+#include "ptx_video.h"
 #include "ptx_cvt_f64_short.h"
 #include "ptx_cvt_short_cross.h"
 #include "ptx_cvt_short_f64.h"
