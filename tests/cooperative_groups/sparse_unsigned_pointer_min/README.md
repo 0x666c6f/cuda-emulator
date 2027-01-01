@@ -5,8 +5,7 @@ overload taking `unsigned*` with `cooperative_groups::less<unsigned>`.
 Each sparse group writes its unsigned minimum to a guarded destination.
 
 Set CMAKE_PREFIX_PATH to an installed cuda-emulator prefix, configure and
-build this directory, then run CTest. The CPU reference uses a public group
-reduction and one store per group. It replays both 64-byte captures in
+build this directory, then run CTest. The CPU build calls the same `reduce_store_async` as the GB10 build. It replays both 64-byte captures in
 ascending, descending and seeded:17 orders. The normal destinations are
 0, 0x7fffffff, 0xffffffe9 and 0xfffffffe. Signed ordering changes only
 the first two destinations to 0xfffffff9 and 0x80000000. All 12 sentinel

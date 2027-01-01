@@ -8,8 +8,7 @@ near INT_MAX. Positive and negative subtotals each fit in a signed int,
 so any partial sum fits.
 
 Configure this directory with CMAKE_PREFIX_PATH pointing to an installed
-cuda-emulator prefix, build, and run CTest. The CPU reference uses a
-public group reduction followed by one store per group. It replays both
+cuda-emulator prefix, build, and run CTest. The CPU build calls the same `reduce_store_async` as the GB10 build. It replays both
 64-byte captures across ascending, descending and seeded:17.
 
 The signed sums are 0, -2, -23 and 0. Substituting maximum yields

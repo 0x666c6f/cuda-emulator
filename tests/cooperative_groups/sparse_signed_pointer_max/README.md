@@ -6,8 +6,7 @@ Spark A GB10 job 1017 captured the CUDA 13.5 coalesced-group
 INT_MIN, INT_MAX, zero and a negative singleton.
 
 Configure this directory with CMAKE_PREFIX_PATH pointing to an installed
-cuda-emulator prefix, build, and run CTest. The CPU reference uses a
-public group reduction followed by one store per group. It replays both
+cuda-emulator prefix, build, and run CTest. The CPU build calls the same `reduce_store_async` as the GB10 build. It replays both
 64-byte captures across ascending, descending and seeded:17.
 
 The signed destinations are 2147483647, 0, -29 and 19. Comparing the
