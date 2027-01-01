@@ -48,29 +48,22 @@ inline void* resolve(uint64_t addr) {
 }
 
 template <class T, Op O, bool Signed, bool Shared, Order Ord>
-inline T rmw(uint64_t addr, T arg) {
+inline T rmw_once(uint64_t addr, T arg) {
   static_assert(std::is_same_v<T, uint32_t> || std::is_same_v<T, uint64_t>);
   constexpr int kOrd = static_cast<int>(Ord);
   constexpr int kFailOrd =
       (Ord == Order::Acquire || Ord == Order::AcqRel) ? __ATOMIC_ACQUIRE : __ATOMIC_RELAXED;
   auto* ptr = static_cast<T*>(resolve<Shared, sizeof(T)>(addr));
-  // An atom that leaves the word as it was is a load: in a loop that waits it gives the other warps their turn, as emu::nv_atomics does.
-  const auto kept = [ptr](T old) { ::emu::polled(uint64_t(uintptr_t(ptr)), uint64_t(old)); return old; };
   if constexpr (O == Op::Add) {
-    const T old = __atomic_fetch_add(ptr, arg, kOrd);
-    return arg == 0 ? kept(old) : old;
+    return __atomic_fetch_add(ptr, arg, kOrd);
   } else if constexpr (O == Op::And) {
-    const T old = __atomic_fetch_and(ptr, arg, kOrd);
-    return (old & arg) == old ? kept(old) : old;
+    return __atomic_fetch_and(ptr, arg, kOrd);
   } else if constexpr (O == Op::Or) {
-    const T old = __atomic_fetch_or(ptr, arg, kOrd);
-    return (old | arg) == old ? kept(old) : old;
+    return __atomic_fetch_or(ptr, arg, kOrd);
   } else if constexpr (O == Op::Xor) {
-    const T old = __atomic_fetch_xor(ptr, arg, kOrd);
-    return arg == 0 ? kept(old) : old;
+    return __atomic_fetch_xor(ptr, arg, kOrd);
   } else if constexpr (O == Op::Exch) {
-    const T old = __atomic_exchange_n(ptr, arg, kOrd);
-    return old == arg ? kept(old) : old;
+    return __atomic_exchange_n(ptr, arg, kOrd);
   } else {
     T old = __atomic_load_n(ptr, __ATOMIC_RELAXED);
     for (;;) {
@@ -95,10 +88,34 @@ inline T rmw(uint64_t addr, T arg) {
         next = (old == T(0) || old > arg) ? arg : T(old - 1u);
       }
       if (__atomic_compare_exchange_n(ptr, &old, next, true, kOrd, kFailOrd)) {
-        return next == old ? kept(old) : old;
+        return old;
       }
     }
   }
+}
+
+// What the operation leaves in memory, from the value it found.
+template <class T, Op O, bool Signed>
+inline T rmw_result(T old, T arg) {
+  using S = std::make_signed_t<T>;
+  if constexpr (O == Op::Add) return T(old + arg);
+  else if constexpr (O == Op::And) return T(old & arg);
+  else if constexpr (O == Op::Or) return T(old | arg);
+  else if constexpr (O == Op::Xor) return T(old ^ arg);
+  else if constexpr (O == Op::Exch) return arg;
+  else if constexpr (O == Op::Min) return Signed ? (S(arg) < S(old) ? arg : old) : (arg < old ? arg : old);
+  else if constexpr (O == Op::Max) return Signed ? (S(arg) > S(old) ? arg : old) : (arg > old ? arg : old);
+  else if constexpr (O == Op::Inc) return old >= arg ? T(0) : T(old + 1u);
+  else return (old == T(0) || old > arg) ? arg : T(old - 1u);
+}
+
+// An atom that changes nothing is a load: a lane that waits with it, finding the same word
+// again and again, lets another one run (emu::polled), as the plain atomics of nv_atomics.h do.
+template <class T, Op O, bool Signed, bool Shared, Order Ord>
+inline T rmw(uint64_t addr, T arg) {
+  const T old = rmw_once<T, O, Signed, Shared, Ord>(addr, arg);
+  if (rmw_result<T, O, Signed>(old, arg) == old) ::emu::polled(addr, uint64_t(old));
+  return old;
 }
 
 template <class T, bool Shared, Order Ord>
@@ -109,9 +126,9 @@ inline T cas(uint64_t addr, T cmp, T val) {
       (Ord == Order::Acquire || Ord == Order::AcqRel) ? __ATOMIC_ACQUIRE : __ATOMIC_RELAXED;
   auto* ptr = static_cast<T*>(resolve<Shared, sizeof(T)>(addr));
   T expected = cmp;
-  // one that fails, or that writes the value that was there, is a load (see rmw)
+  // One that fails, or stores what was there, is a load (see rmw).
   if (!__atomic_compare_exchange_n(ptr, &expected, val, false, kOrd, kFailOrd) || val == cmp)
-    ::emu::polled(uint64_t(uintptr_t(ptr)), uint64_t(expected));
+    ::emu::polled(addr, uint64_t(expected));
   return expected;
 }
 

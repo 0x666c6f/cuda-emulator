@@ -6,7 +6,7 @@ memory only with both a `.sem` and a scope of cta, gpu or sys (`ATOM_ORDER`, 1,1
 `ATOM_ORDER_SPELLINGS` adds the other 1,284: atom 23 operations and types x 12 spellings x 3 spaces = 828, red 19 x 8 x 3 = 456. Each is
 lowered as the form it names: `.cluster` as `.gpu`, because the emulator orders every scope alike as one device, which a cluster is in.
 
-`emu/ptx_atom_order.h` now also gives the other warps their turn (`emu::polled`) when an ordered atom leaves its word as it was: add or xor with 0, an and/or
+The ordered-atomic polling implementation from #1393 in `emu/ptx_atom_order.h` gives the other warps their turn (`emu::polled`) when an ordered atom leaves its word as it was: add or xor with 0, an and/or
 that changes no bit, exch, min, max, inc or dec with the same value, and a cas that fails or writes what was there. This is the rule of
 `emu::nv_atomics` and of the scalar atoms. Before, a loop that waited on one of these forms never let the warp that sets the word run.
 

@@ -13,13 +13,13 @@ LANES, M, GUARD = 32, (1 << 64) - 1, 0xA5A5A5A5A5A5A5A5
 ORDERS = [('legacy', 'ascending'), ('descending', 'descending'), ('interleaved:3', 'seeded:7')]   # (warps, blocks)
 CPU, FAULT_CPU = 120, 5   # seconds of a processor: a run that ends takes a small part of it; a wait that never ends is stopped
 SPELL = "                table['.'.join(x for x in (kind, s, sc, rest) if x)] = shape\n"
-KEPT = '  const auto kept = [ptr](T old) { ::emu::polled(uint64_t(uintptr_t(ptr)), uint64_t(old)); return old; };\n'
+POLL = '  if (rmw_result<T, O, Signed>(old, arg) == old) ::emu::polled(addr, uint64_t(old));\n'
 FAULTS = {   # (file, old, new, what must happen)
     'no spellings in the translator': ('tools/inline_ptx.py', 'ATOM_ORDER_SPELLINGS = atom_order_spellings()\n', 'ATOM_ORDER_SPELLINGS = {}\n', 'refused'),
     'signed min and max compare unsigned': ('tools/inline_ptx.py', SPELL, SPELL.replace('= shape', '= shape[:3] + (False,) + shape[4:]'), 'unsigned'),
-    'ordered atom add gives the new value': ('emu/ptx_atom_order.h', '    return arg == 0 ? kept(old) : old;\n  } else if constexpr (O == Op::And) {',
-                                             '    return T(old + arg);\n  } else if constexpr (O == Op::And) {', 'new'),
-    'ordered atoms give no turn': ('emu/ptx_atom_order.h', KEPT, '  const auto kept = [ptr](T old) { (void)ptr; return old; };\n', 'spin'),
+    'ordered atom add gives the new value': ('emu/ptx_atom_order.h', '    return __atomic_fetch_add(ptr, arg, kOrd);\n',
+                                             '    return T(__atomic_fetch_add(ptr, arg, kOrd) + arg);\n', 'new'),
+    'ordered atoms give no turn': ('emu/ptx_atom_order.h', POLL, '', 'spin'),
 }
 
 
