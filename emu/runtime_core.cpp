@@ -14373,7 +14373,10 @@ CUresult CUDAAPI cuModuleGetFunction(CUfunction* hfunc, CUmodule hmod, const cha
   auto mit = s.modules.find(hmod);
   if (mit == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
   auto fit = mit->second.functions_by_name.find(name);
-  if (fit == mit->second.functions_by_name.end()) return CUDA_ERROR_NOT_FOUND;
+  if (fit == mit->second.functions_by_name.end()) {
+    *hfunc = nullptr;  // an unknown name clears the output, an unknown module keeps it (gpuq job 2677)
+    return CUDA_ERROR_NOT_FOUND;
+  }
   *hfunc = fit->second;
   return CUDA_SUCCESS;
 }
@@ -14414,6 +14417,10 @@ CUresult CUDAAPI cuModuleGetGlobal_v2(CUdeviceptr* dptr, size_t* bytes, CUmodule
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
   if ((!dptr && !bytes) || !name) return CUDA_ERROR_INVALID_VALUE;
+  // Both outputs are cleared before the module is looked at: a null, unloaded or unknown module and an unknown name
+  // leave 0 there (gpuq job 2677).
+  if (dptr) *dptr = 0;
+  if (bytes) *bytes = 0;
   auto mit = s.modules.find(hmod);
   if (mit == s.modules.end()) return CUDA_ERROR_INVALID_HANDLE;
   auto git = mit->second.globals.find(name);
