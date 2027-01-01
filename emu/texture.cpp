@@ -1176,8 +1176,8 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
   } else if (resource->resType == cudaResourceTypePitch2D) {
     const auto& l = resource->res.pitch2D;
     /* As a GB10 has them (tests/texture_pitch_size): a pitch below the width of a row is taken, and texels run on into the next rows; a height of 0 is one row, and a width of
-     * 0 reads as far as asked (the widest width there is here). */
-    if (!l.devPtr || !l.pitchInBytes || l.pitchInBytes % 32) return fail(cudaErrorInvalidValue);
+     * 0 reads as far as asked (the widest width there is here). A pitch of 0 is taken too, and every row is the first one (tests/texture_pitch_edges). */
+    if (!l.devPtr || l.pitchInBytes % 32) return fail(cudaErrorInvalidValue);
     if (l.width > 131072 || l.height > 65000 || l.pitchInBytes > 2097120) return fail(cudaErrorInvalidValue);
     t->plain = true;
     const uint32_t width = l.width ? uint32_t(l.width) : 131072, height = l.height ? uint32_t(l.height) : 1;
