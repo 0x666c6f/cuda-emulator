@@ -6629,6 +6629,10 @@ CUresult CUDAAPI cuStreamGetCtx_v2(CUstream hStream, CUcontext* pCtx, CUgreenCtx
   return CUDA_SUCCESS;
 }
 
+static CUresult CUDAAPI driver_stream_get_ctx_ptsz(CUstream stream, CUcontext* ctx) {
+  return cuStreamGetCtx(stream ? stream : CU_STREAM_PER_THREAD, ctx);
+}
+
 CUresult CUDAAPI cuStreamGetCtx_v2_ptsz(CUstream hStream, CUcontext* pCtx, CUgreenCtx* pGreenCtx) {
   return cuStreamGetCtx_v2(hStream ? hStream : CU_STREAM_PER_THREAD, pCtx, pGreenCtx);
 }
@@ -16570,8 +16574,6 @@ CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVer
     {"cuStreamWaitEvent", 3020, reinterpret_cast<void*>(&cuStreamWaitEvent)},
     {"cuStreamGetFlags", 5050, reinterpret_cast<void*>(&cuStreamGetFlags)},
     {"cuStreamGetPriority", 5050, reinterpret_cast<void*>(&cuStreamGetPriority)},
-    {"cuStreamGetCtx", 9020, reinterpret_cast<void*>(&cuStreamGetCtx)},
-    {"cuStreamGetCtx_v2", 12050, reinterpret_cast<void*>(&cuStreamGetCtx_v2)},
     {"cuStreamGetDevice", 12080, reinterpret_cast<void*>(&cuStreamGetDevice)},
     {"cuStreamGetId", 12000, reinterpret_cast<void*>(&cuStreamGetId)},
     {"cuStreamAddCallback", 5000, reinterpret_cast<void*>(&cuStreamAddCallback)},
@@ -16902,17 +16904,21 @@ CUresult CUDAAPI cuGetProcAddress_v2(const char* symbol, void** pfn, int cudaVer
 
   const bool want_ptsz = (flags & CU_GET_PROC_ADDRESS_PER_THREAD_DEFAULT_STREAM) != 0 &&
                          (flags & CU_GET_PROC_ADDRESS_LEGACY_STREAM) == 0;
-  if (want_ptsz) {
-    if (strcmp(symbol, "cuStreamGetCtx") == 0 || strcmp(symbol, "cuStreamGetCtx_v2") == 0) {
-      if (cudaVersion < 12050) {
-        *pfn = nullptr;
-        if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_VERSION_NOT_SUFFICIENT;
-        return CUDA_SUCCESS;
-      }
-      *pfn = reinterpret_cast<void*>(&cuStreamGetCtx_v2_ptsz);
-      if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_SUCCESS;
+  if (strcmp(symbol, "cuStreamGetCtx") == 0) {
+    if (cudaVersion < 9020) {
+      *pfn = nullptr;
+      if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_VERSION_NOT_SUFFICIENT;
       return CUDA_SUCCESS;
     }
+    if (cudaVersion < 12050) {
+      *pfn = reinterpret_cast<void*>(want_ptsz ? &driver_stream_get_ctx_ptsz : &cuStreamGetCtx);
+    } else {
+      *pfn = reinterpret_cast<void*>(want_ptsz ? &cuStreamGetCtx_v2_ptsz : &cuStreamGetCtx_v2);
+    }
+    if (symbolStatus) *symbolStatus = CU_GET_PROC_ADDRESS_SUCCESS;
+    return CUDA_SUCCESS;
+  }
+  if (want_ptsz) {
     if (strcmp(symbol, "cuLaunchHostFunc") == 0) {
       if (cudaVersion < 10000) {
         *pfn = nullptr;
