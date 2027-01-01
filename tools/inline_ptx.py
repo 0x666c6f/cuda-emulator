@@ -2938,13 +2938,11 @@ class Program:
         sizes = []
         for token in args[2:]:
             literal = re.fullmatch(r'0|[1-9][0-9]{0,9}|0[xX][0-9a-fA-F]{1,8}', token)
-            reg = self.regs.get(token)
-            sizes.append((int(token, 0) if literal else None, bool(literal) or bool(reg and reg.kind == 'n'),
-                          self.word(token)))
-        (primary, _, primary_code), (total, known, total_code) = sizes
+            sizes.append((int(token, 0) if literal else None, self.word(token)))
+        (primary, primary_code), (total, total_code) = sizes
         if primary is not None and total is not None:
             require(primary <= total, 'primary size above total size')  # ptxas refuses it
-        self.write(args[0], 'l', f'{ns}range({base}, {address}, {primary_code}, {total_code}, {str(known).lower()})')
+        self.write(args[0], 'l', f'{ns}range({base}, {address}, {primary_code}, {total_code})')
 
     def raw(self, token, allowed):
         """The bits of a register, or of a constant 0f… where a register may be FP32."""
