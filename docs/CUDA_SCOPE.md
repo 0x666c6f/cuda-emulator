@@ -174,6 +174,10 @@ Results are the bits of a GB10, also where that is not what the CUDA guide's for
   or sRGB, and cubemaps the address mode clamp. From 2 on, a read without a filter also
   has the arithmetic of one, except of a volume or of whole numbers. See [what was measured](../tests/texture/README.md#maxanisotropy).
 
+CUDA 13.5 makes no multisample array, but a GB10 runs the PTX forms `tex.2dms` and `tex.a2dms` over the texture objects it does make: sample 0 gives
+the texel at whole coordinates of the first level, and everything else 0. The engine has them as `emu::read_multisample`; the PTX translator does not
+lower them yet. See [what was measured](../tests/texture_multisample/README.md).
+
 Texture references do not compile: CUDA 12 removed them. These stop with their name: all other derivatives with `maxAnisotropy` over 1,
 except those of `tex3DGrad` and `tex1DLayeredGrad`, resource views of compressed blocks or of layers beyond the array, `tex2Dgather` of anything but a 2D array or the first level of a 2D mipmapped one, and a function whose dimensions are not the array's, which CUDA leaves
 undefined. Arrays and objects may be made and freed by the host only. The race check does not see texture reads.

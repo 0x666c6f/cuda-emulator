@@ -32,6 +32,12 @@ struct Texel {
 };
 /* The four registers of the instruction. A name that does not live stops the process. */
 Texel read_texture(cudaTextureObject_t object, const TextureRead& read);
+/* tex.2dms and tex.a2dms of PTX, which tests/texture_multisample holds to a GB10: CUDA makes no multisample array, and over the texture objects that it
+ * makes these give sample 0 of the texel (x, y) of the first level and of the layer, as a read without filter, address mode or offset would, with the read
+ * mode and the format of the object. Any other sample, a place or a layer outside, a volume, a cubemap, a layered line and linear memory give 0. A plain
+ * line or plane has layer 0 alone, a line y 0; one for tex2Dgather or of a mipmapped array takes every layer below 2,048 as layer 0. tex.2dms has the
+ * coordinates {sample, x, y, -}, and tex.a2dms {sample, layer, x, y}. The predicate is true. A resource view stops. */
+Texel read_multisample(cudaTextureObject_t object, int32_t sample, int32_t layer, int32_t x, int32_t y);
 /* cudaMemcpy3D where one side or both are CUDA arrays. The runtime has checked the direction, and records the error. */
 cudaError_t copy_with_arrays(const cudaMemcpy3DParms* p);
 
