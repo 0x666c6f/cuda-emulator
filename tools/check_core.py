@@ -66,6 +66,7 @@ CORE.add('emu/ptx_mixed.h')  # add, sub and fma of FP16 or BF16 operands with an
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
 CORE |= {'emu/block_occupancy.cpp', 'emu/block_occupancy.h'}
 CORE |= {'emu/device_runtime.cpp', 'emu/include/cuda_device_runtime_api.h'}  # the device-side launch, as far as it goes
+CORE.add('emu/array_plane.cpp')  # cudaArrayGetPlane
 CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX

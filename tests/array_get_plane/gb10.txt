@@ -1,0 +1,23 @@
+# GB10 gpuq gate job 2770, two identical runs (2768 ran the same probe without its two emulator-only include lines and printed the same): nvcc -std=c++17 -gencode arch=compute_121a,code=sm_121a -x cu probe.cpp (CUDA 13.5), ./probe
+layout=8,0,0,0,0 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=8,8,0,0,0 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=8,8,8,8,0 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=16,0,0,0,0 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=16,16,0,0,0 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=32,0,0,0,0 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=8,0,0,0,1 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=8,8,0,0,1 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=8,8,8,8,1 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=16,0,0,0,1 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=16,16,0,0,1 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=32,0,0,0,1 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=16,0,0,0,2 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=16,16,0,0,2 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+layout=32,0,0,0,2 malloc=0 plane0=1/1/unchanged plane1=1/1/unchanged plane2=1/1/unchanged plane3=1/1/unchanged plane4294967295=1/1/unchanged
+null_out rc=1 last=1
+null_out_plane7 rc=1 last=1
+null_array rc=400 last=400 out=unchanged
+null_both rc=400 last=400
+mip_level rc=1 last=1 out=unchanged
+layered rc=1 last=1 out=unchanged
+done
