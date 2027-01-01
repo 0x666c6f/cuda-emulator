@@ -1,0 +1,61 @@
+name: Hardware Evidence
+
+on:
+  pull_request:
+    paths:
+      - 'evidence/hardware/**'
+      - 'tools/hw_evidence/**'
+      - 'tools/hw_evidence_harness.py'
+      - 'tools/hw_evidence_verify.py'
+      - 'tests/test_hw_evidence.py'
+      - 'docs/HARDWARE_EVIDENCE_THREAT_MODEL.md'
+      - 'docs/CONTRIBUTING_HARDWARE_EVIDENCE.md'
+      - '.github/workflows/hardware-evidence.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'evidence/hardware/**'
+      - 'tools/hw_evidence/**'
+      - 'tools/hw_evidence_harness.py'
+      - 'tools/hw_evidence_verify.py'
+      - 'tests/test_hw_evidence.py'
+      - '.github/workflows/hardware-evidence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-hardware-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Unit and adversarial tests (CPU)
+        run: |
+          python3 -B -m unittest -v tests/test_hw_evidence.py
+
+      - name: Verify self-test example bundle
+        run: |
+          python3 tools/hw_evidence_verify.py \
+            evidence/hardware/examples/block_sum-self-test \
+            --allowed-signers evidence/hardware/examples/self-test-allowed-signers \
+            --allow-self-test \
+            --markdown-out "$RUNNER_TEMP/selftest-report.md"
+          cat "$RUNNER_TEMP/selftest-report.md"
+
+      - name: Verify submitted real-GPU evidence bundles
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 tools/hw_evidence_verify.py \
+            --scan evidence/hardware \
+            --require-real-gpu \
+            --verify-github-challenge \
+            --markdown-out "$RUNNER_TEMP/hw-report.md" \
+            --json-out "$RUNNER_TEMP/hw-report.json"
+          cat "$RUNNER_TEMP/hw-report.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/hw-report.md"

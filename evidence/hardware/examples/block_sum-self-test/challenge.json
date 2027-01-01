@@ -1,0 +1,12 @@
+{
+  "challenge_id": "selftest-example-block-sum-01",
+  "expires_at": "2036-12-29T17:28:38Z",
+  "issued_at": "2027-01-01T17:28:38Z",
+  "issued_by": "0x666c6f",
+  "kernel_id": "block_sum",
+  "nonce": "0123456789abcdef0123456789abcdef",
+  "schema": "cuda-emulator-hw-evidence/1",
+  "seed_hex": "3357f16dd0e9337e",
+  "source": "self-test",
+  "target_arch": "sm_80"
+}

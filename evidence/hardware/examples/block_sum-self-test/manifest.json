@@ -1,0 +1,67 @@
+{
+  "artifacts": {
+    "batches": {
+      "path": "batches.json",
+      "sha256": "8bdab0c7b9f153f450ac0d9f3c4329de19fbd1a572c31d091e509434dbb7c4da"
+    },
+    "challenge": {
+      "path": "challenge.json",
+      "sha256": "32db6c682f05124d181583f215abda2500b4375d59a932948ee85972234e2de8"
+    },
+    "cubin": {
+      "path": "kernel.cubin",
+      "sha256": "0c23df573d746b5c05674c739834bbeba4ed7f6ad90b5628241cc2662fcfaf07"
+    },
+    "device_props": {
+      "path": "device_props.json",
+      "sha256": "6f9eb355017dd8101b7a939c453b3a0a4a00307ef581b76cacf6ac6af60da2f2"
+    },
+    "nvidia_smi": {
+      "path": "nvidia_smi_q.txt",
+      "sha256": "e7a3cf36e0f488274339a1773d83da872d0c32c41e1f99d378745d12aa5d127a"
+    },
+    "ptx": {
+      "path": "kernel.ptx",
+      "sha256": "259271ae0abaa817bb0d575aec6a974b007b76cb026dfe0aac7b4526cf74434d"
+    },
+    "sass": {
+      "path": "cuobjdump_sass.txt",
+      "sha256": "a25f0eaf20445ba6e850ce1f63f0f8c3ff498e1f3031d869857206cbba9b3ac0"
+    }
+  },
+  "build_flags": [
+    "self-test",
+    "-arch=sm_80"
+  ],
+  "cuda_toolkit_version": "self-test-cpu",
+  "emulator_commit": "5ff9c08487a0fa48b3f02b71527b97aadf1f2254",
+  "hardware": {
+    "driver_version": "000.00.00-selftest",
+    "gpu_uuid": "GPU-00000000-0000-0000-0000-000000000000",
+    "product_name": "SELF-TEST-NOT-REAL-HARDWARE Virtual CPU",
+    "vbios_version": "00.00.00.00.00"
+  },
+  "is_real_gpu": false,
+  "kernel_id": "block_sum",
+  "launch": {
+    "block": [
+      64,
+      1,
+      1
+    ],
+    "grid": [
+      8,
+      1,
+      1
+    ],
+    "shared_bytes": 8
+  },
+  "mode": "self-test",
+  "schema": "cuda-emulator-hw-evidence/1",
+  "source": {
+    "path": "examples/quickstart/block_sum.cu",
+    "sha256": "5e3a1e6db35d911c66d37055c491d7de983ac4d35e0b0857b59ffdb2c4bce298"
+  },
+  "symbol": "block_sum",
+  "target_arch": "sm_80"
+}
