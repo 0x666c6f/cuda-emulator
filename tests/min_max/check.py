@@ -2,7 +2,7 @@
 
     python3 -IB tests/min_max/check.py [PREFIX]
 
-It builds check.cpp as Debug (-O0) and Release (-O3), each with subnormals kept and as with -ftz=true, with device_math.h alone and behind cuda_emu.h, and compares the digest of all
+It builds check.cpp as Debug (-O0) and Release (-O3), each with subnormals kept and as with -ftz=true, with device_math.h alone, behind cuda_emu.h and behind the device_common.h of nvcc.h, which has its own overloads, and compares the digest of all
 4,096 answers of each of the 38 forms. The controls are copies of the header with a wrong rule, and each has to be refused for exactly the forms that use the rule. PREFIX is the include
 directory of an installed package, in the place of this tree's emu/."""
 import hashlib, os, pathlib, subprocess, sys, tempfile
@@ -40,13 +40,13 @@ def replay(job):
         text = (emu / "device_math.h").read_text()
         if text.count(old) != 1: return f"{fault}: its place is not once in the header, so the control has to be written anew", 1
         (out / "device_math.h").write_text(text.replace(old, new))
-    subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off", "-pthread", *BUILDS[build], *MODES[mode], *(["-DBEHIND"] if behind else []),
+    subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off", "-pthread", *BUILDS[build], *MODES[mode], *(["-DCOMMON"] if behind == "device_common.h" else ["-DBEHIND"] if behind else []),
                     f"-I{out}", f"-I{emu}", f"-I{emu / 'include'}", HERE / "check.cpp", "-o", out / "check"], check=True, timeout=120)
     data = subprocess.run([out / "check"], stdout=subprocess.PIPE, check=True, timeout=60).stdout
     if len(data) != SIZE * len(want): return f"{build} {mode}: {len(data)} bytes, not {SIZE * len(want)}", 1
     refused = {form for i, (form, digest) in enumerate(want.items()) if hashlib.sha256(data[i * SIZE:(i + 1) * SIZE]).hexdigest() != digest}
     due = FAULTS[fault][2][mode] if fault else set()
-    name = f"{build} {mode}, {fault or ('the header behind cuda_emu.h' if behind else 'the header')}"
+    name = f"{build} {mode}, {fault or (f'the header behind {behind}' if behind else 'the header')}"
     return f"{name}: {len(refused)} of {len(want)} forms refused{'' if refused == due else ', NOT as due: ' + ' '.join(sorted(refused ^ due))}", refused != due
 
 
@@ -54,7 +54,7 @@ def main():
     emu = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE.parents[1] / "emu"
     g = golden()
     assert all(len(v) == 38 for v in g.values()) and list(g["keep"]) == list(g["ftz"])
-    jobs = [(b, m, behind, None) for b in BUILDS for m in MODES for behind in (False, True)] + [("Release", m, False, fault) for m in MODES for fault in FAULTS]
+    jobs = [(b, m, behind, None) for b in BUILDS for m in MODES for behind in (None, "cuda_emu.h", "device_common.h")] + [("Release", m, False, fault) for m in MODES for fault in FAULTS]
     with tempfile.TemporaryDirectory() as work, ThreadPoolExecutor(4) as pool:
         done = list(pool.map(replay, [(*j, emu, work, g[j[1]]) for j in jobs]))
     print(*(line for line, _ in done), sep="\n")

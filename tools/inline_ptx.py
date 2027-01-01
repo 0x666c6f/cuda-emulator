@@ -1729,7 +1729,8 @@ class Program:
         optional = op in SHUFFLE or (op in MATCH and MATCH[op][0] == 'all')
         require(len(dest) == 1 or (len(dest) == 2 and optional), 'unexpected predicate output')
         mask = self.word(args[-1])
-        self.code.append(f'::emu::ptx::members({mask}, &{site}, "{op}: wrong member mask or site");')
+        self.code.append(f'const ::uint32_t {site}_members = ::emu::ptx::members({mask}, &{site}, "{op}: wrong member mask or site");')
+        mask = site + '_members'
         if op in VOTE:
             negate = args[1].startswith('!')
             p = self.read(args[1][int(negate):], 'p')

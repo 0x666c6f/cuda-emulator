@@ -12,7 +12,7 @@ g++ -pthread program.o $(python3 tools/shared_memory.py program.o) -lcuda_emulat
 ```
 
 `cccl.h` comes behind `nvcc.h` and before everything of CCCL. The [translation](INLINE_PTX.md) is needed because CUB has PTX of its own, and a statement that
-it does not know stops when a kernel comes to it. Launches of your own with `<<<…>>>` are written [as elsewhere](CUDA_SCOPE.md).
+it does not know stops when a kernel comes to it. Launches of your own with `<<<…>>>` need [one more pass](LAUNCH_SYNTAX.md) first.
 
 ## How it works
 

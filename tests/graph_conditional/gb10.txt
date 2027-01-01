@@ -1,0 +1,89 @@
+if, value 0: 0 0, ran 99
+if, value 1: 0 0, ran 10 99
+if, value 2: 0 0, ran 10 99
+if, value 2147483648: 0 0, ran 10 99
+if, value 4294967295: 0 0, ran 10 99
+if and else, value 0: 0 0, ran 11 99
+if and else, value 1: 0 0, ran 10 99
+if and else, value 7: 0 0, ran 10 99
+switch of one, value 0: 0 0, ran 10 99
+switch of one, value 1: 0 0, ran 99
+switch of five, value 0: 0 0, ran 10 99
+switch of five, value 1: 0 0, ran 11 99
+switch of five, value 4: 0 0, ran 14 99
+switch of five, value 5: 0 0, ran 99
+switch of five, value 4294967295: 0 0, ran 99
+switch of five, value 2: 0 0, ran 12 99
+while, 1 times: 0 0, ran 5 6 99
+while, 1 times: 0 0, ran 5 6 99
+while, 3 times: 0 0, ran 5 6 5 6 5 6 99
+while, 3 times: 0 0, ran 5 6 5 6 5 6 99
+while, 17 times: 0 0, ran 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 99
+while, 17 times: 0 0, ran 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 5 6 99
+a node in a body, handle of the graph: 0 0
+  0, ran 1 2 3 1 2 3 1 2 3
+a node in a body, handle of the body: 0 0
+  0, ran 1 2 3 1 2 3 1 2 3
+a start value in a loop: 0, ran 1 3 2 3 2 3
+a start value in a loop: 0, ran 1 3 2 3 2 3
+start 0, flags 0: 0 ran 11, then 2; 0 ran 12, then 1; 0 ran 11, then 0;
+start 0, flags 1: 0 ran 10, then 2; 0 ran 10, then 1; 0 ran 10, then 0;
+start 1, flags 0: 0 ran 11, then 2; 0 ran 12, then 1; 0 ran 11, then 0;
+start 1, flags 1: 0 ran 11, then 2; 0 ran 11, then 1; 0 ran 11, then 0;
+start 2, flags 0: 0 ran 11, then 2; 0 ran 12, then 1; 0 ran 11, then 0;
+start 2, flags 1: 0 ran 12, then 2; 0 ran 12, then 1; 0 ran 12, then 0;
+from every thread, from one, twice: 0 0, ran 1 12 21
+two nodes with a handle: 0 1, the second in the body 1, both in another graph 1 1, and one in its own 0, and one elsewhere 1
+a body with nothing: 0 0 0, 1 0, ran nothing
+a body with empty: 0 0 0, 1 0, ran nothing
+a body with memset: 0 0 0, 9 9, ran nothing
+a body with memcpy: 0 0 0, 1 0, ran 0
+a body with child: 0 0 0, 1 0, ran 44
+  refused: result 3, node 1
+a body with host: 0 1 -1, 1 0, ran nothing
+  refused: result 3, node 1
+a body with record: 0 1 -1, 1 0, ran nothing
+  refused: result 3, node 1
+a body with wait: 0 1 -1, 1 0, ran nothing
+a body with to the host: 0 0 0, 1 0, ran nothing
+  refused: result 3, node 1
+a body with alloc: 0 1 -1, 1 0, ran nothing
+  refused: result 3, node 0
+a body with a child with a host node: 0 1 -1, 1 0, ran nothing
+handles: 0 1 1
+no handle: 1
+a handle of another graph: 0
+type 0, sizes: 1 0 0 1 1
+type 1, sizes: 1 0 1 1 1
+type 2, sizes: 1 0 0 0 0
+type 3, sizes: 1 1 1 1 1
+its type: 0 13, 1 nodes in the graph, 0 in the body
+a copy 801, a child 801, the body as a child 801, a copy of the body 801
+instantiate: the body 801, the graph 0, once more 801
+  0, ran 1
+  after the end of the first: 0 0 0, ran 1
+destroy the body: 1, 1 nodes
+destroy the node: 0, 0 nodes
+its handle once more: 0
+set its parameters: 801, in the executable graph 801
+  0, ran 1
+a body that grows later: 0, ran 1
+switch it off: 1 1 7
+without its graph: 0 0, ran 1
+a kernel in a body: 0 0, ran 33
+update: 0, result 0, launch 0, ran 50
+update to a start of 0: 0, result 0, launch 0, ran 61
+update to another type: 910, result 6, launch 0, ran 61
+update to a longer body: 910, result 2, launch 0, ran 61
+update to one body: 910, result 6, launch 0, ran 61
+the general way: 0 0, ran 61
+in the graph: 0 0, ran 35
+before: 0, ran 1
+after: 0, result 0, launch 0, ran 12
+the graph of an update once more: 0
+recorded: 0 0 0 0 0 0, the body 1, 3 and 2 nodes
+  value 0: 0, ran 8
+  value 1: 0, ran 7 6 8
+  value 4: 0, ran 7 6 7 6 7 6 7 6 8
+no place for the graph: into one 0 0, 1 nodes, a new one 0 0, once more 0
+last: 910

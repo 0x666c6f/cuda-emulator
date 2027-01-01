@@ -1,0 +1,52 @@
+one,two
+1024 threads, devices 1, error 101 101: invalid device ordinal
+whole: 2eed13ba1c9853ce, error 0
+real: a7f1a82cae9e3a5a, error 0
+blocks 15
+reversed: 6ebcb17cce4db995, error 0
+at first, 49152 bytes: 12288, error 0
+at first, 49156 bytes: 0, error 1
+limit 1000, 500 bytes: 125, error 0
+limit 1000, 1000 bytes: 250, error 0
+limit 1000, 1004 bytes: 0, error 1
+limit 1000, 49152 bytes: 0, error 1
+limit 1000, 49156 bytes: 0, error 1
+limit 1000, 60000 bytes: 0, error 1
+limit 1000, 60004 bytes: 0, error 1
+limit 1000, 101376 bytes: 0, error 1
+limit 1000, 101380 bytes: 0, error 1
+limit 60000, 500 bytes: 125, error 0
+limit 60000, 1000 bytes: 250, error 0
+limit 60000, 1004 bytes: 251, error 0
+limit 60000, 49152 bytes: 12288, error 0
+limit 60000, 49156 bytes: 12289, error 0
+limit 60000, 60000 bytes: 15000, error 0
+limit 60000, 60004 bytes: 0, error 1
+limit 60000, 101376 bytes: 0, error 1
+limit 60000, 101380 bytes: 0, error 1
+limit 101376, 500 bytes: 125, error 0
+limit 101376, 1000 bytes: 250, error 0
+limit 101376, 1004 bytes: 251, error 0
+limit 101376, 49152 bytes: 12288, error 0
+limit 101376, 49156 bytes: 12289, error 0
+limit 101376, 60000 bytes: 15000, error 0
+limit 101376, 60004 bytes: 15001, error 0
+limit 101376, 101376 bytes: 25344, error 0
+limit 101376, 101380 bytes: 0, error 1
+limit 0, 500 bytes: 0, error 1
+limit 0, 1000 bytes: 0, error 1
+limit 0, 1004 bytes: 0, error 1
+limit 0, 49152 bytes: 0, error 1
+limit 0, 49156 bytes: 0, error 1
+limit 0, 60000 bytes: 0, error 1
+limit 0, 60004 bytes: 0, error 1
+limit 0, 101376 bytes: 0, error 1
+limit 0, 101380 bytes: 0, error 1
+another type: 17500, error 0
+a type that is not named: 10000, error 0
+histogram: 519c2aa0876caeb4, error 0
+votes: 4d0c114ab37e0ec5, error 0
+sm_121, warps of 32, 48 processors, 6 blocks
+float: a90017d324850a01, error 0
+double: c5e51bc677ee9708, error 0
+poly 0

@@ -1615,6 +1615,7 @@ static inline float rnormf(int dim, float const* p) { return emu::device_math::F
 // CUDA's overloads of min and max, and the six functions with names of their own, as in CUDA 13.0 and 13.5. For numbers they are fmin and fmax: a NaN gives the other number and -0 lies below 0. A float beside a
 // double becomes a double, with -ftz=true a subnormal one as 0 and a NaN as 7FFFFFFF; if both are NaN the answer is that of the float, which nvcc makes the second operand. A signed number beside an unsigned
 // one of its size becomes unsigned. Behind cuda_emu.h they stand before its template for two of a type.
+#ifndef CUDA_EMULATOR_DEVICE_COMMON_H  // nvcc.h has them already
 #define CUDA_EMU_MATH_ORDER(f, before)                                                                                                         \
   static inline int f(int a, int b) { return b before a ? b : a; }                                                                             \
   static inline unsigned u##f(unsigned a, unsigned b) { return b before a ? b : a; }                                                           \
@@ -1638,6 +1639,7 @@ static inline float rnormf(int dim, float const* p) { return emu::device_math::F
 CUDA_EMU_MATH_ORDER(min, <)
 CUDA_EMU_MATH_ORDER(max, >)
 #undef CUDA_EMU_MATH_ORDER
+#endif
 // CUDA's headers for libstdc++ do not declare powif: a program does, as extern "C" __device__ float powif(float, int). pow(float, int) is a double there.
 extern "C" {
 static inline float cuda_emu_powif(float x, int n) { return emu::device_math::Functions::powi(x, n); }

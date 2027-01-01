@@ -27,6 +27,7 @@ bool EmptyKernelOccupancyBinding::contains(const void* kernel) {
 extern "C" cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags(
     int* numBlocks, const void* func, int blockSize, size_t dynamicSMemSize, unsigned int flags) {
   using emu::rt::record_error;
+  if (cudaError_t answer; emu::objects_occupancy_active(numBlocks, func, blockSize, dynamicSMemSize, flags, &answer)) return answer;
   if (!numBlocks || blockSize <= 0 || (flags & ~cudaOccupancyDisableCachingOverride))
     return record_error(cudaErrorInvalidValue);
   if (!func) return record_error(cudaErrorInvalidDeviceFunction);
@@ -59,6 +60,7 @@ extern "C" cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessor(
 extern "C" cudaError_t CUDARTAPI cudaOccupancyAvailableDynamicSMemPerBlock(
     size_t* dynamicSmemSize, const void* func, int numBlocks, int blockSize) {
   using emu::rt::record_error;
+  if (cudaError_t answer; emu::objects_occupancy_available(dynamicSmemSize, func, numBlocks, blockSize, &answer)) return answer;
   if (!func) return record_error(cudaErrorInvalidDeviceFunction);
   if (!emu::EmptyKernelOccupancyBinding::contains(func)) return record_error(cudaErrorNotSupported);
   constexpr int warp = 32, warps_per_sm = 48, blocks_per_sm = 24, max_threads = 1024;

@@ -1,0 +1,19 @@
+type 0, value 0: 0, ran 11 99
+type 0, value 1: 0, ran 10 99
+type 0, value 2: 0, ran 10 99
+type 0, value 3: 0, ran 10 99
+  a kernel in the last body: 0 0, ran 10 99; the node itself 1
+  type 13, once more 801, a copy 801
+type 1, value 0: 0, ran 99
+type 1, value 1: 0, ran 10 6 99
+type 1, value 2: 0, ran 10 6 10 6 99
+type 1, value 3: 0, ran 10 6 10 6 10 6 99
+  a kernel in the last body: 0 0, ran 99; the node itself 1
+  type 13, once more 801, a copy 801
+type 2, value 0: 0, ran 10 99
+type 2, value 1: 0, ran 11 99
+type 2, value 2: 0, ran 12 99
+type 2, value 3: 0, ran 99
+  a kernel in the last body: 0 0, ran 77 99; the node itself 1
+  type 13, once more 801, a copy 801
+recorded: 3 nodes, ran nothing, then 0 ran 1 2 3 1 2 3

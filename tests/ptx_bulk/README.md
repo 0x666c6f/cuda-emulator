@@ -12,18 +12,19 @@
 | `stores` | 1,200 tiles out of shared memory and 2,900 reductions: each legal pair of operation and type, a third of the operands special numbers. All 8,192 bytes around each tensor | 33,587,488 |
 | `maps` | 1,500 maps whose fields `tensormap` changes to those of another one, in shared or in global memory, or whose rank alone grows. Then a tile by the new map | 7,680,096 |
 | `tiles_cluster` | 120 clusters of four blocks: one tile for the blocks of a mask, and one from each block into the next one | 2,949,152 |
-| `faults` | 16 changes of the PTX, one at a time. Each shows in the digests of its part, or stops | |
+| `packed` | 4,320 tiles in and 1,200 out: the three packed types with all else that `loads` has, in both directions, and copies by `shared::cluster` and `multicast::cluster` into the block itself, with all types. 1,200 more out by atoms of 64 bytes, half of them sums, and 600 maps that `tensormap` gives a packed type or takes it from | 44,851,616 |
+| `faults` | 18 changes of the PTX, one at a time. Each shows in the digests of its part, or stops | |
 | `names` | 9,295 names: 1,251 taken, 8,044 refused, each as by `ptxas` | |
-| `stops` | 37 cases that must stop, with their words, and 9 beside them that must not | |
+| `stops` | 41 cases that must stop, with their words, and 10 beside them that must not | |
 | `races` | 15 cases under the race check, among them reads of the destination that come too early | |
 
-The first eight run in three orders of the blocks. One GB10 (`sm_121a`, CUDA 13.5) gave the digests of [gb10.txt](gb10.txt) on 29 December 2026, twice the same. With a CUDA toolkit and a GB10, from this folder:
+The first nine run in three orders of the blocks. One GB10 (`sm_121a`, CUDA 13.5) gave the digests of [gb10.txt](gb10.txt) on 29 December 2026, twice the same. With a CUDA toolkit and a GB10, from this folder:
 
 ```sh
 nvcc -O3 -std=c++17 -gencode arch=compute_121a,code=sm_121a replay.cu -o replay -lcuda
 nvcc -O3 -std=c++17 -gencode arch=compute_121a,code=sm_121a tensors.cu -o tensors -lcuda
 mkdir out && for part in states copies reductions cluster; do ./replay $part out/$part; done
-for part in loads stores maps tiles_cluster; do ./tensors $part out/$part; done
+for part in loads stores maps tiles_cluster packed; do ./tensors $part out/$part; done
 python3 -IB check.py digests out     # the lines of gb10.txt
 python3 -IB forms.py ptxas           # writes names.txt
 ```

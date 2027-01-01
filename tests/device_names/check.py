@@ -41,8 +41,8 @@ def answers(work, change=None):
 
 
 FAULTS = {  # changes of the header, and lines that must differ
-    'every kernel has the same limit': (('most.try_emplace(kernel, 49152)', 'most.try_emplace(nullptr, 49152)'), {'set 60000', 'set 1000'}),
-    'one kilobyte less for a block': (('(bytes + 1024)', '(bytes + 2048)'), {'49152 active', '49152 potential', '1000 active'}),
+    'every kernel has the same limit': (('limits.of.find(kernel)', 'limits.of.find(nullptr)'), {'set 60000', 'set 1000'}),
+    'one kilobyte less for a block': (('(bytes + own + 1024)', '(bytes + own + 2048)'), {'49152 active', '49152 potential', '1000 active'}),
     'the smallest of the best sizes': (('blocks * threads > best', 'blocks * threads >= best'), {'49152 potential'}),
     'a warp of 64 lanes': (('(threads + 31) / 32', '(threads + 63) / 64'), {'49152 active', '49152 available'}),
     'an error that stays': (('  emu::rt::take_last_error();', '  '), {'then set'}),

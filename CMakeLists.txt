@@ -20,9 +20,18 @@ target_compile_options(cuda_emulator_sim PUBLIC
   -ffp-contract=off
 )
 target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/ptx_modules.cpp emu/nvcc_objects.cpp emu/device_runtime.cpp emu/launch_attributes.cpp)
+# dlopen for the objects of nvcc: in the C library since glibc 2.34, so a program links with -ldl only where it is not there
+include(CheckSymbolExists)
+check_symbol_exists(dlopen "dlfcn.h" CUDA_EMULATOR_DLOPEN_IN_LIBC)
+if(NOT CUDA_EMULATOR_DLOPEN_IN_LIBC)
+  target_link_libraries(cuda_emulator_sim PUBLIC ${CMAKE_DL_LIBS})
+endif()
+target_sources(cuda_emulator_sim PRIVATE emu/device_math64.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/device_fp128.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/array_functions.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/function_parameters.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/block_occupancy.cpp)
-target_sources(cuda_emulator_sim PRIVATE emu/device_runtime.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)
@@ -66,7 +75,7 @@ install(FILES cmake/cuda_emulator-config.cmake
 install(DIRECTORY emu/ DESTINATION "${package_include}" FILES_MATCHING PATTERN "*.h")
 install(FILES emu/include/nv/target DESTINATION "${package_include}/include/nv")
 install(FILES emu/include/cuda/ptx DESTINATION "${package_include}/include/cuda")
-install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt
+install(FILES LICENSE NOTICE LICENSES/BSD-3-Clause-CUTLASS.txt LICENSES/BSL-1.0-SLEEF.txt
   DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/cuda-emulator")
 
 include(CTest)
@@ -1088,6 +1097,29 @@ if(BUILD_TESTING)
     add_test(NAME block_shapes_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/block_shapes/check.py" ${part} "${CMAKE_CXX_COMPILER}" 1 ${libraries})
     set_tests_properties(block_shapes_${part} PROPERTIES TIMEOUT 420)
   endforeach()
+  foreach(part replay faults refused) # kernel<<<grid, block>>>(...) in unchanged source
+    add_test(NAME launch_syntax_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/launch_syntax/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(launch_syntax_${part} PROPERTIES TIMEOUT 300)
+  endforeach()
+  foreach(part project options refused faults) # nvcc's command line for a project
+    add_test(NAME nvcc_command_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_command/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(nvcc_command_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
+  foreach(part replay stops faults) # kernels in CUDA graphs
+    add_test(NAME graph_kernels_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/graph_kernels/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(graph_kernels_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
+  foreach(part replay races stops faults) # launches from inside a kernel
+    set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
+    if(part STREQUAL "races")
+      set(libraries "$<TARGET_FILE:cuda_emulator_races>" ${libraries})
+    endif()
+    add_test(NAME device_launch_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/device_launch/check.py" ${part} "${CMAKE_CXX_COMPILER}" 1 ${libraries})
+    set_tests_properties(device_launch_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
   foreach(kind plain O0 O3 reference)
     add_executable(partial_votes_${kind} tests/partial_votes/host.cpp)
     add_test(NAME partial_votes_${kind} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/partial_votes/check.py" "$<TARGET_FILE:partial_votes_${kind}>")
@@ -1674,7 +1706,7 @@ if(BUILD_TESTING)
   add_test(NAME inline_ptx_warp COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/ptx_warp/check.py"
     "${test_compiler}" "$<TARGET_FILE:cuda_emulator_sim>" "$<IF:$<CONFIG:Debug>,0,3>")
   set_tests_properties(inline_ptx_warp PROPERTIES TIMEOUT 420)
-  foreach(part states copies reductions cluster loads stores maps tiles_cluster faults names stops races) # bulk copies and reductions, also of tensors, and the transactions of an mbarrier
+  foreach(part states copies reductions cluster loads stores maps tiles_cluster packed faults names stops races) # bulk copies and reductions, also of tensors, and the transactions of an mbarrier
     set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
     if(part STREQUAL "races")
       set(libraries "$<TARGET_FILE:cuda_emulator_races>" "$<TARGET_FILE:cuda_emulator_sim>")
@@ -1697,6 +1729,28 @@ if(BUILD_TESTING)
     add_test(NAME tile_cxx_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/tile_cxx/check.py" ${part}
       "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
     set_tests_properties(tile_cxx_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
+  foreach(part replay names faults) # the <math.h> functions of double
+    add_test(NAME math64_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/math64/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(math64_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" OR (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13.1)) # those with a type of 128 bits
+    foreach(part replay types faults) # functions of _Float128
+      add_test(NAME math128_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/math128/check.py" ${part}
+        "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
+      set_tests_properties(math128_${part} PROPERTIES TIMEOUT 420)
+    endforeach()
+  endif()
+  foreach(part replay faults) # cuComplex.h
+    add_test(NAME cu_complex_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cu_complex/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(cu_complex_${part} PROPERTIES TIMEOUT 420)
+  endforeach()
+  foreach(part replay alone faults) # the toolkit's small headers by their names
+    add_test(NAME header_names_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/header_names/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" 1 "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(header_names_${part} PROPERTIES TIMEOUT 420)
   endforeach()
   foreach(part wmma memory faults names stops races) # wmma.load, wmma.store and wmma.mma, and small instructions of memory
     set(libraries "$<TARGET_FILE:cuda_emulator_sim>")
@@ -2016,6 +2070,9 @@ if(BUILD_TESTING)
         message(STATUS "cuda_cxx_${part} is left out: ${CUDA_EMULATOR_LIBCUDACXX} has no CUB")
       endif()
     endforeach()
+    add_test(NAME nvcc_command_cccl COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_command/check.py" cccl
+      "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>" "${CUDA_EMULATOR_LIBCUDACXX}")
+    set_tests_properties(nvcc_command_cccl PROPERTIES TIMEOUT 420)
     add_test(NAME nvcc_libcu_matrix COMMAND python3 -IB
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/nvcc_libcu_matrix/check.py" "${CMAKE_BINARY_DIR}" "${CUDA_EMULATOR_LIBCUDACXX}" "${CMAKE_CXX_COMPILER}")
     set_tests_properties(libcudacxx_pcg libcudacxx_pcg_refused libcudacxx_pcg_changed_seed libcudacxx_pcg_installed nvcc_libcu_matrix PROPERTIES TIMEOUT 120)
@@ -2378,6 +2435,11 @@ if(BUILD_TESTING)
   add_test(NAME texture_border_point_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_border_point/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
   set_tests_properties(texture_border_point PROPERTIES TIMEOUT 60)
   set_tests_properties(texture_border_point_installed PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
+  foreach(part replay stops faults) # copies to and from CUDA arrays, and surface objects over them
+    add_test(NAME array_copies_${part} COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/array_copies/check.py" ${part}
+      "${CMAKE_CXX_COMPILER}" "$<TARGET_FILE:cuda_emulator_sim>")
+    set_tests_properties(array_copies_${part} PROPERTIES TIMEOUT 300)
+  endforeach()
   add_test(NAME texture_reads COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_reads>")
   add_test(NAME texture_aniso COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_aniso>" aniso)
   add_test(NAME texture_views COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture/check.py" "$<TARGET_FILE:texture_views>" views)

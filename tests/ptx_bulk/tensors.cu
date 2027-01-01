@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tiles of tensors and tensor maps. The same source runs on a GB10 with nvcc (README.md) and through tools/inline_ptx.py.
-//   tensors loads|stores|maps|tiles_cluster OUT
+//   tensors loads|stores|maps|tiles_cluster|packed OUT
 #include "common.h"
+#include <string>
 
 /* ---- drawn cases: a tensor, a box and a place, often over an edge ---- */
 
@@ -65,6 +66,31 @@ Case drawn(Random& r, Mode mode, bool store, U most, int type = -1) {
     U rows = 1;
     for (U i = 1; i < c.rank; i++) rows *= c.interleave && i == c.rank - 2 ? 1 : (c.box[i] + c.step[i] - 1) / c.step[i];
     c.bytes = rows * (mode == kFour ? 4 : 1) * (c.interleave ? (c.box[0] + c.step[0] - 1) / c.step[0] * unit : c.box[0] * e);
+    return c;
+  }
+}
+// Of a packed type: 13 has 32 elements in 16 bytes, 14 and 15 have 16, which are 8 and 12 bytes in global memory.
+Case packed(Random& r, U type, Mode mode, bool store, U most) {
+  for (;;) {
+    Case c = drawn(r, mode, store, most, 0);
+    c.type = type;
+    if (type == 13) {
+      if (c.swizzle && r.below(4) == 0 && store && c.swizzle >= 3) c.swizzle = 6;
+      if (c.interleave && c.dim[0] % 2) continue;  // the driver takes even numbers alone
+      if (c.interleave) return c;
+      if (c.box[0] > 128 || c.dim[0] >= 1u << 30 || abs(c.at[0]) >= 1 << 30) continue;
+      c.box[0] *= 2, c.dim[0] *= 2, c.at[0] *= 2;
+      return c;
+    }
+    const U data = type == 14 ? 8 : 12, with[] = {0, 3, 4, 6};
+    c.swizzle = with[r.below(store ? 4 : 3)];
+    c.box[0] = 128, c.dim[0] = 128 * (1 + r.below(3)), c.at[0] = 128 * (int(r.below(store ? 4 : 5)) - !store);
+    U total = 128, rows = mode == kFour ? 4 : 1;
+    for (U i = 1; i < c.rank; i++) total *= c.box[i], rows *= (c.box[i] + c.step[i] - 1) / c.step[i];
+    L end = (c.dim[0] / 16 * data + 31) / 32 * 32 + 32 * r.below(3);
+    for (U i = 0; i + 1 < c.rank; i++) c.stride[i] = end, end = end * (c.dim[i + 1] + r.below(2));
+    if (total * (mode == kFour ? 4 : 1) > most || end > (store ? kGlobal : kSource)) continue;
+    c.bytes = rows * 8 * data;
     return c;
   }
 }
@@ -185,7 +211,8 @@ __global__ void stores(const In* all, U op, const Byte* from) {
   switch (type) { EACH(ONE, SPACE, C, A, "elemtype") case 9: FIELD(SPACE, C, A, "elemtype", "b32", "n", 9); break; case 10: FIELD(SPACE, C, A, "elemtype", "b32", "n", 10); break;                       \
     case 11: FIELD(SPACE, C, A, "elemtype", "b32", "n", 11); break; case 12: FIELD(SPACE, C, A, "elemtype", "b32", "n", 12); break; case 4: FIELD(SPACE, C, A, "elemtype", "b32", "n", 4); break;       \
     case 5: FIELD(SPACE, C, A, "elemtype", "b32", "n", 5); break; case 6: FIELD(SPACE, C, A, "elemtype", "b32", "n", 6); break; case 7: FIELD(SPACE, C, A, "elemtype", "b32", "n", 7); break;           \
-    case 8: FIELD(SPACE, C, A, "elemtype", "b32", "n", 8); break; }                                                                                                                                      \
+    case 8: FIELD(SPACE, C, A, "elemtype", "b32", "n", 8); break; case 13: FIELD(SPACE, C, A, "elemtype", "b32", "n", 13); break; case 14: FIELD(SPACE, C, A, "elemtype", "b32", "n", 14); break;     \
+    case 15: FIELD(SPACE, C, A, "elemtype", "b32", "n", 15); break; }                                                                                                                                    \
   switch (c.interleave) { case 0: FIELD(SPACE, C, A, "interleave_layout", "b32", "n", 0); break; case 1: FIELD(SPACE, C, A, "interleave_layout", "b32", "n", 1); break;                                  \
     case 2: FIELD(SPACE, C, A, "interleave_layout", "b32", "n", 2); break; }                                                                                                                             \
   switch (c.swizzle > 3 ? 3 : c.swizzle) { EACH(ONE, SPACE, C, A, "swizzle_mode") }                                                                                                                      \
@@ -270,6 +297,32 @@ __global__ void tiles_cluster(const In* all, Byte* out) {
   for (U i = 0; i < kBarrier; i += 4) *(U*)(out + blockIdx.x * kBarrier + i) = yes ? *(U*)(smem + i) : 0xDEADDEADu;
   __cluster_barrier_arrive();
   __cluster_barrier_wait();
+}
+
+// By the names for a cluster into the block itself.
+__global__ void direct(const In* all, U multicast, Byte* out) {
+  SHARED
+  if (threadIdx.x) return;
+  const In& in = all[blockIdx.x];
+  const U word = at(smem + kBarrier), to = at(smem) + in.c.base, mask = 1;
+  const L map = (L)&in.map;
+  const int* const at = in.c.at;
+  for (U i = 0; i < kTile; i += 4) *(U*)(smem + i) = 0xC3C3C3C3u;
+  ready(word, in.c.bytes);
+  switch (in.c.rank + 8 * multicast) {
+    case 1: LOAD("1d.shared::cluster.global.tile.mbarrier::complete_tx::bytes", C1, ""); break;
+    case 2: LOAD("2d.shared::cluster.global.tile.mbarrier::complete_tx::bytes", C2, ""); break;
+    case 3: LOAD("3d.shared::cluster.global.tile.mbarrier::complete_tx::bytes", C3, ""); break;
+    case 4: LOAD("4d.shared::cluster.global.tile.mbarrier::complete_tx::bytes", C4, ""); break;
+    case 5: LOAD("5d.shared::cluster.global.tile.mbarrier::complete_tx::bytes", C5, ""); break;
+    case 9: LOAD("1d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster", C1, ", %3"); break;
+    case 10: LOAD("2d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster", C2, ", %3"); break;
+    case 11: LOAD("3d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster", C3, ", %3"); break;
+    case 12: LOAD("4d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster", C4, ", %3"); break;
+    case 13: LOAD("5d.shared::cluster.global.tile.mbarrier::complete_tx::bytes.multicast::cluster", C5, ", %3"); break;
+  }
+  const U yes = came(word);
+  for (U i = 0; i < kTile; i += 4) *(U*)(out + blockIdx.x * kTile + i) = yes ? *(U*)(smem + i) : 0xDEADDEADu;
 }
 
 /* ---- launches ---- */
@@ -380,6 +433,74 @@ int main(int argc, char** argv) {
     Gpu<Byte> out(kRounds * kBlocks * kBarrier);
     launch(kRounds * kBlocks, 32, kBlocks, kBarrier + 64, tiles_cluster, in.p, out.p);
     group(f, "all", out.back());
+  } else if (!strcmp(part, "packed")) {
+    Gpu<Byte> tensor(bytes);
+    const Mode shapes[] = {kPlain, kSteps, kSwizzles, kSlices};
+    const auto draw = [&](Random& r, U type, U i, bool store, U most) {
+      return type < 13 ? drawn(r, shapes[i % 4], store, most, int(type)) : packed(r, type, shapes[type > 13 ? i % 2 : i % 4], store, most);
+    };
+    const char* const in_names[] = {"b4x16", "b4x16_p64", "b6x16_p32"};
+    for (U four = 0; four < 2; four++)
+      for (U type = 13; type < 16; type++) {
+        Random r{type * 2 + four + 70};
+        std::vector<In> all(four ? 200 : 600);
+        for (U i = 0; i < all.size(); i++) all[i].c = four ? packed(r, type, kFour, false, 4096) : draw(r, type, i, false, 4096), all[i].map = all[i].other = encoded(all[i].c, tensor.p);
+        Gpu<In> in(all);
+        Gpu<Byte> out(all.size() * kTile);
+        launch(U(all.size()), 32, 1, kBarrier + 64, loads, in.p, four, out.p);
+        group(f, (std::string(in_names[type - 13]) + (four ? "/gather4" : "/in")).c_str(), out.back());
+      }
+    for (U multicast = 0; multicast < 2; multicast++) {  // into the block itself: a multicast where the launch has no cluster dimension
+      Random r{multicast + 110};
+      std::vector<In> all(960);
+      for (U i = 0; i < all.size(); i++) all[i].c = draw(r, i / 4 % 16, i, false, 4096), all[i].map = all[i].other = encoded(all[i].c, tensor.p);
+      Gpu<In> in(all);
+      Gpu<Byte> out(all.size() * kTile);
+      launch(U(all.size()), 32, multicast ? 0 : 2, kBarrier + 64, direct, in.p, multicast, out.p);
+      group(f, multicast ? "multicast/own" : "cluster/own", out.back());
+    }
+    const char* const out_names[] = {"b4x16/out", "b6p2x16/out", "64B_atoms/copy", "64B_atoms/add"};
+    for (U kind = 0; kind < 4; kind++) {
+      const U n = 600, sums[] = {2, 3, 4, 6, 7, 8, 9, 10, 11, 12};
+      Random r{kind + 120};
+      std::vector<In> all(n);
+      std::vector<Byte> to(n * kGlobal), from(n * kTile);
+      for (U i = 0; i < n; i++) {
+        Case& c = all[i].c;
+        if (kind < 2) c = draw(r, kind ? 15 : 13, i, true, 4096);
+        else {
+          do c = drawn(r, kSwizzles, true, 4096, kind == 2 ? i % 13 : sums[i % 10]);
+          while (c.swizzle < 3);
+          c.swizzle = 6;
+        }
+        numbers(r, kind < 2 ? 0 : c.type, to, i * size_t(kGlobal), kGlobal), numbers(r, kind < 2 ? 0 : c.type, from, i * size_t(kTile), kTile);
+      }
+      Gpu<Byte> tensors(to), source(from);
+      for (U i = 0; i < n; i++) all[i].map = all[i].other = encoded(all[i].c, tensors.p + i * size_t(kGlobal));
+      Gpu<In> in(all);
+      launch(n, 32, 1, kBarrier + 64, stores, in.p, U(kind == 3), source.p);
+      group(f, out_names[kind], tensors.back());
+    }
+    {  // maps that get a packed type, and maps that lose it
+      Random r{130};
+      std::vector<In> all(600);
+      for (U i = 0; i < all.size(); i++) {
+        In& in = all[i];
+        do {
+          const U type = i % 6 < 3 ? 13 + i % 3 : r.below(11), shape = r.below(4);  // one draw a statement: compilers order the arguments of a call as they like
+          in.c = draw(r, type, shape, false, 4096);
+          const U other = i % 6 < 3 ? r.below(11) : 13 + i % 3, its = r.below(4);
+          in.was = draw(r, other, its, false, 4096);
+          if (in.c.type > 13) in.c.swizzle = r.below(2) * 3;
+        } while (in.was.swizzle > 3 || in.was.rank > in.c.rank);
+        in.c.how = i / 6 % 2, in.other = encoded(in.was, tensor.p + 4096), in.map = in.other;
+      }
+      Gpu<In> in(all);
+      Gpu<Byte> out(all.size() * kTile);
+      Gpu<CUtensorMap> made(all.size());
+      launch(U(all.size()), 32, 1, kBarrier + 64, maps, in.p, made.p, (L)tensor.p, out.p);
+      group(f, "maps", out.back());
+    }
   } else return 4;
   return fclose(f) ? 5 : 0;
 }

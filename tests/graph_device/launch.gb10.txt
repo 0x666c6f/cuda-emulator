@@ -1,0 +1,55 @@
+a tail: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 50 51
+a tail of a graph for the host: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 0, ran 1 2 50 51
+a tail of a slow graph: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 50 51
+the same tail three times: 0 0, launches 0 1 1 -1, refused 1 with 1, own 0 in 1, ran 1 2 50 51
+two tails: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 3 50 51 60
+tails of a tail: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 10 11 1 2 70 80
+forget: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 50 51
+forget, from a graph for the host: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 0, ran 1 2 50 51
+forget twice: 0 0, launches 0 1 -1 -1, refused 1 with 1, own 0 in 1, ran 1 2 50 51
+forget, then a tail: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 3 50 51 60
+a sibling of the outermost graph: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 50 51
+a sibling, from a graph for the host: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 0, ran 1 2 50 51
+a sibling of one beside: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 1 2 2 50 51
+a tail of one beside: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 1 2 2 50 51
+beside a tail: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 1 2 2 50 51
+two launches: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 50 51 1 2 50 51
+again: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 50 51
+itself as a tail: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own -1 in -1, ran 7 8 7 8 7 8 7 8 7 8
+not once more: 0 0, launches -1 -1 -1 -1, refused -1 with -1, own -1 in -1, ran 7 8
+300 times: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own -1 in -1, ran 600 kernels
+itself, forget: 0 0, launches 1 -1 -1 -1, refused -1 with -1, own -1 in -1, ran 7
+itself as a sibling: 0 0, launches 1 -1 -1 -1, refused -1 with -1, own -1 in -1, ran 7
+itself as a tail, twice: 0 0, launches 0 1 -1 -1, refused -1 with -1, own -1 in -1, ran 7 8 7 8
+no graph: 0 0, launches 1 -1 -1 -1, refused 0 with 1, own 0 in 1, ran 1 2
+no stream: 0 0, launches 1 -1 -1 -1, refused 0 with 1, own 0 in 1, ran 1 2
+stream 3: 0 0, launches 1 -1 -1 -1, refused 0 with 1, own 0 in 1, ran 1 2
+a graph for the host: 0 0, launches 1 -1 -1 -1, refused 0 with 1, own 0 in 1, ran 1 2
+not uploaded: 0 0, launches 1 -1 -1 -1, refused 0 with 1, own 0 in 1, ran 1 2
+upload: 0
+uploaded: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 50
+a launch of the host: 0 0, launches -1 -1 -1 -1, refused -1 with -1, own -1 in -1, ran 50
+behind it: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 50
+over, once more: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 3 50 50 51 51
+over, then as a tail: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 3 50 50 51 51
+a tail already: 0 0, launches 1 -1 -1 -1, refused 0 with 1, own 0 in 1, ran 1 3 50 51
+119 forget: 0 0, launches 0 0 0 0, refused -1 with -1, own -1 in -1, ran 120 kernels
+120 forget: 0 0, launches 0 0 0 0, refused -1 with -1, own -1 in -1, ran 121 kernels
+121 forget: 0 0, launches 0 0 0 0, refused 120 with 1, own -1 in -1, ran 121 kernels
+125 forget: 0 0, launches 0 0 0 0, refused 120 with 1, own -1 in -1, ran 121 kernels
+siblings: 0 0, launches 0 0 0 0, refused 120 with 1, own -1 in -1, ran 121 kernels
+tails: 0 0, launches 0 0 0 0, refused -1 with -1, own -1 in -1, ran 126 kernels
+nothing: 0, 1 with result 1, names the node: 0
+an empty node: 0, 1 with result 3, names the node: 1
+the record of an event: 0, 1 with result 3, names the node: 1
+the wait for an event: 0, 1 with result 3, names the node: 1
+memory: 0, 1 with result 3, names the node: 1
+a copy: 0, 0 with result 0, names the node: 0
+  as a tail: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2
+a graph of a kernel: 0, 0 with result 0, names the node: 0
+  as a tail: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 1 2 44
+a graph of a host function: 0, 1 with result 3, names the node: 0
+a host function: 0, 1 with result 3, names the node: 1
+a condition: 0, 1 with result 3, names the node: 1
+a memory set: 0, 0 with result 0, names the node: 0
+  as a tail: 0 0, launches 0 -1 -1 -1, refused -1 with -1, own 0 in 1, ran 5 2

@@ -54,6 +54,7 @@ The default precision functions `fdivide` and `fdividef` need no tables.
 | Tensor | `ldmatrix` x4 and x2 b16, `mma` m16n8k16 for FP16, the MXFP4 `mma` with its operand layout | The FP16 one adds [as a GB10 does](#the-sum-inside-an-mma). For the opt-in integer ones see [s8 with s8](../tests/mma_s8/README.md) and [u8 with s8 and u4 with s4](../tests/int_mma/README.md). Opt-in: [every matrix product of a GB10 by its PTX name](#every-matrix-product-by-its-ptx-name). |
 | Numbers | FP32 multiply, add, subtract, fused multiply-add and round to integer; FP16 conversion | Set the host to round to nearest, ties to even, with gradual underflow. In particular, `__fmul_rn` and `__fadd_rn` use the [host rounding mode](../tests/host_rounding/probe.cpp). Build the caller with `-ffp-contract=off`. |
 | Inline PTX | [Opt-in translator, exact forms and GB10 captures](INLINE_PTX.md) for conversions, packed addition, warp MMA, matrix loads, global loads, copy groups and cache hints. | [ptx_traps.h](../emu/ptx_traps.h) still stops by default. Unknown forms stop by name. No cache timing or grid overlap. |
+| PTX modules | [Kernels of a module as text](PTX_MODULES.md), for `cuModuleLoadData` and `cuLaunchKernel`: from nvcc, from NVRTC at run time or written by hand | C++ is made of the PTX, while the program runs or ahead. An instruction that is not there stops the kernel that comes to it. |
 
 The [atomic functions](#opt-in-atomic-functions) cover integers, `float`, `double`, FP16, BF16, `float2`, `float4` and 128 bits.
 For host-side memory allocation and copies, streams, events, contexts, devices, error strings, and Driver API entry points
@@ -135,7 +136,9 @@ Outside API 1.
 | Part | There |
 |---|---|
 | Reads | `tex1Dfetch`; `tex1D`, `tex2D`, `tex3D`, `texCubemap`, `tex1DLayered`, `tex2DLayered`, `texCubemapLayered`, each also with `Lod` and `Grad`; `tex2Dgather`. Also the forms that return through a pointer, and those with `isResident`, which is always true. |
-| Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaCreateChannelDesc`, also `cudaCreateChannelDesc<kind>()` and `cudaCreateChannelDescNV12()`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32; the normalized kinds of 8 and 16 bits; 10, 10, 10 and 2 bits. |
+| Arrays | `cudaMallocArray`, `cudaMalloc3DArray`, `cudaMallocMipmappedArray` and their frees, `cudaGetMipmappedArrayLevel`, `cudaArrayGetInfo`, `cudaMemcpy3D`, `cudaGetChannelDesc`, `cudaCreateChannelDesc`, also `cudaCreateChannelDesc<kind>()` and `cudaCreateChannelDescNV12()`. Texels of 1, 2 or 4 channels: integers of 8, 16 and 32 bits, FP16, FP32; the normalized kinds of 8 and 16 bits; 10, 10, 10 and 2 bits. |
+| Copies | `cudaMemcpy2DToArray`, `cudaMemcpy2DFromArray`, `cudaMemcpyToArray`, `cudaMemcpyFromArray` and the `Async` form of each, `cudaMemcpy2DArrayToArray`, `cudaMemcpyArrayToArray`, with [the errors and the partial copies of a GB10](../tests/array_copies/README.md). A copy into a stream that records a graph stops. |
+| Surfaces | `cudaCreateSurfaceObject` over an array of any shape, `cudaDestroySurfaceObject`, `cudaGetSurfaceObjectResourceDesc`, for the [surface functions](#surface-object-access). An array without `cudaArraySurfaceLoadStore` gets an object as on a GB10, and a kernel that uses it stops. |
 | Objects | `cudaCreateTextureObject` over an array, a mipmapped array, linear or pitched memory; `cudaDestroyTextureObject`; the three calls that give the descriptions back; [resource views](../tests/texture/README.md#resource-views) with the 24 uncompressed formats |
 | Modes | Wrap, clamp, mirror and border; point and linear, also between levels; normalized coordinates; element or normalized float; sRGB; level bias and clamps; `seamlessCubemap`, for cubemaps only |
 
@@ -574,7 +577,7 @@ header these names are the host's C library, which gives other last bits than a 
 | Parts of a number | `fabsf`, `abs(float)`, `ilogbf`, `ldexpf`, `scalbnf`, `scalblnf`, `copysignf`, `nextafterf` |
 
 `sin(float)`, `std::sin(float)` and the other overloads are the same functions. For a `double` or a whole number they go to the C library as before, but for `logb(double)`
-and `ilogb(double)`, which give a GB10's answers for 0, infinities and NaNs too: [tests](../tests/logb_double/README.md). Where the C library has
+and `ilogb(double)`, which give a GB10's answers for 0, infinities and NaNs too: [tests](../tests/logb_double/README.md). With [device_math64.h](#functions-of-double) instead, those of `double` do so for all. Where the C library has
 none, as for `sinpi(double)`, the call does not compile. The names are macros from the include on, but for `min`, `max` and the six beside them, `normf`, `rnormf`, `j0`, `j1`, `jn`, `y0`, `y1`, `yn`,
 `cyl_bessel_i0` and `cyl_bessel_i1`, which are functions and overloads for `float`. The last two do not compile for a `double`.
 `__signbit`, `__isnan`, `__isinf`, `__finite` and the same with an f give 1 or 0 as on a GB10, where glibc's give other numbers: [tests](../tests/sign_class/README.md).
@@ -597,6 +600,61 @@ A result past 64 bits is undefined for CUDA. `lroundf` and its like give there w
 The host has to round to nearest.
 `ldexp`, `scalbn` and `scalbln` of a `double` have the sequence of CUDA's own, not the C library's: [tests](../tests/scalbn_double/README.md).
 
+## Functions of `double`
+
+Include [device_math64.h](../emu/device_math64.h) as the last header instead of `device_math.h`, and the `<math.h>` functions of `double` have the bits of a GB10 as well, with nvcc 13.5. It brings `device_math.h` for those of `float`, and is outside API 1.
+
+| Group | Names |
+|---|---|
+| Trigonometry | `sin`, `cos`, `tan`, `sincos`, `sinpi`, `cospi`, `sincospi`, `asin`, `acos`, `atan`, `atan2` |
+| Exponentials and logarithms | `exp`, `exp2`, `exp10`, `expm1`, `log`, `log2`, `log10`, `log1p`, `logb`, `pow`, `powi` |
+| Hyperbolic | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
+| Roots and lengths | `sqrt`, `rsqrt`, `cbrt`, `rcbrt`, `hypot`, `rhypot`, `norm3d`, `rnorm3d`, `norm4d`, `rnorm4d`, `norm`, `rnorm` |
+| Statistics and gamma | `erf`, `erfc`, `erfcx`, `erfinv`, `erfcinv`, `normcdf`, `normcdfinv`, `lgamma`, `tgamma` |
+| Bessel | `j0`, `j1`, `jn`, `y0`, `y1`, `yn`, `cyl_bessel_i0`, `cyl_bessel_i1` |
+| Whole numbers and rests | `floor`, `ceil`, `trunc`, `rint`, `nearbyint`, `round`, `lround`, `llround`, `lrint`, `llrint`, `fmod`, `remainder`, `remquo` |
+| Parts and others | `modf`, `frexp`, `ldexp`, `scalbn`, `scalbln`, `ilogb`, `nextafter`, `fabs`, `fdim`, `fmax`, `fmin`, `fma` |
+| Classes and signs | `__isinf`, `__isnan`, `__finite`, `__signbit`, `copysign`, `nan` |
+
+`std::sin(double)` and the like are the same functions, and a whole number makes a function that of `double`, as in C++. Of the names that only CUDA has, such as `sinpi`, there is one for `float` and one for `double`, and `sinpi(1)` does not compile, as with nvcc.
+`__isinf` of minus infinity is 1, as on a GB10. A C library may have -1 there. `nan(const char*)` is the function of the C library: with glibc the test had the words of a GB10 for all of its 29 strings.
+The Bessel names are macros with operands, so a variable may still be called `y0`. A program declares `powi` itself, as `extern "C" __device__ double powi(double, int)`.
+
+84 kernels gave the same words on a GB10 for 2²¹ sets of operands each: special numbers against each other, places where a function changes its way, and numbers of all sizes. NaNs come out with the sign and the bits that they have there, but for `norm` and `rnorm` of nothing but NaNs, where it is one of them.
+[The tests](../tests/math64/README.md) have the method. CUDA 13.0 has other sequences for some functions, which are not here. The host has to round to nearest.
+
+## Functions of `_Float128`
+
+`#include <crt/device_fp128_functions.h>`, as with nvcc, has the 46 functions `__nv_fp128_*` of CUDA 13.5, with the bits of a GB10. Outside API 1.
+
+| Group | Names after `__nv_fp128_` |
+|---|---|
+| Arithmetic | `add`, `sub`, `mul`, `div`, `fma`, `sqrt`, `hypot`, `fmod`, `remainder`, `fdim` |
+| Trigonometry | `sin`, `cos`, `tan`, `asin`, `acos`, `atan` |
+| Exponentials and logarithms | `exp`, `exp2`, `exp10`, `expm1`, `log`, `log2`, `log10`, `log1p`, `pow` |
+| Hyperbolic | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
+| Whole numbers and parts | `trunc`, `floor`, `ceil`, `round`, `rint`, `modf`, `frexp`, `ldexp`, `ilogb` |
+| Others | `fabs`, `copysign`, `fmax`, `fmin`, `isnan`, `isunordered` |
+
+They are there for the types that CUDA has them for: `_Float128` with GCC 13.1 or newer on x86-64 and Arm, and `__float128` on x86-64. Other compilers have neither, and the functions are not declared.
+
+- **Operators:** `+`, `-`, `*`, `/`, comparisons and conversions are the compiler's own. Numbers, zeros and infinities are those of a GB10. A NaN may have another sign and other bits, for which `__nv_fp128_add` and the like are exact. A number that does not fit a whole type has no defined value in C++, and a host gives another one than a GB10
+- **`fmod`:** where the exact rest is all but `y`, a GB10 takes the quotient one too high. `__nv_fp128_fmod(4950, y)` with `y` next below .125 is 1.1e-30, not .125. This is so here as well
+- **`ldexp`:** a result below 2⁻¹⁶³⁸² can be one last place off, as on a GB10
+
+[The tests](../tests/math128/README.md) have the method. The steps of the functions of three doubles are those of [SLEEF](https://github.com/shibatch/sleef), whose code CUDA has as well. The host has to round to nearest.
+
+## Complex numbers
+
+`#include <cuComplex.h>` has CUDA's `cuFloatComplex`, `cuDoubleComplex` and `cuComplex` with all their functions: `cuCadd`, `cuCsub`, `cuCmul`, `cuCdiv`, `cuCabs`, `cuCfma`, `cuConj`, `cuCreal`, `cuCimag`, `make_cuDoubleComplex`, those of `float` with an `f` at the end, and the two conversions. It needs `CUDA_EMU_ENABLE_VECTORS`, which `nvcc.h` sets. Outside API 1.
+
+The results have the bits of a GB10. nvcc fuses products with sums inside these functions, and the header does the same operations. Two limits:
+
+- **Across functions** nvcc fuses as well: in `cuCadd(a, cuCdiv(b, c))` the last product of the quotient goes into the sum. Here each function rounds its result, so the last bit can differ
+- **`-fmad=false`** switches all of that off. Define `CUDA_EMU_NO_FMAD` for such a program, and functions of functions are the same too. Only which of several NaNs comes out is then not modeled
+
+[The tests](../tests/cu_complex/README.md) have the captures.
+
 ## Opt-in vector constructors
 
 Define `CUDA_EMU_MAKE_UINT4` or `CUDA_EMU_MAKE_FLOAT4` before the first emulator
@@ -608,7 +666,7 @@ are independent of each other and of the indexed shuffle switch, and outside API
 
 ## Unchanged source
 
-`-include nvcc.h` gives a `.cu` file what nvcc gives it before its first line, so it needs no switch and no header of the emulator. Outside API 1.
+`-include nvcc.h` gives a `.cu` file what nvcc gives it before its first line, so it needs no header of the emulator. Two switches for the whole build stay: `CUDA_EMU_ENABLE_TEXTURES` for texture objects and `CUDA_EMU_ENABLE_HALF_CLASSES` for FP16 as a class. Outside API 1.
 
 ```sh
 g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
@@ -617,13 +675,19 @@ g++ -std=c++17 -ffp-contract=off -include nvcc.h ...
 - **Names:** all device functions of the emulator that CUDA declares without a header, with CUDA's exact types. `cuda_fp16.h` and `cuda_bf16.h` then have all their functions here too, and `cuda_fp8.h` includes them as CUDA's does.
 - **Shuffles:** `__shfl_sync`, `__shfl_xor_sync`, `__shfl_up_sync` and `__shfl_down_sync` are functions for every type that CUDA lists, also of 16 and 64 bits, with the width 32 as a default. The limits on masks, widths and offsets stay.
 - **Vector types:** all of them, as with [`CUDA_EMU_ENABLE_VECTORS`](#opt-in-vector-types), so `uint2` and `float2` have CUDA's alignment of 8. A file without `nvcc.h` that shares them needs that switch.
-- **Macros:** `__CUDACC__`, `__NVCC__` and `__CUDACC_VER_MAJOR__` and `_MINOR__` for 13.5.
+- **Macros:** `__CUDACC__`, `__NVCC__` and `__CUDACC_VER_MAJOR__` and `_MINOR__` for 13.5, and four guard names of the toolkit that sources ask for, such as `__DRIVER_TYPES_H__`.
+- **Kernels** may be `static` or `extern "C"`, and another file may launch them. `__managed__`, `__maxnreg__` and `__no_return__` are there.
+- **`min` and `max`:** CUDA's own for every pair of whole numbers, FP32 and FP64, so a NaN loses to a number. Without `nvcc.h` they are templates that compare with `<`.
+- **Also here:** `umin`, `umax`, `llmin`, `llmax`, `ullmin`, `ullmax`, `warpSize` and `__nv_aligned_device_malloc`.
+- **The toolkit's small headers** exist by their names and give what the emulator has of them: `builtin_types.h`, `math_functions.h`, `math_constants.h`, `library_types.h`, `device_functions.h`, `sm_20_intrinsics.h` to `sm_61_intrinsics.h`, `crt/sm_70_rt.h` to `crt/sm_100_rt.h` and others. See the [tests](../tests/header_names/README.md). Not there: `crt/func_macro.h`, `crt/storage_class.h` and `crt/cudacc_ext.h`, which are for the compiler, and the headers of the libraries.
+- **Mathematical functions:** `-include nvcc.h -include device_math.h` gives a file that stays as it is those [with the bits of a GB10](#functions-of-mathh-for-fp32) too. Not with the headers of CCCL (libcu++, Thrust, CUB), which refuse a `<math.h>` whose names are macros.
 - **Order:** it must come before every other header of the emulator, and says so if not.
 
 **What still needs a change of the source:**
 
-- Launches with `<<<...>>>`, and inline PTX. Those of CUB and Thrust [need no change](CCCL.md).
-- `half(1.5f)`: write `__float2half(1.5f)`.
+- [emu_nvcc.py](EMU_NVCC.md) builds a project with the command line of `nvcc` and does the passes below itself.
+- Launches with `<<<...>>>` and inline PTX need [a pass over the source](LAUNCH_SYNTAX.md) each, and then no change. Those of CUB and Thrust [have their own](CCCL.md).
+- `half(1.5f)`: write `__float2half(1.5f)`, or define [`CUDA_EMU_ENABLE_HALF_CLASSES`](#opt-in-fp16-and-bf16-classes) for the whole build and keep it.
 - A member named `threadIdx`, as this is a macro. `gridDim`, `blockDim` and `blockIdx` are none here, so `config.gridDim = 4` compiles.
 
 **Shared memory of the launch:** a kernel names it as `extern __shared__ float s[];`, and nothing defines `s`. [tools/shared_memory.py](../tools/shared_memory.py) reads the object files and prints a flag of the linker for each such name. The names are then the shared memory of the launch, and no `emu::shared_region()` is needed:
@@ -878,7 +942,7 @@ at[0].val.clusterDim.x = 8, at[0].val.clusterDim.y = at[0].val.clusterDim.z = 1;
 
 ### Clusters of more than 8 blocks
 
-`emu::non_portable_clusters(kernel, true)` allows them for later launches of this kernel by `cudaLaunchKernelEx`, until it is called with `false`. It stands for `cudaFuncSetAttribute` with `cudaFuncAttributeNonPortableClusterSizeAllowed`, which the emulator does not have.
+`emu::non_portable_clusters(kernel, true)` allows them for later launches of this kernel by `cudaLaunchKernelEx`, until it is called with `false`. `cudaFuncSetAttribute` with `cudaFuncAttributeNonPortableClusterSizeAllowed` does the same.
 `emu::run_grid` takes the same as its last argument.
 
 **`cudaLaunchAttributePortableClusterSizeMode` stops, whatever its value.** That is what a GB10 does with driver 580.196.07, and not what the header of CUDA 13.5 says:
@@ -907,7 +971,25 @@ See the [tests](../tests/cluster/README.md#a-preferred-cluster-dimension-preferr
 
 ### What clusters do not have
 
-`__cluster_dims__`, which does not compile; `cudaFuncSetAttribute`; the occupancy queries; and barrier objects (`mbarrier`).
+`cluster_group` of `cooperative_groups.h`, and new clusters for an executable graph, which [a GB10 mixes up](../tests/launch_attributes/README.md).
+
+## Launches from a kernel
+
+CUDA's dynamic parallelism, opt-in and outside API 1. With [the pass for launches](LAUNCH_SYNTAX.md) nothing changes in the source. Without it include [device_launch.h](../emu/device_launch.h), and write `kernel<<<grid, block, bytes, stream>>>(args)` in a kernel as
+
+```cpp
+emu::device_launch(grid, block, bytes, stream, [=] { kernel(args); });
+```
+
+- **Order:** the launch starts when the running grid is over. Launches start in the order of the calls, and each ends with all that it launched itself before the next one starts. That is one of the orders CUDA allows, and what a GB10 does with one stream. Launches into `cudaStreamTailLaunch` come last
+- **A kernel that waits for its own launch** does not end here. CUDA does not promise that it ends either
+- **Sizes:** those of a launch from the host, with 49,152 bytes of shared memory at most. For others the call returns `cudaErrorInvalidConfiguration` and launches nothing, as on a GB10
+- **Memory:** `cudaMemcpyAsync` and `cudaMemsetAsync` in a kernel keep their place among its launches. With CUDA 13.5 a GB10 writes 0 for every value given to `cudaMemsetAsync` in a kernel, so another value stops here. The calls for two and three dimensions are there too
+- **Other functions of the runtime:** streams, events, `cudaMalloc`, the last error of a thread, and questions about the device, its limits, a kernel and its occupancy give what a GB10 gives in a kernel: [tests](../tests/device_runtime/README.md). `cudaEventRecordWithFlags` stops, as `libcudadevrt` of CUDA 13.5 does not have it and nvcc cannot link such a program
+- **Streams and events** made in a kernel change nothing, as all launches are in one order
+- `cudaLaunchKernelEx` and `emu::run_grid` are for the host and still [stop in a kernel](#a-launch-inside-a-launch)
+
+See the [tests](../tests/device_launch/README.md).
 
 ## A launch inside a launch
 
@@ -944,7 +1026,7 @@ The tool runs 15 fixed block/warp combinations in fresh processes, rejects failu
 
 ## Cooperative launches
 
-`emu::run_cooperative_grid(grid, block, smem, body)` launches a grid whose blocks are all there together and can meet at one barrier, outside API 1. `grid_group` of `cooperative_groups.h` does not use it yet.
+`emu::run_cooperative_grid(grid, block, smem, body)` launches a grid whose blocks are all there together and can meet at one barrier, outside API 1. Programs that [emu_nvcc.py](EMU_NVCC.md) builds have `cudaLaunchCooperativeKernel` and `this_grid()` instead, [as on a GB10](../tests/launch_attributes/README.md).
 
 - **It needs `emu::blocks_together` for as many blocks as the grid has,** up to 256. Otherwise it stops before the first block runs. Only this launch is cooperative, and the next `run_grid` is not.
 - **The barrier:** `emu::grid_sync()`, or `emu::grid_arrive()` and `emu::grid_wait(arrival)` with work between them. Each part is also a barrier of the block, barrier 0, as in CUDA's own.
@@ -1352,8 +1434,8 @@ is signed. Trap (the default) stops the emulator with a diagnostic.
 
 The CPU launcher binds caller-owned packed storage with `emu::Surface` from `surface.h` and passes its `object()`
 to the kernel. Keep both alive through the launch. The constructor takes a cudaSurfaceType constant, storage pointer,
-capacity in bytes, bytes per element, width, height and depth. Omitted dimensions are one. Array allocation and
-CUDA runtime creation and destruction of objects are separate from this binding.
+capacity in bytes, bytes per element, width, height and depth. Omitted dimensions are one. With
+`CUDA_EMU_ENABLE_TEXTURES`, `cudaCreateSurfaceObject` makes the same object over a CUDA array.
 
 Payloads are char, signed and unsigned char, signed and unsigned short, int and long long (both signs), float,
 uint2, uint4, float2, float4 and short2 with CUDA_EMU_SHORT2. With `CUDA_EMU_ENABLE_VECTORS`, all 35 payload

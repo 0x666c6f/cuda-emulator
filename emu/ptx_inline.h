@@ -1686,11 +1686,13 @@ inline uint32_t matching(uint32_t mask, T value) {
 
 // The source location must agree before sharing any operand. In particular
 // two paths at different vote instructions cannot supply one another's bits.
-inline void members(uint32_t mask, const void* site, const char* error) {
+// The members that are there: a GB10 leaves out those that have ended, and
+// those that a short last warp never had.
+inline uint32_t members(uint32_t mask, const void* site, const char* error) {
   if (!(mask >> lane_id() & 1u)) stop(error);
   const uint32_t here = matching<true>(mask, uintptr_t(site));
   if (!here) stop(error);
-  if (here != mask) stop("a lane in the member mask has ended and does not take part");
+  return here;
 }
 
 template <Reduce Op>

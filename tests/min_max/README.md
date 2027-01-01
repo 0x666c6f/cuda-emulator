@@ -29,3 +29,5 @@ plain comparison or a signed one, and each has to be refused for exactly the for
 
 Two numbers of another type that are the same, such as `char`, take the template of `cuda_emu.h` where it is there: the value is right, but the result keeps the type, and CUDA's is an `int`.
 Without `device_math.h` that template is also the one for `float`.
+
+`nvcc.h` has the 38 functions without `device_math.h`, from `device_common.h`. The check holds them to the same answers, and `device_math.h` behind them leaves its own out.

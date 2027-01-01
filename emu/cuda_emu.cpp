@@ -1,6 +1,7 @@
 /* cuda_emu.cpp — the scheduler and scalar instruction exports. */
 #define CUDA_EMU_NO_KERNEL
 #include "cuda_emu.h"
+#include "device_launch.h"
 #include "bulk.h"
 #include "cluster.h"
 #include "mma_exact.h"
@@ -9,6 +10,7 @@
 #include "mxf4_emu.h"
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <link.h>
 #include <map>
@@ -2323,6 +2325,21 @@ struct Region {
   bool over = false;  // and there is no other region for these workers
 };
 
+/* What the kernels of a grid launch or copy. It waits until that grid is over. */
+struct Child {
+  dim3 grid, block;
+  size_t bytes;
+  std::function<void()> body;
+  bool memory;  // the body is a copy, and no kernel
+  bool tail;
+};
+struct Children {
+  std::vector<Child> all;
+  uint64_t number = numbers++;  // of the grid, in this process
+  static inline std::atomic<uint64_t> numbers{1};
+};
+thread_local Children* children = nullptr;  // of the running grid. The workers of a launch have the same one, and one of them runs at a time
+
 /* All launch checks have passed, and B is that of the launch. The blocks of a region are on neighbouring workers, cluster by cluster and in each by rank. They start together,
  * and the next region starts there when all of them have ended. `shape` is that of a region. Without clusters each block is one. With `regular`, the function of
  * emu::choose_clusters says for each region whether it is one cluster or is made of regular ones. */
@@ -2378,6 +2395,7 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim
   };
   const bool sites = one_barrier;
   Grid* const grid = grid_of_launch;
+  Children* const made = children;
   std::vector<std::pair<uintptr_t, size_t>> regions(workers);
   const auto work = [&, ready = &together.ready](uint32_t me) {
     Region& mine = groups[me / size];
@@ -2392,6 +2410,7 @@ void run_together(uint32_t workers, BlockOrder& blocks, dim3 clusters, const dim
     in_grid = true;
     one_barrier = sites;
     grid_of_launch = grid;
+    children = made;
     launches = count;
     B.grid = launch.grid;
     B.dims = launch.dims;
@@ -2479,7 +2498,26 @@ void blocks_together(uint32_t blocks, std::function<void()> ready, uint64_t limi
   together = {blocks, std::move(ready), limit};
 }
 
-static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred, bool meets = false) {
+static bool in_kernel() { return B.cur && B.cur->state == RUN; }
+bool inside_kernel();  // for the runtime
+bool inside_kernel() { return in_kernel(); }
+cudaError_t device_launch(dim3 grid, dim3 block, size_t bytes, cudaStream_t stream, std::function<void()> body) {
+  if (!in_kernel() || !children) stop("emu::device_launch outside a kernel");
+  if (!grid.x || !grid.y || !grid.z || grid.x > 0x7FFFFFFFu || grid.y > 65535u || grid.z > 65535u || !block.x || !block.y || !block.z || too_large(block) || bytes > 49152u)
+    return cudaErrorInvalidConfiguration;
+  children->all.push_back({grid, block, bytes, std::move(body), false, stream == cudaStreamTailLaunch});
+  return cudaSuccess;
+}
+/* A copy or a set of a kernel: a part of its launches */
+void behind_kernel(cudaStream_t stream, std::function<void()> work);
+void behind_kernel(cudaStream_t stream, std::function<void()> work) {
+  if (!children) stop("a call of the runtime in a kernel that is not running as one");
+  children->all.push_back({{}, {}, 0, std::move(work), true, stream == cudaStreamTailLaunch});
+}
+uint64_t grid_number();
+uint64_t grid_number() { return children ? children->number : 0; }
+
+static void one_grid(Children& made, dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred, bool meets) {
   const InGrid whole_launch;  // refuses a launch inside another one, before anything here changes
   __atomic_store_n(&active_grid_id, __atomic_fetch_add(&next_grid_id, 1ULL, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
   B.cur = nullptr;
@@ -2523,6 +2561,10 @@ static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, st
     explicit OfLaunch(Grid* g) { grid_of_launch = g; }
     ~OfLaunch() { grid_of_launch = nullptr; }
   } const of_launch(barrier.get());
+  struct Launching {
+    explicit Launching(Children* made) { children = made; }
+    ~Launching() { children = nullptr; }
+  } const launching_here(&made);
   B.grid = grid;
   B.dims = dims;
   B.sm_size = smem;
@@ -2551,6 +2593,26 @@ static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, st
   while (more) run_block(next(), threads, warp_order, order);
   take_cluster = nullptr;
   B.idx = {grid.x, grid.y, grid.z};
+}
+static void launch_grid(dim3 grid, dim3 dims, dim3 cluster_dims, size_t smem, std::function<void()> body, bool non_portable, dim3 preferred, bool meets = false) {
+  // The next one is the last here. A launch is over when those it made are, so they go before the ones that were made with it.
+  std::vector<Child> waiting;
+  const auto wait = [&](Children& made) {
+    for (const bool tail : {true, false})
+      for (size_t i = made.all.size(); i-- > 0;)
+        if (made.all[i].tail == tail) waiting.push_back(std::move(made.all[i]));
+  };
+  Children first;
+  one_grid(first, grid, dims, cluster_dims, smem, std::move(body), non_portable, preferred, meets);
+  wait(first);
+  while (!waiting.empty()) {
+    Child child = std::move(waiting.back());
+    waiting.pop_back();
+    Children made;
+    if (child.memory) child.body();
+    else one_grid(made, child.grid, child.block, {0, 0, 0}, child.bytes, std::move(child.body), false, {0, 0, 0}, false);
+    wait(made);
+  }
 }
 bulk::Place bulk::here() {
   const ClusterPlace& p = cluster_place();

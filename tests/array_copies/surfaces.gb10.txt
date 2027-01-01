@@ -1,0 +1,36 @@
+line: array 0, surface 0, there 1, asks 0, the same 1
+  written 4483edb025584ec8, read cb0284feaaea62d3, copy 0, last 0, destroy 0
+plane: array 0, surface 0, there 1, asks 0, the same 1
+  written 8e17d6dbe1ee1a87, read 80a52a0f08b6584b, copy 0, last 0, destroy 0
+plane of uchar4: array 0, surface 0, there 1, asks 0, the same 1
+  written 8c12bbfe24fd4083, read 2b0d092495915cb3, copy 0, last 0, destroy 0
+plane of float4: array 0, surface 0, there 1, asks 0, the same 1
+  written f2e7346be3f7e253, read 0cc0dafe2e3cb723, copy 0, last 0, destroy 0
+volume: array 0, surface 0, there 1, asks 0, the same 1
+  written 11aa288888f33013, read 2ad924290e118a33, copy 0, last 0, destroy 0
+layers of lines: array 0, surface 0, there 1, asks 0, the same 1
+  written eedeab8734f0334b, read 32892d8f1037dbb3, copy 0, last 0, destroy 0
+layers: array 0, surface 0, there 1, asks 0, the same 1
+  written 224de3b700b4e083, read cbaccb09c13c1be7, copy 0, last 0, destroy 0
+cube: array 0, surface 0, there 1, asks 0, the same 1
+  written 7b66fe5c26560d23, read c4afcf9a32baca03, copy 0, last 0, destroy 0
+layers of cubes: array 0, surface 0, there 1, asks 0, the same 1
+  written 974d235f6dc7b643, read 2fe30c8e27ab9367, copy 0, last 0, destroy 0
+an array without the flag: 0, last 0, there 1
+with the flag for gather too: 0, last 0, there 1
+a level: 0, last 0, there 1
+no array: 400, last 400, there 0
+flags: 0, last 0, there 1
+levels: 1, last 1, there 0
+memory: 1, last 1, there 0
+memory with a pitch: 1, last 1, there 0
+a type that is none: 1, last 1, there 0
+nowhere to put it: 1, last 1
+no description: 1, last 1
+two of one array: 0, last 0
+their names differ: 1
+flags that come back: 0
+asked for nothing: 101, last 101
+destroy: 0, last 0
+destroy 0: 0, last 0
+ask 0: 1, last 1

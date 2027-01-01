@@ -1,0 +1,68 @@
+added: 0, last 0, dd3f0eb24cbe944a dd3f0eb24cbe944a
+  3 nodes, 2 edges, kinds 0: 3
+made: 0, last 0, dd3f0eb24cbe944a dd3f0eb24cbe944a
+once: 0, last 0, dc51bb274cc0d8ec dd3f0eb24cbe944a
+twice more: 0, last 0, 46cbdbe8523cb210 dd3f0eb24cbe944a
+asked: 0, its function 1, grid 8, block 128, bytes 0, own arguments 1, scale 1.5, n 1000
+the graph changed: 0, last 0, 46cbdbe8523cb210 dd3f0eb24cbe944a
+the old one runs as before: 0, last 0, cc8ad1180aca6828 dd3f0eb24cbe944a
+the old one changed: 0, last 0, cc8ad1180aca6828 dd3f0eb24cbe944a
+and runs: 0, last 0, 73f3f5774f81a2c7 ee23f2cdb8d904e9
+without the first: 0, last 0, fba88026bc499657 2c40e8630a076a13
+with it: 0, last 0, 9d837332d84d5d20 1f92700c82b7398f
+another shape: 0, last 0, 9d837332d84d5d20 1f92700c82b7398f
+and runs: 0, last 0, 72c5946307def47f dcf6f0fa378c8227
+another function: 0, last 0, 72c5946307def47f dcf6f0fa378c8227
+and runs: 0, last 0, 5b2b066b38e1f69e 21274352ae68c7b7
+a copy: 0, last 0, 5b2b066b38e1f69e 21274352ae68c7b7
+as a child: 0, last 0, 194bde3f7b193fa2 f2f39c8150180bc5
+brought to the graph: 0, last 0, 194bde3f7b193fa2 f2f39c8150180bc5
+and runs: 0, last 0, 3d2c1547e6a63c6b 3b73335e49600bfb
+recorded, and nothing ran: 1, last 0, dd3f0eb24cbe944a dd3f0eb24cbe944a
+  5 nodes, 4 edges, kinds 0: 5
+made: 0, last 0, dd3f0eb24cbe944a dd3f0eb24cbe944a
+runs: 0, last 0, b6fdb7df804896ab bdf4f88513b9ee9c
+and again: 0, last 0, cf95939b16d3709e bdf4f88513b9ee9c
+wrong while recording: 1, then 901, status 2, end 901, graph 0
+a spoilt recording: 0, last 901, dd3f0eb24cbe944a dd3f0eb24cbe944a
+the stream after it: 0, last 0, ba46a374c33a8c3f dd3f0eb24cbe944a
+beside 0, mode 0, stream 0: 906, end 901, last 901, dd3f0eb24cbe944a
+beside 0, mode 0, stream 1: 906, end 901, last 901, dd3f0eb24cbe944a
+beside 0, mode 0, stream 2: 0, end 0, last 0, ba46a374c33a8c3f
+beside 0, mode 0, stream 3: 0, end 0, last 0, 3932613ea107d154
+beside 0, mode 1, stream 0: 906, end 901, last 901, 3932613ea107d154
+beside 0, mode 1, stream 1: 906, end 901, last 901, 3932613ea107d154
+beside 0, mode 1, stream 2: 0, end 0, last 0, d52b247609389a95
+beside 0, mode 1, stream 3: 0, end 0, last 0, 95fff47bf9acb246
+beside 0, mode 2, stream 0: 906, end 901, last 901, 95fff47bf9acb246
+beside 0, mode 2, stream 1: 906, end 901, last 901, 95fff47bf9acb246
+beside 0, mode 2, stream 2: 0, end 0, last 0, 0246470fda74607b
+beside 0, mode 2, stream 3: 0, end 0, last 0, ba31c5c5e18d92b8
+beside 1, mode 0, stream 0: 0, end 0, last 0, 1f94f25cd1fbfc99
+beside 1, mode 0, stream 1: 0, end 0, last 0, 825dfc19da044722
+beside 1, mode 0, stream 2: 0, end 0, last 0, 2e168189c2f051d7
+beside 1, mode 0, stream 3: 0, end 0, last 0, cc8cd741549e903c
+beside 1, mode 1, stream 0: 0, end 0, last 0, 4bc2826c264a64fd
+beside 1, mode 1, stream 1: 0, end 0, last 0, 74ebb22ea53926ae
+beside 1, mode 1, stream 2: 0, end 0, last 0, 0a89799b6227b663
+beside 1, mode 1, stream 3: 0, end 0, last 0, 1af1cd121b636c50
+beside 1, mode 2, stream 0: 0, end 0, last 0, d25b617c18af4591
+beside 1, mode 2, stream 1: 0, end 0, last 0, 592ee76b63d2867a
+beside 1, mode 2, stream 2: 0, end 0, last 0, 74e2c13eef0fdd2f
+beside 1, mode 2, stream 3: 0, end 0, last 0, 84a3adf9f04b5a64
+  5 nodes, 5 edges, kinds 0: 4 1: 1
+two streams: 0, last 0, 394e440b65f59b17 05aed62df8f23a7d
+after the recording: 0, last 0, c4829fd48f760cc0 05aed62df8f23a7d
+right: added 0, last 0, made 0, runs 0, last 0
+no function: added 98, last 98, last 0
+a function of the host: added 1, last 1, last 0
+no blocks: added 1, last 1, last 0
+too many blocks: added 1, last 1, last 0
+a block too wide: added 1, last 1, last 0
+a block too large: added 1, last 1, last 0
+no threads: added 1, last 1, last 0
+too much shared memory: added 1, last 1, last 0
+no parameters: 1, last 1, 05aed62df8f23a7d dd3f0eb24cbe944a
+by its address: 0, last 0, 0b2f68d557fcd1c6 dd3f0eb24cbe944a
+a function of the host: 400, last 400, 0b2f68d557fcd1c6 dd3f0eb24cbe944a
+no blocks: 1, last 1, 0b2f68d557fcd1c6 dd3f0eb24cbe944a

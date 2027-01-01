@@ -53,6 +53,22 @@
 
 // cuda_runtime.h comes with the first of these, and rounding.h with the second.
 #include "cuda_builtins.h"
+#ifndef CUDA_EMU_ENABLE_CLOCK
+static inline void __nanosleep(unsigned nanoseconds) { emu::sleep_lane(nanoseconds); }
+#endif
+/* A launch is over before the next one of its thread starts, so there is nothing to wait for and nobody to tell */
+static inline void cudaGridDependencySynchronize() {
+  if (!emu::B.cur) emu::stop("cudaGridDependencySynchronize outside a kernel");
+}
+static inline void cudaTriggerProgrammaticLaunchCompletion() {
+  if (!emu::B.cur) emu::stop("cudaTriggerProgrammaticLaunchCompletion outside a kernel");
+}
+// Programs ask by these names of the toolkit's guards whether the headers came.
+#define __CUDA_RUNTIME_H__
+#define __CUDA_RUNTIME_API_H__
+#define __DRIVER_TYPES_H__
+#define __VECTOR_TYPES_H__
+#include "device_common.h"
 #include "fast_math.h"
 #include "fp32_pairs.h"
 #include "fsub_rn.h"

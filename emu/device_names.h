@@ -11,12 +11,22 @@
 #include "gb10_device.h"
 #include "last_error.h"
 
+namespace emu {
+[[noreturn]] void stop(const char* what);
+}
+
 enum cudaComputeMode { cudaComputeModeDefault = 0, cudaComputeModeExclusive = 1, cudaComputeModeProhibited = 2, cudaComputeModeExclusiveProcess = 3 };
 enum cudaFlushGPUDirectRDMAWritesOptions { cudaFlushGPUDirectRDMAWritesOptionHost = 1, cudaFlushGPUDirectRDMAWritesOptionMemOps = 2 };
 enum cudaGPUDirectRDMAWritesOrdering { cudaGPUDirectRDMAWritesOrderingNone = 0, cudaGPUDirectRDMAWritesOrderingOwner = 100, cudaGPUDirectRDMAWritesOrderingAllDevices = 200 };
 enum cudaDeviceNumaConfig { cudaDeviceNumaConfigNone = 0, cudaDeviceNumaConfigNumaNode };
 
-inline cudaError_t cudaDeviceGetAttribute(int* value, cudaDeviceAttr attribute, int device) { return emu::rt::record_error(cudaError_t(emu::gb10::get_attribute(value, attribute, device))); }
+inline cudaError_t cudaDeviceGetAttribute(int* value, cudaDeviceAttr attribute, int device) {
+  if (emu::inside_kernel()) {  // two answers are different there
+    if (attribute == cudaDevAttrNumaId) return emu::rt::record_error(cudaErrorInvalidValue);
+    if (value && device == 1) return *value = 0, cudaSuccess;
+  }
+  return emu::rt::record_error(cudaError_t(emu::gb10::get_attribute(value, attribute, device)));
+}
 inline cudaError_t cudaGetDeviceProperties(cudaDeviceProp* to, int device) { return emu::rt::record_error(cudaError_t(emu::gb10::get_properties(to, device))); }
 
 struct cudaFuncAttributes {
@@ -24,23 +34,37 @@ struct cudaFuncAttributes {
   int maxThreadsPerBlock, numRegs, ptxVersion, binaryVersion, cacheModeCA, maxDynamicSharedSizeBytes, preferredShmemCarveout;
 };
 
+namespace emu {
+void non_portable_clusters(const void* kernel, bool allowed);  // cluster.h
+}
 namespace emu::occupancy {
 constexpr int kProcessors = 48, kWarps = 48, kBlocks = 24, kMostShared = 101376;
 constexpr size_t kMemory = 102400;  // what the blocks of one processor share
 
-/* How much shared memory the blocks of a kernel may ask for: 49,152 bytes until cudaFuncSetAttribute() says more, or less. */
-inline int most_shared(const void* kernel, const int* set = nullptr) {
-  static std::mutex mutex;
-  static std::map<const void*, int> most;
-  const std::lock_guard<std::mutex> lock(mutex);
-  const auto at = most.try_emplace(kernel, 49152).first;
-  if (set) at->second = *set;
-  return at->second;
+/* How much shared memory the blocks of a kernel may ask for: 49,152 bytes less its own shared variables, if they are known, until cudaFuncSetAttribute() says more, or less. */
+struct Limits {
+  std::mutex mutex;
+  std::map<const void*, int> of;  // the kernels that have one of their own
+};
+inline Limits limits;
+inline int most_shared(const void* kernel, const int* set = nullptr, int own = 0) {
+  const std::lock_guard<std::mutex> lock(limits.mutex);
+  if (set) return limits.of[kernel] = *set;
+  const auto at = limits.of.find(kernel);
+  return at == limits.of.end() ? std::max(49152 - own, 0) : at->second;
+}
+/* Whether a kernel that the launch cannot name may have so many: 1 or 0, and -1 if that depends on which one it is */
+inline int may_have(size_t bytes) {
+  const std::lock_guard<std::mutex> lock(limits.mutex);
+  const bool may = bytes <= 49152;
+  for (const auto& [kernel, most] : limits.of)
+    if ((bytes <= size_t(most)) != may) return -1;
+  return may;
 }
 inline int warps(int threads) { return (threads + 31) / 32; }
-inline int active(const void* kernel, int threads, size_t bytes) {
-  if (threads < 1 || threads > 1024 || bytes > size_t(std::max(most_shared(kernel), 49152))) return 0;
-  return std::min({kBlocks, kWarps / warps(threads), int(kMemory / (bytes + 1024))});
+inline int active(const void* kernel, int threads, size_t bytes, size_t own = 0) {  // own: of the kernel's own shared variables, if they are known
+  if (threads < 1 || threads > 1024 || bytes > size_t(std::max(most_shared(kernel, nullptr, int(own)), 49152 - int(own)))) return 0;
+  return std::min({kBlocks, kWarps / warps(threads), int(kMemory / (bytes + own + 1024))});
 }
 /* The size of a block, up to `limit`, with which most threads run at once, and the largest of those that are as good. */
 template <class Bytes>
@@ -57,11 +81,17 @@ void potential(const void* kernel, Bytes bytes_of, int limit, int* block, int* g
 template <class F>
 cudaError_t cudaFuncGetAttributes(cudaFuncAttributes* to, F* kernel) {
   if (!to) return emu::rt::record_error(cudaErrorInvalidValue);
+  if (emu::inside_kernel()) {  // the last three stay as they are there
+    if (!kernel) return emu::rt::record_error(cudaErrorInvalidValue);
+    to->sharedSizeBytes = to->constSizeBytes = to->localSizeBytes = 0, to->maxThreadsPerBlock = 1024, to->numRegs = 0, to->ptxVersion = to->binaryVersion = 121;
+    return cudaSuccess;
+  }
   *to = {0, 0, 0, 1024, 0, 121, 121, 0, emu::occupancy::most_shared(reinterpret_cast<const void*>(kernel)), -1};
   return cudaSuccess;
 }
 template <class F>
 cudaError_t cudaFuncSetAttribute(F* kernel, cudaFuncAttribute attribute, int value) {
+  if (attribute == cudaFuncAttributeNonPortableClusterSizeAllowed) return emu::non_portable_clusters(reinterpret_cast<const void*>(kernel), value != 0), cudaSuccess;
   if (attribute != cudaFuncAttributeMaxDynamicSharedMemorySize || value < 0 || value > emu::occupancy::kMostShared) return emu::rt::record_error(cudaErrorInvalidValue);
   emu::occupancy::most_shared(reinterpret_cast<const void*>(kernel), &value);
   emu::rt::take_last_error();  // on a GB10 cudaGetLastError() then has forgotten an earlier error
@@ -69,9 +99,19 @@ cudaError_t cudaFuncSetAttribute(F* kernel, cudaFuncAttribute attribute, int val
 }
 template <class... P>
 cudaError_t cudaOccupancyMaxActiveBlocksPerMultiprocessor(int* blocks, void (*kernel)(P...), int threads, size_t bytes) {
+  if (emu::inside_kernel()) {  // the last error does not hear of it
+    if (!blocks || !kernel) emu::stop("cudaOccupancyMaxActiveBlocksPerMultiprocessor in a kernel without a place for the answer or without a kernel: a fault on a GB10");
+    *blocks = emu::occupancy::active(reinterpret_cast<const void*>(kernel), threads, bytes);
+    return threads < 1 ? cudaErrorInvalidValue : cudaSuccess;
+  }
   if (!blocks || threads < 1) return emu::rt::record_error(cudaErrorInvalidValue);
   *blocks = emu::occupancy::active(reinterpret_cast<const void*>(kernel), threads, bytes);
   return cudaSuccess;
+}
+template <class... P>
+cudaError_t cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags(int* blocks, void (*kernel)(P...), int threads, size_t bytes, unsigned flags) {
+  if (flags > 1 && !emu::inside_kernel()) return emu::rt::record_error(cudaErrorInvalidValue);
+  return cudaOccupancyMaxActiveBlocksPerMultiprocessor(blocks, kernel, threads, bytes);
 }
 /* On a GB10 cudaGetLastError() does not hear of the errors of these two. */
 template <class F>
