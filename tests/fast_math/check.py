@@ -121,7 +121,7 @@ def main():
             for (x, want), is_ in zip(table, words):
                 special += 1
                 if is_ != want: wrong.append(f"{name}({x}) is {is_}, not {want}")
-    if kind == "accurate-13.5":  # the names of the header stay 13.0's, and have to miss here
+    if kind == "accurate-13.5":  # the explicit 13.0 control has to match the old digests and miss these
         lines = [line.split() for line in path.with_name("golden.txt").read_text().splitlines()]
         old = {name: a for m, name, a, _ in lines if m == mode and name in names}
         for name, words in sampled(program, "other").items():

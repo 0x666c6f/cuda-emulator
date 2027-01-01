@@ -2,7 +2,7 @@
 // fast_math sample                 each function in turn: its name, and the 2^20 answers for the sample
 // fast_math every FUNCTION PART    the 2^28 answers of a function for the inputs from PART * 2^28 on
 // fast_math host                   as sample, with the C library's functions in their place: check.py has to refuse it
-// fast_math other                  as sample, for ACCURATE_13_5: the names of the header, which are 13.0's
+// fast_math other                  as sample, for ACCURATE_13_5: the explicit 13.0 control
 // fast_math at FUNCTION WORD...    the answer for each word, and for ACCURATE_13_5 behind it that of the header's name
 // With device.cu (see README.md) the answers are the GPU's.
 #include <math.h>
@@ -63,6 +63,11 @@ static float host(int f, float x, float) {
   return none;
 }
 #include "device_math.h"
+// The golden.txt answers of this control are CUDA 13.0's.
+#undef expm1f
+#define expm1f emu::device_math::Functions::expm1<13000>
+#undef erff
+#define erff emu::device_math::Functions::erf<13000>
 #elif defined(SEVERAL)
 static float host(int f, float x, float y) {
   switch (f) {
@@ -78,7 +83,7 @@ static float host(int f, float x, float y) {
 #elif defined(ACCURATE_13_5)
 static float host(int f, float x, float) { return f ? erff(x) : expm1f(x); }
 #include "device_math.h"
-static float other(int f, float x) { return f ? erff(x) : expm1f(x); }
+static float other(int f, float x) { return f ? emu::device_math::Functions::erf<13000>(x) : emu::device_math::Functions::expm1<13000>(x); }
 #undef expm1f
 #undef erff
 #define expm1f emu::device_math::Functions::expm1<13050>
