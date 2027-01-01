@@ -3495,6 +3495,9 @@ CUresult CUDAAPI cuCtxSetLimit(CUlimit limit, size_t value) {
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  /* Beside a global recording, or a thread-local one of this thread, a setting of the context is refused with 900 before its
+   * arguments are looked at, ends the recording and changes nothing (GPU gates 2116, 2627, 2629 and 2632). */
+  if (const cudaError_t refused = check_capture_global_sync_locked(s)) return rt_to_cu(refused);
   return rt_to_cu(set_limit_locked(*ctx, static_cast<int>(limit), value));
 }
 
@@ -3515,6 +3518,9 @@ CUresult CUDAAPI cuCtxSetCacheConfig(CUfunc_cache config) {
   ContextRecord* ctx = nullptr;
   CUresult err = CUDA_SUCCESS;
   if (!cu_require_init_and_ctx(s, &ctx, &err)) return err;
+  /* Beside a global recording, or a thread-local one of this thread, a setting of the context is refused with 900 before its
+   * arguments are looked at, ends the recording and changes nothing (GPU gates 2116, 2627, 2629 and 2632). */
+  if (const cudaError_t refused = check_capture_global_sync_locked(s)) return rt_to_cu(refused);
   if (config < CU_FUNC_CACHE_PREFER_NONE || config > CU_FUNC_CACHE_PREFER_EQUAL) return CUDA_ERROR_INVALID_VALUE;
   ctx->cache_cfg = static_cast<cudaFuncCache>(config);
   return CUDA_SUCCESS;
