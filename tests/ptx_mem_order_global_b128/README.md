@@ -1,0 +1,7 @@
+# Explicit-global ordered b128 from an installed package
+
+CMake registers inline_ptx_mem_order_global_b128_installed. It relocates the installed headers and simulator archive before replaying ld.acquire.gpu.global.b128 and st.release.gpu.global.b128. Generic GPU-scope instructions are controls. Both raw 64-bit halves, value read after the handoff, and four neighboring guard words match the records from GB10 job 3438. The verifier checks three emulator warp orders and checks that truncating the upper half or swapping halves in the explicit store matches only the corresponding native control record. The generic pair works with shared memory, and an explicit-global load of the same address must report the emulator's shared-address refusal.
+
+gb10.bin contains three identical batches of five packed little-endian records from CUDA 13.5 V13.5.79 on GB10, sm_121a, driver 580.196.11. The batches contain the explicit pair, generic pair, width control, half-swap control, and generic shared control. Each record is <4Q2I4QI, with loaded low/high, stored low/high, payload written/observed, four guard words, and space classification. The terminal native wrong-space read separately produced cudaErrorInvalidAddressSpace. The harness omitted that error from its expected statuses, so the queue recorded exit 2 after emitting all 15 records. The native run did not issue an explicit-global store to a shared address.
+
+Coverage is limited to these two explicit forms and the retained control cases.
