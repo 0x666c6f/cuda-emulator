@@ -1,0 +1,4 @@
+# Maintainer-owned verification, CI workflows, and tests.
+/.github/ @0x666c6f
+/tools/hw_evidence* @0x666c6f
+/tests/test_hw_evidence.py @0x666c6f

@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import secrets
 import shutil
@@ -21,16 +20,19 @@ if str(REPO_ROOT_DEFAULT) not in sys.path:
 
 from tools.hw_evidence import MAINTAINER_LOGIN, SCHEMA_VERSION, SIGNING_NAMESPACE
 from tools.hw_evidence.common import (
+    CANONICAL_ARTIFACT_FILES,
     CHALLENGE_ID_RE,
     KERNELS,
     LOGIN_RE,
     MAX_CHALLENGE_LIFETIME_DAYS,
+    MAX_OUTPUT_HEX_BYTES,
     NONCE_HEX_RE,
     SAFE_BUILD_FLAG_RE,
     SELF_TEST_SENTINEL,
     canonical_json_bytes,
     compute_expected_batches,
     derive_challenge_seed,
+    format_redacted_nvidia_smi_q,
     load_json_strict,
     need,
     parse_nvidia_smi_q,
@@ -123,24 +125,26 @@ def cmd_challenge(args: argparse.Namespace) -> int:
     return 0
 
 
-def run_emulator_bin(emu_bin: Path, seed_hex: str, batches: int) -> list[dict[str, Any]]:
+def run_emulator_bin(emu_bin: Path, kernel_id: str, seed_hex: str, batches: int) -> list[dict[str, Any]]:
     with tempfile.TemporaryDirectory(prefix="hw-emu-") as td:
         tmp = Path(td)
         subprocess.run(
-            [str(emu_bin), "--seed", seed_hex, "--batches", str(batches), "--out-dir", str(tmp)],
+            [str(emu_bin), "--kernel", kernel_id, "--seed", seed_hex, "--batches", str(batches), "--out-dir", str(tmp)],
             check=True,
+            timeout=60,
         )
         results: list[dict[str, Any]] = []
         for idx in range(batches):
             bf = tmp / f"batch_{idx:04d}.bin"
             raw = bf.read_bytes()
-            results.append(
-                {
-                    "batch_index": idx,
-                    "output_bytes": len(raw),
-                    "output_sha256": sha256_bytes(raw),
-                }
-            )
+            row: dict[str, Any] = {
+                "batch_index": idx,
+                "output_bytes": len(raw),
+                "output_sha256": sha256_bytes(raw),
+            }
+            if len(raw) <= MAX_OUTPUT_HEX_BYTES:
+                row["output_hex"] = raw.hex()
+            results.append(row)
         return results
 
 
@@ -200,6 +204,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             "Attached GPUs                             : 1\n"
             "GPU 00000000:00:00.0\n"
             f"    Product Name                          : {SELF_TEST_SENTINEL} Virtual CPU\n"
+            "    Product Architecture                  : Self-Test\n"
             "    GPU UUID                              : GPU-00000000-0000-0000-0000-000000000000\n"
             "    VBIOS Version                         : 00.00.00.00.00\n"
         )
@@ -225,14 +230,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         (out_dir / "device_props.json").write_bytes(canonical_json_bytes(device_props))
 
         if args.emulator_bin:
-            batch_rows = run_emulator_bin(Path(args.emulator_bin), seed_hex, batches_count)
+            batch_rows = run_emulator_bin(Path(args.emulator_bin), kernel_id, seed_hex, batches_count)
         else:
             batch_rows = compute_expected_batches(kernel_id, seed_hex, batches_count)
         for row in batch_rows:
             row["elapsed_ms"] = 0.0
 
         cuda_toolkit_version = "self-test-cpu"
-        build_flags = ["self-test", f"-arch={target_arch}"]
+        build_flags = [f"-arch={target_arch}", "self-test"]
         hardware = {
             "product_name": device_props["name"],
             "gpu_uuid": device_props["uuid"],
@@ -249,14 +254,17 @@ def cmd_run(args: argparse.Namespace) -> int:
         nvcc_extra = args.nvcc_flags.split() if args.nvcc_flags else ["-O2"]
         for flag in nvcc_extra:
             need(SAFE_BUILD_FLAG_RE.fullmatch(flag) is not None, f"disallowed build flag: {flag!r}")
+            need(not flag.startswith("-arch="), "do not pass -arch= inside --nvcc-flags; it is derived from challenge.target_arch")
 
         ptx_out = out_dir / "kernel.ptx"
         cubin_out = out_dir / "kernel.cubin"
 
-        # Single pipeline: source -> PTX via nvcc, then THAT exact PTX -> cubin via ptxas.
+        # Single pipeline: source -> PTX via nvcc, then THAT exact PTX -> cubin via ptxas
+        # with matching optimization level.
         ptx_cmd = ["nvcc", "-ptx", f"-arch={target_arch}", *nvcc_extra, str(source_path), "-o", str(ptx_out)]
         subprocess.run(ptx_cmd, check=True)
-        ptxas_cmd = ["ptxas", f"-arch={target_arch}", str(ptx_out), "-o", str(cubin_out)]
+        opt_flags = [f for f in nvcc_extra if re.fullmatch(r"-O[0-3]", f)]
+        ptxas_cmd = ["ptxas", f"-arch={target_arch}", *opt_flags, str(ptx_out), "-o", str(cubin_out)]
         subprocess.run(ptxas_cmd, check=True)
 
         sass_res = subprocess.run(
@@ -293,15 +301,17 @@ def cmd_run(args: argparse.Namespace) -> int:
             dev_props = load_json_strict(out_dir / "device_props.json", "device_props.json")
             gpu_uuid = dev_props["uuid"]
 
-            # Query nvidia-smi by exact GPU UUID so CUDA index != nvidia-smi index never mismatches.
+            # Query nvidia-smi by exact GPU UUID and redact sensitive host fields
+            # (serial number, running process list/PIDs/paths) before writing to the bundle.
             smi_res = subprocess.run(
                 ["nvidia-smi", "-q", "-i", gpu_uuid],
                 check=True,
                 capture_output=True,
                 text=True,
             )
-            (out_dir / "nvidia_smi_q.txt").write_text(smi_res.stdout, encoding="utf-8")
-            smi_parsed = parse_nvidia_smi_q(smi_res.stdout)
+            redacted_smi = format_redacted_nvidia_smi_q(smi_res.stdout)
+            (out_dir / "nvidia_smi_q.txt").write_text(redacted_smi, encoding="utf-8")
+            smi_parsed = parse_nvidia_smi_q(redacted_smi)
             need(len(smi_parsed["gpus"]) == 1, f"expected 1 GPU block from nvidia-smi -q -i {gpu_uuid}")
             smi_gpu = smi_parsed["gpus"][0]
 
@@ -316,14 +326,15 @@ def cmd_run(args: argparse.Namespace) -> int:
             for idx in range(batches_count):
                 bf = tmp / f"batch_{idx:04d}.bin"
                 raw = bf.read_bytes()
-                batch_rows.append(
-                    {
-                        "batch_index": idx,
-                        "output_bytes": len(raw),
-                        "output_sha256": sha256_bytes(raw),
-                        "elapsed_ms": timings.get(idx, 0.0),
-                    }
-                )
+                row: dict[str, Any] = {
+                    "batch_index": idx,
+                    "output_bytes": len(raw),
+                    "output_sha256": sha256_bytes(raw),
+                    "elapsed_ms": timings.get(idx, 0.0),
+                }
+                if len(raw) <= MAX_OUTPUT_HEX_BYTES:
+                    row["output_hex"] = raw.hex()
+                batch_rows.append(row)
 
             if args.with_ncu:
                 need(shutil.which("ncu") is not None, "--with-ncu requested but ncu not found in PATH")
@@ -373,15 +384,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     batches_out = out_dir / "batches.json"
     batches_out.write_bytes(canonical_json_bytes(batches_doc))
 
-    for key, rel in (
-        ("ptx", "kernel.ptx"),
-        ("cubin", "kernel.cubin"),
-        ("sass", "cuobjdump_sass.txt"),
-        ("nvidia_smi", "nvidia_smi_q.txt"),
-        ("device_props", "device_props.json"),
-        ("batches", "batches.json"),
-        ("challenge", "challenge.json"),
-    ):
+    for key, rel in CANONICAL_ARTIFACT_FILES.items():
         artifacts[key] = {"path": rel, "sha256": sha256_file(out_dir / rel)}
 
     manifest: dict[str, Any] = {
@@ -419,7 +422,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "contributor": args.contributor.lower(),
         "kernel_id": kernel_id,
         "target_arch": target_arch,
-        "submitted_at": args.submitted_at or iso_utc(utc_now()),
+        "submitted_at": iso_utc(utc_now()),
         "challenge_comment_id": args.comment_id if is_real_gpu else None,
         "manifest_sha256": sha256_file(manifest_out),
         "challenge_sha256": sha256_file(challenge_out),
@@ -457,7 +460,7 @@ def cmd_recompute(args: argparse.Namespace) -> int:
     challenge = load_json_strict(bundle_dir / "challenge.json", "challenge.json")
     batches = load_json_strict(bundle_dir / "batches.json", "batches.json")
     if args.emulator_bin:
-        expected = run_emulator_bin(Path(args.emulator_bin), challenge["seed_hex"], batches["batch_count"])
+        expected = run_emulator_bin(Path(args.emulator_bin), challenge["kernel_id"], challenge["seed_hex"], batches["batch_count"])
     else:
         expected = compute_expected_batches(challenge["kernel_id"], challenge["seed_hex"], batches["batch_count"])
     sys.stdout.buffer.write(canonical_json_bytes(expected))
@@ -492,10 +495,9 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--emulator-commit", help="Override 40-char git SHA (defaults to git rev-parse HEAD)")
     pr.add_argument("--emulator-bin", help="Optional compiled emu_runner binary for self-test mode")
     pr.add_argument("--device", type=int, default=0, help="CUDA device index (gpu mode)")
-    pr.add_argument("--nvcc-flags", default="-O2", help="Extra nvcc flags (gpu mode)")
+    pr.add_argument("--nvcc-flags", default="-O2", help="Extra nvcc flags (gpu mode; use --nvcc-flags=-O3)")
     pr.add_argument("--with-ncu", action="store_true", help="Capture optional Nsight Compute report")
     pr.add_argument("--cc-attestation", help="Optional NVIDIA CC attestation JSON file to include")
-    pr.add_argument("--submitted-at", help="Override ISO-8601 UTC submitted_at timestamp")
     pr.add_argument("--allow-dirty", action="store_true", help="Allow running from a dirty git checkout")
     pr.set_defaults(func=cmd_run)
 

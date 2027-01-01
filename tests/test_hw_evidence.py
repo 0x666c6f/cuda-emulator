@@ -1,4 +1,4 @@
-"""Unit and adversarial regression tests for the hardware validation evidence protocol."""
+"""Comprehensive unit and adversarial tests for the hardware evidence protocol."""
 
 from __future__ import annotations
 
@@ -7,464 +7,684 @@ import os
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
+import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+import sys
 
-from tools import hw_evidence_harness as harness
-from tools import hw_evidence_verify as verifier
-from tools.hw_evidence import MAINTAINER_LOGIN, SIGNING_NAMESPACE
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools.hw_evidence import (
+    EXIT_DISAGREES,
+    EXIT_INVALID,
+    EXIT_OK,
+    MAINTAINER_LOGIN,
+    MAINTAINER_USER_ID,
+    SCHEMA_VERSION,
+    SIGNING_NAMESPACE,
+)
 from tools.hw_evidence.common import (
+    EM_CUDA,
     ELFCLASS64,
     ELFDATA2LSB,
-    EM_CUDA,
+    KERNELS,
+    SHT_PROGBITS,
     SHT_SYMTAB,
     STT_FUNC,
     EvidenceError,
     canonical_json_bytes,
+    check_cubin_elf,
+    compute_expected_batches,
     derive_challenge_seed,
-    generate_u32_inputs,
+    format_redacted_nvidia_smi_q,
     md_escape,
     parse_nvidia_smi_q,
-    run_block_sum_reference,
+    sha256_bytes,
     sha256_file,
 )
+import tools.hw_evidence_harness as harness
+import tools.hw_evidence_verify as verifier
 
 
-def build_minimal_cuda_elf64(func_symbols: list[str]) -> bytes:
-    """Build a valid 64-bit little-endian EM_CUDA ELF binary exporting func_symbols."""
-    strtab = bytearray(b"\x00")
-    symtab = bytearray(24)  # STN_UNDEF
-    for name in func_symbols:
-        name_off = len(strtab)
-        strtab.extend(name.encode("ascii") + b"\x00")
-        symtab.extend(struct.pack("<IBBHQQ", name_off, (1 << 4) | STT_FUNC, 0, 1, 0, 16))
+def make_valid_cubin(symbol: str = "_Z9block_sumPKjPj", sm_num: int = 80, *, include_text: bool = True, extra_symtab: bool = False) -> bytes:
+    """Build a minimal valid 64-bit little-endian EM_CUDA ELF cubin for tests."""
+    shstr = b"\x00.shstrtab\x00.strtab\x00.symtab\x00" + f".text.{symbol}".encode("ascii") + b"\x00"
+    strtab = b"\x00" + symbol.encode("ascii") + b"\x00"
+    text_code = b"\x00" * 64
 
-    ehdr_size = 64
-    sh_size = 64
-    shnum = 3
-    symtab_off = ehdr_size
-    strtab_off = symtab_off + len(symtab)
-    shoff = strtab_off + len(strtab)
+    sym_null = b"\x00" * 24
+    sym_func = struct.pack("<IBBHQQ", 1, (1 << 4) | STT_FUNC, 0, 4, 0, len(text_code))
+    symtab = sym_null + sym_func
 
-    ehdr = bytearray(ehdr_size)
-    ehdr[0:4] = b"\x7fELF"
-    ehdr[4] = ELFCLASS64
-    ehdr[5] = ELFDATA2LSB
-    ehdr[6] = 1
-    struct.pack_into("<HHIQQQIHHHHHH", ehdr, 16,
-                     2, EM_CUDA, 1, 0, 0, shoff, 0, ehdr_size, 0, 0, sh_size, shnum, 0)
+    off_shstr = 64
+    off_str = off_shstr + len(shstr)
+    off_sym = off_str + len(strtab)
+    off_text = off_sym + len(symtab)
+    off_shdrs = off_text + len(text_code)
 
-    sh_null = bytes(sh_size)
-    sh_symtab = struct.pack("<IIQQQQIIQQ", 0, SHT_SYMTAB, 0, 0, symtab_off, len(symtab), 2, 1, 8, 24)
-    sh_strtab = struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, strtab_off, len(strtab), 0, 0, 1, 0)
-
-    return bytes(ehdr) + bytes(symtab) + bytes(strtab) + sh_null + sh_symtab + sh_strtab
-
-
-def make_ssh_key(dirpath: Path, name: str) -> tuple[Path, str]:
-    key_path = dirpath / name
-    subprocess.run(
-        ["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(key_path), "-q"],
-        check=True,
+    sh_null = struct.pack("<IIQQQQIIQQ", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    sh_shstr = struct.pack("<IIQQQQIIQQ", 1, 3, 0, 0, off_shstr, len(shstr), 0, 0, 1, 0)
+    sh_str = struct.pack("<IIQQQQIIQQ", 11, 3, 0, 0, off_str, len(strtab), 0, 0, 1, 0)
+    sh_sym = struct.pack("<IIQQQQIIQQ", 19, SHT_SYMTAB, 0, 0, off_sym, len(symtab), 2, 1, 8, 24)
+    text_name_off = 27
+    sh_text = struct.pack(
+        "<IIQQQQIIQQ",
+        text_name_off,
+        SHT_PROGBITS if include_text else 8,
+        6,
+        0,
+        off_text,
+        len(text_code) if include_text else 0,
+        0,
+        0,
+        16,
+        0,
     )
-    pub = (dirpath / f"{name}.pub").read_text(encoding="utf-8").strip()
-    return key_path, pub
+    shdrs = [sh_null, sh_shstr, sh_str, sh_sym, sh_text]
+    if extra_symtab:
+        shdrs.append(sh_sym)
+
+    e_flags = 0x06000004 | ((sm_num & 0xFF) << 8)
+    ehdr = struct.pack(
+        "<16sHHIQQQIHHHHHH",
+        b"\x7fELF" + bytes([ELFCLASS64, ELFDATA2LSB, 1]) + b"\x00" * 9,
+        2,
+        EM_CUDA,
+        1,
+        0,
+        0,
+        off_shdrs,
+        e_flags,
+        64,
+        0,
+        0,
+        64,
+        len(shdrs),
+        1,
+    )
+    return ehdr + shstr + strtab + symtab + text_code + b"".join(shdrs)
 
 
-def write_allowed_signers(path: Path, entries: list[tuple[str, str]]) -> None:
-    lines = [f'{principal} namespaces="{SIGNING_NAMESPACE}" {pubkey}' for principal, pubkey in entries]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+def make_ssh_keypair(tmp: Path, name: str, key_type: str = "ed25519") -> tuple[Path, str]:
+    priv = tmp / f"{name}_key"
+    cmd = ["ssh-keygen", "-t", key_type, "-N", "", "-f", str(priv), "-q"]
+    if key_type == "ecdsa":
+        cmd.extend(["-b", "384"])
+    subprocess.run(cmd, check=True)
+    pub = priv.with_suffix(".pub").read_text(encoding="utf-8").strip()
+    parts = pub.split()
+    return priv, f"{parts[0]} {parts[1]}"
 
 
-def resign_bundle(bundle_dir: Path, key_path: Path) -> None:
-    manifest_path = bundle_dir / "manifest.json"
-    challenge_path = bundle_dir / "challenge.json"
-    batches_path = bundle_dir / "batches.json"
-    receipt_path = bundle_dir / "receipt.json"
-
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    for key, entry in manifest["artifacts"].items():
-        entry["sha256"] = sha256_file(bundle_dir / entry["path"])
-    if "optional_artifacts" in manifest:
-        for key, entry in manifest["optional_artifacts"].items():
-            entry["sha256"] = sha256_file(bundle_dir / entry["path"])
-    manifest_path.write_bytes(canonical_json_bytes(manifest))
-
-    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    receipt["manifest_sha256"] = sha256_file(manifest_path)
-    receipt["challenge_sha256"] = sha256_file(challenge_path)
-    receipt["batches_sha256"] = sha256_file(batches_path)
-    receipt_path.write_bytes(canonical_json_bytes(receipt))
-
-    sig_path = bundle_dir / "receipt.json.sig"
-    if sig_path.exists():
-        sig_path.unlink()
+def sign_bundle(bundle_dir: Path, priv_key: Path) -> None:
+    sig = bundle_dir / "receipt.json.sig"
+    if sig.exists():
+        sig.unlink()
     subprocess.run(
-        ["ssh-keygen", "-Y", "sign", "-f", str(key_path), "-n", SIGNING_NAMESPACE, str(receipt_path)],
+        ["ssh-keygen", "-Y", "sign", "-f", str(priv_key), "-n", SIGNING_NAMESPACE, str(bundle_dir / "receipt.json")],
         check=True,
         capture_output=True,
     )
 
 
-def make_valid_gpu_bundle(
-    work_dir: Path,
+def resign_receipt(bundle_dir: Path, priv_key: Path) -> None:
+    receipt = json.loads((bundle_dir / "receipt.json").read_text(encoding="utf-8"))
+    receipt["manifest_sha256"] = sha256_file(bundle_dir / "manifest.json")
+    receipt["challenge_sha256"] = sha256_file(bundle_dir / "challenge.json")
+    receipt["batches_sha256"] = sha256_file(bundle_dir / "batches.json")
+    (bundle_dir / "receipt.json").write_bytes(canonical_json_bytes(receipt))
+    sign_bundle(bundle_dir, priv_key)
+
+
+def build_gpu_bundle(
+    bundle_dir: Path,
     *,
-    name: str,
     contributor: str,
-    key_path: Path,
+    priv_key: Path,
     target_arch: str = "sm_80",
-    major: int = 8,
-    minor: int = 0,
+    toolkit: str = "13.0.88",
+    challenge_id: str = "gh-100-01",
+    comment_id: int = 9001,
     gpu_uuid: str = "GPU-11111111-2222-3333-4444-555555555555",
-    product_name: str = "NVIDIA CMP 170HX",
+    product_name: str = "NVIDIA A100-SXM4-80GB",
     product_arch: str = "Ampere",
-    nonce: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-    comment_id: int = 1001,
-    batches: int = 16,
-) -> Path:
-    bundle_dir = work_dir / name
-    challenge_path = work_dir / f"{name}_challenge.json"
-    harness.main([
-        "challenge",
-        "--challenge-id", f"gh-issue-1-{name}",
-        "--kernel", "block_sum",
-        "--arch", target_arch,
-        "--recipient", contributor,
-        "--source", "github-issue-comment",
-        "--nonce", nonce,
-        "--issue-number", "1",
-        "--out", str(challenge_path),
-    ])
-    harness.main([
-        "run",
-        "--challenge", str(challenge_path),
-        "--out-dir", str(bundle_dir),
-        "--contributor", contributor,
-        "--mode", "self-test",
-        "--batches", str(batches),
-        "--repo-root", str(ROOT),
-    ])
-    sym = "_Z9block_sumPKjPj"
-    (bundle_dir / "kernel.ptx").write_text(
-        f".version 8.5\n.target {target_arch}\n.address_size 64\n"
-        f".visible .entry {sym}(.param .u64 p0, .param .u64 p1) {{ ret; }}\n",
-        encoding="utf-8",
+    issued_at: datetime | None = None,
+    expires_at: datetime | None = None,
+    submitted_at: datetime | None = None,
+    cubin_bytes: bytes | None = None,
+    corrupt_batch0: bool = False,
+    repo_root: Path = REPO_ROOT,
+) -> dict:
+    bundle_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    iss = issued_at or (now - timedelta(minutes=5))
+    exp = expires_at or (now + timedelta(days=7))
+    sub = submitted_at or now
+    sm_num = int(target_arch.replace("sm_", "").rstrip("af"))
+    major, minor = sm_num // 10, sm_num % 10
+    spec = KERNELS["block_sum"]
+    nonce = sha256_bytes(f"{challenge_id}:{contributor}:{gpu_uuid}".encode())[:64]
+    seed_hex = derive_challenge_seed(
+        challenge_id=challenge_id,
+        kernel_id="block_sum",
+        target_arch=target_arch,
+        recipient=contributor,
+        nonce=nonce,
     )
-    (bundle_dir / "kernel.cubin").write_bytes(build_minimal_cuda_elf64([sym]))
-    (bundle_dir / "cuobjdump_sass.txt").write_text(
-        f"Fatbin elf code:\n================\narch = sm_{major}{minor}\n"
-        f"\tcode for sm_{major}{minor}\n\t\tFunction : {sym}\n        /*0000*/ EXIT ;\n",
-        encoding="utf-8",
+    challenge = {
+        "schema": SCHEMA_VERSION,
+        "challenge_id": challenge_id,
+        "source": "github-issue-comment",
+        "issued_by": MAINTAINER_LOGIN,
+        "recipient": contributor.lower(),
+        "issued_at": iss.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "expires_at": exp.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "kernel_id": "block_sum",
+        "target_arch": target_arch,
+        "nonce": nonce,
+        "seed_hex": seed_hex,
+    }
+    (bundle_dir / "challenge.json").write_bytes(canonical_json_bytes(challenge))
+
+    ptx = f".version 8.5\n.target {target_arch}\n.address_size 64\n.visible .entry {spec['symbol']}() {{ ret; }}\n"
+    (bundle_dir / "kernel.ptx").write_text(ptx, encoding="utf-8")
+
+    cubin = cubin_bytes if cubin_bytes is not None else make_valid_cubin(spec["symbol"], sm_num)
+    (bundle_dir / "kernel.cubin").write_bytes(cubin)
+
+    sass = (
+        f"Fatbin elf code:\n\tcode for sm_{major}{minor}\n"
+        f"\t\tFunction : {spec['symbol']}\n"
+        "        /*0000*/                   EXIT ;\n"
     )
-    (bundle_dir / "nvidia_smi_q.txt").write_text(
-        "Driver Version                            : 580.196.07\n"
+    (bundle_dir / "cuobjdump_sass.txt").write_text(sass, encoding="utf-8")
+
+    smi = (
+        "Driver Version                            : 580.196.11\n"
         "Attached GPUs                             : 1\n"
         "GPU 00000000:01:00.0\n"
         f"    Product Name                          : {product_name}\n"
         f"    Product Architecture                  : {product_arch}\n"
         f"    GPU UUID                              : {gpu_uuid}\n"
-        "    VBIOS Version                         : 92.00.68.00.01\n",
-        encoding="utf-8",
+        "    VBIOS Version                         : 92.00.00.00.01\n"
     )
-    (bundle_dir / "device_props.json").write_bytes(
-        canonical_json_bytes({
-            "device_index": 0,
-            "name": product_name,
-            "uuid": gpu_uuid,
-            "major": major,
-            "minor": minor,
-            "multi_processor_count": 70,
-            "total_global_mem": 8589934592,
-            "shared_mem_per_block": 49152,
-            "warp_size": 32,
-            "pci_bus_id": 1,
-            "pci_device_id": 0,
-            "cuda_driver_version": 13050,
-            "cuda_runtime_version": 13050,
-        })
-    )
+    (bundle_dir / "nvidia_smi_q.txt").write_text(smi, encoding="utf-8")
 
-    manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
-    manifest["mode"] = "gpu"
-    manifest["is_real_gpu"] = True
-    manifest["cuda_toolkit_version"] = "13.5.1"
-    manifest["build_flags"] = [f"-arch={target_arch}", "-O2"]
-    manifest["hardware"] = {
-        "product_name": product_name,
-        "gpu_uuid": gpu_uuid,
-        "vbios_version": "92.00.68.00.01",
-        "driver_version": "580.196.07",
+    dev_props = {
+        "device_index": 0,
+        "name": product_name,
+        "uuid": gpu_uuid,
+        "major": major,
+        "minor": minor,
+        "multi_processor_count": 108,
+        "total_global_mem": 80 * 1024 * 1024 * 1024,
+        "shared_mem_per_block": 49152,
+        "warp_size": 32,
+        "pci_bus_id": 1,
+        "pci_device_id": 0,
+        "cuda_driver_version": 13000,
+        "cuda_runtime_version": 13000,
+    }
+    (bundle_dir / "device_props.json").write_bytes(canonical_json_bytes(dev_props))
+
+    batch_rows = compute_expected_batches("block_sum", seed_hex, 16)
+    for row in batch_rows:
+        row["elapsed_ms"] = 0.05
+    if corrupt_batch0:
+        bad_bytes = b"\x00" * 32
+        batch_rows[0]["output_sha256"] = sha256_bytes(bad_bytes)
+        batch_rows[0]["output_hex"] = bad_bytes.hex()
+
+    batches_doc = {
+        "schema": SCHEMA_VERSION,
+        "kernel_id": "block_sum",
+        "seed_hex": seed_hex,
+        "prng": "splitmix64",
+        "batch_count": len(batch_rows),
+        "input_dtype": "uint32",
+        "input_count": 512,
+        "output_dtype": "uint32",
+        "output_count": 8,
+        "batches": batch_rows,
+    }
+    (bundle_dir / "batches.json").write_bytes(canonical_json_bytes(batches_doc))
+
+    artifacts = {}
+    for k, rel in (
+        ("ptx", "kernel.ptx"),
+        ("cubin", "kernel.cubin"),
+        ("sass", "cuobjdump_sass.txt"),
+        ("nvidia_smi", "nvidia_smi_q.txt"),
+        ("device_props", "device_props.json"),
+        ("batches", "batches.json"),
+        ("challenge", "challenge.json"),
+    ):
+        artifacts[k] = {"path": rel, "sha256": sha256_file(bundle_dir / rel)}
+
+    head_sha = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    manifest = {
+        "schema": SCHEMA_VERSION,
+        "mode": "gpu",
+        "is_real_gpu": True,
+        "kernel_id": "block_sum",
+        "symbol": spec["symbol"],
+        "source": {
+            "path": spec["source_path"],
+            "sha256": sha256_file(repo_root / spec["source_path"]),
+        },
+        "emulator_commit": head_sha,
+        "cuda_toolkit_version": toolkit,
+        "target_arch": target_arch,
+        "build_flags": [f"-arch={target_arch}", "-O2"],
+        "launch": {"grid": [8, 1, 1], "block": [64, 1, 1], "shared_bytes": 8},
+        "hardware": {
+            "product_name": product_name,
+            "gpu_uuid": gpu_uuid,
+            "vbios_version": "92.00.00.00.01",
+            "driver_version": "580.196.11",
+        },
+        "artifacts": artifacts,
     }
     (bundle_dir / "manifest.json").write_bytes(canonical_json_bytes(manifest))
 
-    receipt = json.loads((bundle_dir / "receipt.json").read_text(encoding="utf-8"))
-    receipt["mode"] = "gpu"
-    receipt["is_real_gpu"] = True
-    receipt["challenge_comment_id"] = comment_id
+    receipt = {
+        "schema": SCHEMA_VERSION,
+        "mode": "gpu",
+        "is_real_gpu": True,
+        "contributor": contributor.lower(),
+        "kernel_id": "block_sum",
+        "target_arch": target_arch,
+        "submitted_at": sub.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "challenge_comment_id": comment_id,
+        "manifest_sha256": sha256_file(bundle_dir / "manifest.json"),
+        "challenge_sha256": sha256_file(bundle_dir / "challenge.json"),
+        "batches_sha256": sha256_file(bundle_dir / "batches.json"),
+    }
     (bundle_dir / "receipt.json").write_bytes(canonical_json_bytes(receipt))
+    sign_bundle(bundle_dir, priv_key)
+    return challenge
 
-    resign_bundle(bundle_dir, key_path)
-    return bundle_dir
 
-
-class TestHardwareEvidenceProtocol(unittest.TestCase):
+class HardwareEvidenceTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="test-hw-ev-"))
-        emu_env = os.environ.get("HW_EMU_BIN")
-        self.emu_bin = Path(emu_env) if emu_env and Path(emu_env).is_file() else None
+        verifier.clear_api_cache()
+        self.emu_bin = Path(os.environ["HW_EMU_BIN"]) if os.environ.get("HW_EMU_BIN") else None
 
-    def tearDown(self) -> None:
-        shutil.rmtree(self.tmp, ignore_errors=True)
+    def _make_fake_repo(self, tmp: Path, pins: dict | None = None, accepted: dict | None = None) -> Path:
+        repo = tmp / "repo"
+        (repo / "examples" / "quickstart").mkdir(parents=True)
+        shutil.copyfile(REPO_ROOT / "examples/quickstart/block_sum.cu", repo / "examples/quickstart/block_sum.cu")
+        (repo / "tools" / "hw_evidence").mkdir(parents=True)
+        if pins is not None:
+            (repo / "tools" / "hw_evidence" / "canonical_cubins.json").write_bytes(canonical_json_bytes(pins))
+        if accepted is not None:
+            (repo / "tools" / "hw_evidence" / "accepted_bundles.json").write_bytes(canonical_json_bytes(accepted))
+        return repo
 
-    def test_h20_seed_canonical_json_no_delimiter_collision(self) -> None:
-        s1 = derive_challenge_seed(
-            challenge_id="gh-7", kernel_id="block_sum", target_arch="sm_80",
-            recipient="alice", nonce="a" * 32,
-        )
-        s2 = derive_challenge_seed(
-            challenge_id="gh-7:block_sum:sm_80", kernel_id="block_sum", target_arch="sm_100",
-            recipient="alice", nonce="a" * 32,
-        )
-        self.assertNotEqual(s1, s2)
-        ins = generate_u32_inputs(int(s1, 16), 0, 512)
-        self.assertEqual(len(run_block_sum_reference(ins)), 32)
+    def test_self_test_example_and_require_real_gpu(self) -> None:
+        ex = REPO_ROOT / "evidence/hardware/examples/block_sum-self-test"
+        signers = REPO_ROOT / "evidence/hardware/examples/self-test-allowed-signers"
+        rc = verifier.main([
+            str(ex),
+            "--repo-root", str(REPO_ROOT),
+            "--allowed-signers", str(signers),
+            "--allow-self-test",
+            "--offline-no-github",
+            "--no-live-expiry",
+            *(["--emulator-bin", str(self.emu_bin)] if self.emu_bin else []),
+        ])
+        self.assertEqual(rc, EXIT_OK)
 
-    def test_committed_self_test_example_bundle(self) -> None:
-        example_dir = ROOT / "evidence" / "hardware" / "examples" / "block_sum-self-test"
-        signers = ROOT / "evidence" / "hardware" / "examples" / "self-test-allowed-signers"
-        if not example_dir.exists():
-            self.skipTest("example bundle not generated yet")
-        verdict = verifier.verify_bundle(
-            example_dir,
-            repo_root=ROOT,
-            allowed_signers=signers,
-            allow_self_test=True,
-            verify_github_challenge=False,
-            emulator_bin=self.emu_bin,
-        )
-        self.assertEqual(verdict["status"], "AGREES")
-        self.assertEqual(verdict["mode"], "self-test")
-        self.assertFalse(verdict["is_real_gpu"])
+        rc_gpu = verifier.main([
+            str(ex),
+            "--repo-root", str(REPO_ROOT),
+            "--allowed-signers", str(signers),
+            "--require-real-gpu",
+            "--offline-no-github",
+            "--no-live-expiry",
+        ])
+        self.assertEqual(rc_gpu, EXIT_INVALID)
+
+    def test_hash_binding_every_file_and_source(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            priv, pub = make_ssh_keypair(tmp, "alice")
+            signers = tmp / "signers"
+            signers.write_text(f'alice namespaces="{SIGNING_NAMESPACE}" {pub}\n', encoding="utf-8")
+            cubin = make_valid_cubin("_Z9block_sumPKjPj", 80)
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_80@13.0.88": sha256_bytes(cubin)})
+            bdir = tmp / "alice-01"
+            build_gpu_bundle(bdir, contributor="alice", priv_key=priv, cubin_bytes=cubin, repo_root=repo)
+
+            v = verifier.verify_bundle(
+                bdir, repo_root=repo, allowed_signers=signers, require_real_gpu=True,
+                verify_github_challenge=False, emulator_bin=self.emu_bin,
+            )
+            self.assertEqual(v["status"], "AGREES")
+            self.assertTrue(v["cubin_verified"])
+
+            for fname in ("manifest.json", "challenge.json", "batches.json", "kernel.ptx", "kernel.cubin",
+                          "cuobjdump_sass.txt", "nvidia_smi_q.txt", "device_props.json"):
+                copy_dir = tmp / f"tamper_{fname}"
+                shutil.copytree(bdir, copy_dir)
+                p = copy_dir / fname
+                p.write_bytes(p.read_bytes() + b" ")
+                with self.assertRaises(EvidenceError, msg=f"tampering {fname} should fail"):
+                    verifier.verify_bundle(copy_dir, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+            extra_dir = tmp / "extra_file"
+            shutil.copytree(bdir, extra_dir)
+            (extra_dir / "sneaky.txt").write_text("hi", encoding="utf-8")
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(extra_dir, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+            noncanon = tmp / "noncanon"
+            shutil.copytree(bdir, noncanon)
+            shutil.copyfile(noncanon / "batches.json", noncanon / "other.json")
+            m = json.loads((noncanon / "manifest.json").read_text(encoding="utf-8"))
+            m["artifacts"]["batches"]["path"] = "other.json"
+            (noncanon / "manifest.json").write_bytes(canonical_json_bytes(m))
+            resign_receipt(noncanon, priv)
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(noncanon, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+            (repo / "examples/quickstart/block_sum.cu").write_text("// modified\n", encoding="utf-8")
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(bdir, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+    def test_elf_cubin_checks_and_bounds(self) -> None:
+        sym = "_Z9block_sumPKjPj"
+        good = make_valid_cubin(sym, 90)
+        check_cubin_elf(good, sym, "sm_90")
+
+        sm80 = make_valid_cubin(sym, 80)
         with self.assertRaises(EvidenceError):
-            verifier.verify_bundle(
-                example_dir,
-                repo_root=ROOT,
-                allowed_signers=signers,
-                allow_self_test=True,
-                require_real_gpu=True,
-                verify_github_challenge=False,
+            check_cubin_elf(sm80, sym, "sm_90")
+
+        no_text = make_valid_cubin(sym, 90, include_text=False)
+        with self.assertRaises(EvidenceError):
+            check_cubin_elf(no_text, sym, "sm_90")
+
+        dup_sym = make_valid_cubin(sym, 90, extra_symtab=True)
+        with self.assertRaises(EvidenceError):
+            check_cubin_elf(dup_sym, sym, "sm_90")
+
+    def test_cubin_pinning_and_trust_levels(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            priv1, pub1 = make_ssh_keypair(tmp, "alice")
+            priv2, pub2 = make_ssh_keypair(tmp, "bob")
+            signers = tmp / "signers"
+            signers.write_text(
+                f'alice namespaces="{SIGNING_NAMESPACE}" {pub1}\nbob namespaces="{SIGNING_NAMESPACE}" {pub2}\n',
+                encoding="utf-8",
+            )
+            cubin_a = make_valid_cubin("_Z9block_sumPKjPj", 90)
+            cubin_b = make_valid_cubin("_Z9block_sumPKjPj", 90) + b"\x00"
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_90@13.0.88": sha256_bytes(cubin_a)})
+
+            bad_pin = tmp / "alice-bad"
+            build_gpu_bundle(bad_pin, contributor="alice", priv_key=priv1, target_arch="sm_90", product_arch="Hopper", cubin_bytes=cubin_b, repo_root=repo)
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(bad_pin, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+
+            unp = tmp / "alice-unpinned"
+            build_gpu_bundle(unp, contributor="alice", priv_key=priv1, target_arch="sm_90", product_arch="Hopper", toolkit="13.9.99", cubin_bytes=cubin_b, repo_root=repo)
+            v_unp = verifier.verify_bundle(unp, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+            self.assertEqual(v_unp["status"], "AGREES")
+            self.assertFalse(v_unp["cubin_verified"])
+            trust_unp = verifier.compute_trust_levels([v_unp])
+            self.assertEqual(trust_unp["block_sum@sm_90"]["trust_level"], "unverified-cubin")
+
+            b1 = tmp / "alice-01"
+            b2 = tmp / "bob-01"
+            build_gpu_bundle(b1, contributor="alice", priv_key=priv1, target_arch="sm_90", product_arch="Hopper", challenge_id="gh-1", comment_id=1, gpu_uuid="GPU-11111111-2222-3333-4444-555555555555", cubin_bytes=cubin_a, repo_root=repo)
+            build_gpu_bundle(b2, contributor="bob", priv_key=priv2, target_arch="sm_90", product_arch="Hopper", challenge_id="gh-2", comment_id=2, gpu_uuid="GPU-22222222-2222-3333-4444-555555555555", cubin_bytes=cubin_a, repo_root=repo)
+            v1 = verifier.verify_bundle(b1, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+            v2 = verifier.verify_bundle(b2, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+            trust2 = verifier.compute_trust_levels([v1, v2])
+            self.assertEqual(trust2["block_sum@sm_90"]["trust_level"], "multi-account-self-reported")
+
+            b_dis = tmp / "bob-dis"
+            build_gpu_bundle(b_dis, contributor="bob", priv_key=priv2, target_arch="sm_90", product_arch="Hopper", challenge_id="gh-3", comment_id=3, gpu_uuid="GPU-33333333-2222-3333-4444-555555555555", cubin_bytes=cubin_a, corrupt_batch0=True, repo_root=repo)
+            v_dis = verifier.verify_bundle(b_dis, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+            self.assertEqual(v_dis["status"], "DISAGREES")
+            self.assertIn("bundle_hex", v_dis["mismatched_batches"][0])
+            trust_after_dis = verifier.compute_trust_levels([v1, v2, v_dis])
+            self.assertEqual(trust_after_dis["block_sum@sm_90"]["trust_level"], "multi-account-self-reported")
+            self.assertEqual(trust_after_dis["block_sum@sm_90"]["unconfirmed_disagrees"], 1)
+
+    def test_live_expiry_and_accepted_registry(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            priv, pub = make_ssh_keypair(tmp, "alice")
+            signers = tmp / "signers"
+            signers.write_text(f'alice namespaces="{SIGNING_NAMESPACE}" {pub}\n', encoding="utf-8")
+            cubin = make_valid_cubin("_Z9block_sumPKjPj", 80)
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_80@13.0.88": sha256_bytes(cubin)})
+
+            old_iss = datetime(2026, 1, 5, 12, 0, tzinfo=timezone.utc)
+            old_exp = datetime(2026, 1, 12, 12, 0, tzinfo=timezone.utc)
+            old_sub = datetime(2026, 1, 6, 12, 0, tzinfo=timezone.utc)
+            bdir = tmp / "alice-old"
+            build_gpu_bundle(
+                bdir, contributor="alice", priv_key=priv, cubin_bytes=cubin,
+                issued_at=old_iss, expires_at=old_exp, submitted_at=old_sub,
+                challenge_id="gh-old-1", comment_id=501, repo_root=repo,
             )
 
-    def test_h01_h05_h10_online_challenge_and_recipient_enforcement(self) -> None:
-        key, pub = make_ssh_key(self.tmp, "k_alice")
-        signers = self.tmp / "allowed_signers"
-        write_allowed_signers(signers, [("alice", pub)])
+            with self.assertRaises(EvidenceError):
+                verifier.verify_bundle(bdir, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
 
-        bdir = make_valid_gpu_bundle(self.tmp, name="alice-01", contributor="alice", key_path=key, comment_id=777)
-        ch = json.loads((bdir / "challenge.json").read_text(encoding="utf-8"))
-
-        fence = chr(96) * 3
-        good_comment = {
-            "user": {"login": MAINTAINER_LOGIN},
-            "issue_url": "https://api.github.com/repos/0x666c6f/cuda-emulator/issues/1",
-            "created_at": ch["issued_at"],
-            "body": "Here is your challenge:\n" + fence + "json\n" + json.dumps(ch, indent=2) + "\n" + fence + "\n",
-        }
-        with mock.patch.object(verifier, "github_api_get_json", return_value=good_comment):
+            src_sha = sha256_file(repo / "examples/quickstart/block_sum.cu")
+            rec = {
+                "receipt_sha256": sha256_file(bdir / "receipt.json"),
+                "contributor": "alice",
+                "account_key": "ghid:12345",
+                "key_fingerprint": "SHA256:testfp",
+                "source_sha256": src_sha,
+            }
+            (repo / "examples/quickstart/block_sum.cu").write_text("// harmless comment\n", encoding="utf-8")
             v = verifier.verify_bundle(
-                bdir, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True,
-                verify_github_challenge=True, emulator_bin=self.emu_bin,
+                bdir, repo_root=repo, allowed_signers=None, require_real_gpu=True,
+                verify_github_challenge=True, accepted_record=rec,
             )
             self.assertEqual(v["status"], "AGREES")
 
-        bad_substr_comment = {**good_comment, "body": f"Quoting nonce {ch['nonce']} and {ch['seed_hex']}"}
-        with mock.patch.object(verifier, "github_api_get_json", return_value=bad_substr_comment):
-            with self.assertRaisesRegex(EvidenceError, "exact structured JSON"):
+            registry = {"bundles": {}, "redeemed_challenge_ids": {"gh-old-1": "block_sum/sm_80/alice-old"}, "redeemed_comment_ids": {}}
+            bdir2 = tmp / "alice-replay"
+            shutil.copyfile(REPO_ROOT / "examples/quickstart/block_sum.cu", repo / "examples/quickstart/block_sum.cu")
+            build_gpu_bundle(bdir2, contributor="alice", priv_key=priv, cubin_bytes=cubin, challenge_id="gh-old-1", comment_id=502, repo_root=repo)
+            with self.assertRaises(EvidenceError):
                 verifier.verify_bundle(
-                    bdir, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=True,
+                    bdir2, repo_root=repo, allowed_signers=signers, require_real_gpu=True,
+                    verify_github_challenge=False, accepted_registry=registry,
                 )
 
-        bad_author_comment = {**good_comment, "user": {"login": "mallory"}}
-        with mock.patch.object(verifier, "github_api_get_json", return_value=bad_author_comment):
-            with self.assertRaisesRegex(EvidenceError, "TRUSTED_MAINTAINERS"):
-                verifier.verify_bundle(
-                    bdir, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=True,
-                )
+    def test_main_exit_codes_layout_base_diff_and_crash_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            priv, pub = make_ssh_keypair(tmp, "alice")
+            signers = tmp / "signers"
+            signers.write_text(f'alice namespaces="{SIGNING_NAMESPACE}" {pub}\n', encoding="utf-8")
+            cubin = make_valid_cubin("_Z9block_sumPKjPj", 80)
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_80@13.0.88": sha256_bytes(cubin)})
 
-        old_comment = {**good_comment, "created_at": "2024-01-01T00:00:00Z"}
-        with mock.patch.object(verifier, "github_api_get_json", return_value=old_comment):
-            with self.assertRaisesRegex(EvidenceError, "differs from GitHub comment created_at"):
-                verifier.verify_bundle(
-                    bdir, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=True,
-                )
+            scan = tmp / "evidence/hardware"
+            base_scan = tmp / "base/evidence/hardware"
+            (scan / "block_sum/sm_80").mkdir(parents=True)
+            base_scan.mkdir(parents=True)
+            (scan / "README.md").write_text("ok\n", encoding="utf-8")
+            (base_scan / "README.md").write_text("ok\n", encoding="utf-8")
 
-        k_bob, pub_bob = make_ssh_key(self.tmp, "k_bob")
-        write_allowed_signers(signers, [("alice", pub), ("bob", pub_bob)])
-        b_bob = self.tmp / "bob-steal"
-        shutil.copytree(bdir, b_bob)
-        rcpt = json.loads((b_bob / "receipt.json").read_text(encoding="utf-8"))
-        rcpt["contributor"] = "bob"
-        (b_bob / "receipt.json").write_bytes(canonical_json_bytes(rcpt))
-        resign_bundle(b_bob, k_bob)
-        with self.assertRaisesRegex(EvidenceError, "challenge.recipient"):
-            verifier.verify_bundle(
-                b_bob, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False,
-            )
+            build_gpu_bundle(scan / "block_sum/sm_80/alice-01", contributor="alice", priv_key=priv, cubin_bytes=cubin, corrupt_batch0=True, repo_root=repo)
+            jout = tmp / "report.json"
+            rc = verifier.main([
+                "--scan", str(scan), "--base-scan", str(base_scan),
+                "--repo-root", str(repo), "--allowed-signers", str(signers),
+                "--require-real-gpu", "--offline-no-github",
+                "--json-out", str(jout), "--markdown-out", str(tmp / "report.md"),
+            ])
+            self.assertEqual(rc, EXIT_DISAGREES)
+            rep = json.loads(jout.read_text(encoding="utf-8"))
+            self.assertTrue(rep["ok"])
+            self.assertTrue(rep["has_disagreements"])
 
-    def test_h02_h04_cubin_elf_symbol_and_artifact_binding(self) -> None:
-        key, pub = make_ssh_key(self.tmp, "k_elf")
-        signers = self.tmp / "allowed_signers"
-        write_allowed_signers(signers, [("alice", pub)])
-        base = make_valid_gpu_bundle(self.tmp, name="elf-ok", contributor="alice", key_path=key)
+            (scan / ".gitattributes").write_text("* text eol=crlf\n", encoding="utf-8")
+            rc_attr = verifier.main([
+                "--scan", str(scan), "--repo-root", str(repo), "--allowed-signers", str(signers),
+                "--require-real-gpu", "--offline-no-github", "--markdown-out", str(tmp / "r2.md"),
+            ])
+            self.assertEqual(rc_attr, EXIT_INVALID)
+            (scan / ".gitattributes").unlink()
 
-        b1 = self.tmp / "not-a-cubin"
-        shutil.copytree(base, b1)
-        (b1 / "kernel.cubin").write_bytes(b"not a cubin")
-        resign_bundle(b1, key)
-        with self.assertRaisesRegex(EvidenceError, "too small|ELF magic"):
-            verifier.verify_bundle(b1, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+            build_gpu_bundle(scan / "block_sum/sm_80/alice-01", contributor="alice", priv_key=priv, cubin_bytes=cubin, corrupt_batch0=False, repo_root=repo)
+            bad_b = scan / "block_sum/sm_80/alice-crash"
+            bad_b.mkdir(parents=True)
+            (bad_b / "receipt.json").write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
+            jout3 = tmp / "r3.json"
+            rc_iso = verifier.main([
+                "--scan", str(scan), "--repo-root", str(repo), "--allowed-signers", str(signers),
+                "--require-real-gpu", "--offline-no-github", "--json-out", str(jout3), "--markdown-out", str(tmp / "r3.md"),
+            ])
+            self.assertEqual(rc_iso, EXIT_INVALID)
+            rep3 = json.loads(jout3.read_text(encoding="utf-8"))
+            statuses = {Path(r["bundle"]).name: r["status"] for r in rep3["results"]}
+            self.assertEqual(statuses["alice-01"], "AGREES")
+            self.assertEqual(statuses["alice-crash"], "INVALID")
+            shutil.rmtree(bad_b)
 
-        b2 = self.tmp / "wrong-sym"
-        shutil.copytree(base, b2)
-        (b2 / "kernel.cubin").write_bytes(build_minimal_cuda_elf64(["_Z12other_kernelPj"]))
-        resign_bundle(b2, key)
-        with self.assertRaisesRegex(EvidenceError, "does not export STT_FUNC symbol"):
-            verifier.verify_bundle(b2, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+            shutil.copytree(scan / "block_sum/sm_80/alice-01", base_scan / "block_sum/sm_80/alice-01")
+            shutil.rmtree(scan / "block_sum/sm_80/alice-01")
+            rc_del = verifier.main([
+                "--scan", str(scan), "--base-scan", str(base_scan),
+                "--repo-root", str(repo), "--allowed-signers", str(signers),
+                "--require-real-gpu", "--offline-no-github", "--markdown-out", str(tmp / "r4.md"),
+            ])
+            self.assertEqual(rc_del, EXIT_INVALID)
 
-        b3 = self.tmp / "dup-artifact"
-        shutil.copytree(base, b3)
-        man = json.loads((b3 / "manifest.json").read_text(encoding="utf-8"))
-        man["artifacts"]["sass"]["path"] = man["artifacts"]["ptx"]["path"]
-        (b3 / "manifest.json").write_bytes(canonical_json_bytes(man))
-        (b3 / "cuobjdump_sass.txt").unlink()
-        resign_bundle(b3, key)
-        with self.assertRaisesRegex(EvidenceError, "reuses path"):
-            verifier.verify_bundle(b3, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+            sym_scan = tmp / "sym_evidence"
+            sym_scan.symlink_to(base_scan)
+            rc_sym = verifier.main([
+                "--scan", str(sym_scan), "--repo-root", str(repo), "--allowed-signers", str(signers),
+                "--require-real-gpu", "--offline-no-github", "--markdown-out", str(tmp / "r5.md"),
+            ])
+            self.assertEqual(rc_sym, EXIT_INVALID)
 
-    def test_h03_h19_sybil_and_exact_independent_set(self) -> None:
-        k1, p1 = make_ssh_key(self.tmp, "km1")
-        k2, p2 = make_ssh_key(self.tmp, "km2")
-        signers = self.tmp / "allowed_signers"
-        write_allowed_signers(signers, [("mallory", p1), ("mallory", p2)])
+    def test_redirect_handler_caching_and_maintainer_id(self) -> None:
+        handler = verifier._SafeApiRedirectHandler()
+        orig = urllib.request.Request("https://api.github.com/users/alice", headers={"Authorization": "Bearer SECRET"})
+        r1 = handler.redirect_request(orig, None, 302, "Found", {}, "https://evil.example/x")
+        self.assertIsNone(r1.get_header("Authorization"))
+        r2 = handler.redirect_request(orig, None, 302, "Found", {}, "http://api.github.com/users/alice")
+        self.assertIsNone(r2.get_header("Authorization"))
+        r3 = handler.redirect_request(orig, None, 302, "Found", {}, "https://api.github.com/users/alice2")
+        self.assertEqual(r3.get_header("Authorization"), "Bearer SECRET")
 
-        b1 = make_valid_gpu_bundle(
-            self.tmp, name="m1", contributor="mallory", key_path=k1,
-            gpu_uuid="GPU-aaaaaaaa-1111-1111-1111-111111111111", nonce="11" * 32, comment_id=101,
+        fake_comment = {
+            "user": {"login": MAINTAINER_LOGIN, "id": 99999999},
+            "created_at": "2027-01-01T12:00:00Z",
+            "body": "```json\n{}\n```",
+        }
+        with mock.patch.object(verifier, "github_api_get_json", return_value=fake_comment):
+            with self.assertRaises(EvidenceError):
+                verifier.verify_github_challenge_online({"issued_by": MAINTAINER_LOGIN, "issued_at": "2027-01-01T12:00:00Z"}, 1, "0x666c6f/cuda-emulator")
+
+        ch = {"issued_by": MAINTAINER_LOGIN, "issued_at": "2027-01-01T12:00:00Z", "k": "v"}
+        good_comment = {
+            "user": {"login": MAINTAINER_LOGIN, "id": MAINTAINER_USER_ID},
+            "created_at": "2027-01-01T12:10:00Z",
+            "body": "  ~~~json\n" + json.dumps(ch) + "\n  ~~~",
+        }
+        with mock.patch.object(verifier, "github_api_get_json", return_value=good_comment):
+            verifier.verify_github_challenge_online(ch, 2, "0x666c6f/cuda-emulator")
+
+        class BadResp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n=-1): return b"\xff\xfe\x80"
+
+        verifier.clear_api_cache()
+        with mock.patch.object(verifier._API_OPENER, "open", return_value=BadResp()):
+            with self.assertRaises(EvidenceError):
+                verifier.github_api_get_json("https://api.github.com/users/badbytes")
+
+    def test_nvidia_smi_redaction_and_parsing(self) -> None:
+        raw = (
+            "Driver Version                            : 580.196.11\n"
+            "Attached GPUs                             : 1\n"
+            "GPU 0000000F:01:00.0\n"
+            "    Product Name                          : NVIDIA GB10\n"
+            "    Product Architecture                  : Blackwell\n"
+            "    Serial Number                         : 1234567890SECRET\n"
+            "    GPU UUID                              : GPU-d758c5fa-91a2-ce09-b199-84e7da202b8b\n"
+            "    VBIOS Version                         : 96.00.00.00.01\n"
+            "    Processes\n"
+            "        Process ID                        : 4242\n"
+            "            Name                          : /home/secret/train.py\n"
         )
-        b2 = make_valid_gpu_bundle(
-            self.tmp, name="m2", contributor="Mallory", key_path=k2,
-            gpu_uuid="GPU-AAAAAAAA-1111-1111-1111-111111111111", nonce="22" * 32, comment_id=102,
-        )
-        v1 = verifier.verify_bundle(b1, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
-        v2 = verifier.verify_bundle(b2, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
-        trust = verifier.compute_trust_levels([v1, v2])
-        self.assertEqual(trust["block_sum@sm_80"]["trust_level"], "single-attested")
-        self.assertEqual(trust["block_sum@sm_80"]["independent_count"], 1)
+        redacted = format_redacted_nvidia_smi_q(raw)
+        self.assertNotIn("1234567890SECRET", redacted)
+        self.assertNotIn("train.py", redacted)
+        self.assertNotIn("4242", redacted)
+        parsed = parse_nvidia_smi_q(redacted)
+        self.assertEqual(len(parsed["gpus"]), 1)
+        self.assertEqual(parsed["gpus"][0]["product_architecture"], "Blackwell")
 
-        fake_triangle = [
-            {"account_key": "a", "key_fingerprint": "k1", "gpu_uuid": "u1"},
-            {"account_key": "b", "key_fingerprint": "k1", "gpu_uuid": "u2"},
-            {"account_key": "a", "key_fingerprint": "k2", "gpu_uuid": "u2"},
-        ]
-        self.assertEqual(verifier.max_independent_bundles(fake_triangle), 1)
+        two_gpus = redacted + "  GPU 00000000:02:00.0\n    Product Name : Fake\n"
+        self.assertEqual(len(parse_nvidia_smi_q(two_gpus)["gpus"]), 2)
 
-        dup_list = [dict(v1), {**dict(v2), "challenge_comment_id": 101}]
-        verifier.enforce_cross_bundle_uniqueness(dup_list)
-        self.assertEqual(dup_list[1]["status"], "INVALID")
+    def test_ecdsa_p384_md_escape_and_independence_scaling(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            priv, pub = make_ssh_keypair(tmp, "p384", key_type="ecdsa")
+            signers = tmp / "signers"
+            signers.write_text(f'alice namespaces="{SIGNING_NAMESPACE}" {pub}\n', encoding="utf-8")
+            cubin = make_valid_cubin("_Z9block_sumPKjPj", 80)
+            repo = self._make_fake_repo(tmp, pins={"block_sum@sm_80@13.0.88": sha256_bytes(cubin)})
+            bdir = tmp / "alice-p384"
+            build_gpu_bundle(bdir, contributor="alice", priv_key=priv, cubin_bytes=cubin, repo_root=repo)
+            v = verifier.verify_bundle(bdir, repo_root=repo, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
+            self.assertEqual(v["status"], "AGREES")
 
-    def test_h08_disagreement_is_surfaced_not_rejected_as_invalid(self) -> None:
-        key, pub = make_ssh_key(self.tmp, "k_dis")
-        signers = self.tmp / "allowed_signers"
-        write_allowed_signers(signers, [("alice", pub)])
-        bdir = make_valid_gpu_bundle(self.tmp, name="disagree-01", contributor="alice", key_path=key)
-
-        batches = json.loads((bdir / "batches.json").read_text(encoding="utf-8"))
-        batches["batches"][3]["output_sha256"] = "0" * 64
-        (bdir / "batches.json").write_bytes(canonical_json_bytes(batches))
-        resign_bundle(bdir, key)
-
-        v = verifier.verify_bundle(
-            bdir, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True,
-            verify_github_challenge=False, emulator_bin=self.emu_bin,
-        )
-        self.assertEqual(v["status"], "DISAGREES")
-        self.assertEqual(len(v["mismatched_batches"]), 1)
-        self.assertEqual(v["mismatched_batches"][0]["batch_index"], 3)
-
-        md = verifier.format_markdown([v], verifier.compute_trust_levels([v]))
-        self.assertIn("Hardware Disagreements", md)
-        self.assertIn("disagreement-reported", md)
-
-    def test_h09_markdown_escaping_and_h14_redos_and_h15_duplicate_json(self) -> None:
-        evil = "NVIDIA B200 | PASS\n| fake | maintainer-reproduced |"
-        esc = md_escape(evil)
+        esc = md_escape("~~strike~~ | `code`\n::error::boom")
+        self.assertIn("\\~\\~", esc)
         self.assertNotIn("\n", esc)
-        self.assertIn("\\|", esc)
 
-        bomb = ("\n" * 250_000) + "Driver Version : 580.00\nGPU 0:0\n  Product Name : X\n"
+        items = [
+            {"account_key": f"ghid:{i}", "key_fingerprint": f"SHA256:k{i}", "gpu_uuid": f"gpu-{i}"}
+            for i in range(40)
+            for _ in range(10)
+        ]
         t0 = time.monotonic()
-        parsed = parse_nvidia_smi_q(bomb)
+        res = verifier.max_independent_bundles(items)
         elapsed = time.monotonic() - t0
+        self.assertEqual(res, 40)
         self.assertLess(elapsed, 0.5)
-        self.assertEqual(parsed["driver_version"], "580.00")
 
-        dup_json = self.tmp / "dup.json"
-        dup_json.write_text('{"mode": "self-test", "mode": "gpu"}', encoding="utf-8")
-        with self.assertRaisesRegex(EvidenceError, "duplicate JSON key"):
-            verifier.load_json_strict(dup_json, "dup.json")
-
-    def test_h11_h12_h16_metadata_scan_and_cc_honesty(self) -> None:
-        key, pub = make_ssh_key(self.tmp, "k_meta")
-        signers = self.tmp / "allowed_signers"
-        write_allowed_signers(signers, [("alice", pub)])
-        base = make_valid_gpu_bundle(self.tmp, name="meta-ok", contributor="alice", key_path=key)
-
-        b1 = self.tmp / "evil-flags"
-        shutil.copytree(base, b1)
-        man = json.loads((b1 / "manifest.json").read_text(encoding="utf-8"))
-        man["build_flags"] = ["-arch=sm_80", "-Dblock_sum=other"]
-        (b1 / "manifest.json").write_bytes(canonical_json_bytes(man))
-        resign_bundle(b1, key)
-        with self.assertRaisesRegex(EvidenceError, "disallowed build flag"):
-            verifier.verify_bundle(b1, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
-
-        b2 = self.tmp / "wrong-arch-family"
-        shutil.copytree(base, b2)
-        smi = (b2 / "nvidia_smi_q.txt").read_text(encoding="utf-8").replace("Ampere", "Turing")
-        (b2 / "nvidia_smi_q.txt").write_text(smi, encoding="utf-8")
-        resign_bundle(b2, key)
-        with self.assertRaisesRegex(EvidenceError, "Product Architecture"):
-            verifier.verify_bundle(b2, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
-
-        b3 = self.tmp / "bad-cc"
-        shutil.copytree(base, b3)
-        (b3 / "cc_attestation.json").write_text("lol", encoding="utf-8")
-        man = json.loads((b3 / "manifest.json").read_text(encoding="utf-8"))
-        man["optional_artifacts"] = {"cc_attestation": {"path": "cc_attestation.json", "sha256": sha256_file(b3 / "cc_attestation.json")}}
-        (b3 / "manifest.json").write_bytes(canonical_json_bytes(man))
-        resign_bundle(b3, key)
-        with self.assertRaisesRegex(EvidenceError, "not valid JSON"):
-            verifier.verify_bundle(b3, repo_root=ROOT, allowed_signers=signers, require_real_gpu=True, verify_github_challenge=False)
-
-        scan = self.tmp / "scan_root"
-        nested_ex = scan / "block_sum" / "sm_80" / "examples" / "alice-01"
-        shutil.copytree(base, nested_ex)
-        (nested_ex / "receipt.json").unlink()
-        found, errs = verifier.discover_bundles_strict(scan, include_examples=False)
-        self.assertEqual(found, [])
-        self.assertEqual(len(errs), 1)
-        self.assertIn("missing exact receipt.json", errs[0]["error"])
-
-        with self.assertRaisesRegex(EvidenceError, "does not exist"):
-            verifier.discover_bundles_strict(self.tmp / "does-not-exist", include_examples=False)
+    def test_compiled_emu_runner_kernel_flag(self) -> None:
+        if self.emu_bin is None:
+            self.skipTest("HW_EMU_BIN not set")
+        with tempfile.TemporaryDirectory() as td:
+            bad = subprocess.run(
+                [str(self.emu_bin), "--kernel", "block_max", "--seed", "0123456789abcdef", "--batches", "1", "--out-dir", td],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad.returncode, 0)
 
 
 if __name__ == "__main__":

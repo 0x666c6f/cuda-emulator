@@ -1,9 +1,9 @@
 /*
  * Maintainer-owned CPU emulator runner for cuda-emulator hardware evidence.
  *
- * Compiles against cuda_emulator::cuda_emulator and runs examples/quickstart/block_sum.cu
- * on the exact same SplitMix64 inputs as gpu_runner.cu, writing raw little-endian
- * batch output files to --out-dir for SHA-256 comparison.
+ * Compiles against cuda_emulator::cuda_emulator and runs the requested registered
+ * kernel on the exact same SplitMix64 inputs as gpu_runner.cu, writing raw
+ * little-endian batch output files to --out-dir for SHA-256 comparison.
  */
 
 #include "api.h"
@@ -41,6 +41,7 @@ static inline uint64_t batch_seed_u64(uint64_t seed_u64, uint32_t batch_index) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  std::string kernel_id;
   std::string seed_hex;
   std::string out_dir;
   uint32_t batches = 16;
@@ -54,7 +55,8 @@ int main(int argc, char** argv) {
       }
       return argv[++i];
     };
-    if (arg == "--seed") seed_hex = next();
+    if (arg == "--kernel") kernel_id = next();
+    else if (arg == "--seed") seed_hex = next();
     else if (arg == "--batches") batches = static_cast<uint32_t>(std::stoul(next()));
     else if (arg == "--out-dir") out_dir = next();
     else {
@@ -63,8 +65,13 @@ int main(int argc, char** argv) {
     }
   }
 
-  if (seed_hex.empty() || out_dir.empty()) {
-    std::fprintf(stderr, "Usage: emu_runner --seed HEX16 --out-dir DIR [--batches N]\n");
+  if (kernel_id.empty() || seed_hex.empty() || out_dir.empty()) {
+    std::fprintf(stderr, "Usage: emu_runner --kernel ID --seed HEX16 --out-dir DIR [--batches N]\n");
+    return 1;
+  }
+
+  if (kernel_id != "block_sum") {
+    std::fprintf(stderr, "Unknown kernel_id: %s\n", kernel_id.c_str());
     return 1;
   }
 

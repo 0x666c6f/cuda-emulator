@@ -1,6 +1,6 @@
 # Contributing Hardware Validation Evidence
 
-External contributors with real NVIDIA GPUs can submit cryptographically signed, challenge-bound validation bundles for registered kernels. CI builds and runs the real C++ `cuda-emulator` on free CPU runners to verify every bundle and report whether hardware `AGREES` or `DISAGREES`.
+External contributors with real NVIDIA GPUs can submit cryptographically signed, challenge-bound validation bundles for registered kernels. On pull requests to `main`, CI builds and runs the real C++ `cuda-emulator` on free CPU runners to verify every bundle under `evidence/hardware/<kernel_id>/<target_arch>/<github-handle>-<id>/` and report whether hardware `AGREES` or `DISAGREES`.
 
 Before submitting, read the [Hardware Evidence Threat Model](HARDWARE_EVIDENCE_THREAT_MODEL.md).
 
@@ -16,7 +16,11 @@ Validate `sm_XX` only on physical silicon of that architecture:
 
 - Linux with NVIDIA GPU driver, `nvidia-smi`, `nvcc`, `ptxas`, and `cuobjdump` in `PATH`
 - Python 3.10+
-- OpenSSH (`ssh-keygen`) with an **Ed25519 or ECDSA SSH Signing Key** registered under GitHub Settings -> SSH and GPG keys -> **Signing Keys** (authentication-only keys are rejected). Sign receipts locally off shared/rented GPU hosts (avoid forwarded `ssh-agent`).
+- OpenSSH (`ssh-keygen`) with an **Ed25519 or ECDSA (P-256 / P-384 / P-521) SSH Signing Key** registered under GitHub Settings -> SSH and GPG keys -> **Signing Keys** (authentication-only keys on `github.com/<user>.keys` are rejected). Sign receipts locally off shared/rented GPU hosts (avoid forwarded `ssh-agent`).
+
+## Privacy Note
+
+`tools/hw_evidence_harness.py` automatically redacts `nvidia-smi -q` output before writing `nvidia_smi_q.txt`: **GPU serial numbers and running process lists (PIDs/paths) are stripped**, keeping only driver version, bus ID, product name, product architecture, GPU UUID, and VBIOS version. Debug flags such as `-lineinfo` are disallowed so local filesystem paths are not embedded in PTX.
 
 ## Step-by-Step Contributor Flow
 
@@ -24,13 +28,14 @@ Validate `sm_XX` only on physical silicon of that architecture:
 
 Open an issue using the **Hardware Validation Challenge Request** template specifying `kernel_id`, `target_arch`, and your GPU model.
 
-The maintainer will reply with a fenced `json` block containing your recipient-bound `challenge.json`.
+The maintainer will reply with a fenced `json` block (``` or `~~~`) containing your recipient-bound `challenge.json`.
 1. Save that JSON block **verbatim** to `/tmp/challenge.json` (do not edit any field).
 2. Note the numeric **comment ID** from the maintainer comment's URL (`#issuecomment-<COMMENT_ID>`).
+3. Submit your PR before `challenge.expires_at` (CI enforces live UTC expiry for all new bundles).
 
 ### 2. Run the maintainer-owned harness on your GPU
 
-From a clean checkout of `main`:
+From a clean checkout of `main` (commit or stash any prior bundle before running a second time, or pass `--allow-dirty` only for local testing):
 
 ```sh
 python3 tools/hw_evidence_harness.py run \
@@ -42,7 +47,9 @@ python3 tools/hw_evidence_harness.py run \
   --device 0
 ```
 
-This compiles the kernel source to `kernel.ptx` (`nvcc -ptx`), assembles **that exact PTX** to `kernel.cubin` (`ptxas`), disassembles with `cuobjdump -sass`, loads `kernel.cubin` via `cuModuleLoadDataEx` with its exact mangled symbol (`_Z9block_sumPKjPj`), queries `nvidia-smi -q -i <gpu-uuid>`, and emits `manifest.json`, `batches.json`, and `receipt.json`.
+Notes:
+- To pass custom optimization flags, use `=` syntax: `--nvcc-flags=-O3` (otherwise `argparse` treats `-O3` as a separate option). Default is `-O2`, which matches the pinned canonical cubins in `tools/hw_evidence/canonical_cubins.json`.
+- The harness compiles the kernel source to `kernel.ptx` (`nvcc -ptx`), assembles **that exact PTX** to `kernel.cubin` (`ptxas`) with the same `-O` level, disassembles with `cuobjdump -sass`, loads `kernel.cubin` via `cuModuleLoadDataEx` with its exact mangled symbol (`_Z9block_sumPKjPj`), queries `nvidia-smi -q -i <gpu-uuid>` (redacting serial numbers and processes), and emits `manifest.json`, `batches.json` (including raw output hex for small outputs), and `receipt.json`.
 
 ### 3. Sign the receipt with your GitHub SSH Signing Key
 
@@ -54,21 +61,38 @@ python3 tools/hw_evidence_harness.py sign \
 
 ### 4. Verify locally before opening a PR
 
+Run with `--scan evidence/hardware` so directory layout (`<kernel_id>/<target_arch>/<handle>-<id>`) is checked locally too:
+
 ```sh
 python3 tools/hw_evidence_verify.py \
-  evidence/hardware/block_sum/sm_80/<your-github-handle>-01 \
+  --scan evidence/hardware \
   --require-real-gpu
 ```
 
-This runs with online GitHub signing-key and challenge-comment verification enabled by default.
+This runs with online GitHub signing-key, challenge-comment, and live-expiry verification enabled by default. Without `--emulator-bin`, local verification uses the Python reference evaluator; CI always builds and runs the compiled C++ `emu_runner`.
+
 Verdicts:
-- `AGREES`: valid bundle, all batch outputs match the CPU emulator bit-for-bit.
-- `DISAGREES`: valid bundle, but one or more batches differ from the CPU emulator (please still open the PR — genuine hardware disagreements are high-value bug reports!).
-- `INVALID`: malformed, tampered, or failed signature/challenge check.
+- `AGREES` (exit 0): valid bundle, all batch outputs match the CPU evaluator bit-for-bit.
+- `DISAGREES` (exit 10): valid bundle, but one or more batches differ from the CPU evaluator (please still open the PR — genuine hardware disagreements are high-value bug reports, and `batches.json` includes the raw hex outputs for diagnosis!).
+- `INVALID` (exit 1): malformed, tampered, expired, or failed signature/challenge/layout check.
 
 ### 5. Open a Pull Request
 
-Commit only your bundle directory under `evidence/hardware/<kernel_id>/<target_arch>/<your-github-handle>-<id>/` on a new branch from `main` and open a PR using the **Hardware Evidence Submission** template.
+Commit **only** your bundle directory under `evidence/hardware/<kernel_id>/<target_arch>/<your-github-handle>-<id>/` on a new branch from up-to-date `main` and open a PR targeting `main` using the **Hardware Evidence Submission** template. Do not add other files under `evidence/hardware/` or modify/delete existing bundles.
+
+## Maintainer Flow: Issuing a Challenge
+
+Each challenge must have a **globally unique `challenge_id`** (never reused across contributors or issues), must be posted as its **own comment** (one challenge per comment), and must be posted **within 1 hour** of `issued_at` inside a fenced ```json``` (or `~~~json`) block:
+
+```sh
+python3 tools/hw_evidence_harness.py challenge \
+  --challenge-id gh-<ISSUE_NUM>-<HANDLE>-01 \
+  --kernel block_sum \
+  --arch sm_90a \
+  --recipient <HANDLE> \
+  --issue-number <ISSUE_NUM> \
+  --valid-days 7
+```
 
 ## Self-Test Mode (No GPU Required)
 
@@ -93,5 +117,6 @@ echo "selftest-user namespaces=\"cuda-emulator-hw-evidence/2\" $(cat /tmp/selfte
 python3 tools/hw_evidence_verify.py /tmp/selftest-bundle \
   --allowed-signers /tmp/selftest_signers \
   --allow-self-test \
-  --offline-no-github
+  --offline-no-github \
+  --no-live-expiry
 ```

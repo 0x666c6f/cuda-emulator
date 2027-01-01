@@ -37,7 +37,7 @@ body:
     attributes:
       label: Prerequisites
       options:
-        - label: My GitHub account has a public SSH key registered (visible at github.com/<user>.keys or ssh_signing_keys).
+        - label: My GitHub account has an Ed25519 or ECDSA SSH Signing Key registered under GitHub Settings -> SSH and GPG keys -> Signing Keys (visible at api.github.com/users/<user>/ssh_signing_keys; authentication-only .keys are rejected).
           required: true
         - label: I will execute the kernel on physical silicon matching the declared target_arch.
           required: true
