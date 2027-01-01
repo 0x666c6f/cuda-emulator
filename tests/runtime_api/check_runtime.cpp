@@ -98,9 +98,10 @@ void test_device_management() {
 
   /* cudaInitDevice */
   CHECK(cudaInitDevice(1, 0, 0) == cudaErrorInvalidDevice);
-  CHECK(cudaInitDevice(0, 0, 1) == cudaErrorInvalidValue);
-  CHECK(cudaInitDevice(0, 0xFFFFu, 0) == cudaErrorInvalidValue);
-  CHECK(cudaInitDevice(0, cudaDeviceScheduleYield, 0) == cudaSuccess);
+  CHECK(cudaInitDevice(0, 0, 1) == cudaSuccess);
+  CHECK(cudaInitDevice(0, 0xFFFFu, 0) == cudaSuccess);  // not looked at
+  CHECK(cudaInitDevice(0, 0xFFFFu, cudaInitDeviceFlagsAreValid) == cudaErrorInvalidValue);
+  CHECK(cudaInitDevice(0, cudaDeviceScheduleYield, cudaInitDeviceFlagsAreValid) == cudaSuccess);
 
   unsigned int flags = 0;
   CHECK(cudaGetDeviceFlags(nullptr) == cudaErrorInvalidValue);
@@ -208,7 +209,7 @@ void test_memory_and_templates() {
 
   unsigned int hflags = 999u;
   void* hdev = nullptr;
-  CHECK(cudaHostGetFlags(&hflags, hp2) == cudaSuccess && hflags == cudaHostAllocMapped);
+  CHECK(cudaHostGetFlags(&hflags, hp2) == cudaSuccess && hflags == (cudaHostAllocMapped | cudaHostAllocPortable));  // GB10 gate 2518 keeps Portable
   CHECK(cudaHostGetDevicePointer(&hdev, hp2, 0) == cudaSuccess && hdev == hp2);
   CHECK(cudaHostGetDevicePointer(&hdev, hp2, 1) == cudaErrorInvalidValue);
   CHECK(cudaHostGetFlags(&hflags, &stack_x) == cudaErrorInvalidValue);
@@ -239,7 +240,8 @@ void test_memory_and_templates() {
   cudaMemLocation loc_bad = {cudaMemLocationTypeDevice, 3};
   CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetReadMostly, loc_dev) == cudaSuccess);
   CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetPreferredLocation, loc_host) == cudaSuccess);
-  CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetReadMostly, loc_bad) == cudaErrorInvalidDevice);
+  CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetReadMostly, loc_bad) == cudaSuccess);
+  CHECK(cudaMemAdvise(um, 32 * sizeof(int), cudaMemAdviseSetPreferredLocation, loc_bad) == cudaErrorInvalidValue);
   CHECK(cudaMemAdvise(nullptr, 16, cudaMemAdviseSetReadMostly, loc_dev) == cudaErrorInvalidValue);
   CHECK(cudaMemPrefetchAsync(um, 32 * sizeof(int), loc_dev, 0, nullptr) == cudaSuccess);
   CHECK(cudaMemPrefetchAsync(um, 32 * sizeof(int), loc_host, 0, nullptr) == cudaSuccess);

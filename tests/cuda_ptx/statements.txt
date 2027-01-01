@@ -58,7 +58,7 @@
 + n cp.async.bulk.wait_group %0;
 + n cp.async.bulk.wait_group.read %0;
 + n cp.async.bulk.wait_group.sync_restrict::proxy::async %0;
-- r cp.async.mbarrier.arrive.b64 [%0];
++ r cp.async.mbarrier.arrive.b64 [%0];
 - r cp.async.mbarrier.arrive.noinc.b64 [%0];
 + rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.and.b32 [%0], [%1], %2, [%3];
 + rrrr cp.reduce.async.bulk.shared::cluster.shared::cta.mbarrier::complete_tx::bytes.or.b32 [%0], [%1], %2, [%3];
@@ -382,7 +382,7 @@
 + R mov.u32 %0, %%nctaid.y;
 + R mov.u32 %0, %%nctaid.z;
 + R mov.u32 %0, %%smid;
-- R mov.u32 %0, %%nsmid;
++ R mov.u32 %0, %%nsmid;
 + L mov.u64 %0, %%gridid;
 + R { .reg .pred P_OUT; mov.pred P_OUT, %%is_explicit_cluster; selp.b32 %0, 1, 0, P_OUT; }
 + R mov.u32 %0, %%clusterid.x;
@@ -410,8 +410,8 @@
 + L mov.u64 %0, %%globaltimer;
 + R mov.u32 %0, %%globaltimer_lo;
 + R mov.u32 %0, %%globaltimer_hi;
-- R mov.u32 %0, %%total_smem_size;
-- R mov.u32 %0, %%aggr_smem_size;
++ R mov.u32 %0, %%total_smem_size;
++ R mov.u32 %0, %%aggr_smem_size;
 + R mov.u32 %0, %%dynamic_smem_size;
 + L mov.u64 %0, %%current_graph_exec;
 + Rr getctarank.shared::cluster.u32 %0, %1;

@@ -35,6 +35,13 @@ def main():
         env.pop(key, None)
 
     golden = json.loads((HERE / 'golden.json').read_text())
+    fallback = bytes.fromhex((HERE / 'fallback-gb10.hex').read_text())
+    mode_bytes = 3 * 16 * 2
+    recognized_bytes = 4 * mode_bytes
+    if len(fallback) != 8 * mode_bytes or fallback[recognized_bytes:] != fallback[:mode_bytes] * 4:
+        raise ValueError('invalid GB10 rounding-fallback reference')
+    if fallback[:mode_bytes] == fallback[mode_bytes:2 * mode_bytes]:
+        raise ValueError('fixture must distinguish nearest-even from toward-zero')
 
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -58,6 +65,7 @@ def main():
         cbld = td / 'consumer-build'
         csrc.mkdir()
         shutil.copy(HERE / 'boundaries.cpp', csrc / 'boundaries.cpp')
+        shutil.copy(HERE / 'fallback.cu', csrc / 'fallback.cpp')
         (csrc / 'CMakeLists.txt').write_text(
             'cmake_minimum_required(VERSION 3.16)\n'
             'project(ue5m3_scalar_boundaries_relocated LANGUAGES CXX)\n'
@@ -66,6 +74,9 @@ def main():
             'add_executable(ue5m3_scalar_boundaries_consumer boundaries.cpp)\n'
             'target_link_libraries(ue5m3_scalar_boundaries_consumer PRIVATE cuda_emulator::cuda_emulator)\n'
             'target_compile_options(ue5m3_scalar_boundaries_consumer PRIVATE -Wall -Wextra -Werror)\n'
+            'add_executable(ue5m3_rounding_fallback fallback.cpp)\n'
+            'target_link_libraries(ue5m3_rounding_fallback PRIVATE cuda_emulator::cuda_emulator)\n'
+            'target_compile_options(ue5m3_rounding_fallback PRIVATE -fstrict-enums)\n'
         )
         run([cmake, '-S', str(csrc), '-B', str(cbld),
              f'-DCMAKE_CXX_COMPILER={cxx}',
@@ -75,6 +86,9 @@ def main():
 
         out = run([str(cbld / 'ue5m3_scalar_boundaries_consumer')], env=env).stdout
         verify_output(out, golden)
+        fallback_cmd = [str(cbld / 'ue5m3_rounding_fallback')]
+        if run(fallback_cmd, env=env).stdout != fallback:
+            raise ValueError('installed UE5M3 rounding fallback differs from GB10')
 
         # Negative controls on the disposable relocated installation.
         orig = fp8_h.read_text()
@@ -112,7 +126,20 @@ def main():
             finally:
                 fp8_h.write_text(orig)
 
-    print(f"relocated scalar UE5M3 boundaries: {golden['line_count']} CUDA 13.5 host lines exact, 3 controls rejected")
+        # Rebuild with the old fallback and require a mismatch only on unrecognized modes.
+        target = '    mode = cudaRoundNearest;'
+        if orig.count(target) != 1:
+            raise ValueError('cannot uniquely inject UE5M3 rounding-fallback fault')
+        fp8_h.write_text(orig.replace(target, '    mode = cudaRoundZero;'))
+        run([cmake, '--build', str(cbld), '--target', 'ue5m3_rounding_fallback'], env=env)
+        bad = run(fallback_cmd, env=env).stdout
+        if len(bad) != len(fallback) or bad[:recognized_bytes] != fallback[:recognized_bytes]:
+            raise ValueError('fallback fault changed recognized modes or output length')
+        if bad[recognized_bytes:] == fallback[recognized_bytes:]:
+            raise ValueError('comparison accepted the wrong UE5M3 rounding fallback')
+
+    print(f"relocated UE5M3: {golden['line_count']} CUDA 13.5 host boundary lines and "
+          f"{len(fallback)} GB10 fallback bytes exact, 4 controls rejected")
 
 
 if __name__ == '__main__':

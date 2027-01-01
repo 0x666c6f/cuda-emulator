@@ -6,6 +6,8 @@
 #include <unistd.h>
 #include <vector>
 
+#include "own_folder.h"
+
 namespace {
 struct HostAcc {
   uint32_t sum;
@@ -33,7 +35,8 @@ void CUDA_CB obj_destroy(void* ptr) {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  const OwnFolder folder(argc, argv);
   CUdevice dev = 0;
   CUcontext ctx = nullptr;
   if (cuInit(0) != CUDA_SUCCESS || cuDeviceGet(&dev, 0) != CUDA_SUCCESS ||
@@ -215,8 +218,10 @@ int main() {
               r_gm_get1, r_gm_set, r_gm_get2, r_gm_trim);
 
   // 4. DebugDotPrint, ConditionalHandleCreate, UserObjects, ExternalSemaphore graph nodes
-  const char* dot_path = "/tmp/gb10_parity_graphs_update_test.dot";
+  const std::string dot_file = folder.file("graph.dot");
+  const char* dot_path = dot_file.c_str();
   const int r_dot = int(cuGraphDebugDotPrint(g, dot_path, 0));
+  folder.written();
   int dot_nonempty = 0;
   if (FILE* f = std::fopen(dot_path, "rb")) {
     std::fseek(f, 0, SEEK_END);

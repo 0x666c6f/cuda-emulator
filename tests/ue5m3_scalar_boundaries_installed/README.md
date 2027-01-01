@@ -26,3 +26,15 @@ captures (such as `tests/fp8_ue5m3_scalar/gb10.json`).
 Three negative controls mutate the disposable relocated `cuda_fp8.h` and verify
 that wrong overflow rounding mode, wrong infinity saturation mode, and wrong
 `halfraw` overflow threshold (`248 -> 250`) are each detected.
+
+The same relocated CTest also builds `fallback.cu` against the installed
+header. The GB10 capture in `fallback-gb10.hex` has 96 bytes per raw rounding
+code, in order `0, 1, 2, 3, 4, 7, 0x80000000, 0xffffffff`. It covers a halfway
+input, a value above halfway, and overflow across float, double, half, and
+BF16 scalar and packed inputs with both saturation modes. The capture uses
+CUDA 13.5.79 on GB10 (`nvcc -std=c++17 -arch=sm_121a`), and the CUDA 13.5.1
+host output matches it exactly.
+
+All four unrecognized encodings take the nearest-even path. The injected
+round-toward-zero fallback changes these rows while leaving the four
+recognized-mode rows exact.

@@ -161,7 +161,7 @@ def controls(options, work):
         'partial': 'unknown.last', 'predicate': 'mov.b32', 'read': 'expected initialized r',
         'write': 'expected writable r', 'unset': 'output %0 never written', 'wrong': 'expected initialized h',
         'local': 'expected initialized h register, got t', 'vector': 'duplicate vector destination',
-        'policy': 'expected fraction 1.0', 'suffix': 'cvt.rn.f16x2.f32.extra', 'width': 'unsupported copy size',
+        'policy': 'fraction outside (0, 1]', 'suffix': 'cvt.rn.f16x2.f32.extra', 'width': 'unsupported copy size',
         'wait': 'cp.async.wait_group', 'nc': 'an __ldg of what is no weight', 'align': 'misaligned address',
         'null': 'null or misaligned', 'hint': 'unsupported cache policy', 'count': 'source size exceeds',
         'shared-load': 'ld.global: shared address', 'shared-source': 'cp.async: shared source',

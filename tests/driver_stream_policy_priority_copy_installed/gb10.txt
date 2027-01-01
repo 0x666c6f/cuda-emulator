@@ -1,0 +1,8 @@
+create first=0 second=0
+set-source-yield status=0
+set-destination-spin status=0
+source-before-copy policy-status=0 priority-status=0 policy-guards=1,1 priority-guards=1,1 policy=3 priority=-1
+destination-before-copy policy-status=0 priority-status=0 policy-guards=1,1 priority-guards=1,1 policy=2 priority=-2
+copy status=0
+source-after-copy policy-status=0 priority-status=0 policy-guards=1,1 priority-guards=1,1 policy=3 priority=-1
+destination-after-copy policy-status=0 priority-status=0 policy-guards=1,1 priority-guards=1,1 policy=3 priority=-1

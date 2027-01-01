@@ -1,0 +1,11 @@
+create first=0 second=0
+set-first-spin status=0
+set-second-yield status=0
+baseline-first policy-status=0 priority-status=0 policy-guards=1,1 priority-guards=1,1 policy=2 priority=-1
+baseline-second policy-status=0 priority-status=0 policy-guards=1,1 priority-guards=1,1 policy=3 priority=-2
+set-first-yield status=0
+first-after-first-set policy-status=0 priority-status=0 policy-guards=1,1 priority-guards=1,1 policy=3 priority=-1
+second-after-first-set policy-status=0 priority-status=0 policy-guards=1,1 priority-guards=1,1 policy=3 priority=-2
+set-second-spin status=0
+first-after-second-set policy-status=0 priority-status=0 policy-guards=1,1 priority-guards=1,1 policy=3 priority=-1
+second-after-second-set policy-status=0 priority-status=0 policy-guards=1,1 priority-guards=1,1 policy=2 priority=-2

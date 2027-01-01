@@ -5,6 +5,13 @@
 #include "../small_float.h"
 #include "cuda_bf16.h"
 
+#include <type_traits>
+
+// CUDA announces the FP8 types to C++ code that tests for them.
+#if defined(__cplusplus)
+#define __CUDA_FP8_TYPES_EXIST__
+#endif
+
 using __nv_fp8_storage_t = uint8_t;
 using __nv_fp8x2_storage_t = uint16_t;
 using __nv_fp8x4_storage_t = uint32_t;
@@ -90,6 +97,10 @@ inline uint8_t ue5m3(uint64_t x, __nv_saturation_t sat, cudaRoundMode mode) {
   const uint64_t mag = x & ((uint64_t(1) << (M + E)) - 1);
   if (mag > inf) return 255;
   if (mag == inf) return sat == __NV_NOSAT ? 255 : 254;
+  // CUDA 13.5 uses nearest-even for unrecognized UE5M3 rounding codes.
+  using RoundBits = std::make_unsigned_t<std::underlying_type_t<cudaRoundMode>>;
+  if (bits<RoundBits>(mode) > cudaRoundMinInf)
+    mode = cudaRoundNearest;
   unsigned code = narrow<E, M>(mag, {5, 3}, mode);
   if (code == 255 && (sat != __NV_NOSAT || mode == cudaRoundZero || mode == cudaRoundMinInf))
     return 254;
@@ -106,6 +117,10 @@ inline uint8_t e8m0(uint64_t x, __nv_saturation_t sat, cudaRoundMode mode) {
   const uint64_t frac = x & (unit - 1);
   const unsigned top = sat == __NV_NOSAT ? 255 : 254;
   if (field == max_exp) return frac ? 255 : top;
+  // CUDA documents round-up as the defensive fallback for an unknown mode.
+  using RoundBits = std::make_unsigned_t<std::underlying_type_t<cudaRoundMode>>;
+  if (bits<RoundBits>(mode) > cudaRoundMinInf)
+    mode = cudaRoundPosInf;
   const bool up = mode == cudaRoundPosInf, nearest = mode == cudaRoundNearest;
   if (E == 8 && !field) return up ? frac > unit / 2 : nearest && frac >= 3 * (unit / 4);
   const int base = int(field) - int(max_exp / 2) + 127;

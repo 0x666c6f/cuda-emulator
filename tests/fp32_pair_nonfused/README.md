@@ -29,3 +29,5 @@ bash tests/fp32_pair_nonfused/run.sh ./fresh-results "$PWD/prefix-Debug" "$PWD/p
 The fault arm flips just the sign bit of lane `y` on row 6 of the
 round-to-nearest multiplication. The checker requires exactly that one
 mismatch, where a captured negative zero became positive zero.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).

@@ -458,7 +458,7 @@ def wrap_input(payload: bytes) -> bytes:
     return LEFT_GUARD + payload + RIGHT_GUARD
 
 
-def build_oracle_bundle():
+def build_oracle_bundle(sizes=(24, 700)):
     plain_rec = gen_records()
     col_rec, col_stats = by_column_records(plain_rec)
     nw_bytes, nw_f32 = gen_nw()
@@ -473,7 +473,7 @@ def build_oracle_bundle():
 
     w1_rows, w2_rows = predecode_experts(plain_rec)
     cases = {}
-    for rows in (24, 700):
+    for rows in sizes:
         grp_b, raw, _, counts = gen_routes(rows)
         a1_b, bank1 = gen_activations(rows, 2.5)
         a2_b, bank2 = gen_activations(rows, 0.0)
@@ -538,15 +538,16 @@ def build_oracle_bundle():
     if cases[24]["y1"][0] != PREDICTED_FAULTS["mask-y-align16"][3]:
         raise ValueError("mask-y-align16 prediction drift")
 
-    _, _, y1_bad_ord, _ = eval_pass(700, cases[700]["bank1"], cases[700]["raw_routes"], w1_rows, w2_rows, nw_f32, "O_LINE", 0xEE)
-    o_idx = next(i for i, (a, b) in enumerate(zip(cases[700]["y1"], y1_bad_ord)) if a != b)
-    if ("p1_y", o_idx, cases[700]["y1"][o_idx], y1_bad_ord[o_idx]) != PREDICTED_FAULTS["wrong-order-700"]:
-        raise ValueError("wrong-order-700 prediction drift")
+    if 700 in cases:
+        _, _, y1_bad_ord, _ = eval_pass(700, cases[700]["bank1"], cases[700]["raw_routes"], w1_rows, w2_rows, nw_f32, "O_LINE", 0xEE)
+        o_idx = next(i for i, (a, b) in enumerate(zip(cases[700]["y1"], y1_bad_ord)) if a != b)
+        if ("p1_y", o_idx, cases[700]["y1"][o_idx], y1_bad_ord[o_idx]) != PREDICTED_FAULTS["wrong-order-700"]:
+            raise ValueError("wrong-order-700 prediction drift")
 
-    _, h2_dirty_map, _, _ = eval_pass(700, cases[700]["bank2"], cases[700]["raw_routes"], w1_rows, w2_rows, nw_f32, "O_TILE", 0xEE, skip_w1_item0=True)
-    q_idx = next(i for i, (a, b) in enumerate(zip(cases[700]["h2_map"][0xEE], h2_dirty_map[0xEE])) if a != b)
-    if ("p2_h", q_idx, cases[700]["h2_map"][0xEE][q_idx], None) != PREDICTED_FAULTS["dirty-queue-700"]:
-        raise ValueError("dirty-queue-700 prediction drift")
+        _, h2_dirty_map, _, _ = eval_pass(700, cases[700]["bank2"], cases[700]["raw_routes"], w1_rows, w2_rows, nw_f32, "O_TILE", 0xEE, skip_w1_item0=True)
+        q_idx = next(i for i, (a, b) in enumerate(zip(cases[700]["h2_map"][0xEE], h2_dirty_map[0xEE])) if a != b)
+        if ("p2_h", q_idx, cases[700]["h2_map"][0xEE][q_idx], None) != PREDICTED_FAULTS["dirty-queue-700"]:
+            raise ValueError("dirty-queue-700 prediction drift")
 
     return col_rec, cases
 
@@ -677,9 +678,9 @@ def first_diff_byte(want: bytes, got: bytes) -> tuple[int, int, int] | None:
     return i, want[i], got[i]
 
 
-def run_all(binary: Path) -> None:
-    col_rec, cases = build_oracle_bundle()
-    for rows in (24, 700):
+def run_all(binary: Path, sizes=(24, 700)) -> None:
+    col_rec, cases = build_oracle_bundle(sizes)
+    for rows in sizes:
         case = cases[rows]
         pins = FROZEN[rows]
         for backend in ("plain", "columns"):
@@ -738,6 +739,8 @@ def run_all(binary: Path) -> None:
         (700, "dirty-queue-700"),
     )
     for rows, mode in fault_runs:
+        if rows not in cases:
+            continue
         case = cases[rows]
         stream_name, want_idx, want_exp, want_got = PREDICTED_FAULTS[mode]
         for fill in FILLS:
@@ -772,10 +775,10 @@ def main() -> int:
         build_oracle_bundle()
         print("ORACLE_SELF_CHECK_PASS: all 21 frozen digests and 4 predicted fault offsets verified")
         return 0
-    if len(sys.argv) != 2:
-        sys.stderr.write("usage: python3 check.py (--check-oracle | LAUNCH_BINARY)\n")
+    if len(sys.argv) != 2 and sys.argv[2:] != ["--short"]:
+        sys.stderr.write("usage: python3 check.py (--check-oracle | LAUNCH_BINARY [--short])\n")
         return 2
-    run_all(Path(sys.argv[1]).resolve(strict=True))
+    run_all(Path(sys.argv[1]).resolve(strict=True), (24,) if sys.argv[2:] else (24, 700))
     return 0
 
 

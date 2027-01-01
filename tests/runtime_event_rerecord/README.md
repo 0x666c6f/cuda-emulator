@@ -16,3 +16,8 @@ completed work, completion of an older recording while the new one is held, and
 an invalid re-record that leaves the latest successful recording intact.
 Scope is work captured from same-stream host callbacks in the current CPU
 execution model. Callback submission still executes inline.
+
+The completion of host work is a done flag and a timestamp under a mutex, with a
+condition variable that wakes the waiters, shared between the work and the
+events that recorded it. `emu/runtime_core.cpp` uses only the headers that
+`tools/check_core.py` allows there, so it has no `<future>` or `<optional>`.

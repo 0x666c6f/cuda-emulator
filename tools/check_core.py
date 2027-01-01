@@ -32,7 +32,7 @@ CORE = set("""
     emu/device_math64.h
     emu/include/vector_functions.h emu/include/vector_types.h
     emu/include/nv/target emu/include/cuda/std/__cccl/compiler.h emu/include/cuda/std/__thread/threading_support.h
-    emu/include/cuda/std/__cmath/fpclassify.h emu/include/cuda/std/__cmath/traits.h
+    emu/include/cuda/std/__cmath/fpclassify.h emu/include/cuda/std/__cmath/traits.h emu/include/cuda/std/__cstdlib/aligned_alloc.h
     emu/cluster.h
     emu/nvcc.h emu/cccl.h emu/include/cudaTypedefs.h emu/include/thrust/system/cuda/detail/core/triple_chevron_launch.h
     emu/include/cuda.h emu/include/cuda_fp16.h emu/include/cuda_core_types.h emu/include/cuda_runtime.h emu/include/cuda_runtime_api.h emu/include/dim3.h emu/include/driver_types.h
@@ -40,6 +40,7 @@ CORE = set("""
     emu/mxf4_emu.h emu/ptx_const_ld.h emu/ptx_inline.h emu/ptx_traps.h emu/runtime_core.cpp emu/runtime_state.h emu/shared_races.cpp emu/shared_races.h emu/sqrt_bf16_rn.h emu/tanh_approx.h emu/tensor_inputs.h emu/tensor_sum.h emu/include/cooperative_groups.h
     emu/include/cooperative_groups/details/invoke.h
     emu/cooperative_groups_fp64.cpp emu/include/cooperative_groups/reduce.h emu/include/cooperative_groups/scan.h
+    emu/include/cooperative_groups/memcpy_async.h
     emu/include/cooperative_groups/details/operations.h
     emu/approx_unit.h emu/fast_math.h emu/fp16_family.h emu/half.h emu/include/cuda_bf16.h emu/rounding.h emu/round_mode.h
     emu/e4m3x2.h emu/e5m2x2.h emu/ue8m0x2.h
@@ -52,11 +53,13 @@ SYSTEM.add('string_view')
 SYSTEM.update({'cerrno', 'cfenv', 'charconv'})  # PTX initializer parsing and rounding
 CORE |= {'emu/mma_forms.h', 'emu/mma_sync.cpp', 'emu/mma_sync.h'}  # matrix products by their PTX names
 CORE |= {'emu/function_parameters.cpp'}  # cudaFuncGetParamInfo for kernels of a loaded library
+CORE.add('emu/include/cooperative_groups/details/atomic_update.h')  # group reductions into cuda::atomic and cuda::atomic_ref
 CORE.add('emu/include/bits/std_abs.h')  # room for a GB10's abs(float) beside the library's
 SYSTEM |= {'bits/c++config.h', 'bits/std_abs.h'}
 CORE.add('emu/ptx_generic.h')  # atomics, loads and stores at generic addresses from inline PTX
 CORE |= {'emu/launch_syntax.h', 'emu/last_error.h'}  # launches in unchanged source, after tools/launch_syntax.py
 CORE.add('emu/ptx_bits.h')  # integer register operations from inline PTX
+CORE.add('emu/ptx_int.h')  # integer arithmetic operations from inline PTX
 CORE.add('emu/ptx_sreg.h')  # special-register reads from inline PTX
 CORE.add('emu/ptx_mem_order.h')  # memory-ordered ld/st from inline PTX
 CORE.add('emu/ptx_cvt_int.h')  # integer-to-integer conversions from inline PTX
@@ -66,8 +69,17 @@ CORE.add('emu/ptx_atom_generic.h')  # plain generic atom/red with cas.b16 (in th
 CORE.add('emu/ptx_atom_f64.h')  # global and shared f64 atom/red (in the file list in #763)
 CORE.add('emu/ptx_atom_scalar.h')  # plain integer scalar atom/red from inline PTX
 CORE.add('emu/ptx_local_ldst.h')  # plain/.volatile local scalar and vector ld/st from inline PTX
+CORE.add('emu/ptx_atom_order.h')  # memory-ordered integer scalar atom/red from inline PTX
+CORE.add('emu/ptx_global_ldst.h')  # plain/.volatile global scalar, vector, and 256-bit ld/st from inline PTX
+CORE.add('emu/ptx_generic_ldst.h')  # plain/.volatile generic ld/st from inline PTX (in the file list in #734)
 CORE.add('emu/ptx_carry.h')  # extended-precision integer carry-chain operations from inline PTX
+CORE |= {'emu/ptx_cvt_f64_short.h', 'emu/ptx_cvt_fp32_short.h', 'emu/ptx_cvt_short_cross.h', 'emu/ptx_cvt_short_f64.h', 'emu/ptx_fp32_fp46.h', 'emu/ptx_fp32_fp8.h', 'emu/ptx_fp32_half_pair_rn.h', 'emu/ptx_packed_half_fp46.h', 'emu/ptx_packed_integer.h', 'emu/ptx_s2f6_encode.h'}  # conversions and packed integer arithmetic from inline PTX
+CORE |= {'emu/ptx_bf16_fp8.h', 'emu/ptx_cvt_fp6_scaled.h', 'emu/ptx_cvt_fp8_scaled.h', 'emu/ptx_cvt_s2f6_expand_scale.h', 'emu/ptx_cvt_s2f6_scaled.h', 'emu/ptx_fp32_half_pair_rz.h', 'emu/ptx_fp46_half.h', 'emu/ptx_fp8_narrow.h', 'emu/ptx_fp_self.h', 'emu/ptx_packed_bf16_expand.h', 'emu/ptx_s2f6_decode.h', 'emu/ptx_tf32_narrow.h'}  # conversions from inline PTX
+CORE |= {'emu/ptx_gb10_smem.h', 'emu/ptx_packed_extrema.h', 'emu/ptx_packed_wrap.h'}  # packed integer arithmetic and special registers from inline PTX
+CORE.add('emu/ptx_mixed.h')  # add, sub and fma of FP16 or BF16 operands with an FP32 result from inline PTX
 CORE.add('emu/include/mma.h')  # CUDA's warp matrix functions
+CORE |= {'emu/block_occupancy.cpp', 'emu/block_occupancy.h'}
+CORE |= {'emu/device_runtime.cpp', 'emu/include/cuda_device_runtime_api.h'}  # the device-side launch, as far as it goes
 CORE.add('emu/launch_memory.cpp')  # `extern __shared__` arrays
 CORE.add('emu/mma_rows.h')  # ldmatrix, stmatrix and movmatrix
 CORE.add('emu/ptx_tensor.h')  # the same from inline PTX
@@ -82,6 +94,8 @@ CORE.add('emu/include/cuda/ptx')  # the functions of <cuda/ptx>, from CUDA's own
 SYSTEM |= {'concepts', 'limits', 'tuple'}  # of cuda_tile.h
 CORE |= {'emu/ptx_wmma.h', 'emu/wmma_tile.h'}  # wmma.load, wmma.store and wmma.mma from inline PTX
 SYSTEM.add('time.h')  # clock_t, for clock()
+CORE |= {'emu/include/cuda/__ptx/instructions/get_sreg.h', 'emu/include/cuda/__warp/lane_mask.h'}  # cuda::device::lane_mask
+SYSTEM.add('unwind.h')  # _Unwind_Backtrace, for lane_mask::all_active() call-site grouping
 SYSTEM.add('dlfcn.h')  # dlopen and dlsym, before driver_api.h of libcu++ gets the emulator's
 SYSTEM.update({'atomic', 'chrono'})  # %globaltimer of PTX modules
 SYSTEM.add('new')  # std::bad_alloc when storing compiler launch configurations

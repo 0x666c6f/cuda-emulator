@@ -171,3 +171,66 @@ bool device_limit(size_t* to, int limit, cudaError_t* said) {
 }
 }  // namespace rt
 }  // namespace emu
+
+/* The device-side launch of cuda_device_runtime_api.h (tests/device_launch_installed): cudaLaunchDevice checks a launch as a GB10 does (GPU gate 2345) and
+ * keeps the error of the GPU thread in the store of device_error above. It does not run the child grid: a launch that a GB10 would run fails closed with
+ * cudaErrorNotSupported. A launch with <<<>>> in a kernel runs its grid (device_launch.h). */
+#include "cuda_device_runtime_api.h"
+
+#include <map>
+#include <memory>
+#include <stdint.h>
+#include <stdio.h>
+#include <utility>
+#include <vector>
+
+namespace {
+
+/* The parameter buffers of the grid that runs now, until the next one. The error of each GPU thread is the one of emu::rt::device_error above, which the
+ * kernel's cudaGetLastError and cudaPeekAtLastError read, also for the runtime's other functions in kernels. */
+struct Buffers {
+  uint64_t launch = ~0ull;
+  std::vector<std::unique_ptr<unsigned char[]>> list;
+};
+thread_local Buffers buffers;
+
+std::vector<std::unique_ptr<unsigned char[]>>& buffers_now() {
+  if (buffers.launch != emu::launch_count()) {
+    buffers.list.clear();
+    buffers.launch = emu::launch_count();
+  }
+  return buffers.list;
+}
+
+cudaError_t fail(cudaError_t e) { return emu::launching() ? emu::rt::device_error(e) : e; }
+
+}  // namespace
+
+extern "C" cudaError_t CUDARTAPI cuda_emu_device_error(int take) {
+  if (!emu::launching()) return cudaSuccess;
+  return emu::rt::device_last_error(take != 0);
+}
+
+extern "C" void* CUDARTAPI cudaGetParameterBuffer(size_t alignment, size_t size) {
+  if (!emu::launching()) return nullptr;  // device code only
+  const size_t align = alignment > 64 ? alignment : 64;  // a GB10 gives 64-byte aligned buffers
+  auto& list = buffers_now();
+  list.emplace_back(new unsigned char[size + align]());
+  auto address = reinterpret_cast<uintptr_t>(list.back().get());
+  return reinterpret_cast<void*>((address + align - 1) / align * align);
+}
+
+extern "C" cudaError_t CUDARTAPI cudaLaunchDevice(void* func, void* parameterBuffer, dim3 grid, dim3 block, unsigned int sharedMemSize,
+                                                  cudaStream_t stream) {
+  (void)sharedMemSize;
+  if (!emu::launching()) return cudaErrorNotSupported;  // device code only
+  if (!func || !parameterBuffer) return fail(cudaErrorInvalidValue);
+  if (!grid.x || !grid.y || !grid.z || !block.x || !block.y || !block.z || emu::too_large(block)) return fail(cudaErrorInvalidConfiguration);
+  if (stream) return fail(cudaErrorInvalidValue);  // a GB10 refuses the tail-launch and fire-and-forget streams outside a device graph too
+  static bool told = false;
+  if (!told) {
+    told = true;
+    fprintf(stderr, "cuda-emulator: cudaLaunchDevice: a child grid cannot run while its parent grid runs (cudaErrorNotSupported)\n");
+  }
+  return fail(cudaErrorNotSupported);
+}
