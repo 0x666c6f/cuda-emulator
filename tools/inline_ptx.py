@@ -3024,8 +3024,36 @@ class Program:
     # The type of the surface, and where x, y and z are among the coordinates. A layer is z. A name of three dimensions or a layer of two has one number more
     SURFACES = {'1d': ('1D', 1, (0, None, None)), '2d': ('2D', 2, (0, 1, None)), '3d': ('3D', 4, (0, 1, 2)), 'a1d': ('1DLayered', 2, (1, None, 0)), 'a2d': ('2DLayered', 4, (1, 2, 0))}
 
+    # sured.b: the operations and operand types that ptxas 13.5 takes for an sm_121a, with the C type of each
+    REDUCTIONS = {('add', 'u32'): '::uint32_t', ('add', 's32'): '::uint32_t', ('add', 'u64'): '::uint64_t',
+                  **{(op, t): c for op in ('min', 'max') for t, c in (('u32', '::uint32_t'), ('s32', '::int32_t'), ('u64', '::uint64_t'), ('s64', '::int64_t'))},
+                  ('and', 'b32'): '::uint32_t', ('or', 'b32'): '::uint32_t'}
+
+    def reduction(self, args):
+        """sured.b with a surface object, at a byte offset as a GB10 has it. tests/ptx_surface_reduce/README.md has the rules."""
+        m = re.fullmatch(r'sured\.b\.(add|min|max|and|or)\.(1d|2d|3d)\.([us](?:32|64)|b32)\.(trap|clamp|zero)', self.op)
+        require(m and (m[1], m[3]) in self.REDUCTIONS, 'unsupported opcode')
+        op, geometry, ctype, mode = m[1], m[2], self.REDUCTIONS[m[1], m[3]], m[4]
+        require(len(args) == 2, 'wrong operand count')
+        found = re.fullmatch(r'\[\s*(%?\w+)\s*,\s*(\{[^{}]*\}|%?\w+)\s*\]', args[0])
+        require(found, 'expected [surface object, {coordinates}]')
+        at = self.group(found[2]) if found[2][0] == '{' else [found[2]]
+        kind, size, order = self.SURFACES[geometry]
+        require(len(at) == size, 'wrong number of coordinates')
+        at = [self.word(x) for x in at]
+        where = ', '.join('0u' if i is None else at[i] for i in order)
+        wide = m[3].endswith('64')
+        reg = self.regs.get(args[1])
+        require(reg and reg.kind == ('l' if wide else 'r'), f'expected a register of {"l" if wide else "r"}, got {args[1]}')
+        value = f'{ctype}({self.read(args[1], reg.kind)})'
+        self.code.append(f'::emu::ptx::surface::reduce<::emu::ptx::surface::k{op.capitalize()}>({self.read(found[1], "l")}, '
+                         f'::emu::ptx::surface::k{kind}, {where}, ::cudaBoundaryMode{mode.capitalize()}, {value});')
+        return True
+
     def surface(self, args):
-        """suld.b and sust.b with a surface object: bytes as they are. False for another instruction."""
+        """suld.b and sust.b with a surface object: bytes as they are, and sured.b. False for another instruction."""
+        if self.op.startswith('sured.b.'):
+            return self.reduction(args)
         m = re.fullmatch(r'su(ld|st)\.b\.(1d|2d|3d|a1d|a2d)(?:\.v([24]))?\.b(8|16|32|64)\.(trap|clamp|zero)', self.op)
         if not m:
             return False
