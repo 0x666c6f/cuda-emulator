@@ -33,6 +33,7 @@
 #include "ptx_fp8_narrow.h"
 #include "ptx_mov.h"
 #include "ptx_fp32_half_pair_rz.h"
+#include "ptx_video_scalar_shift.h"
 #include "ptx_shared_ldst.h"
 #include "ptx_gb10_smem.h"
 #include "ptx_atom_scalar.h"
