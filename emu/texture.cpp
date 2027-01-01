@@ -1074,6 +1074,14 @@ cudaError_t cudaFreeArray(cudaArray_t array) {
   delete array;
   return cudaSuccess;
 }
+/* The format an array was made with, also of a level of a mipmapped array. A null desc is cudaErrorInvalidValue before a null array, which is
+ * cudaErrorInvalidResourceHandle and leaves desc alone (tests/texture_channel_desc). */
+cudaError_t cudaGetChannelDesc(cudaChannelFormatDesc* desc, cudaArray_const_t array) {
+  if (!desc) return fail(cudaErrorInvalidValue);
+  if (!array) return fail(cudaErrorInvalidResourceHandle);
+  *desc = array->desc;
+  return cudaSuccess;
+}
 cudaError_t cudaMallocMipmappedArray(cudaMipmappedArray_t* out, const cudaChannelFormatDesc* desc, cudaExtent e, unsigned int levels,
                                      unsigned int flags) {
   if (!out) return fail(cudaErrorInvalidValue);
