@@ -19,6 +19,12 @@ inline void store(uint64_t object, int kind, uint32_t x, uint32_t y, uint32_t z,
   memcpy(copy, part, sizeof part);
   ::emu::surface::transfer(object, kind, int(x), int(y), int(z), mode, copy, sizeof copy, true);
 }
+/* suq.width, suq.height and suq.depth: 0 width, 1 height, 2 depth (emu::surface::extent, tests/ptx_surface_query). */
+inline uint32_t query(uint64_t object, int what) {
+  unsigned extent[3];
+  ::emu::surface::extent(object, extent[0], extent[1], extent[2]);
+  return extent[what];
+}
 }  // namespace emu::ptx::surface
 
 #endif

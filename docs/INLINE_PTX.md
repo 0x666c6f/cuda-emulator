@@ -182,6 +182,8 @@ moves [the bytes that a GB10 moves](../tests/ptx_surface/README.md). x counts by
 These stop: `.a2d` on a cubemap, which `emu::Surface` has as a type of its own, and a name with another number of bytes than an element of the surface has. Refused by name: cache operators (`suld.b.2d.ca`), `sust.p`, `sured`, and `suq`. `emu::Surface` keeps no format, and
 has no atomic operation.
 
+`suq.width`, `suq.height` and `suq.depth` answer as on a GB10 ([tests/ptx_surface_query](../tests/ptx_surface_query/README.md)). The other four `suq` stay refused: ptxas takes them, and a GB10 does not load a kernel with one of them (801).
+
 Taken without a switch are `cp.async.bulk`, `cp.async.bulk.tensor`, both as reductions, `tensormap`, `st.async`, `red.async` and `mbarrier` with transactions: see [bulk copies and tiles of tensors](PTX_BULK.md).
 
 Global pointers must refer to valid objects. The pass checks alignment and null addresses for loads,

@@ -3002,6 +3002,21 @@ class Program:
     # The type of the surface, and where x, y and z are among the coordinates. A layer is z. A name of three dimensions or a layer of two has one number more
     SURFACES = {'1d': ('1D', 1, (0, None, None)), '2d': ('2D', 2, (0, 1, None)), '3d': ('3D', 4, (0, 1, 2)), 'a1d': ('1DLayered', 2, (1, None, 0)), 'a2d': ('2DLayered', 4, (1, 2, 0))}
 
+    def surface_query(self, args):
+        """suq.width, suq.height and suq.depth of a surface object (gpuq 2502). suq.array_size, .channel_order, .channel_data_type and
+        .memory_layout stay refused: ptxas takes them, and a GB10 does not load a kernel with one of them (801). False for another instruction."""
+        q = re.fullmatch(r'suq\.(width|height|depth)\.b32', self.op)
+        if not q:
+            return False
+        require(len(args) == 2, 'wrong operand count')
+        found = re.fullmatch(r'\[\s*(%?\w+)\s*\]', args[1])
+        require(found, 'expected [surface object]')
+        reg = self.regs.get(args[0])
+        require(reg and reg.kind == 'r', f'expected a register of 32 bits, got {args[0]}')
+        what = ('width', 'height', 'depth').index(q[1])
+        self.write(args[0], 'r', f'::emu::ptx::surface::query({self.read(found[1], "l")}, {what})')
+        return True
+
     def surface(self, args):
         """suld.b and sust.b with a surface object: bytes as they are. False for another instruction."""
         m = re.fullmatch(r'su(ld|st)\.b\.(1d|2d|3d|a1d|a2d)(?:\.v([24]))?\.b(8|16|32|64)\.(trap|clamp|zero)', self.op)
@@ -3338,7 +3353,7 @@ class Program:
             self.private_barrier(args)
         elif op in MB_ARRIVE and MB_ARRIVE[op][1]:
             self.counted_state(args)
-        elif self.tensor(args) or self.wmma(args) or self.bulk(args) or self.texture(args) or self.surface(args):
+        elif self.tensor(args) or self.wmma(args) or self.bulk(args) or self.texture(args) or self.surface(args) or self.surface_query(args):
             pass
         elif op in MMA:
             self.mma(args)
