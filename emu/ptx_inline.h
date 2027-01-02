@@ -38,6 +38,7 @@
 #include "ptx_atom_scalar.h"
 #include "ptx_local_ldst.h"
 #include "ptx_atom_order.h"
+#include "ptx_video_set_secondary.h"
 #include "ptx_global_ldst.h"
 #include "ptx_carry.h"
 #include "rounding.h"
