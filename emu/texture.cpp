@@ -901,6 +901,60 @@ Texel whole_texel(const Texture& t, const TextureRead& r) {
   for (uint32_t c = 0; c < t.format.channels; c++) out.word[c] = point_value(t, raw_channel(t, {&l, int32_t(at[0]), int32_t(at[1]), int32_t(at[2]), 256, true}, c), c);
   return out;
 }
+/* tld4 of a layered 2D array, a cubemap or a layered cubemap: the four texels that a linear filter of the first level takes, whatever the filter,
+ * one channel of each, in the order of tex2Dgather: (0, 1), (1, 1), (1, 0), (0, 0). With seamlessCubemap they go over the edges of a face as the
+ * filter's do. As a GB10 has them (tests/texture_gather_layers). */
+Texel gather_of(const Texture& t, const TextureRead& r) {
+  Texel out = {{0, 0, 0, 0}, true};
+  const bool cube = t.flags & cudaArrayCubemap, layered = t.flags & cudaArrayLayered;
+  const Shape base = r.shape == Shape::LayeredGather ? Shape::Layered2 : r.shape == Shape::CubeGather ? Shape::Cube : Shape::LayeredCube;
+  const bool fits = base == Shape::Layered2 ? layered && !cube && !t.line : cube && layered == (base == Shape::LayeredCube);
+  if (!fits) stop("a tld4 read with another kind of array than its geometry");
+  if (r.whole || r.offset[0] || r.offset[1] || r.offset[2]) stop("whole coordinates or an offset in tld4 of layers or cubemaps are not there");
+  if (t.view.format) stop("tld4 of layers or cubemaps through a resource view is not there");
+  TextureRead plain = r;
+  plain.shape = base;
+  std::vector<Group> groups;
+  groups_of(t, 0, plain, 256, true, &groups);
+  const int order[4] = {2, 3, 1, 0}; // x + 2 y of (0, 1), (1, 1), (1, 0), (0, 0)
+  const uint32_t c = r.component;
+  const Group& g = groups[0];
+  // At a corner of a seamless cube only three faces meet. The missing texel is a blend of the other three, 85/256 of each beside it and 86/256 of
+  // the opposite one, whatever the place: through the filter for floats and normalized reads, and for whole numbers cut down (unsigned 32 bits) or
+  // to the nearest (signed 16 bits).
+  // It is the one sample that is not there: texels without a weight come in twos or threes.
+  int missing = -1, absent = 0;
+  for (int i = 0; i < 4; i++)
+    if (!g.at[i].there) missing = i, absent++;
+  if (!(cube && t.desc.seamlessCubemap) || absent != 1) missing = -1;
+  for (int i = 0; i < 4 && c < t.format.channels; i++) {
+    const int k = order[i];
+    if (k != missing) {
+      Sample one = g.at[k];
+      one.weight = 256, one.there = true;
+      out.word[i] = whole_number(t) ? point_value(t, raw_channel(t, one, c), c) : blend(t, {{{one, {}, {}, {}}}}, c); // as a filter gives it
+      continue;
+    }
+    Group three;
+    int n = 0;
+    for (int j = 0; j < 4; j++)
+      if (j != k) three.at[n] = g.at[j], three.at[n].weight = j == 3 - k ? 86 : 85, three.at[n].there = true, n++;
+    three.at[3] = {};
+    if (!whole_number(t)) {
+      out.word[i] = blend(t, {three}, c);
+      continue;
+    }
+    const bool sign = t.format.kind == Class::RawSigned;
+    if (sign ? t.format.bits != 16 : t.format.bits != 32) stop("tld4 at a corner of a seamless cube of whole numbers other than signed 16 or unsigned 32 bits is not there");
+    int64_t sum = 0;
+    for (int j = 0; j < 3; j++) {
+      const uint32_t v = raw_channel(t, three.at[j], c);
+      sum += int64_t(three.at[j].weight) * (sign ? int64_t(int16_t(v)) : int64_t(v));
+    }
+    out.word[i] = sign ? uint32_t(int32_t((sum + 128) >> 8)) : uint32_t(sum >> 8);
+  }
+  return out;
+}
 } // namespace
 
 Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
@@ -928,6 +982,7 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     for (uint32_t c = 0; c < channels; c++) out.word[c] = point_value(t, raw_channel(t, {&l, r.layer, 0, 0, 256, true}, c), c);
     return out;
   }
+  if (r.shape == Shape::LayeredGather || r.shape == Shape::CubeGather || r.shape == Shape::LayeredCubeGather) return gather_of(t, r);
   const bool linear = t.desc.filterMode == cudaFilterModeLinear;
   const bool cube = t.flags & cudaArrayCubemap, layered = t.flags & cudaArrayLayered, one_line = t.line;
   const bool fits = r.shape == Shape::Cube || r.shape == Shape::LayeredCube ? cube && layered == (r.shape == Shape::LayeredCube) : cube ? false : r.shape == Shape::D3 ? t.volume : r.shape == Shape::Layered1 ? layered && one_line : r.shape == Shape::Layered2 ? layered && !one_line : !layered && !t.volume;
