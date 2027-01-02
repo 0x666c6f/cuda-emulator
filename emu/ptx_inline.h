@@ -36,6 +36,7 @@
 #include "ptx_shared_ldst.h"
 #include "ptx_gb10_smem.h"
 #include "ptx_atom_scalar.h"
+#include "ptx_video_scalar_mad.h"
 #include "ptx_local_ldst.h"
 #include "ptx_atom_order.h"
 #include "ptx_global_ldst.h"
