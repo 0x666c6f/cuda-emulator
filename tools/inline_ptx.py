@@ -683,6 +683,12 @@ for _packed_op, _width in (('add', 8), ('add', 16), ('sub', 8)):
 
 GENERIC = {name: how for name, how in generic_forms() if name not in ATOM128 and name not in FLOAT_ADDS}
 
+# Keep the scoped b128 pair separate from the measured scalar table and ordered vectors.
+ORDERED_GLOBAL_B128 = {
+    'ld.acquire.gpu.global.b128': GENERIC['ld.acquire.gpu.b128'],
+    'st.release.gpu.global.b128': GENERIC['st.release.gpu.b128'],
+}
+
 # Eviction priorities, an L2 cache policy and prefetch sizes on global loads and stores. They change where
 # a GB10 keeps the line, not the bytes, so a spelling that ptxas 13.5 takes for sm_121a is lowered as the
 # same access without them, where that access is lowered at all; .weak is the default order. ptxas's rules, exact over 179,520 spellings
@@ -2291,7 +2297,8 @@ class Program:
                 self.write(args[0], vk, call)
 
     def generic(self, args):
-        name, of, how = GENERIC[self.op]
+        explicit_global = self.op in ORDERED_GLOBAL_B128
+        name, of, how = (ORDERED_GLOBAL_B128 if explicit_global else GENERIC)[self.op]
         reduction = self.op.startswith(('red.', 'st.'))
         require(len(args) == (2 if name in ('load', 'store') else 4 if name == 'cas' else 3) - self.op.startswith('red.'), 'wrong operand count')
         register = self.regs.get(args[0 if name == 'load' else -1])
@@ -2303,7 +2310,8 @@ class Program:
         kind = register.kind
         address = self.address(args[0 if reduction else 1], 'l')
         values = ''.join(', ' + self.read(x, kind) for x in args[1 if reduction else 2:])
-        call = f'::emu::ptx::generic::{name}<{of}, {how}, {TYPES[kind]}>("{self.op}", {address}{values})'
+        space = ', true' if explicit_global else ''
+        call = f'::emu::ptx::generic::{name}<{of}, {how}, {TYPES[kind]}{space}>("{self.op}", {address}{values})'
         if reduction:
             self.code.append(call + ';')
         else:
@@ -3310,7 +3318,7 @@ class Program:
                 self.op = op
             return
         base = None if op in CACHE or op in LOADS or op in GLOBAL_LDST or op in GENERIC else hinted_base(op)
-        if base:
+        if base and base not in ORDERED_GLOBAL_B128:
             if '.L2::cache_hint' in op:
                 require(args, 'expected a cache policy')
                 self.code.append(f'::emu::ptx::policy({self.read(args.pop(), "l")});')
@@ -3419,7 +3427,7 @@ class Program:
             self.atom_f64(args)
         elif op in ATOM_GENERIC and op not in GENERIC:  # forms of GENERIC keep their lowering
             self.atom_generic(args)
-        elif op in GENERIC:
+        elif op in GENERIC or op in ORDERED_GLOBAL_B128:
             self.generic(args)
         elif op in ('mov.u32', 'mov.b32') and len(args) == 2 and args[1] in GB10_SMEM_SPECIAL:
             self.code.append('::emu::running_lane();')

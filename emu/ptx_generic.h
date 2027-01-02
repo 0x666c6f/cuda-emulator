@@ -114,9 +114,13 @@ template <class T, Order O, Scope S, class R>
 #endif
 
 /* A register may be wider than what it gets: a signed number keeps its sign, and other bits come with zeros. */
-template <class T, Order O, Scope S, class R>
+template <class T, Order O, Scope S, class R, bool ExplicitGlobal = false>
 inline R load(const char* opcode, uint64_t address) {
   static_assert(sizeof(R) >= sizeof(T));
+  if constexpr (ExplicitGlobal) {
+    global_address<false>(address, sizeof(T));
+    if (in_local(reinterpret_cast<const void*>(address))) refuse(opcode, "local address for global access");
+  }
   // 16 bytes are read with a read-modify-write, so they need memory that may be written.
   const T* const at = word<T>(opcode, address, false, sizeof(T) == 16);
   const T v = ordered<O, S>([&] {
@@ -133,9 +137,13 @@ inline R load(const char* opcode, uint64_t address) {
   if constexpr (sizeof(R) == sizeof(T)) return same<R>(v);
   else return R(v);
 }
-template <class T, Order O, Scope S, class R>
+template <class T, Order O, Scope S, class R, bool ExplicitGlobal = false>
 inline void store(const char* opcode, uint64_t address, R value) {
   static_assert(sizeof(R) >= sizeof(T));
+  if constexpr (ExplicitGlobal) {
+    global_address<true>(address, sizeof(T));
+    if (in_local(reinterpret_cast<const void*>(address))) refuse(opcode, "local address for global access");
+  }
   T* const at = word<T>(opcode, address, false, true);
   T v;
   memcpy(static_cast<void*>(&v), &value, sizeof v);  // the low bytes
