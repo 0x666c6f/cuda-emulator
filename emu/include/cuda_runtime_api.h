@@ -71,6 +71,22 @@ extern cudaError_t CUDARTAPI cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFl
     int* numBlocks, const void* func, int blockSize, size_t dynamicSMemSize, unsigned int flags);
 extern cudaError_t CUDARTAPI cudaOccupancyAvailableDynamicSMemPerBlock(
     size_t* dynamicSmemSize, const void* func, int numBlocks, int blockSize);
+/* CUDA's driver_types.h declares the launch configuration; here it is with the cluster occupancy queries, for C callers too. */
+#pragma push_macro("gridDim")
+#pragma push_macro("blockDim")
+#undef gridDim
+#undef blockDim
+typedef struct cudaLaunchConfig_st {
+  struct dim3 gridDim, blockDim;
+  size_t dynamicSmemBytes;
+  cudaStream_t stream;
+  cudaLaunchAttribute* attrs;
+  unsigned numAttrs;
+} cudaLaunchConfig_t;
+#pragma pop_macro("blockDim")
+#pragma pop_macro("gridDim")
+extern cudaError_t CUDARTAPI cudaOccupancyMaxPotentialClusterSize(int* clusterSize, const void* func, const cudaLaunchConfig_t* launchConfig);
+extern cudaError_t CUDARTAPI cudaOccupancyMaxActiveClusters(int* numClusters, const void* func, const cudaLaunchConfig_t* launchConfig);
 
 #ifdef CUDA_API_PER_THREAD_DEFAULT_STREAM
 #define cudaLaunchKernel cudaLaunchKernel_ptsz
