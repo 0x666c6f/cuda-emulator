@@ -23,6 +23,7 @@ target_sources(cuda_emulator_sim PRIVATE emu/mma_sync.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/function_parameters.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/block_occupancy.cpp)
 target_sources(cuda_emulator_sim PRIVATE emu/device_runtime.cpp)
+target_sources(cuda_emulator_sim PRIVATE emu/last_error.cpp emu/device_queries.cpp)
 # Opt-in: who links this one gets the race check for shared and registered global memory (docs/CUDA_SCOPE.md). It replaces memcpy, memmove and
 # memset in the program, so it is no part of the library above.
 add_library(cuda_emulator_races STATIC emu/shared_races.cpp)
@@ -1932,7 +1933,7 @@ if(BUILD_TESTING)
   if(CUDA_EMULATOR_FIXTURES AND NOT CUDA_EMULATOR_LIBCUDACXX)
     # NVIDIA's open-source headers, so that these tests run on a machine without a toolkit too. See tests/cccl_headers.
     set(cccl_archive "${CMAKE_CURRENT_SOURCE_DIR}/tests/cccl_headers/cccl-3.5.0.tar.xz")
-    set(cccl_sha256 35322b6cb6518c861782e5f71f41258c793a40e4effcf0d315f911f007a65d3f)
+    set(cccl_sha256 90dd0ff461ec64a207be8e404686746f529488de2c26f393fb7886a7176799bb)
     file(SHA256 "${cccl_archive}" cccl_found)
     if(NOT cccl_found STREQUAL cccl_sha256)
       message(FATAL_ERROR "${cccl_archive} is not the expected file: ${cccl_found}")
@@ -1959,6 +1960,9 @@ if(BUILD_TESTING)
       message(FATAL_ERROR "${cccl_archive} cannot be unpacked")
     endif()
     set(CUDA_EMULATOR_LIBCUDACXX "${cccl_folder}/cccl-3.5.0/include")
+    # CUB and Thrust are in the bundle too: what needs them builds in hosted CI, and fails here if they are gone.
+    add_test(NAME cccl_bundle COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/cccl_headers/check.py" "${CMAKE_CXX_COMPILER}" "${CUDA_EMULATOR_LIBCUDACXX}")
+    set_tests_properties(cccl_bundle PROPERTIES TIMEOUT 300)
   endif()
   # Lanes that wait in libcu++ for a later one. The first test needs no libcu++.
   add_test(NAME libcu_wait_header COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/libcu_wait/check.py" header "${CMAKE_CXX_COMPILER}" $<TARGET_FILE:cuda_emulator_sim>)

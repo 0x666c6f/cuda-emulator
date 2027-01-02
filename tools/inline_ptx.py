@@ -413,6 +413,35 @@ OUTWARD = set(BULK_OPS) - {'add.s64', 'add.f16', 'add.bf16', 'min.f32', 'max.f32
 IN_CLUSTER = {f'{op}.{t}' for op in ('add', 'min', 'max') for t in ('u32', 's32')} | {'add.u64', 'inc.u32', 'dec.u32', 'and.b32', 'or.b32', 'xor.b32'}
 STORES = {vector + t: (n, 'r' if t[1:] == '32' else 'l') for vector, n in (('', 1), ('v2.', 2), ('v4.', 4))
           for t in ('b32', 'u32', 's32', 'f32', 'b64', 'u64', 's64', 'f64') if n < 4 or t[1:] == '32'}
+STORES['b128'] = (1, 'q')  # PTX ISA 9.2
+# st.async and red.async to global memory (PTX ISA 9.5, sections 9.7.10.12 and 9.7.15.7): only .release at .gpu or .sys,
+# or .mmio.release.sys, and red.async only as add. As a GB10 has them they are the strong store and add of st.release
+# and red.release, which the translator lowers: the rest of the store or add waits for nothing.
+ASYNC_GLOBAL = re.compile(r'(st|red)\.async(\.mmio)?((?:\.(?:weak|relaxed|release|acquire|acq_rel))?)((?:\.(?:cta|cluster|gpu|sys))?)(\.global)?\.(\w+(?:\.\w+)?)')
+ASYNC_STORE_TYPES = {'b16', 'u16', 's16', 'b32', 'u32', 's32', 'f32', 'b64', 'u64', 's64', 'f64'}
+ASYNC_ADD_TYPES = {'u32': 'u32', 's32': 's32', 'u64': 'u64', 's64': 'u64'}  # red.release has no add.s64: the same bits
+
+
+def async_global(op):
+    """For st.async or red.async to global memory: (the synchronous spelling that does the same, None), or (None, why it is refused). None if op is another."""
+    m = ASYNC_GLOBAL.fullmatch(op)
+    if not m or 'mbarrier' in op or 'shared' in op:
+        return None
+    store, mmio, sem, scope, space, tail = m[1] == 'st', m[2], m[3], m[4], m[5] or '', m[6]
+    if store and tail in ASYNC_STORE_TYPES or not store and tail.startswith('add.') and tail[4:] in ASYNC_ADD_TYPES:
+        pass
+    elif not store and tail.split('.')[0] in ('min', 'max', 'inc', 'dec', 'and', 'or', 'xor'):
+        return None, (f'{op}: PTX has red.async to global memory only as add. ptxas 13.5 takes this spelling for an sm_121a and '
+                      'makes it an add (REDG.E.ADD): a GB10 adds, so the emulator refuses it rather than do either')
+    else:
+        return None
+    if sem != '.release' or scope not in ('.gpu', '.sys') or mmio and scope != '.sys':
+        dropped = store and sem in ('', '.weak') and not scope
+        return None, (f'{op}: PTX has st.async and red.async to global memory only with .release and .gpu or .sys (.mmio only with .sys). '
+                      + ('ptxas 13.5 takes this spelling for an sm_121a and emits no store at all: a GB10 leaves the memory as it was'
+                         if dropped else 'ptxas 13.5 takes this spelling for an sm_121a, but it is not PTX'))
+    tail = tail if store else 'add.' + ASYNC_ADD_TYPES[tail[4:]]
+    return f'{m[1]}.release{scope}{space}.{tail}', None
 
 for dtype, bfloat in (('f16x2', 'false'), ('bf16x2', 'true')):
     for modifier, relu, sat in (('.relu', 'true', 'false'),
@@ -1154,6 +1183,12 @@ def integer_arithmetic_forms():
     yield 'mad24.hi.sat.s32', ('rrrr', f'{ns}mad24_hi_sat_s32')
     yield 'min.relu.s32', ('rrr', f'{ns}min_relu_s32')
     yield 'max.relu.s32', ('rrr', f'{ns}max_relu_s32')
+    # SIMD video add and subtract with every lane of d written, as a GB10 gives them (tests/ptx_video_simd_add).
+    for op, bits, sub, sats in (('vadd2', 16, 'false', ('', '.sat')), ('vsub2', 16, 'true', ('',)),
+                                ('vadd4', 8, 'false', ('', '.sat')), ('vsub4', 8, 'true', ('',))):
+        for t in ('u32', 's32'):
+            for sat in sats:
+                yield f'{op}.{t}.{t}.{t}{sat}', ('rrrr', f'::emu::ptx::video::simd_add<{bits}, {str(t[0] == "s").lower()}, {sub}, {str(bool(sat)).lower()}>')
 
 
 INT_ARITH = dict(integer_arithmetic_forms())
@@ -2689,20 +2724,23 @@ class Program:
                 policy()
             emit(f'prefetch({self.spot(args[0], "")}, {self.word(args[1])})')
             return True
-        m = re.fullmatch(r'(st\.async\.weak|red\.async\.relaxed\.cluster)((?:\.(?:shared::cluster|' + COMPLETE + r')){2})\.([\w.]+)', op)
-        if m and sorted(m[2][1:].split('.')) == [COMPLETE, 'shared::cluster']:
+        m = re.fullmatch(r'(st\.async(?:\.weak)?(\.cluster)?|red\.async\.relaxed\.cluster)((?:\.(?:shared::cluster|' + COMPLETE + r'))+)\.([\w.]+)', op)
+        if m and sorted(m[3][1:].split('.')) in ([COMPLETE], [COMPLETE, 'shared::cluster']):
             store = m[1].startswith('st')
-            if m[3] not in (STORES if store else IN_CLUSTER | {'add.s64'}):
+            if m[4] not in (STORES if store else IN_CLUSTER | {'add.s64'}):
                 return False
+            require(not m[2], f'{op}: PTX has st.async with an mbarrier but without a scope. ptxas 13.5 takes .cluster for an sm_121a, but it is not PTX')
             require(len(args) == 3, 'wrong operand count')
-            to, word = cluster(args[0]), cluster(args[2])
+            # Without .shared::cluster both addresses are generic ones, of 64 bits, as they come from mapa.u64.
+            at = cluster if 'shared::cluster' in m[3] else (lambda token: self.spot(token, ''))
+            to, word = at(args[0]), at(args[2])
             if store:
-                n, kind = STORES[m[3]]
+                n, kind = STORES[m[4]]
                 items = [args[1]] if n == 1 else self.vector(args[1], n)
-                values = ', '.join(self.raw(x, {'r': 'rf', 'l': 'ld'}[kind]) for x in items)
+                values = ', '.join(self.read(x, 'q') if kind == 'q' else self.raw(x, {'r': 'rf', 'l': 'ld'}[kind]) for x in items)
                 self.code.append(f'{{ const {TYPES[kind]} value[] = {{{values}}}; {ns}store({to}, value, {word}); }}')
             else:
-                emit(f'reduce_one<{BULK_OPS[m[3]]}>({to}, {self.raw(args[1], "l" if m[3].endswith("64") else "r")}, {word})')
+                emit(f'reduce_one<{BULK_OPS[m[4]]}>({to}, {self.raw(args[1], "l" if m[4].endswith("64") else "r")}, {word})')
             return True
         m = re.fullmatch(r'cp\.(reduce\.)?async\.bulk\.(global\.shared::cta|shared::(?:cta|cluster)\.global|shared::cluster\.shared::cta)\.(.+)', op)
         if not m:
@@ -3024,8 +3062,36 @@ class Program:
     # The type of the surface, and where x, y and z are among the coordinates. A layer is z. A name of three dimensions or a layer of two has one number more
     SURFACES = {'1d': ('1D', 1, (0, None, None)), '2d': ('2D', 2, (0, 1, None)), '3d': ('3D', 4, (0, 1, 2)), 'a1d': ('1DLayered', 2, (1, None, 0)), 'a2d': ('2DLayered', 4, (1, 2, 0))}
 
+    # sured.b: the operations and operand types that ptxas 13.5 takes for an sm_121a, with the C type of each
+    REDUCTIONS = {('add', 'u32'): '::uint32_t', ('add', 's32'): '::uint32_t', ('add', 'u64'): '::uint64_t',
+                  **{(op, t): c for op in ('min', 'max') for t, c in (('u32', '::uint32_t'), ('s32', '::int32_t'), ('u64', '::uint64_t'), ('s64', '::int64_t'))},
+                  ('and', 'b32'): '::uint32_t', ('or', 'b32'): '::uint32_t'}
+
+    def reduction(self, args):
+        """sured.b with a surface object, at a byte offset as a GB10 has it. tests/ptx_surface_reduce/README.md has the rules."""
+        m = re.fullmatch(r'sured\.b\.(add|min|max|and|or)\.(1d|2d|3d)\.([us](?:32|64)|b32)\.(trap|clamp|zero)', self.op)
+        require(m and (m[1], m[3]) in self.REDUCTIONS, 'unsupported opcode')
+        op, geometry, ctype, mode = m[1], m[2], self.REDUCTIONS[m[1], m[3]], m[4]
+        require(len(args) == 2, 'wrong operand count')
+        found = re.fullmatch(r'\[\s*(%?\w+)\s*,\s*(\{[^{}]*\}|%?\w+)\s*\]', args[0])
+        require(found, 'expected [surface object, {coordinates}]')
+        at = self.group(found[2]) if found[2][0] == '{' else [found[2]]
+        kind, size, order = self.SURFACES[geometry]
+        require(len(at) == size, 'wrong number of coordinates')
+        at = [self.word(x) for x in at]
+        where = ', '.join('0u' if i is None else at[i] for i in order)
+        wide = m[3].endswith('64')
+        reg = self.regs.get(args[1])
+        require(reg and reg.kind == ('l' if wide else 'r'), f'expected a register of {"l" if wide else "r"}, got {args[1]}')
+        value = f'{ctype}({self.read(args[1], reg.kind)})'
+        self.code.append(f'::emu::ptx::surface::reduce<::emu::ptx::surface::k{op.capitalize()}>({self.read(found[1], "l")}, '
+                         f'::emu::ptx::surface::k{kind}, {where}, ::cudaBoundaryMode{mode.capitalize()}, {value});')
+        return True
+
     def surface(self, args):
-        """suld.b and sust.b with a surface object: bytes as they are. False for another instruction."""
+        """suld.b and sust.b with a surface object: bytes as they are, and sured.b. False for another instruction."""
+        if self.op.startswith('sured.b.'):
+            return self.reduction(args)
         m = re.fullmatch(r'su(ld|st)\.b\.(1d|2d|3d|a1d|a2d)(?:\.v([24]))?\.b(8|16|32|64)\.(trap|clamp|zero)', self.op)
         if not m:
             return False
@@ -3233,6 +3299,16 @@ class Program:
 
     def instruction(self, args):
         op = self.op
+        plain = async_global(op)
+        if plain:
+            require(plain[0], plain[1])
+            require(not any(arg.startswith('[') and '+' in arg for arg in args), f'{op}: an address with an offset is not lowered, as on {plain[0]}')
+            self.op = plain[0]
+            try:
+                self.instruction(args)
+            finally:
+                self.op = op
+            return
         base = None if op in CACHE or op in LOADS or op in GLOBAL_LDST or op in GENERIC else hinted_base(op)
         if base:
             if '.L2::cache_hint' in op:
