@@ -82,7 +82,7 @@ static __device__ inline T surf3Dread(cudaSurfaceObject_t s, int x, int y, int z
 template<class T>
 static __device__ inline emu::surface::Result<T> surf3Dwrite(T value, cudaSurfaceObject_t s, int x, int y, int z,
     cudaSurfaceBoundaryMode mode = cudaBoundaryModeTrap) {
-  emu::surface::transfer(s, cudaSurfaceType3D, x, y, z, mode, &value, sizeof(T), true);
+  emu::surface::transfer(s, cudaSurfaceType3D, x, y, z, mode, &value, sizeof(T), true, true);
 }
 
 template<class T>
