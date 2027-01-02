@@ -1,0 +1,24 @@
+lookup cuStreamGetCtx 9019 1 0 2 0
+lookup cuStreamGetCtx 9019 2 0 2 0
+lookup cuStreamGetCtx 9020 1 0 0 1
+lookup cuStreamGetCtx 9020 2 0 0 1
+lookup cuStreamGetCtx 12049 1 0 0 1
+lookup cuStreamGetCtx 12050 1 0 0 1
+lookup cuStreamGetCtx 12050 2 0 0 1
+lookup cuStreamGetCtx 13000 0 0 0 1
+lookup cuStreamGetCtx 13000 2 0 0 1
+lookup cuStreamGetCtx_v2 12049 0 0 1 0
+lookup cuStreamGetCtx_v2 12050 0 0 1 0
+lookup cuStreamGetCtx_v2 12050 2 0 1 0
+identity 1 1 1 1 1 0 0
+old legacy-default 0 1
+old per-thread-default 0 1
+old explicit-legacy 0 1
+new legacy-default 0 1 1 0
+new per-thread-default 0 1 1 0
+new explicit-legacy 0 1 1 0
+new context-only 0 1 0 1
+new green-only 0 1 1 0
+old created-from-secondary 0 1
+new created-from-secondary 0 1 1 0
+new default-from-secondary 0 1 1 0
