@@ -1,0 +1,27 @@
+{
+ "device": "NVIDIA GB10, sm_121a, CUDA 13.5 (runtime 13050)",
+ "gates": [
+  3630,
+  3631
+ ],
+ "build": "gb10-probe (nvcc 13.5 -std=c++17 -O3 -arch=sm_121 --fmad=false) video_simd_mixed.cu",
+ "runs": "jobs 3630 and 3631 (gb10-probe gate jobs): two fresh processes, byte-identical, equal to the digest",
+ "source": {
+  "video_simd_mixed.cu": "64e45faf33f37966fb584fcc91d58ef9542f142f9bf593d99e5953236384f360"
+ },
+ "sha256": {
+  "video_simd_mixed.out": "e3bf70083f1631838c7ab582d91775cdea556fd58c1a133bfcc3940a51cac0a9"
+ },
+ "mutants": {
+  "vadd2.s32.u32.u32.sat as vadd2.s32.u32.u32": 15460,
+  "vsub4.u32.s32.s32.sat as vsub4.u32.s32.s32": 12113,
+  "vadd4.u32.s32.u32.sat as vadd4.s32.s32.u32.sat": 15329,
+  "vsub2.s32.u32.s32.sat as vsub2.u32.u32.s32.sat": 13857,
+  "vmin2.u32.s32.u32 as vmin2.u32.u32.s32": 12511,
+  "vmax4.s32.u32.s32 as vmax4.s32.u32.u32": 9830,
+  "vabsdiff2.u32.s32.s32 as vabsdiff4.u32.s32.s32": 10656,
+  "vavrg4.s32.s32.u32.sat as vavrg2.s32.s32.u32.sat": 13580,
+  "vavrg2.u32.s32.s32 as vadd2.u32.s32.s32": 16004,
+  "vmin4.s32.s32.u32.sat as vmax4.s32.s32.u32.sat": 16216
+ }
+}
