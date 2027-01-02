@@ -1,0 +1,4 @@
+runtime made 0, table sees 0, same 1
+table made 0, runtime sees 0, same 1, names differ 1, kernel wrote 0 1000 100f
+runtime destroyed 0, table asks 1; table destroyed 0, runtime asks 1, last 1
+table refuses 1, last 0

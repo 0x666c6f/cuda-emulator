@@ -328,6 +328,7 @@ static inline cudaError_t cudaOccupancyAvailableDynamicSMemPerBlock(size_t* dyna
 #ifdef CUDA_EMU_ENABLE_TEXTURES
 #include "channel_descriptor.h"
 #include "texture_indirect_functions.h"
+#include "surface_object_functions.h"
 #endif
 
 #endif
