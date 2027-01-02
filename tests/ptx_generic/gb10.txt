@@ -1,0 +1,194 @@
+atom add f32 global: f5cfd11311c24367 45
+atom add f32 shared: d554711c6a7c73af 45
+atom add f64 global: 19b0faa12dc0bf11 48
+atom add f64 shared: 19d9dd8448005d59 48
+atom add s32 global: 5ead986b0921ad51 48
+atom add s32 shared: 5ead986b0921ad51 48
+atom add u32 global: 5ead986b0921ad51 48
+atom add u32 shared: 5ead986b0921ad51 48
+atom add u64 global: a968d2cf091a8390 48
+atom add u64 shared: a968d2cf091a8390 48
+atom and b32 global: 1741f7c5353c4538 48
+atom and b32 shared: 1741f7c5353c4538 48
+atom and b64 global: 7ad223c68596c684 48
+atom and b64 shared: 7ad223c68596c684 48
+atom cas b128 global: ee841af863a66fbd 41
+atom cas b128 shared: ee841af863a66fbd 41
+atom cas b16 global: eefed4737377e9b5 48
+atom cas b16 shared: eefed4737377e9b5 48
+atom cas b32 global: a91fbd98250a5531 48
+atom cas b32 shared: a91fbd98250a5531 48
+atom cas b64 global: d334de9cde2bfa91 48
+atom cas b64 shared: d334de9cde2bfa91 48
+atom dec u32 global: c12a933c1abc1978 48
+atom dec u32 shared: c12a933c1abc1978 48
+atom exch b128 global: 05346a6423ca0afd 41
+atom exch b128 shared: 05346a6423ca0afd 41
+atom exch b32 global: 1cbd1387f5766e11 48
+atom exch b32 shared: 1cbd1387f5766e11 48
+atom exch b64 global: 7f384e3d0c633595 48
+atom exch b64 shared: 7f384e3d0c633595 48
+atom inc u32 global: 903a03b3ec53801b 48
+atom inc u32 shared: 903a03b3ec53801b 48
+atom max s32 global: b986fd2d034aebf4 48
+atom max s32 shared: b986fd2d034aebf4 48
+atom max s64 global: 2a2e30a82a8744b0 48
+atom max s64 shared: 2a2e30a82a8744b0 48
+atom max u32 global: 43f5c16e4bdf5350 48
+atom max u32 shared: 43f5c16e4bdf5350 48
+atom max u64 global: fa31abc8fecfef20 48
+atom max u64 shared: fa31abc8fecfef20 48
+atom min s32 global: d25c0a392a52dd48 48
+atom min s32 shared: d25c0a392a52dd48 48
+atom min s64 global: d0cce25273959a50 48
+atom min s64 shared: d0cce25273959a50 48
+atom min u32 global: 01a780141075fd20 48
+atom min u32 shared: 01a780141075fd20 48
+atom min u64 global: 3bd93546f1250ca8 48
+atom min u64 shared: 3bd93546f1250ca8 48
+atom or b32 global: bd81a7232fe6a294 48
+atom or b32 shared: bd81a7232fe6a294 48
+atom or b64 global: e3b195079bc7cec4 48
+atom or b64 shared: e3b195079bc7cec4 48
+atom xor b32 global: fd8863d0eb49f259 48
+atom xor b32 shared: fd8863d0eb49f259 48
+atom xor b64 global: 8fdeb11ddd73bb6d 48
+atom xor b64 shared: 8fdeb11ddd73bb6d 48
+ld b128 global: 3880d49921f2f7a5 11
+ld b128 shared: 3880d49921f2f7a5 11
+ld b16 global: 7c2cb957f8d11de5 11
+ld b16 shared: 7c2cb957f8d11de5 11
+ld b16 wide global: 7c2cb957f8d11de5 11
+ld b16 wide shared: 7c2cb957f8d11de5 11
+ld b32 global: bfb07a65006c26e5 11
+ld b32 shared: bfb07a65006c26e5 11
+ld b32 wide global: bfb07a65006c26e5 11
+ld b32 wide shared: bfb07a65006c26e5 11
+ld b64 global: 4764e7db343606c5 11
+ld b64 shared: 4764e7db343606c5 11
+ld b8 global: dc2e085a72d933a5 11
+ld b8 shared: dc2e085a72d933a5 11
+ld b8 wide global: dc2e085a72d933a5 11
+ld b8 wide shared: dc2e085a72d933a5 11
+ld f32 global: bfb07a65006c26e5 11
+ld f32 shared: bfb07a65006c26e5 11
+ld f64 global: 4764e7db343606c5 11
+ld f64 shared: 4764e7db343606c5 11
+ld s16 global: 7c2cb957f8d11de5 11
+ld s16 shared: 7c2cb957f8d11de5 11
+ld s16 wide global: 2ccebaa5961ca2a5 11
+ld s16 wide shared: 2ccebaa5961ca2a5 11
+ld s32 global: bfb07a65006c26e5 11
+ld s32 shared: bfb07a65006c26e5 11
+ld s32 wide global: 82735d88b5a59fa5 11
+ld s32 wide shared: 82735d88b5a59fa5 11
+ld s64 global: 4764e7db343606c5 11
+ld s64 shared: 4764e7db343606c5 11
+ld s8 global: cfac88244ee9b265 11
+ld s8 shared: cfac88244ee9b265 11
+ld s8 wide global: 0f51048d559c76c5 11
+ld s8 wide shared: 0f51048d559c76c5 11
+ld u16 global: 7c2cb957f8d11de5 11
+ld u16 shared: 7c2cb957f8d11de5 11
+ld u16 wide global: 7c2cb957f8d11de5 11
+ld u16 wide shared: 7c2cb957f8d11de5 11
+ld u32 global: bfb07a65006c26e5 11
+ld u32 shared: bfb07a65006c26e5 11
+ld u32 wide global: bfb07a65006c26e5 11
+ld u32 wide shared: bfb07a65006c26e5 11
+ld u64 global: 4764e7db343606c5 11
+ld u64 shared: 4764e7db343606c5 11
+ld u8 global: dc2e085a72d933a5 11
+ld u8 shared: dc2e085a72d933a5 11
+ld u8 wide global: dc2e085a72d933a5 11
+ld u8 wide shared: dc2e085a72d933a5 11
+red add f32 global: 3e53f60c294a01d3 25
+red add f32 shared: 57380d7503d70a0b 25
+red add f64 global: 641ea86b41ec9205 28
+red add f64 shared: 93abdc26cdadef1d 28
+red add s32 global: 819fdef807549cd5 28
+red add s32 shared: 819fdef807549cd5 28
+red add u32 global: 819fdef807549cd5 28
+red add u32 shared: 819fdef807549cd5 28
+red add u64 global: ea535908d9eda528 28
+red add u64 shared: ea535908d9eda528 28
+red and b32 global: 59676f6dd7f7c768 28
+red and b32 shared: 59676f6dd7f7c768 28
+red and b64 global: 8409b14ef5978bcc 28
+red and b64 shared: 8409b14ef5978bcc 28
+red dec u32 global: 32a7520b2b8a1398 28
+red dec u32 shared: 32a7520b2b8a1398 28
+red inc u32 global: 5ca6246a5407e067 28
+red inc u32 shared: 5ca6246a5407e067 28
+red max s32 global: 5f3579c88afff4e0 28
+red max s32 shared: 5f3579c88afff4e0 28
+red max s64 global: 4a32a446b6fc8204 28
+red max s64 shared: 4a32a446b6fc8204 28
+red max u32 global: a0d597782591901c 28
+red max u32 shared: a0d597782591901c 28
+red max u64 global: b9954c82c0567038 28
+red max u64 shared: b9954c82c0567038 28
+red min s32 global: 73991b78b4ac5828 28
+red min s32 shared: 73991b78b4ac5828 28
+red min s64 global: 12bc2f9f452e6b58 28
+red min s64 shared: 12bc2f9f452e6b58 28
+red min u32 global: 9fe54ce8f200d1f0 28
+red min u32 shared: 9fe54ce8f200d1f0 28
+red min u64 global: 9aa9ab1e002cd5ec 28
+red min u64 shared: 9aa9ab1e002cd5ec 28
+red or b32 global: 4d7cbbaf2fb1a620 28
+red or b32 shared: 4d7cbbaf2fb1a620 28
+red or b64 global: 73d7391abf350588 28
+red or b64 shared: 73d7391abf350588 28
+red xor b32 global: f389d1a5a2b345ad 28
+red xor b32 shared: f389d1a5a2b345ad 28
+red xor b64 global: c85aa889713a3d11 28
+red xor b64 shared: c85aa889713a3d11 28
+st b128 global: c4710d2564ae4e65 11
+st b128 shared: c4710d2564ae4e65 11
+st b16 global: 1668237d03f7d0a5 11
+st b16 shared: 1668237d03f7d0a5 11
+st b16 wide global: 1668237d03f7d0a5 11
+st b16 wide shared: 1668237d03f7d0a5 11
+st b32 global: 24df421ba3b0e545 11
+st b32 shared: 24df421ba3b0e545 11
+st b32 wide global: 24df421ba3b0e545 11
+st b32 wide shared: 24df421ba3b0e545 11
+st b64 global: 81bd6ef8187c4f21 11
+st b64 shared: 81bd6ef8187c4f21 11
+st b8 global: 9f181d3ed39dc721 11
+st b8 shared: 9f181d3ed39dc721 11
+st b8 wide global: 9f181d3ed39dc721 11
+st b8 wide shared: 9f181d3ed39dc721 11
+st f32 global: 24df421ba3b0e545 11
+st f32 shared: 24df421ba3b0e545 11
+st f64 global: 81bd6ef8187c4f21 11
+st f64 shared: 81bd6ef8187c4f21 11
+st s16 global: 1668237d03f7d0a5 11
+st s16 shared: 1668237d03f7d0a5 11
+st s16 wide global: 1668237d03f7d0a5 11
+st s16 wide shared: 1668237d03f7d0a5 11
+st s32 global: 24df421ba3b0e545 11
+st s32 shared: 24df421ba3b0e545 11
+st s32 wide global: 24df421ba3b0e545 11
+st s32 wide shared: 24df421ba3b0e545 11
+st s64 global: 81bd6ef8187c4f21 11
+st s64 shared: 81bd6ef8187c4f21 11
+st s8 global: 9f181d3ed39dc721 11
+st s8 shared: 9f181d3ed39dc721 11
+st s8 wide global: 9f181d3ed39dc721 11
+st s8 wide shared: 9f181d3ed39dc721 11
+st u16 global: 1668237d03f7d0a5 11
+st u16 shared: 1668237d03f7d0a5 11
+st u16 wide global: 1668237d03f7d0a5 11
+st u16 wide shared: 1668237d03f7d0a5 11
+st u32 global: 24df421ba3b0e545 11
+st u32 shared: 24df421ba3b0e545 11
+st u32 wide global: 24df421ba3b0e545 11
+st u32 wide shared: 24df421ba3b0e545 11
+st u64 global: 81bd6ef8187c4f21 11
+st u64 shared: 81bd6ef8187c4f21 11
+st u8 global: 9f181d3ed39dc721 11
+st u8 shared: 9f181d3ed39dc721 11
+st u8 wide global: 9f181d3ed39dc721 11
+st u8 wide shared: 9f181d3ed39dc721 11

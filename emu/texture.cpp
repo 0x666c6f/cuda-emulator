@@ -54,7 +54,10 @@ enum class Class { F32, F16, Unorm, Snorm, Raw, RawSigned };
 struct Format {
   uint32_t channels = 0, bits = 0;
   Class kind = Class::Raw;
+  bool packed = false; // 10, 10, 10 and 2 bits of a word
 };
+/* The bits of channel c of a texel. */
+uint32_t width_of(const Format& f, uint32_t c) { return f.packed ? (c < 3 ? 10 : 2) : f.bits; }
 bool format_of(const cudaChannelFormatDesc& d, uint32_t* channels, uint32_t* bits) {
   const int n[4] = {d.x, d.y, d.z, d.w};
   *channels = 0;
@@ -66,6 +69,37 @@ bool format_of(const cudaChannelFormatDesc& d, uint32_t* channels, uint32_t* bit
   *bits = uint32_t(n[0]);
   if (*channels == 0 || *channels == 3 || (n[0] != 8 && n[0] != 16 && n[0] != 32)) return false;
   return d.f == cudaChannelFormatKindFloat ? n[0] != 8 : d.f == cudaChannelFormatKindSigned || d.f == cudaChannelFormatKindUnsigned;
+}
+/* The kinds of CUDA beyond integers and floats. Each takes only the channels that cudaCreateChannelDesc<kind>() gives it; others are no format.
+ *  Normalized: 8 or 16 bits, signed or not, 1, 2 or 4 channels: read as normalized floats, and only from arrays.
+ *  Packed:     10, 10, 10 and 2 bits of a word: read as floats in element mode, from any memory.
+ *  Compressed: blocks of BC1 to BC7. BC6H is read as half floats, the others as normalized floats.
+ *  Video:      NV12 and the packed, semi-planar and planar ones: no texture reads them, nor any array. */
+enum class Family { None, Plain, Normalized, Packed, Compressed, Video };
+Family family_of(const cudaChannelFormatDesc& d, uint32_t* channels, uint32_t* bits, bool* sign) {
+  *sign = d.f == cudaChannelFormatKindSigned;
+  if (unsigned(d.f) <= cudaChannelFormatKindFloat) return format_of(d, channels, bits) ? Family::Plain : Family::None;
+  const int f = int(d.f);
+  cudaChannelFormatDesc own = {0, 0, 0, 0, d.f};
+  Family family = Family::None;
+  if (f >= cudaChannelFormatKindUnsignedNormalized8X1 && f <= cudaChannelFormatKindSignedNormalized16X4) {
+    const int i = (f - cudaChannelFormatKindUnsignedNormalized8X1) % 6, b = i < 3 ? 8 : 16, n = 1 << (i % 3);
+    own = {b, n > 1 ? b : 0, n > 2 ? b : 0, n > 2 ? b : 0, d.f};
+    *channels = uint32_t(n), *bits = uint32_t(b), *sign = f >= cudaChannelFormatKindSignedNormalized8X1, family = Family::Normalized;
+  } else if (f == cudaChannelFormatKindUnsignedNormalized1010102) {
+    own = {10, 10, 10, 2, d.f};
+    *channels = 1, *bits = 32, family = Family::Packed; // as a word in memory
+  } else if (f >= cudaChannelFormatKindUnsignedBlockCompressed1 && f <= cudaChannelFormatKindUnsignedBlockCompressed7SRGB) {
+    static const int kChannels[] = {4, 4, 4, 4, 4, 4, 1, 1, 2, 2, 3, 3, 4, 4};
+    const int n = kChannels[f - cudaChannelFormatKindUnsignedBlockCompressed1], b = n == 3 ? 16 : 8;
+    own = {b, n > 1 ? b : 0, n > 2 ? b : 0, n > 3 ? b : 0, d.f};
+    family = Family::Compressed;
+  } else if (f == cudaChannelFormatKindNV12 || (f >= cudaChannelFormatKindUnsigned8Packed422 && f <= cudaChannelFormatKindUnsigned16Planar444)) {
+    const int b = f >= cudaChannelFormatKindUnsigned8SemiPlanar420 && f % 2 ? 16 : 8;
+    own = {b, b, b, f == cudaChannelFormatKindUnsigned8Packed422 || f == cudaChannelFormatKindUnsigned8Packed444 ? b : 0, d.f};
+    family = Family::Video;
+  }
+  return own.x == d.x && own.y == d.y && own.z == d.z && own.w == d.w ? family : Family::None;
 }
 
 /* ---- the objects --------------------------------------------------------------------------------------- */
@@ -84,6 +118,7 @@ struct Texture {
   unsigned flags = 0;
   bool line = false, volume = false; // an array without a height, an array with a depth that is no layers
   bool plain = false;                // a line or a plane without layers, levels and gather: only these may have a side over 32,768
+  bool several = false;              // an array with more than one mipmap level, also where a view has only one of them
   std::vector<Level> levels;
   Level whole = {};    // the first level of the array, also where a view starts at a later one: derivatives count in its texels
   int32_t skipped = 0; // the levels before the first one of the view, in 1/256
@@ -166,6 +201,11 @@ int64_t on_line(double x, uint32_t n, cudaTextureAddressMode mode, int digits) {
   if (mode == cudaAddressModeWrap || mode == cudaAddressModeMirror) v = isinf(x) ? 0 : fmod(v, 2.0);
   return int64_t(floor(ldexp(std::min(std::max(v, -16.0), 16.0), digits))) * n;
 }
+/* A coordinate in texels, in units of 2^-digits. */
+int64_t in_units(double x, int digits) {
+  const double v = x != x || fabs(x) < 0x1p-126 ? 0 : std::min(std::max(x, -0x1p20), 0x1p20);
+  return int64_t(floor(ldexp(v, digits)));
+}
 /* Without a filter only the whole part of x counts. An offset moves the texels of this level, before the address mode. */
 Axis place(double x, uint32_t n, cudaTextureAddressMode mode, bool normalized, bool linear, int digits, int32_t offset) {
   const auto axis_of = [offset](Place p, uint32_t n, cudaTextureAddressMode mode) { return emu::axis_of({p.i + offset, p.k}, n, mode); };
@@ -195,9 +235,15 @@ struct Group {
 bool srgb(const Texture& t, uint32_t c) { return t.desc.sRGB && (c == 0 || (c < 3 && t.format.channels == 4)) && t.format.bits == 8 && t.format.kind == Class::Unorm; }
 uint32_t raw_channel(const Texture& t, const Sample& s, uint32_t c) {
   if (s.x == kBorder || s.y == kBorder || s.z == kBorder) return t.border[c];
-  const size_t size = t.format.bits / 8;
+  const unsigned char* texel = s.level->bytes + s.z * s.level->slice + s.y * s.level->row;
   uint32_t v = 0;
-  memcpy(&v, s.level->bytes + s.z * s.level->slice + s.y * s.level->row + (s.x * size_t(t.format.channels) + c) * size, size);
+  if (t.format.packed) { // widened to 16 bits by repeating them, as the border is kept
+    memcpy(&v, texel + s.x * size_t(4), 4);
+    v = v >> (10 * c) & ((1u << width_of(t.format, c)) - 1);
+    return c < 3 ? v << 6 | v >> 4 : v * 0x5555u;
+  }
+  const size_t size = t.format.bits / 8;
+  memcpy(&v, texel + (s.x * size_t(t.format.channels) + c) * size, size);
   return v;
 }
 uint32_t half_to_float_bits(uint32_t h) {
@@ -218,6 +264,8 @@ int below_a_binade(uint32_t code) {
 
 uint32_t point_value(const Texture& t, uint32_t raw, uint32_t c) {
   const uint32_t n = t.format.bits;
+  // Of 10, 10, 10 and 2 bits the first three are cut back to 10 bits, also those of the border; the last is read in 16 bits.
+  if (t.format.packed) return bits<uint32_t>(float(c < 3 ? (raw >> 6) / 1023.0 : raw / 65535.0));
   if (srgb(t, c)) return linear_from_srgb(raw);
   switch (t.format.kind) {
     case Class::F16: return half_to_float_bits(raw);
@@ -306,18 +354,18 @@ uint32_t blend_float(const Texture& t, const std::vector<Group>& groups, uint32_
   /* The groups are added in digits of base 16, two at a time: the two planes of a volume, then those of the next level. The last digit kept is 35
    * bits below the first power of 16 at or below the largest texel so far (of its biased exponent), and what is shifted to it is rounded down, as
    * two's complement is. A group that cancels to zero counts with its largest texel all the same.
-   * Several samples of sRGB texels are added four at a time, but not across levels, and no digit under 2^-22 is kept. */
+   * Several samples of texels of up to four bytes are added four at a time, but not across levels. Of sRGB texels no digit under 2^-22 is kept then. */
   const auto shifted = [](int64_t v, int down) { return down >= 0 ? v >> std::min(down, 63) : v * (int64_t(1) << -down); };
   int64_t total = 0;
   int unit = none;
-  const bool fours = curve && digits == kDigitsOfMany;
+  const bool fours = t.format.channels * t.format.bits <= 32 && digits == kDigitsOfMany;
   for (size_t first = 0, end; first < groups.size(); first = end) {
     end = std::min<size_t>(first + (fours ? 4 : 2), groups.size());
     while (fours && groups[end - 1].at[0].level != groups[first].at[0].level) end--;
     int next = unit;
     for (size_t i = first; i < end; i++)
       if (exponent[i] != none) next = std::max(next, ((exponent[i] + guard + digits + bias) & ~3) - 127 - (curve ? 15 : half ? 22 : 35));
-    if (fours) next = std::max(next, -22);
+    if (fours && curve) next = std::max(next, -22);
     total = shifted(total, next - unit), unit = next;
     for (size_t i = first; i < end; i++)
       if (exponent[i] != none) total += shifted(sum[i], unit - exponent[i]);
@@ -341,6 +389,10 @@ uint32_t blend_fixed(const Texture& t, const std::vector<Group>& groups, uint32_
     for (const Sample& s : g.at) {
       if (!s.weight) continue;
       const uint32_t raw = raw_channel(t, s, c);
+      if (t.format.packed) { // 16 bits already
+        sum += int64_t(s.weight) * int64_t(raw);
+        continue;
+      }
       sum += int64_t(s.weight) * (sign ? int64_t(int32_t(raw << (32 - n)) >> (32 - n)) : int64_t(n == 8 && !whole ? raw * 257 : raw));
     }
   if (whole) return uint32_t((sum + (n == 32 ? 0 : 128)) >> 8); // between two mipmap levels
@@ -449,6 +501,10 @@ Group seamless_plane(const Level& l, Place x, Place y, int face, int32_t layer, 
       if (p->i < -1) *p = {-1, 0};
       if (p->i >= n) *p = {n - 1, 255};
     }
+  for (Place* const p : {&x, &y}) { // the next face ends too, and what is beyond it is its last texel
+    if (p->i < -n) *p = {-n, 0};
+    if (p->i >= 2 * n - 1) *p = {2 * n - 1, 0};
+  }
   uint32_t w[4];
   share(whole, x.k, y.k, w);
   Group g;
@@ -594,17 +650,24 @@ int32_t in_256ths(float level) { // cut toward zero; NaN is 0
 }
 /* A level with the bias of the texture object, in 1/256. With maxAnisotropy from 2 on and a linear filter between levels, CUDA makes the
  * step from one level to the next steeper (3/2, 7/4 or 2 times), unless disableTrilinearOptimization is set. The step stays centred
- * between the levels: its start is taken off the bias before that is cut to 1/256, for either filter. A NaN is the largest bias. A
+ * between the levels: its start is taken off the bias before that is cut to 1/256, for either filter. What is over 15 or under -15 then is 15 or -15, and a NaN is 15. A
  * read that names no level has none of this. */
 int32_t biased(const cudaTextureDesc& d, int32_t level) {
   const float bias = d.mipmapLevelBias != d.mipmapLevelBias ? 16 : d.mipmapLevelBias;
-  if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization) return level + in_256ths(bias);
+  const auto capped = [](float v) { return in_256ths(std::min(std::max(v, -15.0f), 15.0f)); };
+  if (d.maxAnisotropy < 2 || d.disableTrilinearOptimization) return level + capped(bias);
   const int kind = d.maxAnisotropy < 4 ? 0 : d.maxAnisotropy < 8 ? 1 : 2;
   const float start[] = {1.0f / 6, 3.0f / 14, 0.25f};
   const int first[] = {42, 54, 64}, quarters[] = {6, 7, 8};
-  const int32_t at = level + in_256ths(bias - start[kind]) + first[kind];
+  const int32_t at = level + capped(bias - start[kind]) + first[kind];
   if (d.mipmapFilterMode != cudaFilterModeLinear) return at;
   return (at & ~255) + std::min(std::max(quarters[kind] * ((at & 255) - first[kind]) >> 2, 0), 256);
+}
+
+/* The lowest and the highest level of the texture object. If they are the wrong way round, the lowest counts. A NaN is over all levels. */
+int32_t limited(const cudaTextureDesc& d, int32_t level) {
+  const auto limit = [](float v) { return in_256ths(v != v ? 16 : v); };
+  return std::max(std::min(level, limit(d.maxMipmapLevelClamp)), limit(d.minMipmapLevelClamp));
 }
 
 /* ---- the texels of a read ------------------------------------------------------------------------------------ */
@@ -614,8 +677,8 @@ cudaTextureAddressMode mode_of(const Texture& t, int d) {
   const cudaTextureAddressMode m = t.desc.addressMode[d];
   return t.desc.normalizedCoords || t.flags & cudaArrayCubemap || m == cudaAddressModeBorder ? m : cudaAddressModeClamp;
 }
-/* More than one level takes normalised coordinates only, whatever the description says. */
-bool normalized(const Texture& t) { return t.desc.normalizedCoords || t.levels.size() > 1 || t.flags & cudaArrayCubemap; }
+/* An array with more than one level takes normalised coordinates only, whatever the description says. */
+bool normalized(const Texture& t) { return t.desc.normalizedCoords || t.several || t.flags & cudaArrayCubemap; }
 int32_t layer_of(int32_t layer, uint32_t layers) { return int32_t(std::min(uint32_t(layer), layers - 1)); }
 
 /* The texels that a read takes from one level, with the share `whole` of 256 between them. */
@@ -668,12 +731,11 @@ namespace several {
 /* What a GB10 was compared for. All else stops. */
 bool there(const Texture& t, const TextureRead& r) {
   const bool cube = r.shape == Shape::Cube || r.shape == Shape::LayeredCube;
-  if ((!cube && r.shape != Shape::D2 && r.shape != Shape::Layered2) || t.line || !t.desc.normalizedCoords) return false;
+  if ((!cube && r.shape != Shape::D2 && r.shape != Shape::Layered2) || t.line || (!t.desc.normalizedCoords && (cube || t.view.format))) return false;
   for (int i = 0; i < (cube ? 3 : 0); i++)
     if (t.desc.addressMode[i] != cudaAddressModeClamp) return false;
-  if (t.format.channels != 4 || whole_number(t) || (t.desc.sRGB && !srgb(t, 0))) return false;
+  if (whole_number(t) || (t.desc.sRGB && !srgb(t, 0))) return false;
   if (t.whole.width > 8192 || t.whole.height > 8192) return false; // the array, not the view
-  if (t.desc.mipmapLevelBias != 0 || t.desc.minMipmapLevelClamp != 0 || !(t.desc.maxMipmapLevelClamp >= float(t.levels.size() - 1))) return false;
   for (int i = 0; i < (cube ? 3 : 2); i++)
     for (const float d : {r.dx[i], r.dy[i]})
       if (d != 0 && !isnormal(d)) return false;
@@ -791,10 +853,11 @@ Footprint footprint_on_cube(const Level& l, const TextureRead& r, unsigned most)
  * a cube stays at the edges of its face, or with a seamless filter goes on over the next face. */
 void groups_of(const Texture& t, const TextureRead& r, std::vector<Group>* out) {
   const Level &l = t.levels[0], &whole = t.whole;
-  const bool cube = r.shape == Shape::Cube || r.shape == Shape::LayeredCube;
+  const bool cube = r.shape == Shape::Cube || r.shape == Shape::LayeredCube, shares = normalized(t);
+  const uint32_t wide = shares ? whole.width : 1, high = shares ? whole.height : 1; // that the derivatives are shares of
   const Footprint f = cube ? footprint_on_cube(whole, r, t.desc.maxAnisotropy)
-                           : footprint_of({{scaled10(r.dx[0], whole.width), scaled10(r.dx[1], whole.height), 0}}, {{scaled10(r.dy[0], whole.width), scaled10(r.dy[1], whole.height), 0}}, t.desc.maxAnisotropy);
-  const int32_t at = std::min(std::max(biased(t.desc, f.level) - t.skipped, 0), int32_t(t.levels.size() - 1) * 256);
+                           : footprint_of({{scaled10(r.dx[0], wide), scaled10(r.dx[1], high), 0}}, {{scaled10(r.dy[0], wide), scaled10(r.dy[1], high), 0}}, t.desc.maxAnisotropy);
+  const int32_t at = std::min(std::max(limited(t.desc, biased(t.desc, f.level) - t.skipped), 0), int32_t(t.levels.size() - 1) * 256);
   const bool between = t.desc.mipmapFilterMode == cudaFilterModeLinear, linear = t.desc.filterMode == cudaFilterModeLinear;
   const uint32_t next = between ? uint32_t(at) & 255u : 0;
   const OnCube c = cube ? on_cube(r.at) : OnCube{};
@@ -804,7 +867,7 @@ void groups_of(const Texture& t, const TextureRead& r, std::vector<Group>* out) 
     const Row row = i ? row_of(f.ratio ? f.ratio + int32_t(next) - 256 : 0, f.to, next, 0) : row_of(f.ratio, f.to, 256 - next, next);
     const uint32_t side[2] = {of.width, of.height};
     int64_t middle[2];
-    for (int d = 0; d < 2; d++) middle[d] = cube ? along_side(d ? c.t : c.s, of) : on_line(r.at[d], side[d], mode_of(t, d), of.digits);
+    for (int d = 0; d < 2; d++) middle[d] = cube ? along_side(d ? c.t : c.s, of) : !shares ? in_units(r.at[d], of.digits) : on_line(r.at[d], side[d], mode_of(t, d), of.digits);
     for (int n = 0; n < row.count; n++) {
       Place on[2];
       for (int d = 0; d < 2; d++) {
@@ -879,8 +942,9 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     return read_texture(object, bare);
   }
   if (r.shape == Shape::Gather) {
-    if (t.levels.size() > 1 || one_line) stop("tex2Dgather of anything but a 2D array is not there");
-    const Level& l = t.levels[0];
+    if (one_line) stop("tex2Dgather of anything but a 2D array is not there");
+    if (moved && t.levels.size() > 1) stop("a texture offset in tex2Dgather of several mipmap levels is not there");
+    const Level& l = t.levels[0]; // of the view if there is one: neither the bias nor the limits count
     const Axis x = place(r.at[0], l.width, mode_of(t, 0), normalized(t), true, l.digits, r.offset[0]);
     const Axis y = place(r.at[1], l.height, mode_of(t, 1), normalized(t), true, l.digits, r.offset[1]);
     const int order[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
@@ -913,7 +977,7 @@ Texel read_texture(cudaTextureObject_t object, const TextureRead& r) {
     }
     if (r.detail != Detail::Base) at = biased(t.desc, at);
     if (r.detail == Detail::Gradient) at -= t.skipped;
-    at = std::max(std::min(at, in_256ths(t.desc.maxMipmapLevelClamp)), in_256ths(t.desc.minMipmapLevelClamp));
+    at = limited(t.desc, at);
     at = std::min(std::max(at, 0), int32_t(t.levels.size() - 1) * 256);
     if (t.desc.mipmapFilterMode == cudaFilterModeLinear) level = uint32_t(at) >> 8, next = uint32_t(at) & 255u, filter = next || !whole_number(t);
     else level = uint32_t(at + 128) >> 8;
@@ -954,7 +1018,11 @@ bool too_large(cudaExtent e, unsigned flags, bool mipmap) {
 }
 cudaError_t make_array(std::unique_ptr<cudaArray>* out, const cudaChannelFormatDesc* desc, cudaExtent e, unsigned flags, bool mipmap) {
   auto a = std::make_unique<cudaArray>();
-  if (!desc || !format_of(*desc, &a->channels, &a->bits)) return cudaErrorInvalidChannelDescriptor;
+  bool sign;
+  const Family family = desc ? family_of(*desc, &a->channels, &a->bits, &sign) : Family::None;
+  if (family == Family::None) return cudaErrorInvalidChannelDescriptor;
+  if (family == Family::Video) return cudaErrorInvalidValue;                                 // as a GB10
+  if (family == Family::Compressed) stop("a CUDA array of compressed blocks (BC1 to BC7) is not there"); // a GB10 has them
   const bool layered = flags & cudaArrayLayered, cube = flags & cudaArrayCubemap;
   if (flags & ~unsigned(cudaArrayLayered | cudaArrayCubemap | cudaArraySurfaceLoadStore | cudaArrayTextureGather)) return cudaErrorInvalidValue;
   if (!e.width || (layered && !e.depth) || (!layered && !cube && e.depth && !e.height)) return cudaErrorInvalidValue;
@@ -1092,9 +1160,32 @@ cudaError_t cudaArrayGetInfo(cudaChannelFormatDesc* desc, cudaExtent* extent, un
 
 cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResourceDesc* resource, const cudaTextureDesc* d,
                                     const cudaResourceViewDesc* view) {
-  if (!object || !resource || !d || resource->flags) return fail(cudaErrorInvalidValue);
+  // In the order of a GB10: the resource, the texture, the object, the type, the handle; the flags are not looked at.
+  if (!resource) return fail(cudaErrorInvalidValue);
+  if (!d) return fail(cudaErrorInvalidResourceHandle);
+  if (!object || unsigned(resource->resType) > cudaResourceTypePitch2D) return fail(cudaErrorInvalidValue);
+  if ((resource->resType == cudaResourceTypeArray && !resource->res.array.array) || (resource->resType == cudaResourceTypeMipmappedArray && !resource->res.mipmap.mipmap))
+    return fail(cudaErrorInvalidResourceHandle);
   auto t = std::make_shared<Texture>();
-  t->resource = *resource, t->desc = *d;
+  t->desc = *d;
+  t->desc.normalizedCoords = d->normalizedCoords != 0; // so CUDA gives it back
+  // CUDA gives back the fields of the type, and zeros for the rest of the union and the flags.
+  memset(&t->resource, 0, sizeof t->resource);
+  t->resource.resType = resource->resType;
+  switch (resource->resType) {
+    case cudaResourceTypeArray: t->resource.res.array.array = resource->res.array.array; break;
+    case cudaResourceTypeMipmappedArray: t->resource.res.mipmap.mipmap = resource->res.mipmap.mipmap; break;
+    case cudaResourceTypeLinear: { // field by field: the padding of the struct is zeros too
+      auto& l = t->resource.res.linear;
+      l.devPtr = resource->res.linear.devPtr, l.desc = resource->res.linear.desc, l.sizeInBytes = resource->res.linear.sizeInBytes;
+      break;
+    }
+    default: {
+      auto& l = t->resource.res.pitch2D;
+      const auto& r = resource->res.pitch2D;
+      l.devPtr = r.devPtr, l.desc = r.desc, l.width = r.width, l.height = r.height, l.pitchInBytes = r.pitchInBytes;
+    }
+  }
   for (const auto mode : d->addressMode)
     if (unsigned(mode) > cudaAddressModeBorder) return fail(cudaErrorInvalidValue);
   if (unsigned(d->filterMode) > cudaFilterModeLinear || unsigned(d->mipmapFilterMode) > cudaFilterModeLinear || unsigned(d->readMode) > cudaReadModeNormalizedFloat)
@@ -1108,25 +1199,46 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
     f = a.desc, t->flags = a.flags, t->line = !a.extent.height;
     t->volume = a.extent.depth && !(a.flags & (cudaArrayLayered | cudaArrayCubemap));
   };
+  const bool memory = resource->resType == cudaResourceTypeLinear || resource->resType == cudaResourceTypePitch2D;
   switch (resource->resType) {
     case cudaResourceTypeArray:
-      if (!resource->res.array.array) return fail(cudaErrorInvalidValue);
       whole(*resource->res.array.array);
       t->plain = !t->volume && !(t->flags & (cudaArrayLayered | cudaArrayCubemap | cudaArrayTextureGather));
       add(*resource->res.array.array);
       break;
     case cudaResourceTypeMipmappedArray:
-      if (!resource->res.mipmap.mipmap) return fail(cudaErrorInvalidValue);
       whole(*resource->res.mipmap.mipmap->levels[0]);
       for (const auto& a : resource->res.mipmap.mipmap->levels) add(*a);
+      t->several = t->levels.size() > 1;
       break;
     case cudaResourceTypeLinear: f = resource->res.linear.desc; break;
-    case cudaResourceTypePitch2D: f = resource->res.pitch2D.desc; break;
-    default: return fail(cudaErrorInvalidValue);
+    default: f = resource->res.pitch2D.desc;
   }
   Format& m = t->format;
-  if (!format_of(f, &m.channels, &m.bits)) return fail(cudaErrorInvalidChannelDescriptor);
+  bool sign;
+  const Family family = family_of(f, &m.channels, &m.bits, &sign);
+  const bool elements = d->readMode == cudaReadModeElementType;
+  /* What a GB10 answers for the kinds beyond integers and floats, whatever else the texture has. Arrays of video formats and of compressed
+   * blocks are not made (see make_array). */
+  switch (family) {
+    case Family::None: return fail(cudaErrorInvalidChannelDescriptor);
+    case Family::Normalized:
+      if (elements) return fail(cudaErrorInvalidNormSetting);
+      if (memory) return fail(cudaErrorInvalidValue);
+      break;
+    case Family::Packed:
+      if (!elements) return fail(cudaErrorInvalidNormSetting);
+      break;
+    case Family::Compressed:
+      if (f.f == cudaChannelFormatKindUnsignedBlockCompressed6H || f.f == cudaChannelFormatKindSignedBlockCompressed6H)
+        return fail(elements ? cudaErrorInvalidValue : cudaErrorInvalidNormSetting);
+      return fail(elements ? cudaErrorInvalidNormSetting : cudaErrorInvalidValue);
+    case Family::Video:
+      return fail(elements || f.f == cudaChannelFormatKindNV12 ? cudaErrorInvalidValue : cudaErrorInvalidNormSetting);
+    default: break;
+  }
   const size_t texel = m.channels * (m.bits / 8);
+  if (family == Family::Packed) m.channels = 4, m.packed = true;
   if (resource->resType == cudaResourceTypeLinear) {
     const auto& l = resource->res.linear;
     if (!l.devPtr) return fail(cudaErrorInvalidValue);
@@ -1138,30 +1250,42 @@ cudaError_t cudaCreateTextureObject(cudaTextureObject_t* object, const cudaResou
     t->plain = true;
     t->levels.push_back({static_cast<const unsigned char*>(l.devPtr), uint32_t(l.width), uint32_t(l.height), 1, l.pitchInBytes, l.pitchInBytes * l.height});
   }
-  const bool number = f.f == cudaChannelFormatKindFloat;
-  const bool words = !number && m.bits == 32, elements = d->readMode == cudaReadModeElementType;
+  const bool number = f.f == cudaChannelFormatKindFloat || m.packed;
+  const bool words = !number && m.bits == 32;
   if (d->filterMode == cudaFilterModeLinear && !number && (elements || words)) return fail(cudaErrorInvalidFilterSetting);
   if (!elements && (number || words)) return fail(cudaErrorInvalidNormSetting);
-  const bool sign = f.f == cudaChannelFormatKindSigned;
   bool as_number = number, as_sign = sign;
   t->whole = t->levels[0];
   if (d->seamlessCubemap && !(t->flags & cudaArrayCubemap)) return fail(cudaErrorInvalidValue); // also of plain memory
-  if (view && resource->resType != cudaResourceTypeLinear && resource->resType != cudaResourceTypePitch2D) { // CUDA does not look at a view of plain memory
+  if (view && !memory) { // CUDA does not look at a view of plain memory
+    if (view->format == cudaResViewFormatNone) { // a GB10 sets the object to zero for this one
+      *object = 0;
+      return fail(cudaErrorInvalidValue);
+    }
+    if (m.packed) stop("a resource view of an array of 10, 10, 10 and 2 bits is not there");
     const cudaError_t e = narrow(t.get(), *view, &as_number, &as_sign);
     if (e) return fail(e);
   }
   /* Through a view, words of 32 bits are whole numbers in every read mode, and smaller ones are fractions unless the array has whole numbers that small. */
-  m.kind = as_number ? (m.bits == 16 ? Class::F16 : Class::F32) : m.bits < 32 && (!elements || number || words) ? (as_sign ? Class::Snorm : Class::Unorm) : as_sign ? Class::RawSigned : Class::Raw;
+  m.kind = m.packed ? Class::Unorm
+           : as_number ? (m.bits == 16 ? Class::F16 : Class::F32)
+           : m.bits < 32 && (!elements || number || words) ? (as_sign ? Class::Snorm : Class::Unorm)
+           : as_sign ? Class::RawSigned : Class::Raw;
   for (Level& l : t->levels) set_digits(&l, t->volume, t->plain);
-  for (int c = 0; c < 4; c++) t->border[c] = srgb(*t, uint32_t(c)) ? srgb_code(d->borderColor[c]) : border_bits(m, d->borderColor[c]);
+  for (int c = 0; c < 4; c++) {
+    Format channel = m;
+    if (m.packed) channel.bits = 16, channel.packed = false; // a border of 10, 10, 10 and 2 bits is kept in 16 bits each
+    t->border[c] = srgb(*t, uint32_t(c)) ? srgb_code(d->borderColor[c]) : border_bits(channel, d->borderColor[c]);
+  }
   const std::lock_guard<std::mutex> hold(lock);
   *object = next_object++;
   objects.emplace(*object, std::move(t));
   return cudaSuccess;
 }
-cudaError_t cudaDestroyTextureObject(cudaTextureObject_t object) {
+cudaError_t cudaDestroyTextureObject(cudaTextureObject_t object) { // a GB10 answers success for any number
   const std::lock_guard<std::mutex> hold(lock);
-  return objects.erase(object) || !object ? cudaSuccess : fail(cudaErrorInvalidValue);
+  objects.erase(object);
+  return cudaSuccess;
 }
 cudaError_t cudaGetTextureObjectResourceDesc(cudaResourceDesc* resource, cudaTextureObject_t object) {
   const auto t = find(object);
@@ -1171,13 +1295,14 @@ cudaError_t cudaGetTextureObjectResourceDesc(cudaResourceDesc* resource, cudaTex
 }
 cudaError_t cudaGetTextureObjectResourceViewDesc(cudaResourceViewDesc* view, cudaTextureObject_t object) {
   const auto t = find(object);
-  if (!t || !view) return fail(cudaErrorInvalidValue);
-  *view = t->view;
+  if (!t) return fail(cudaErrorInvalidValue);
+  if (view) *view = t->view; // a GB10 takes a null pointer and gives nothing back
   return cudaSuccess;
 }
 cudaError_t cudaGetTextureObjectTextureDesc(cudaTextureDesc* texture, cudaTextureObject_t object) {
+  if (!texture) return fail(cudaErrorInvalidResourceHandle); // as a GB10, before the object
   const auto t = find(object);
-  if (!t || !texture) return fail(cudaErrorInvalidValue);
+  if (!t) return fail(cudaErrorInvalidValue);
   *texture = t->desc;
   return cudaSuccess;
 }

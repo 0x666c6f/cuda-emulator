@@ -1,0 +1,5 @@
+fixture_tests(NAMES indexed_shuffle)
+add_executable(indexed_shuffle_check tests/indexed_shuffle/check.cpp)
+target_link_libraries(indexed_shuffle_check PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME indexed_shuffle COMMAND indexed_shuffle_check)
+set_tests_properties(indexed_shuffle PROPERTIES TIMEOUT 120)

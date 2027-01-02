@@ -40,6 +40,8 @@ constexpr Pair32 kF32Pairs[] = {
     {0x40E80001u, 0xC0E80000u},  // (7.25+ulp, -7.25 tie->0x3E)
     {0x40EFFFFFu, 0x40F00001u},  // (7.5-ulp, 7.5+ulp sat->0x1F)
     {0xC0EFFFFFu, 0xC0F00001u},  // (-7.5+ulp, -7.5-ulp sat->0x3F)
+    {0x3F700000u, 0xBF700000u},  // (+0.9375, -0.9375) exact normal-boundary ties
+    {0xBF700000u, 0x3F700000u},
 };
 
 constexpr Pair64 kF64Pairs[] = {
@@ -54,6 +56,8 @@ constexpr Pair64 kF64Pairs[] = {
     {0x401D000000000001ull, 0xC01D000000000000ull},  // (7.25+ulp, -7.25)
     {0x401DFFFFFFFFFFFFull, 0x401E000000000001ull},  // (7.5-ulp, 7.5+ulp)
     {0xC01DFFFFFFFFFFFFull, 0xC01E000000000001ull},  // (-7.5+ulp, -7.5-ulp)
+    {0x3FEE000000000000ull, 0xBFEE000000000000ull},  // (+0.9375, -0.9375) exact normal-boundary ties
+    {0xBFEE000000000000ull, 0x3FEE000000000000ull},
 };
 
 constexpr Pair16 kF16Pairs[] = {
@@ -68,6 +72,8 @@ constexpr Pair16 kF16Pairs[] = {
     {0x4741u, 0xC740u},  // (7.25+ulp, -7.25)
     {0x477Fu, 0x4781u},  // (7.5-ulp, 7.5+ulp)
     {0xC77Fu, 0xC781u},  // (-7.5+ulp, -7.5-ulp)
+    {0x3B80u, 0xBB80u},  // (+0.9375, -0.9375) exact normal-boundary ties
+    {0xBB80u, 0x3B80u},
 };
 
 constexpr Pair16 kBf16Pairs[] = {
@@ -82,6 +88,8 @@ constexpr Pair16 kBf16Pairs[] = {
     {0x40E9u, 0xC0E8u},  // (7.25+ulp, -7.25)
     {0x40EFu, 0x40F1u},  // (7.5-ulp, 7.5+ulp)
     {0xC0EFu, 0xC0F1u},  // (-7.5+ulp, -7.5-ulp)
+    {0x3F70u, 0xBF70u},  // (+0.9375, -0.9375) exact normal-boundary ties
+    {0xBF70u, 0x3F70u},
 };
 
 }  // namespace

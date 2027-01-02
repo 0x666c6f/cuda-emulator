@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: Apache-2.0
+// CPU-first fixture for installed cluster launches with noncubic cluster shapes
+// having unequal Y and Z dimensions (1x2x4 and 1x4x2) where ONLY Y and Z fail
+// grid divisibility (X stays valid), paired with valid noncubic neighbors.
+// Checks exact refusal diagnostic, untouched dispatch marker (0 callbacks),
+// untouched sentinel guards and backing words, and a wrong noncubic control.
+
+#define CUDA_EMU_ENABLE_CLUSTER
+#include "cuda_builtins.h"
+#include "launch_ex.h"
+
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+
+constexpr uint64_t kGuardBefore = 0xDEADBEEFCAFEBABEULL;
+constexpr uint64_t kGuardAfter = 0xA5A55A5AF00DBAADULL;
+constexpr uint64_t kUntouchedSlot = 0x0F1E2D3C4B5A6978ULL;
+constexpr uint32_t kDispatchSentinel = 0xC0FFEE42u;
+constexpr size_t kGuardWords = 8;
+constexpr uint32_t kThreadsPerBlock = 32;
+
+alignas(128) thread_local uint32_t g_smem[2048];
+__shared__ uint32_t g_peer_slot[1];
+void register_smem() { emu::shared_region(g_smem, sizeof g_smem); }
+
+struct BlockRecord {
+  uint32_t specified;
+  uint32_t cdim_x, cdim_y, cdim_z;
+  uint32_t cidx_x, cidx_y, cidx_z;
+  uint32_t rel_x, rel_y, rel_z;
+  uint32_t rank;
+  uint32_t size;
+  uint32_t gdim_x, gdim_y, gdim_z;
+  uint32_t peer_tag;
+};
+
+static_assert(sizeof(BlockRecord) == 16 * sizeof(uint32_t), "unexpected BlockRecord size");
+
+struct SharedRefusalState {
+  uint64_t guard_before[kGuardWords];
+  std::atomic<uint32_t> dispatch_marker;
+  std::atomic<uint32_t> block_callbacks;
+  std::atomic<uint32_t> thread_callbacks;
+  uint64_t output_words[16];
+  uint64_t guard_after[kGuardWords];
+};
+
+void fail(const std::string& msg) {
+  std::fprintf(stderr, "FAIL: %s\n", msg.c_str());
+  std::_Exit(1);
+}
+
+void valid_noncubic_kernel(BlockRecord* records, std::atomic<uint32_t>* block_callbacks,
+                           std::atomic<uint32_t>* thread_callbacks, uint32_t salt) {
+  thread_callbacks->fetch_add(1u, std::memory_order_relaxed);
+  const uint32_t rank = __clusterRelativeBlockRank();
+  const uint32_t size = __clusterSizeInBlocks();
+  const dim3 cidx = __clusterIdx();
+  const uint32_t my_tag = salt ^ (rank * 0x9E3779B1u) ^ (cidx.x * 0x85EBCA6Bu) ^
+                          (cidx.y * 0xC2B2AE35u) ^ (cidx.z * 0x27D4EB2Fu);
+
+  if (threadIdx.x == 0) {
+    block_callbacks->fetch_add(1u, std::memory_order_relaxed);
+    g_peer_slot[0] = my_tag;
+  }
+
+  __cluster_barrier_arrive();
+  __cluster_barrier_wait();
+
+  if (threadIdx.x == 0) {
+    const uint32_t peer_rank = (rank + 1u) % size;
+    const uint32_t* peer_ptr = static_cast<const uint32_t*>(__cluster_map_shared_rank(&g_peer_slot[0], peer_rank));
+    const uint32_t linear_block = blockIdx.x + gridDim.x * (blockIdx.y + gridDim.y * blockIdx.z);
+    const dim3 cdim = __clusterDim();
+    const dim3 rel = __clusterRelativeBlockIdx();
+    const dim3 gdim = __clusterGridDimInClusters();
+
+    BlockRecord rec{};
+    rec.specified = __clusterDimIsSpecified() ? 1u : 0u;
+    rec.cdim_x = cdim.x;
+    rec.cdim_y = cdim.y;
+    rec.cdim_z = cdim.z;
+    rec.cidx_x = cidx.x;
+    rec.cidx_y = cidx.y;
+    rec.cidx_z = cidx.z;
+    rec.rel_x = rel.x;
+    rec.rel_y = rel.y;
+    rec.rel_z = rel.z;
+    rec.rank = rank;
+    rec.size = size;
+    rec.gdim_x = gdim.x;
+    rec.gdim_y = gdim.y;
+    rec.gdim_z = gdim.z;
+    rec.peer_tag = *peer_ptr;
+    records[linear_block] = rec;
+  }
+
+  __cluster_barrier_arrive();
+  __cluster_barrier_wait();
+}
+
+void refusal_probe_kernel(SharedRefusalState* state) {
+  state->dispatch_marker.store(0xBADF00Du, std::memory_order_relaxed);
+  state->thread_callbacks.fetch_add(1u, std::memory_order_relaxed);
+  if (threadIdx.x == 0) {
+    state->block_callbacks.fetch_add(1u, std::memory_order_relaxed);
+    const uint32_t linear = blockIdx.x + gridDim.x * (blockIdx.y + gridDim.y * blockIdx.z);
+    if (linear < 16u) state->output_words[linear] = 0xBAD0000000000000ULL | linear;
+  }
+}
+
+void run_valid_noncubic(const char* name, dim3 grid, dim3 cluster, uint32_t salt) {
+  const uint32_t total_blocks = grid.x * grid.y * grid.z;
+  const uint32_t csize = cluster.x * cluster.y * cluster.z;
+  const size_t record_bytes = total_blocks * sizeof(BlockRecord);
+  const size_t total_words = kGuardWords + (record_bytes / sizeof(uint64_t)) + kGuardWords;
+
+  std::vector<uint64_t> buf(total_words, kUntouchedSlot);
+  for (size_t i = 0; i < kGuardWords; ++i) {
+    buf[i] = kGuardBefore ^ static_cast<uint64_t>(i);
+    buf[total_words - kGuardWords + i] = kGuardAfter ^ static_cast<uint64_t>(i);
+  }
+  auto* records = reinterpret_cast<BlockRecord*>(buf.data() + kGuardWords);
+
+  cudaLaunchAttribute attr{};
+  attr.id = cudaLaunchAttributeClusterDimension;
+  attr.val.clusterDim = {cluster.x, cluster.y, cluster.z};
+
+  std::atomic<uint32_t> block_callbacks{0};
+  std::atomic<uint32_t> thread_callbacks{0};
+  emu::blocks_together(12, register_smem);
+  const cudaLaunchConfig_t cfg = {grid, dim3(kThreadsPerBlock, 1, 1), 0, nullptr, &attr, 1};
+  const int rc = cudaLaunchKernelEx(&cfg, valid_noncubic_kernel, records, &block_callbacks, &thread_callbacks, salt);
+  if (rc != 0) fail(std::string("valid noncubic neighbor failed for ") + name);
+
+  if (block_callbacks.load(std::memory_order_acquire) != total_blocks ||
+      thread_callbacks.load(std::memory_order_acquire) != total_blocks * kThreadsPerBlock) {
+    fail(std::string("callback count mismatch for ") + name);
+  }
+
+  for (size_t i = 0; i < kGuardWords; ++i) {
+    if (buf[i] != (kGuardBefore ^ static_cast<uint64_t>(i)) ||
+        buf[total_words - kGuardWords + i] != (kGuardAfter ^ static_cast<uint64_t>(i))) {
+      fail(std::string("guard corrupted for ") + name);
+    }
+  }
+
+  for (uint32_t bz = 0; bz < grid.z; ++bz) {
+    for (uint32_t by = 0; by < grid.y; ++by) {
+      for (uint32_t bx = 0; bx < grid.x; ++bx) {
+        const uint32_t linear = bx + grid.x * (by + grid.y * bz);
+        const BlockRecord& r = records[linear];
+        const uint32_t exp_cidx_x = bx / cluster.x;
+        const uint32_t exp_cidx_y = by / cluster.y;
+        const uint32_t exp_cidx_z = bz / cluster.z;
+        const uint32_t exp_rel_x = bx % cluster.x;
+        const uint32_t exp_rel_y = by % cluster.y;
+        const uint32_t exp_rel_z = bz % cluster.z;
+        const uint32_t exp_rank = exp_rel_x + cluster.x * (exp_rel_y + cluster.y * exp_rel_z);
+        const uint32_t peer_rank = (exp_rank + 1u) % csize;
+        const uint32_t exp_peer = salt ^ (peer_rank * 0x9E3779B1u) ^ (exp_cidx_x * 0x85EBCA6Bu) ^
+                                  (exp_cidx_y * 0xC2B2AE35u) ^ (exp_cidx_z * 0x27D4EB2Fu);
+        const bool ok = (r.specified == 1u) && (r.cdim_x == cluster.x) && (r.cdim_y == cluster.y) &&
+                        (r.cdim_z == cluster.z) && (r.cidx_x == exp_cidx_x) && (r.cidx_y == exp_cidx_y) &&
+                        (r.cidx_z == exp_cidx_z) && (r.rel_x == exp_rel_x) && (r.rel_y == exp_rel_y) &&
+                        (r.rel_z == exp_rel_z) && (r.rank == exp_rank) && (r.size == csize) &&
+                        (r.gdim_x == grid.x / cluster.x) && (r.gdim_y == grid.y / cluster.y) &&
+                        (r.gdim_z == grid.z / cluster.z) && (r.peer_tag == exp_peer);
+        if (!ok) fail(std::string("noncubic 3D geometry/DSMEM mismatch at block ") + std::to_string(linear) + " for " + name);
+      }
+    }
+  }
+}
+
+void run_noncubic_refusal(const char* name, dim3 grid, dim3 cluster, bool expect_abort) {
+  void* mem = mmap(nullptr, sizeof(SharedRefusalState), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  if (mem == MAP_FAILED) fail("mmap failed");
+  auto* state = new (mem) SharedRefusalState{};
+  for (size_t i = 0; i < kGuardWords; ++i) {
+    state->guard_before[i] = kGuardBefore ^ static_cast<uint64_t>(i);
+    state->guard_after[i] = kGuardAfter ^ static_cast<uint64_t>(i);
+  }
+  state->dispatch_marker.store(kDispatchSentinel, std::memory_order_relaxed);
+  state->block_callbacks.store(0u, std::memory_order_relaxed);
+  state->thread_callbacks.store(0u, std::memory_order_relaxed);
+  for (uint64_t& w : state->output_words) w = kUntouchedSlot;
+
+  int pipefd[2];
+  if (pipe(pipefd) != 0) fail("pipe failed");
+  const pid_t pid = fork();
+  if (pid < 0) fail("fork failed");
+  if (pid == 0) {
+    close(pipefd[0]);
+    dup2(pipefd[1], STDERR_FILENO);
+    close(pipefd[1]);
+    cudaLaunchAttribute attr{};
+    attr.id = cudaLaunchAttributeClusterDimension;
+    attr.val.clusterDim = {cluster.x, cluster.y, cluster.z};
+    emu::blocks_together(12, register_smem);
+    const cudaLaunchConfig_t cfg = {grid, dim3(kThreadsPerBlock, 1, 1), 0, nullptr, &attr, 1};
+    cudaLaunchKernelEx(&cfg, refusal_probe_kernel, state);
+    _exit(0);
+  }
+
+  close(pipefd[1]);
+  std::string err_text;
+  char chunk[256];
+  ssize_t n = 0;
+  while ((n = read(pipefd[0], chunk, sizeof chunk)) > 0) err_text.append(chunk, static_cast<size_t>(n));
+  close(pipefd[0]);
+
+  int status = 0;
+  if (waitpid(pid, &status, 0) < 0) fail("waitpid failed");
+  const bool aborted = (!WIFEXITED(status)) || (WEXITSTATUS(status) != 0);
+  if (aborted != expect_abort) {
+    munmap(mem, sizeof(SharedRefusalState));
+    fail(std::string("refusal outcome mismatch for ") + name);
+  }
+  if (expect_abort) {
+    if (err_text.find("the dimensions of a cluster do not divide those of the grid") == std::string::npos) {
+      munmap(mem, sizeof(SharedRefusalState));
+      fail(std::string("missing diagnostic for ") + name + ": got '" + err_text + "'");
+    }
+    if (state->dispatch_marker.load(std::memory_order_acquire) != kDispatchSentinel ||
+        state->block_callbacks.load(std::memory_order_acquire) != 0u ||
+        state->thread_callbacks.load(std::memory_order_acquire) != 0u) {
+      munmap(mem, sizeof(SharedRefusalState));
+      fail(std::string("refused launch touched dispatch marker or callbacks for ") + name);
+    }
+    for (size_t i = 0; i < kGuardWords; ++i) {
+      if (state->guard_before[i] != (kGuardBefore ^ static_cast<uint64_t>(i)) ||
+          state->guard_after[i] != (kGuardAfter ^ static_cast<uint64_t>(i))) {
+        munmap(mem, sizeof(SharedRefusalState));
+        fail(std::string("refused launch corrupted guard for ") + name);
+      }
+    }
+    for (size_t i = 0; i < 16; ++i) {
+      if (state->output_words[i] != kUntouchedSlot) {
+        munmap(mem, sizeof(SharedRefusalState));
+        fail(std::string("refused launch modified output word for ") + name);
+      }
+    }
+  }
+  munmap(mem, sizeof(SharedRefusalState));
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc == 2 && std::strcmp(argv[1], "--wrong-noncubic-yz-control") == 0) {
+    run_noncubic_refusal("wrong_noncubic_yz_control", dim3(2, 3, 5), dim3(1, 2, 4), false);
+    return 0;
+  }
+  if (argc != 1) fail("usage: check [--wrong-noncubic-yz-control]");
+
+  // Noncubic unequal-Y/Z refusals where ONLY Y and Z fail divisibility (X stays valid).
+  run_noncubic_refusal("yz_noncubic_2x3x5_by_1x2x4", dim3(2, 3, 5), dim3(1, 2, 4), true);
+  run_noncubic_refusal("yz_noncubic_2x5x3_by_1x4x2", dim3(2, 5, 3), dim3(1, 4, 2), true);
+
+  // One axis fails, and each pair of sizes would do if Y and Z were taken for each other.
+  run_noncubic_refusal("z_only_2x4x2_by_1x2x4", dim3(2, 4, 2), dim3(1, 2, 4), true);
+  run_noncubic_refusal("y_only_2x2x4_by_1x4x2", dim3(2, 2, 4), dim3(1, 4, 2), true);
+
+  // Valid noncubic neighbors for both unequal-Y/Z shapes.
+  run_valid_noncubic("valid_noncubic_2x4x4_by_1x2x4", dim3(2, 4, 4), dim3(1, 2, 4), 0x33445566u);
+  run_valid_noncubic("valid_noncubic_2x4x4_by_1x4x2", dim3(2, 4, 4), dim3(1, 4, 2), 0x66554433u);
+
+  // Valid as they are, refused if Y and Z were taken for each other.
+  run_valid_noncubic("valid_noncubic_2x2x4_by_1x2x4", dim3(2, 2, 4), dim3(1, 2, 4), 0x778899AAu);
+  run_valid_noncubic("valid_noncubic_2x4x2_by_1x4x2", dim3(2, 4, 2), dim3(1, 4, 2), 0xAA998877u);
+
+  std::printf("PASS: 4 noncubic unequal-Y/Z refusals (untouched dispatch marker & guards), 4 valid noncubic neighbors\n");
+  return 0;
+}

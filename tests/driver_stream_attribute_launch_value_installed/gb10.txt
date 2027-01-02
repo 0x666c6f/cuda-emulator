@@ -1,0 +1,4 @@
+initial=0,-1 set=0 get=0,3 guards=1
+unsupported_get=1 seed=a5 untouched=1 guards=1
+unsupported_get=1 seed=5a untouched=1 guards=1
+invalid_set=1 reread=0,3 guards=1

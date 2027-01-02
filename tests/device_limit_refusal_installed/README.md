@@ -19,11 +19,13 @@ capability 9.0 and higher. The getter documentation specifies no general
 output-preservation rule on failure. The sentinel values above are measured
 behavior. See the CUDA 13.5 Runtime API Device Management reference.
 
-The unassigned values 7, 8, 9 and 11 fit the enum's representable range. The
-installed host getter returns 1 and preserves two sentinels for each. Those
-eight checks are CPU-only. A follow-up GB10 capture can batch the four IDs
-with both sentinels, both default-stream compilations, and selectors 3, 4
-and 10 as controls. Record the status and final output independently on
-host and device and keep device failures isolated by invocation. All named
+Selectors 7, 8, 9 and 11 on the host are measured too (captures/gpuq2281: GB10,
+CUDA 13.5 runtime, both sentinels, legacy and per-thread builds, two identical
+runs each): 7 (shared memory size) gives status 0 and 101376, 8 (CIG) status 0
+and 0, 9 (CIG shared-memory fallback) status 215 with the output kept, 11
+status 1 with the output kept. They replace the earlier CPU-only assumption of
+status 1 for all four, which GB10 contradicts for 7, 8 and 9. All named
 CUDA 13.5 selectors already have retained evidence with valid pointers.
 Null pointers are outside this fixture.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).

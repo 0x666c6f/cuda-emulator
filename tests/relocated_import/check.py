@@ -5,13 +5,14 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 LIBRARY = ("CMakeLists.txt", "cmake", "emu", "LICENSE", "NOTICE", "LICENSES")
 UNITS = ("reverse.cpp", "pairs.cpp")
-ARCHIVES = ("libcuda_emulator_races.a", "libcuda_emulator_sim.a")  # the consumer links the last one alone
+ARCHIVES = ("libcuda_emulator_device_error_text.a", "libcuda_emulator_races.a", "libcuda_emulator_sim.a")  # the consumer links the last one alone
 HEADERS = ("api.h", "cuda_emu.h", "cuda_builtins.h", "include/cuda_runtime.h")
 
 NOT_FOUND = 'Could not find a package configuration file provided by "cuda_emulator"'
@@ -41,7 +42,7 @@ def cached(build, name):
     return next((line.split("=", 1)[1] for line in lines if line.startswith(f"{name}:")), None)
 
 
-def main(work):
+def main(work, built=None, config=""):
     work.mkdir()  # never an existing one
     for name in ("home", "tmp", "logs"):
         (work / name).mkdir()
@@ -60,26 +61,30 @@ def main(work):
 
     # The library, from a copy of its own files.
     source, build, first = work / "library source", work / "library build", work / "first install"
-    source.mkdir()
-    for name in LIBRARY:
-        (shutil.copytree if (ROOT / name).is_dir() else shutil.copy)(ROOT / name, source / name)
-    configure("library-configure", source, build, "-DBUILD_TESTING=OFF", f"-DCMAKE_INSTALL_PREFIX={first}")
-    run("library-build", "cmake", "--build", build, "--parallel", "1")
-    run("library-install", "cmake", "--install", build)
+    if built:  # the library of that build instead, which stays
+        run("library-install", "cmake", "--install", built, "--prefix", first, *(["--config", config] if config else []))
+    else:
+        source.mkdir()
+        for name in LIBRARY:
+            (shutil.copytree if (ROOT / name).is_dir() else shutil.copy)(ROOT / name, source / name)
+        configure("library-configure", source, build, "-DBUILD_TESTING=OFF", f"-DCMAKE_INSTALL_PREFIX={first}")
+        run("library-build", "cmake", "--build", build, "--parallel", "1")
+        run("library-install", "cmake", "--install", build)
 
     # Move the install, and remove everything it came from.
     moved = work / "moved install" / "with spaces"
     moved.parent.mkdir()
     first.rename(moved)
-    shutil.rmtree(source)
-    shutil.rmtree(build)
+    if not built:
+        shutil.rmtree(source)
+        shutil.rmtree(build)
     configs = list(moved.rglob("cuda_emulator-config.cmake"))
     archives = sorted(moved.rglob("*.a"))
     require(len(configs) == 1 and tuple(a.name for a in archives) == ARCHIVES, f"the install has {configs} and {archives}")
     for script in configs[0].parent.glob("*.cmake"):
-        for old in (ROOT, source, build, first):
+        for old in (ROOT, source, built or build, first):
             require(str(old) not in script.read_text(), f"{script.name} names {old}")
-    print("install: moved to a path with spaces; its source, build and first prefix are gone")
+    print(f"install: moved to a path with spaces; its {'' if built else 'source, build and '}first prefix {'is' if built else 'are'} gone")
 
     consumer = work / "consumer"
     shutil.copytree(HERE / "consumer", consumer)
@@ -126,6 +131,10 @@ def main(work):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: python3 check.py NEW_DIRECTORY")
-    main(Path(sys.argv[1]).resolve())
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--build":
+        with tempfile.TemporaryDirectory() as folder:
+            main(Path(folder).resolve() / "work", Path(sys.argv[2]).resolve(strict=True), *sys.argv[3:])
+    elif len(sys.argv) == 2:
+        main(Path(sys.argv[1]).resolve())
+    else:
+        raise SystemExit("usage: python3 check.py NEW_DIRECTORY | --build BUILD [CONFIG]")

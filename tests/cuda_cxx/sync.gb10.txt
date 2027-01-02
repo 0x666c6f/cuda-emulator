@@ -1,0 +1,16 @@
+int fcb8985f78fecdf4
+unsigned, of a block ace897f671c536b4
+long long, of the system 3f82cd0f37b7b181
+unsigned long long, a reference 7f59ba850d683851
+signed char, a reference 1de7a31830ec0b16
+unsigned short 61071e5bf26d1f58
+float b69e579221026538
+double, a reference 529be422615e45f9
+16 bytes, a reference 6a0e73d64a963753
+a pointer 21ac5b4de80c6131
+words of all blocks 814baa720e559157
+a message by wait and notify 56cb06ae6fefc725
+a lock, and warps in turn b34445dfe8a2a251
+a pipeline a42110d6bc8f9516
+a latch and a semaphore 674ca589ff2f88a4
+inside at once: 1 or 2

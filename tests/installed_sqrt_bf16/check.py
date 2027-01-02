@@ -1,6 +1,7 @@
 """Build and install the library, move the install, and use sqrt_bf16_rn.h from a project that has nothing else.
 
-    python3 -IB tests/installed_sqrt_bf16/check.py NEW_DIRECTORY"""
+    python3 -IB tests/installed_sqrt_bf16/check.py NEW_DIRECTORY
+    python3 -IB tests/installed_sqrt_bf16/check.py --build BUILD [CONFIG]     with the library of that build, in a temporary directory"""
 
 import hashlib
 import json
@@ -10,13 +11,14 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from fractions import Fraction
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 LIBRARY = ("CMakeLists.txt", "cmake", "emu", "LICENSE", "NOTICE", "LICENSES")
-HEADERS = sorted(str(p.relative_to(ROOT / "emu")) for p in (ROOT / "emu").rglob("*.h"))
+HEADERS = sorted([str(p.relative_to(ROOT / "emu")) for p in (ROOT / "emu").rglob("*.h")] + ["include/cuda/ptx", "include/nv/target"])  # two have no suffix
 NEW = "sqrt_bf16_rn.h"
 UNITS = {"host.cpp": {NEW, "arith.h"},
          "kernel.cpp": {NEW, "arith.h", "api.h", "cuda_emu.h", "cuda_builtins.h", "ptx_traps.h", "include/cuda_runtime.h"}}
@@ -104,7 +106,7 @@ def boundaries():
     return "\n".join(asked) + "\n", want, count
 
 
-def main(work):
+def main(work, built=None, config=""):
     require(ROOT not in work.parents, "the directory is inside the source tree")
     asked, want, count = boundaries()
     work.mkdir()  # never an existing one
@@ -134,22 +136,26 @@ def main(work):
 
     # The library, from a copy of its own files.
     source, build, first = work / "library source", work / "library build", work / "first install"
-    source.mkdir()
-    for name in LIBRARY:
-        (shutil.copytree if (ROOT / name).is_dir() else shutil.copy)(ROOT / name, source / name)
-    must("library-configure", "cmake", "-G", "Unix Makefiles", "-S", source, "-B", build, "-DBUILD_TESTING=OFF",
-         "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={first}")
-    must("library-build", "cmake", "--build", build, "--parallel", "1")
-    must("library-install", "cmake", "--install", build)
+    if built:  # the library of that build instead, which stays
+        must("library-install", "cmake", "--install", built, "--prefix", first, *(["--config", config] if config else []))
+    else:
+        source.mkdir()
+        for name in LIBRARY:
+            (shutil.copytree if (ROOT / name).is_dir() else shutil.copy)(ROOT / name, source / name)
+        must("library-configure", "cmake", "-G", "Unix Makefiles", "-S", source, "-B", build, "-DBUILD_TESTING=OFF",
+             "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={first}")
+        must("library-build", "cmake", "--build", build, "--parallel", "1")
+        must("library-install", "cmake", "--install", build)
 
     # Move the install, and remove everything it came from.
     moved = work / "moved install" / "with spaces"
     moved.parent.mkdir()
     first.rename(moved)
-    shutil.rmtree(source)
-    shutil.rmtree(build)
+    if not built:
+        shutil.rmtree(source)
+        shutil.rmtree(build)
     for script in moved.rglob("*.cmake"):
-        for old in (ROOT, source, build, first):
+        for old in (ROOT, source, built or build, first):
             require(str(old) not in script.read_text(), f"{script.name} names {old}")
     good = pins("headers.sha256", ROOT / "emu")
 
@@ -176,13 +182,14 @@ def main(work):
         # What the compiler read and what the linker was given, by their own records.
         objects = used / "CMakeFiles" / "consumer.dir"
         include = (prefix / "include" / "cuda-emulator").resolve()
-        names = {Path(h).name for h in HEADERS}
+        names = {"/" + h.split("include/", 1)[-1]: include / h for h in HEADERS}  # as an #include has them
         read_of = {}
         for unit, needed in UNITS.items():
             rule = (objects / f"{unit}.o.d").read_text().replace("\\\n", " ")
             read = {(used / f).resolve() for f in shlex.split(rule.split(":", 1)[1])}
             for path in sorted(read):
-                system = Path("/usr") in path.parents and path.name not in names
+                # A header of the system with the name of ours is no stand-in when ours was read too: ours may go on to it by #include_next.
+                system = Path("/usr") in path.parents and all(h in read for name, h in names.items() if str(path).endswith(name))
                 if not (system or include in path.parents or path in {project.resolve() / own for own in OWN}):
                     raise Refused("read", f"{unit} read {path}")
             missed = sorted(h for h in needed if include / h not in read)
@@ -238,7 +245,8 @@ def main(work):
     refused("lost_prefix", "configure", 'Could not find a package configuration file provided by "cuda_emulator"', first, good)
 
     # The source tree is within reach of the compiler in the next three. It must never stand in for the install.
-    reach = f"{ROOT / 'emu'}:{ROOT / 'emu' / 'include'}"
+    # Its folder include/ stays out: beside that of the install, one std_abs.h hides the other and nothing compiles.
+    reach = str(ROOT / "emu")
     prefix, include = changed("missing")
     (include / NEW).unlink()
     refused("missing", "configure", f"headers: {NEW} is missing", prefix, good, env={"CPLUS_INCLUDE_PATH": reach})
@@ -275,6 +283,10 @@ def main(work):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: python3 check.py NEW_DIRECTORY")
-    main(Path(sys.argv[1]).resolve())
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--build":
+        with tempfile.TemporaryDirectory() as folder:
+            main(Path(folder).resolve() / "work", Path(sys.argv[2]).resolve(strict=True), *sys.argv[3:])
+    elif len(sys.argv) == 2:
+        main(Path(sys.argv[1]).resolve())
+    else:
+        raise SystemExit("usage: python3 check.py NEW_DIRECTORY | --build BUILD [CONFIG]")

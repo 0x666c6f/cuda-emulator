@@ -31,7 +31,7 @@ FAULTS = {
 }
 ONE = 'wmma.load.a.sync.aligned.row.m16n16k16.f16 {%0, %1, %2, %3, %4, %5, %6, %7}, [%8], %9;" : ' + ', '.join(f'"=r"(r[{i}])' for i in range(8)) + ' : '
 STOPS = {  # a statement, and the words when it runs, or None where the translator or the compiler refuses it
-    ONE + '"l"(p), "r"(16)': '', ONE + '"l"(p + 16), "r"(16)': 'need an address on a multiple', ONE + '"l"(p), "r"(20)': 'need a stride in steps', ONE + '"l"(p), "r"(threadIdx.x < 7 ? 16 : 32)': 'different addresses or strides',
+    ONE + '"l"(p), "r"(16)': '', ONE + '"l"(p + 4), "r"(18)': '', ONE + '"l"(p + 2), "r"(16)': 'a GB10 refuses this address', ONE + '"l"(p), "r"(19)': 'a GB10 cuts this stride short', ONE + '"l"(p), "r"(threadIdx.x < 7 ? 16 : 32)': 'different addresses or strides',
     'st.bulk.shared::cta [%0], %1, 0;" : : "r"(at(smem)), "r"(16)': '', 'st.bulk.shared::cta [%0], %1, 0;" : : "r"(at(smem) + 4), "r"(16)': 'not a multiple of 8', 'st.bulk.shared::cta [%0], %1, 0;" : : "r"(at(smem)), "r"(12)': 'no multiple of 8',
     'st.bulk.shared::cta [%0], %1, 0;" : : "r"(at(smem) + 8), "r"(4096)': "shared memory", 'st.bulk [%0], %1, 0;" : : "l"(p), "r"(16)': "outside the launch's shared memory", 'st.bulk.shared::cta [%0], %1, 1;" : : "r"(at(smem)), "r"(16)': None,
     'discard.L2 [%0], 128;" : : "l"(p + 8)': 'not a multiple of 128', 'discard.L2 [%0], 128;" : : "l"(smem)': 'address binding', 'discard.L2 [%0], 64;" : : "l"(p)': None, 'applypriority.L2::evict_normal [%0], 128;" : : "l"(p + 64)': 'not a multiple of 128',

@@ -1,0 +1,10 @@
+set-source-yield status=0
+set-destination-spin status=0
+source-before-copy status=0 guards=1,1 policy=3
+destination-before-copy status=0 guards=1,1 policy=2
+copy status=0
+destination-after-copy status=0 guards=1,1 policy=3
+source-after-copy status=0 guards=1,1 policy=3
+reset-destination-spin status=0
+destination-after-reset status=0 guards=1,1 policy=2
+source-after-reset status=0 guards=1,1 policy=3

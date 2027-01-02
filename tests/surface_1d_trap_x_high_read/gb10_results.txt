@@ -1,0 +1,10 @@
+case=trap_edge cuda_err=0 width=6 e_x=20 e_ptr=a1050005 e_val=a1050005 final=a1050000,a1050001,a1050002,a1050003,a1050004,a1050005
+case=trap_0_ptr cuda_err=700
+case=trap_0_val cuda_err=700
+case=trap_1_ptr cuda_err=700
+case=trap_1_val cuda_err=700
+case=trap_2_ptr cuda_err=700
+case=trap_2_val cuda_err=700
+case=zero cuda_err=0 width=6 e_x=20 e_ptr=a1050005 e_val=a1050005 p0_x=24 p0_ptr=00000000 p0_val=00000000 p1_x=28 p1_ptr=00000000 p1_val=00000000 p2_x=2147483644 p2_ptr=00000000 p2_val=00000000 final=a1050000,a1050001,a1050002,a1050003,a1050004,a1050005
+case=clamp cuda_err=0 width=6 e_x=20 e_ptr=a1050005 e_val=a1050005 p0_x=24 p0_ptr=a1050005 p0_val=a1050005 p1_x=28 p1_ptr=a1050005 p1_val=a1050005 p2_x=2147483644 p2_ptr=a1050005 p2_val=a1050005 final=a1050000,a1050001,a1050002,a1050003,a1050004,a1050005
+GB10: gpuq gate job 2299, NVIDIA GB10 (12.1), nvcc 13.5 V13.5.79 -std=c++17 -arch=sm_121a capture.cu; 9 cases, trap cases ended with cudaErrorIllegalAddress (700).

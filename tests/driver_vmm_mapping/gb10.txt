@@ -1,0 +1,6 @@
+original_mapping_byte 150
+retain_live_mapping 0 same=1
+properties 0 match=1
+second_mapping_byte 150
+retain_unmapped 1
+retain_second_mapping 0 same=1

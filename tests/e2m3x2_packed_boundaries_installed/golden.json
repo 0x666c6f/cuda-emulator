@@ -1,8 +1,8 @@
 {
   "reference": "CUDA 13.5.1 (13.5.79) host cuda_fp6.h",
   "evidence_kind": "toolkit_host_reference",
-  "line_count": 240,
-  "output_sha256": "b778e54ef885a573ebaee9fe4bd6c23b5db374e472db85cfadccc1228f583b58",
+  "line_count": 272,
+  "output_sha256": "cf85fa82c3dd51aef0c9eda41387db078140dafa8147e95a4c8e16f67349f6d3",
   "functions": [
     "__nv_cvt_float2_to_fp6x2",
     "__nv_cvt_double2_to_fp6x2",

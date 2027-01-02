@@ -5,6 +5,11 @@
 #include "cuda_fp6.h"
 #include "cuda_bf16.h"
 
+// CUDA announces the FP4 types to C++ code that tests for them.
+#if defined(__cplusplus)
+#define __CUDA_FP4_TYPES_EXIST__
+#endif
+
 using __nv_fp4_storage_t = uint8_t;
 using __nv_fp4x2_storage_t = uint8_t;
 using __nv_fp4x4_storage_t = uint16_t;
@@ -15,7 +20,8 @@ inline Format format(__nv_fp4_interpretation_t) { return {2, 1}; }
 }  // namespace emu::small_float
 
 static inline __nv_fp4_storage_t __nv_cvt_double_to_fp4(double x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
-  return emu::small_float::narrow<11, 52>(emu::bits<uint64_t>(x), emu::small_float::format(kind), mode);
+  return emu::small_float::narrow<11, 52>(
+      emu::bits<uint64_t>(x), emu::small_float::format(kind), emu::small_float::fp4_fp6_rounding(mode));
 }
 static inline __nv_fp4x2_storage_t __nv_cvt_double2_to_fp4x2(double2 x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
   const unsigned lo = __nv_cvt_double_to_fp4(x.x, kind, mode);
@@ -23,7 +29,8 @@ static inline __nv_fp4x2_storage_t __nv_cvt_double2_to_fp4x2(double2 x, __nv_fp4
 }
 
 static inline __nv_fp4_storage_t __nv_cvt_float_to_fp4(float x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
-  return emu::small_float::narrow<8, 23>(emu::bits<uint32_t>(x), emu::small_float::format(kind), mode);
+  return emu::small_float::narrow<8, 23>(
+      emu::bits<uint32_t>(x), emu::small_float::format(kind), emu::small_float::fp4_fp6_rounding(mode));
 }
 static inline __nv_fp4x2_storage_t __nv_cvt_float2_to_fp4x2(float2 x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
   const unsigned lo = __nv_cvt_float_to_fp4(x.x, kind, mode);
@@ -31,7 +38,8 @@ static inline __nv_fp4x2_storage_t __nv_cvt_float2_to_fp4x2(float2 x, __nv_fp4_i
 }
 
 static inline __nv_fp4_storage_t __nv_cvt_halfraw_to_fp4(__half_raw x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
-  return emu::small_float::narrow<5, 10>(x.x, emu::small_float::format(kind), mode);
+  return emu::small_float::narrow<5, 10>(
+      x.x, emu::small_float::format(kind), emu::small_float::fp4_fp6_rounding(mode));
 }
 static inline __nv_fp4x2_storage_t __nv_cvt_halfraw2_to_fp4x2(__half2_raw x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
   const unsigned lo = __nv_cvt_halfraw_to_fp4(__half_raw{x.x}, kind, mode);
@@ -39,7 +47,8 @@ static inline __nv_fp4x2_storage_t __nv_cvt_halfraw2_to_fp4x2(__half2_raw x, __n
 }
 
 static inline __nv_fp4_storage_t __nv_cvt_bfloat16raw_to_fp4(__nv_bfloat16_raw x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
-  return emu::small_float::narrow<8, 7>(x.x, emu::small_float::format(kind), mode);
+  return emu::small_float::narrow<8, 7>(
+      x.x, emu::small_float::format(kind), emu::small_float::fp4_fp6_rounding(mode));
 }
 static inline __nv_fp4x2_storage_t __nv_cvt_bfloat16raw2_to_fp4x2(__nv_bfloat162_raw x, __nv_fp4_interpretation_t kind, cudaRoundMode mode) {
   const unsigned lo = __nv_cvt_bfloat16raw_to_fp4(__nv_bfloat16_raw{x.x}, kind, mode);
@@ -106,6 +115,39 @@ struct __nv_fp4_e2m1 {
   explicit operator unsigned long long() const { return static_cast<unsigned>(*this); }
   explicit operator char() const {
     return char(-1) < 0 ? static_cast<char>(static_cast<int>(*this)) : static_cast<char>(static_cast<unsigned>(*this));
+  }
+#endif
+#endif
+};
+
+// Two E2M1 values packed into one byte: low nibble is lane x, high nibble is
+// lane y. A default-initialized object leaves its storage untouched, while
+// value initialization zeroes the byte.
+struct __nv_fp4x2_e2m1 {
+  __nv_fp4x2_storage_t __x;
+  __nv_fp4x2_e2m1() = default;
+
+#ifndef __CUDA_NO_FP4_CONVERSIONS__
+  explicit __nv_fp4x2_e2m1(__half2 x)
+      : __x(__nv_cvt_halfraw2_to_fp4x2({__half_as_ushort(x.x), __half_as_ushort(x.y)}, __NV_E2M1, cudaRoundNearest)) {}
+  explicit __nv_fp4x2_e2m1(__nv_bfloat162 x)
+      : __x(__nv_cvt_bfloat16raw2_to_fp4x2({__bfloat16_as_ushort(x.x), __bfloat16_as_ushort(x.y)}, __NV_E2M1,
+                                           cudaRoundNearest)) {}
+  explicit __nv_fp4x2_e2m1(float2 x) : __x(__nv_cvt_float2_to_fp4x2(x, __NV_E2M1, cudaRoundNearest)) {}
+  explicit __nv_fp4x2_e2m1(double2 x) : __x(__nv_cvt_double2_to_fp4x2(x, __NV_E2M1, cudaRoundNearest)) {}
+
+#ifndef __CUDA_NO_FP4_CONVERSION_OPERATORS__
+  explicit operator __half2() const {
+    const __half2_raw r = __nv_cvt_fp4x2_to_halfraw2(__x, __NV_E2M1);
+    return __half2{__ushort_as_half(r.x), __ushort_as_half(r.y)};
+  }
+  explicit operator __nv_bfloat162() const {
+    const __nv_bfloat162_raw r = __nv_cvt_fp4x2_to_bf162raw(__x, __NV_E2M1);
+    return __nv_bfloat162{__ushort_as_bfloat16(r.x), __ushort_as_bfloat16(r.y)};
+  }
+  explicit operator float2() const {
+    const __half2 h = static_cast<__half2>(*this);
+    return float2{__half2float(h.x), __half2float(h.y)};
   }
 #endif
 #endif

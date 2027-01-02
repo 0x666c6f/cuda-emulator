@@ -1,0 +1,20 @@
+start 0 mmmm--
+cut_tail 1 mmmm--
+cut_head 1 mmmm--
+half 1 mmmm--
+pair 0 m-----
+into_hole 0 mm----
+whole_reservation 0 ------
+hole_only 0 mmmm--
+all_mapped 0 ------
+again 0 ------
+hole_then_mapping 0 ------
+null 1 mmmm--
+zero 1 mmmm--
+wrap 1 mmmm--
+unreserved 1 mmmm--
+unaligned_ptr 1 mmmm--
+unaligned_size 1 mmmm--
+last 0 ------
+remapped 77
+free 0

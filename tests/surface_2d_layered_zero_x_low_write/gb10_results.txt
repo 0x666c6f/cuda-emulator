@@ -1,0 +1,4 @@
+gpuq: job 1318
+case=valid_write cuda_err=0 (cudaSuccess) dims=3x2x3 first_x_bytes=0 neg1_x_bytes=-4 neg2_x_bytes=-8 y=1 layer=1 target_word=6c73d45f payload=f1000000,f1000001,f1000002,f1000100,f1000101,f1000102,f1010000,f1010001,f1010002,6c73d45f,f1010101,f1010102,f1020000,f1020001,f1020002,f1020100,f1020101,f1020102
+case=zero_neg_x_write cuda_err=0 (cudaSuccess) dims=3x2x3 first_x_bytes=0 neg1_x_bytes=-4 neg2_x_bytes=-8 y=1 layer=1 target_word=6c73d45f payload=f1000000,f1000001,f1000002,f1000100,f1000101,f1000102,f1010000,f1010001,f1010002,6c73d45f,f1010101,f1010102,f1020000,f1020001,f1020002,f1020100,f1020101,f1020102
+case=clamp_substitution cuda_err=0 (cudaSuccess) dims=3x2x3 first_x_bytes=0 neg1_x_bytes=-4 neg2_x_bytes=-8 y=1 layer=1 target_word=b7a69584 payload=f1000000,f1000001,f1000002,f1000100,f1000101,f1000102,f1010000,f1010001,f1010002,b7a69584,f1010101,f1010102,f1020000,f1020001,f1020002,f1020100,f1020101,f1020102

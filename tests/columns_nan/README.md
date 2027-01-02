@@ -1,6 +1,6 @@
 # One NaN beside finite rows
 
-Manual, synthetic CPU fixture. One row of a batch has a NaN in its input. Its whole output must be
+Synthetic CPU fixture, which CTest runs too. One row of a batch has a NaN in its input. Its whole output must be
 byte zero, the finite rows beside it must stay live, and a dense and a column-skipping path must give
 the same bytes.
 
@@ -45,7 +45,7 @@ token 1. The y and out values are predictions for this fixture alone.
   Both bytes start at zero since index 767 is outside the live residue class.
   Restore the original bits and require an exact match again.
 
-## Manual check
+## By hand
 
 From the repository root on little-endian GNU/Linux with GNU C++17:
 

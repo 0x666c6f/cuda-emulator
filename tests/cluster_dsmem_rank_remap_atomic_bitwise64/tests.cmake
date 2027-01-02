@@ -1,0 +1,9 @@
+fixture_tests(NAMES cluster_dsmem_rank_remap_atomic_bitwise64 cluster_dsmem_rank_remap_atomic_bitwise64_installed NEEDS CUDA_EMULATOR_FIXTURES)
+add_executable(cluster_dsmem_rank_remap_atomic_bitwise64 tests/cluster_dsmem_rank_remap_atomic_bitwise64/check.cpp)
+target_link_libraries(cluster_dsmem_rank_remap_atomic_bitwise64 PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME cluster_dsmem_rank_remap_atomic_bitwise64 COMMAND cluster_dsmem_rank_remap_atomic_bitwise64)
+add_test(NAME cluster_dsmem_rank_remap_atomic_bitwise64_installed COMMAND python3 -IB
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/cluster_dsmem_rank_remap_atomic_bitwise64/installed.py"
+  "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(cluster_dsmem_rank_remap_atomic_bitwise64 cluster_dsmem_rank_remap_atomic_bitwise64_installed
+  PROPERTIES LABELS standalone_fixture TIMEOUT 90)
