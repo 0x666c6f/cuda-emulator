@@ -1,0 +1,7 @@
+fixture_tests(NAMES texture_driver_objects texture_driver_objects_installed)
+add_executable(texture_driver_objects_replay tests/texture_driver_objects/replay.cpp)
+target_link_libraries(texture_driver_objects_replay PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME texture_driver_objects COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_driver_objects/check.py" "$<TARGET_FILE:texture_driver_objects_replay>")
+add_test(NAME texture_driver_objects_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_driver_objects/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(texture_driver_objects PROPERTIES TIMEOUT 120)
+set_tests_properties(texture_driver_objects_installed PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE)

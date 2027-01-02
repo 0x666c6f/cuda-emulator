@@ -1,0 +1,142 @@
+0 array_flags_0 create 0 written 1
+1 array_flags_0 texdesc 0 am 1 3 2 fm 1 flags 0 aniso 4 mfm 1 bias 3f000000 min 3e800000 max 40400000 border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+2 array_flags_0 runtime_texdesc 0 am 1 3 2 fm 1 read 0 srgb 0 norm 0 aniso 4 seamless 0 trilinear_off 0
+3 array_flags_0 resdesc 0 type 0 flags 0
+4 array_flags_0 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+5 array_flags_0 runtime_resdesc 0 type 0
+6 array_flags_1 create 0 written 1
+7 array_flags_1 texdesc 0 am 1 3 2 fm 1 flags 1 aniso 4 mfm 1 bias 3f000000 min 3e800000 max 40400000 border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+8 array_flags_1 runtime_texdesc 0 am 1 3 2 fm 1 read 0 srgb 0 norm 0 aniso 4 seamless 0 trilinear_off 0
+9 array_flags_1 resdesc 0 type 0 flags 0
+10 array_flags_1 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+11 array_flags_1 runtime_resdesc 0 type 0
+12 array_flags_2 create 0 written 1
+13 array_flags_2 texdesc 0 am 1 3 2 fm 1 flags 2 aniso 4 mfm 1 bias 3f000000 min 3e800000 max 40400000 border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+14 array_flags_2 runtime_texdesc 0 am 1 3 2 fm 1 read 0 srgb 0 norm 1 aniso 4 seamless 0 trilinear_off 0
+15 array_flags_2 resdesc 0 type 0 flags 0
+16 array_flags_2 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+17 array_flags_2 runtime_resdesc 0 type 0
+18 array_flags_3 create 0 written 1
+19 array_flags_3 texdesc 0 am 1 3 2 fm 1 flags 3 aniso 4 mfm 1 bias 3f000000 min 3e800000 max 40400000 border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+20 array_flags_3 runtime_texdesc 0 am 1 3 2 fm 1 read 0 srgb 0 norm 1 aniso 4 seamless 0 trilinear_off 0
+21 array_flags_3 resdesc 0 type 0 flags 0
+22 array_flags_3 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+23 array_flags_3 runtime_resdesc 0 type 0
+24 array_flags_10 create 0 written 1
+25 array_flags_10 texdesc 0 am 1 3 2 fm 1 flags 16 aniso 4 mfm 1 bias 3f000000 min 3e800000 max 40400000 border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+26 array_flags_10 runtime_texdesc 0 am 1 3 2 fm 1 read 0 srgb 1 norm 0 aniso 4 seamless 0 trilinear_off 0
+27 array_flags_10 resdesc 0 type 0 flags 0
+28 array_flags_10 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+29 array_flags_10 runtime_resdesc 0 type 0
+30 array_flags_20 create 0 written 1
+31 array_flags_20 texdesc 0 am 1 3 2 fm 1 flags 32 aniso 4 mfm 1 bias 3f000000 min 3e800000 max 40400000 border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+32 array_flags_20 runtime_texdesc 0 am 1 3 2 fm 1 read 0 srgb 0 norm 0 aniso 4 seamless 0 trilinear_off 1
+33 array_flags_20 resdesc 0 type 0 flags 0
+34 array_flags_20 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+35 array_flags_20 runtime_resdesc 0 type 0
+36 array_flags_40 create 1 written 0
+37 array_flags_4 create 0 written 1
+38 array_flags_4 texdesc 0 am 1 3 2 fm 1 flags 4 aniso 4 mfm 1 bias 3f000000 min 3e800000 max 40400000 border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+39 array_flags_4 runtime_texdesc 0 am 1 3 2 fm 1 read 0 srgb 0 norm 0 aniso 4 seamless 0 trilinear_off 0
+40 array_flags_4 resdesc 0 type 0 flags 0
+41 array_flags_4 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+42 array_flags_4 runtime_resdesc 0 type 0
+43 array_flags_8 create 0 written 1
+44 array_flags_8 texdesc 0 am 1 3 2 fm 1 flags 8 aniso 4 mfm 1 bias 3f000000 min 3e800000 max 40400000 border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+45 array_flags_8 runtime_texdesc 0 am 1 3 2 fm 1 read 0 srgb 0 norm 0 aniso 4 seamless 0 trilinear_off 0
+46 array_flags_8 resdesc 0 type 0 flags 0
+47 array_flags_8 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+48 array_flags_8 runtime_resdesc 0 type 0
+49 array_flags_80 create 1 written 0
+50 array_flags_100 create 1 written 0
+51 array_flags_ffffffff create 1 written 0
+52 fetch_driver 0 0 digest d8ed2f3bbd26ce03 c0e00000 c0e00000 41ea0000
+53 fetch_runtime 0 0 digest d8ed2f3bbd26ce03 c0e00000 c0e00000 41ea0000
+54 destroy_runtime_by_driver 0
+55 destroy_driver_by_runtime 0
+56 destroy_again 0
+57 destroyed texdesc 1 am 1515870810 1515870810 1515870810 fm 1515870810 flags 1515870810 aniso 1515870810 mfm 1515870810 bias 5a5a5a5a min 5a5a5a5a max 5a5a5a5a border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+58 destroyed runtime_texdesc 1 am 1515870810 1515870810 1515870810 fm 1515870810 read 1515870810 srgb 1515870810 norm 1515870810 aniso 1515870810 seamless 1515870810 trilinear_off 1515870810
+59 destroyed resdesc 1 type 1515870810 flags 1515870810
+60 destroyed viewdesc 1 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+61 destroyed runtime_resdesc 1 type 1515870810
+62 mipmap_view0 create 0
+63 mipmap texdesc 0 am 0 0 0 fm 0 flags 2 aniso 0 mfm 0 bias 00000000 min 00000000 max 40400000 border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+64 mipmap runtime_texdesc 0 am 0 0 0 fm 0 read 0 srgb 0 norm 1 aniso 0 seamless 0 trilinear_off 0
+65 mipmap resdesc 0 type 1 flags 0
+66 mipmap viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+67 mipmap runtime_resdesc 0 type 1
+68 mipmap_view1 create 1
+69 linear_format_1_1 create 0
+70 linear_format_1_2 create 0
+71 linear_format_1_3 create 1
+72 linear_format_1_4 create 0
+73 linear_format_2_1 create 0
+74 linear_format_2_2 create 0
+75 linear_format_2_3 create 1
+76 linear_format_2_4 create 0
+77 linear_format_3_1 create 0
+78 linear_format_3_2 create 0
+79 linear_format_3_3 create 1
+80 linear_format_3_4 create 0
+81 linear_format_8_1 create 0
+82 linear_format_8_2 create 0
+83 linear_format_8_3 create 1
+84 linear_format_8_4 create 0
+85 linear_format_9_1 create 0
+86 linear_format_9_2 create 0
+87 linear_format_9_3 create 1
+88 linear_format_9_4 create 0
+89 linear_format_a_1 create 0
+90 linear_format_a_2 create 0
+91 linear_format_a_3 create 1
+92 linear_format_a_4 create 0
+93 linear_format_10_1 create 0
+94 linear_format_10_2 create 0
+95 linear_format_10_3 create 1
+96 linear_format_10_4 create 0
+97 linear_format_20_1 create 0
+98 linear_format_20_1 texdesc 0 am 0 0 0 fm 0 flags 0 aniso 0 mfm 0 bias 00000000 min 00000000 max 00000000 border 5a5a5a5a 5a5a5a5a 5a5a5a5a 5a5a5a5a
+99 linear_format_20_1 runtime_texdesc 0 am 0 0 0 fm 0 read 0 srgb 0 norm 0 aniso 0 seamless 0 trilinear_off 0
+100 linear_format_20_1 resdesc 0 type 2 format 32 channels 1 size 256 flags 0
+101 linear_format_20_1 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+102 linear_format_20_1 runtime_resdesc 0 type 2 desc 32,0,0,0,2 size 256
+103 fetch_linear 0 digest 8073a0fb441a55f0 00000000 c0e00000 00000000
+104 linear_format_20_2 create 0
+105 linear_format_20_3 create 1
+106 linear_format_20_4 create 0
+107 linear_format_0_1 create 1
+108 linear_format_0_2 create 1
+109 linear_format_0_3 create 1
+110 linear_format_0_4 create 1
+111 linear_format_7f_1 create 1
+112 linear_format_7f_2 create 1
+113 linear_format_7f_3 create 1
+114 linear_format_7f_4 create 1
+115 pitch2d_32 create 0
+116 pitch2d_32 resdesc 0 type 3 format 32 channels 1 w 6 h 4 pitch 32 flags 0
+117 pitch2d_32 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+118 pitch2d_32 runtime_resdesc 0 type 3 desc 32,0,0,0,2 w 6 h 4 pitch 32
+119 pitch2d_64 create 0
+120 pitch2d_64 resdesc 0 type 3 format 32 channels 1 w 6 h 4 pitch 64 flags 0
+121 pitch2d_64 viewdesc 0 format 1515870810 w 6510615555426900570 h 6510615555426900570 d 6510615555426900570 levels 1515870810 1515870810 layers 1515870810 1515870810
+122 pitch2d_64 runtime_resdesc 0 type 3 desc 32,0,0,0,2 w 6 h 4 pitch 64
+123 pitch2d_24 create 1
+124 null_object 1
+125 null_resource 1 written 0
+126 null_texture 1 written 0
+127 resource_flags 1
+128 resource_type_4 1
+129 null_array 1
+130 address_mode_4 1
+131 filter_mode_2 1
+132 mipmap_filter_mode_2 1
+133 linear_size_0 0
+134 linear_null 1
+135 destroy_0 0
+136 destroy_never_made 0
+137 get_texture_null 1
+138 get_resource_null 1
+139 get_view_null 1
+140 get_texture_0 1
+141 end
