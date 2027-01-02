@@ -153,15 +153,28 @@ class BasicLaunchBinding {
 
 template <class... K, size_t... I>
 cudaError_t invoke_basic(const void* address, dim3 grid, dim3 block, size_t shared,
-                         void** args, std::index_sequence<I...>) {
+                         void** args, std::index_sequence<I...>, bool cooperative = false) {
   if constexpr (sizeof...(K) != 0) {
     if (!args || ((args[I] == nullptr) || ...)) return cudaErrorInvalidValue;
   }
   auto kernel = reinterpret_cast<void (*)(K...)>(const_cast<void*>(address));
   dim3 declared{};
-  if (declared_cluster_dims(address, declared)) return cudaErrorNotSupported;
+  if (declared_cluster_dims(address, declared)) {
+    /* The kernel's __cluster_dims__ give the cluster, as on a GB10 (tests/cluster_dims_basic_launch), which refuses a
+       grid of partial clusters and more than 8 blocks without cudaFuncAttributeNonPortableClusterSizeAllowed. */
+    const bool wide = non_portable_clusters(address);
+    if (grid.x % declared.x || grid.y % declared.y || grid.z % declared.z || (!wide && declared.x * declared.y * declared.z > 8))
+      return cudaErrorInvalidClusterSize;
+    [&](K... values) {
+      run_grid(grid, block, declared, shared, [=] { kernel(values...); }, wide, dim3(0, 0, 0));
+    }(*static_cast<const K*>(args[I])...);
+    return cudaSuccess;
+  }
   [&](K... values) {
-    run_grid(grid, block, shared, [=] { kernel(values...); });
+    if (cooperative)
+      run_cooperative_grid(grid, block, shared, [=] { kernel(values...); });
+    else
+      run_grid(grid, block, shared, [=] { kernel(values...); });
   }(*static_cast<const K*>(args[I])...);
   return cudaSuccess;
 }
@@ -176,6 +189,33 @@ BasicLaunchBinding bind_basic_launch(void (*kernel)(K...)) {
           }};
 }
 
+
+// The same for cudaLaunchCooperativeKernel: the host entry and how to run all its blocks together (emu/launch_memory.cpp).
+class CooperativeLaunchBinding {
+ public:
+  using Invoke = BasicLaunchBinding::Invoke;
+  CooperativeLaunchBinding(const void* kernel, Invoke invoke);
+  ~CooperativeLaunchBinding();
+  CooperativeLaunchBinding(const CooperativeLaunchBinding&) = delete;
+  CooperativeLaunchBinding& operator=(const CooperativeLaunchBinding&) = delete;
+  static Invoke find(const void* kernel);
+
+ private:
+  const void* kernel_;
+  Invoke invoke_;
+  CooperativeLaunchBinding* previous_;
+  static thread_local CooperativeLaunchBinding* current_;
+};
+
+template <class... K>
+CooperativeLaunchBinding bind_cooperative_launch(void (*kernel)(K...)) {
+  static_assert((std::is_trivially_copyable_v<K> && ...), "kernel parameters must be plain values");
+  return {reinterpret_cast<const void*>(kernel),
+          [](const void* address, dim3 grid, dim3 block, size_t shared, void** args) {
+            return invoke_basic<K...>(address, grid, block, shared, args, std::index_sequence_for<K...>{}, true);
+          }};
+}
+
 }  // namespace emu
 
 template <class... K>
@@ -183,6 +223,13 @@ inline cudaError_t cudaLaunchKernel(void (*kernel)(K...), dim3 grid, dim3 block,
                                    void** args, size_t shared = 0, cudaStream_t stream = nullptr) {
   const auto binding = emu::bind_basic_launch(kernel);
   return ::cudaLaunchKernel(reinterpret_cast<const void*>(kernel), grid, block, args, shared, stream);
+}
+
+template <class... K>
+inline cudaError_t cudaLaunchCooperativeKernel(void (*kernel)(K...), dim3 grid, dim3 block, void** args, size_t shared = 0,
+                                               cudaStream_t stream = nullptr) {
+  const auto binding = emu::bind_cooperative_launch(kernel);
+  return ::cudaLaunchCooperativeKernel(reinterpret_cast<const void*>(kernel), grid, block, args, shared, stream);
 }
 
 template <class... K, class... A>
