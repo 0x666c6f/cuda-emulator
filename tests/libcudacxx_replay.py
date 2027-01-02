@@ -24,8 +24,10 @@ def run(*cmd, **more):
 def answers(at, folder, source, cxx, opt, emu, library, cccl, *defines):
     """The exit status of check.py for the answers of one program, and its last line."""
     must = dict(check=True)
-    run(cxx, *FLAGS, *defines, '-include', 'nvcc.h', '-include', 'cccl.h', f'-I{emu}', f'-I{emu / "include"}', '-isystem', cccl, '-x', 'c++', '-E', '-P',
-        '-DCUDA_EMULATOR_TRANSLATE_PTX', folder / source, '-o', f'{at}.in.ii', **must)
+    # In the folder and by its name, with the line markers kept, as docs/CCCL.md has it: so __FILE__, __LINE__ and
+    # cuda::std::source_location in a kernel are those of `nvcc SOURCE` in that folder.
+    run(cxx, *FLAGS, *defines, '-include', 'nvcc.h', '-include', 'cccl.h', f'-I{emu}', f'-I{emu / "include"}', '-isystem', cccl, '-x', 'c++', '-E',
+        '-DCUDA_EMULATOR_TRANSLATE_PTX', source, '-o', f'{at}.in.ii', cwd=folder, **must)
     run(sys.executable, '-IB', ROOT / 'tools/inline_ptx.py', f'{at}.in.ii', '-o', f'{at}.ii', stdout=subprocess.DEVNULL, **must)
     run(cxx, *FLAGS, f'-I{emu}', f'-I{emu / "include"}', f'-O{opt}', '-c', f'{at}.ii', '-o', f'{at}.o', **must)
     run(cxx, '-pthread', f'{at}.o', library, '-ldl', '-latomic', '-o', at, **must)
