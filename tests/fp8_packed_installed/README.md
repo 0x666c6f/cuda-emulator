@@ -28,3 +28,5 @@ All replay work runs on CPU.
 The fixture covers FP32 and FP16 narrowing and FP16 expansion in both FP8
 formats. UE8M0 covers FP32 and BF16 narrowing in two rounding modes with
 and without finite saturation, plus BF16 expansion.
+
+CTest runs the nominal replay with the package of the build, by [installed_replay.py](../installed_replay.py).

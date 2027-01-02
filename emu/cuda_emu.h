@@ -115,15 +115,27 @@ static inline uint32_t __byte_perm(uint32_t x, uint32_t y, uint32_t s) {
   for (int i = 0; i < 4; i++) r |= (uint32_t)((v >> (8u * ((s >> (4 * i)) & 7u))) & 255u) << (8 * i);
   return r;
 }
+// As in CUDA, whose narrowest are for int, the answer for two bool, char or short is an int.
 template <class T>
-static inline T min(T a, T b) {
+static inline std::conditional_t<std::is_integral_v<T> && sizeof(T) < sizeof(int), int, T> min(T a, T b) {
   return b < a ? b : a;
 }
 template <class T>
-static inline T max(T a, T b) {
+static inline std::conditional_t<std::is_integral_v<T> && sizeof(T) < sizeof(int), int, T> max(T a, T b) {
   return a < b ? b : a;
 }
-static inline uint32_t min(uint32_t a, uint64_t b) { return b < a ? (uint32_t)b : a; }
+namespace emu {
+// Two whole numbers of different types that are the same after promotion, or but for the sign: CUDA has a min for these. The type of both is then the unsigned one, if either is.
+template <class A, class B, bool = std::is_integral_v<A> && std::is_integral_v<B> && !std::is_same_v<A, B>> struct MinOf {};
+template <class A, class B> struct MinOf<A, B, true> : std::enable_if<std::is_same_v<std::make_unsigned_t<decltype(+A())>, std::make_unsigned_t<decltype(+B())>>, decltype(A() + B())> {};
+template <> struct MinOf<uint32_t, uint64_t, true> { typedef uint32_t type; };  // API 1 has this one, CUDA does not
+}  // namespace emu
+// No plain function for these: it would take a float and a double too, by conversion.
+template <class A, class B>
+static inline typename emu::MinOf<A, B>::type min(A a, B b) {
+  using T = decltype(a + b);
+  return typename emu::MinOf<A, B>::type(T(b) < T(a) ? T(b) : T(a));
+}
 static inline int __popc(uint32_t v) { return __builtin_popcount(v); }
 
 namespace emu {
@@ -183,8 +195,9 @@ static_assert((Block(), true) && std::is_trivially_destructible<Block>::value, "
 extern thread_local Block B;
 /* The threads of a block, and where one is among them: x first, then y, then z. 32 that follow each other are a warp, and the last one can have fewer. */
 inline bool too_large(dim3 block) { return block.x > 1024u || block.y > 1024u || block.z > 64u || uint64_t(block.x) * block.y * block.z > 1024u; }
-inline uint32_t block_threads() { return B.dims.x * B.dims.y * B.dims.z; }
-inline uint32_t thread_number(const Fiber& f) { return f.tid.x + B.dims.x * (f.tid.y + B.dims.y * f.tid.z); }
+/* Always inline: the race check calls them, and without optimization the link may take the copy of a kernel file, which calls the race check. */
+[[gnu::always_inline]] inline uint32_t block_threads() { return B.dims.x * B.dims.y * B.dims.z; }
+[[gnu::always_inline]] inline uint32_t thread_number(const Fiber& f) { return f.tid.x + B.dims.x * (f.tid.y + B.dims.y * f.tid.z); }
 inline uint32_t lane_number() { return thread_number(*B.cur) % 32u; }
 
 /* Where `extern __shared__` arrays of the kernel file live. */
@@ -235,14 +248,27 @@ void block_barrier(const void* barrier); // of __syncthreads(): the same, but fo
  * The lanes of a warp must still be at the same one, and a block vote meets only itself. */
 void one_block_barrier(bool on);
 void warp_barrier(const void* site, uint32_t mask);
+/* Read only, outside API 1, and kept outside the layout of Fiber: the site of the last __syncwarp that a lane of the calling warp has passed in this block, which is
+ * where the scheduler let its group go on, or null if it has passed none. A site is the place of that __syncwarp in the source,
+ * one object for each, so it does not depend on how the host compiler lays out the code. The calling lane must be running;
+ * `lane` is a lane of its warp (0 to 31). */
+const void* last_warp_sync_site();
+const void* last_warp_sync_site(uint32_t lane);
+/* The mask of that __syncwarp, as the lanes of the warp it named, or 0 if the lane has passed none. */
+uint32_t last_warp_sync_mask();
+uint32_t last_warp_sync_mask(uint32_t lane);
 /* The 16 barriers of a block, by number and not by place in the source: for all warps that have not ended, or for as many as `threads` are. Barrier 0 is that of __syncthreads(). Outside API 1. */
 void named_barrier(uint32_t id);
 void named_barrier_count(uint32_t id, uint32_t threads);
 
 /* The running lane waits for what another lane, block or copy does, and looks again when others had a turn. A launch stops when all that its lanes do is look. Outside API 1. */
 void look_again();
+/* A lane that loads the same words again and again, and finds the same there, waits for another one: after 33 equal answers the next lane gets its turn. A wait that
+ * takes a hundred thousand turns is one for something that never comes, and stops. Inline PTX loads and the __nv_atomic functions both use it. Outside API 1. */
+void polled(uint64_t address, uint64_t value);
 /* A clock that no device has: it goes up at each look at it, and when a lane looks again. Outside API 1. */
 uint64_t clock_cycles();
+uint64_t grid_id();
 void sleep_lane(uint32_t nanoseconds);
 
 /* mbarrier.*.shared.b64, outside API 1. A state is what a GB10 gives: the parity of the phase in bit 63, and below it 2^20 less the arrivals that are missing.
@@ -266,9 +292,10 @@ inline void check_shared(const void* p, size_t n, size_t align, const char* what
   } else if ((uintptr_t)(q - B.sm) & (align - 1)) stop(what);
 }
 
-/* In which memory an address is: that of the block, that of the running lane, whose variables are on its stack, or else global memory. */
+/* In which memory an address is: that of the block, that of a lane, whose variables are on its stack, or else global memory. */
 inline bool in_shared(const void* p) { return uintptr_t(p) - uintptr_t(B.sm) < B.sm_cap; }
-bool in_local(const void* p);
+bool in_local(const void* p);   // of any lane of this host thread, as a device answers: a pointer that another lane handed over is local too
+bool own_local(const void* p);  // of the running lane, the only one that can use it
 /* Also a `__shared__` variable with a size of its own, which is not in the region of the launch. */
 bool in_block(const void* p);
 /* The place in the `__shared__` variables of a block of the cluster with these low 32 bits, or with this number of a device. Null if there is none. Without a rank it is the lane's own block. */
@@ -280,6 +307,32 @@ void* from_local(uint64_t number);
 void* from_global(uint64_t number);
 uint64_t to_local(const void* p);
 uint64_t to_global(const void* p);  // with device_shared_addresses() an address in another memory stops here already
+/* Constant memory and `__grid_constant__` parameters: tools/constant_memory.py makes these objects, one behind each variable, and one at the start of each kernel for its parameters, in their order.
+ * What none of them named is neither. As on a GB10 the numbers count from the first variable of a file, and from the first parameter of the kernel. A second file comes behind the first one. Outside API 1. */
+struct ConstantVariable {
+  ConstantVariable(const void* variable, size_t bytes, size_t align, uint32_t place, uint32_t all);  // place: which one of `all` in its file it is in the memory
+};
+struct Parameter {
+  const void* place;
+  size_t bytes, align;
+  bool grid_constant;
+};
+class Parameters {
+ public:
+  Parameters(std::initializer_list<Parameter> all);
+  ~Parameters();
+  Parameters(const Parameters&) = delete;
+  struct Known;
+
+ private:
+  Known* known;
+};
+bool in_constant(const void* p);
+bool in_parameter(const void* p);  // also in the copy of another lane. It is on a stack, but in_local() stays as it is
+uint64_t to_constant(const void* p);
+void* from_constant(uint64_t number);
+uint64_t to_parameter(const void* p);
+void* from_parameter(uint64_t number);
 /* Opt-in, outside API 1, for the later launches of this host thread: the number of a place in shared memory is that of a GB10 and not the host's address. It is rank * 2^24 + 1024 + the
  * place, the same in every block, and only such a number leads back. The launch memory begins `variables` bytes behind the 1024: what the kernel's `__shared__` variables take, with
  * the padding, which only its compiler knows. A kernel without any needs nothing else. */

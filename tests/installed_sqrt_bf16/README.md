@@ -14,7 +14,7 @@ must not exist yet, and must be outside the repository:
 nice -n 15 python3 -IB tests/installed_sqrt_bf16/check.py "$(mktemp -d)/work"
 ```
 
-It is a manual check. CTest and CI do not run it. The directory keeps a log of each step and `result.json`.
+CTest runs it with `--build BUILD CONFIG`: the package is then that of the build, and the library is not built again. The directory keeps a log of each step and `result.json`.
 
 ## What is compared
 

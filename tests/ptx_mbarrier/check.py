@@ -4,6 +4,7 @@ import collections
 import hashlib
 import json
 from pathlib import Path
+import re
 import resource
 import signal
 import subprocess
@@ -36,6 +37,15 @@ def need(cond, message):
         raise SystemExit(str(message))
 
 
+# The one thing that the spelling of a barrier instruction leaves in a translation: its name in the message, the last argument of these calls
+NAME = re.compile(r'(::emu::ptx::mbar_(?:word|arrive|check|parity)\((?:::emu::ptx::mbar_word\([^;"()]*, ""\), )?[^;"()]*, )'
+                  r'"(?:cp\.async\.)?mbarrier\.[\w.:]+: invalid shared object, count or phase"(?=\))')
+
+
+def nameless(code):
+    return NAME.sub(r'\1""', NAME.sub(r'\1""', code))  # first of mbar_word, then of the calls around it
+
+
 def build(cu, work):
     raw = work / 'raw.ii'
     out = work / 'lowered.ii'
@@ -50,7 +60,7 @@ def build(cu, work):
     # unsigned wint_t against zero on some architectures.
     subprocess.run([*FLAGS, '-Wno-type-limits', out, LIB, '-latomic', '-o', exe],
                    cwd=work, check=True, timeout=180)
-    return exe, report['lowered']
+    return exe, report['lowered'], nameless(code)
 
 
 def dispatch():
@@ -114,6 +124,8 @@ def syntax():
         ('mbarrier.arrive.shared::cluster.b64 s, [%1];', 'mbarrier.arrive.shared::cluster.b64', 'r'),
         ('mbarrier.test_wait.parity.shared.b64 p, [%1], 1, 200;', 'mbarrier.test_wait.parity.shared.b64', 'r'),
         ('cp.async.mbarrier.arrive.noinc.shared.b64 [%1];', 'cp.async.mbarrier.arrive.noinc.shared.b64', 'r'),
+        ('cp.async.mbarrier.arrive.noinc.b64 [%1];', 'cp.async.mbarrier.arrive.noinc.b64', 'r'),
+        ('mbarrier.inval.b64 [%1];', 'mbarrier.inval.b64', 'r'),
         (partial + 'mbarrier.arrive.expect_tx.shared.b64 _, [%1], 16;' + query, 'mbarrier.pending_count.b64', 'r'),
         ('mbarrier.init.b64 [%1], 1;', 'mbarrier.init.b64', 'r'),
         ('mbarrier.init.shared.b64 [%0], 1;', 'mbarrier.init.shared.b64', 'r'),
@@ -157,7 +169,7 @@ def runtime(work):
         'mbarrier.arrive.shared::cta.b64', 'mbarrier.arrive_drop.noComplete.shared.b64',
         'mbarrier.arrive.noComplete.shared.b64', 'mbarrier.arrive.noComplete.shared.b64',
         'mbarrier.arrive.noComplete.shared.b64', 'mbarrier.arrive.noComplete.shared.b64']
-    exe, _ = build(HERE / 'invalid.cu', work)
+    exe, *_ = build(HERE / 'invalid.cu', work)
     for n, reason in enumerate(why):
         p = subprocess.run([exe, str(n)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                            cwd=work, timeout=15)
@@ -178,12 +190,16 @@ def runtime(work):
 def positive(work):
     reached = collections.Counter()
     total = 0
+    ran = {}  # program -> the modes that are translated to it. A second one would run it on the same inputs again
     for mode in variants.MODES:
         path = work / (mode + '.cu')
         variants.make(mode, path)
         need(digest(path) == GOLD['modes'][mode], mode)
-        exe, operations = build(path, work)
+        exe, operations, program = build(path, work)
         reached.update(operations)
+        ran.setdefault(program, []).append(mode)
+        if len(ran[program]) > 1:
+            continue
         for tag in ('first', 'second'):
             target = work / (mode + '-' + tag)
             target.mkdir()
@@ -196,7 +212,9 @@ def positive(work):
                 total += reference['bytes']
                 file.unlink()
     need(set(reached) == ptx.MB_OPS | {'selp.b32', 'cp.async.cg.shared.global'}, sorted(reached))
-    print(len(ptx.MB_OPS), 'barrier instruction spellings matched', total, 'GB10 bytes including inputs')
+    # CUDA's spelling is the .shared one to the translator, as to ptxas: the same program, and GB10 gave the same files for it
+    need(any({'shared', 'header'} <= set(modes) for modes in ran.values()), ran.values())
+    print(len(ptx.MB_OPS), 'barrier instruction spellings matched', total, 'GB10 bytes including inputs, by one program each for', ' and for '.join(', '.join(m) for m in ran.values()))
 
 
 def interleaved(work):
@@ -215,7 +233,7 @@ def interleaved(work):
             need(raw.count(old) == 1, old)
             path = work / 'wrong.cu'
             path.write_text(raw.replace(old, 'selp.b32 %0, 0, 7, p'))
-        program, _ = build(path, work)
+        program, *_ = build(path, work)
         status = subprocess.run([program], cwd=work, timeout=180)
         need(status.returncode == (9 if wrong else 0), status)
         for name in ('interleave.in', 'interleave.out'):
@@ -245,7 +263,7 @@ def transfers(work):
         mutation = file == 'wrong.cu'
         if not mutation:
             need(digest(path) == references[file], file)
-        program, _ = build(path, work)
+        program, *_ = build(path, work)
         status = subprocess.run([program], cwd=work, timeout=180)
         need(status.returncode == (9 if mutation else 0), status)
         for name in ('transfer.in', 'transfer.out'):
@@ -258,7 +276,7 @@ def external(work):
     # The token crosses a C++ binding but is consumed only as a token.
     source = HERE / 'external.cu'
     need(digest(source) == '3bcf64c5c35806092d6ea136a69b735add320a75ec9ac7bff217f20ec5778387', source)
-    program, _ = build(source, work)
+    program, *_ = build(source, work)
     subprocess.run([program], cwd=work, timeout=180, check=True)
     file = work / 'external.out'
     need(file.stat().st_size == 2097152 and
@@ -270,7 +288,7 @@ def boundary(work):
     # Every positive count and positive number of transaction bytes.
     source = HERE / 'boundary.cu'
     need(digest(source) == '539cc75ed44b6ea88a418b886948d527cbf2a6a172d183344defcd4bdb2a0b4d', source)
-    program, ops = build(source, work)
+    program, ops, _ = build(source, work)
     need(ops['mbarrier.arrive.shared::cta.b64'] == 2, ops)
     subprocess.run([program], cwd=work, timeout=180, check=True)
     for name, length, sha in (
@@ -291,7 +309,7 @@ def mutations(work):
         need(original.count(before) == 1, before)
         path = work / 'mutated.cu'
         path.write_text(original.replace(before, after))
-        exe, _ = build(path, work)
+        exe, *_ = build(path, work)
         p = subprocess.run([exe], cwd=work, timeout=180)
         need(p.returncode == 9, (wrong, p.returncode))
         for name, reference in GOLD['files']['first'].items():
@@ -300,7 +318,8 @@ def mutations(work):
 
 
 if __name__ == '__main__':
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # One byte, not 0, keeps the kernel from starting the host's crash reporter for each abort.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1) if resource.getrlimit(resource.RLIMIT_CORE)[1] else (0, 0))
     with tempfile.TemporaryDirectory() as d:
         syntax()
         dispatch()

@@ -302,7 +302,10 @@ def main() -> int:
         sys.exit("INVALID_CASE: requires a little-endian host")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--falsify", action="store_true", help="Compile and verify all 8 predeclared faults")
+    parser.add_argument("--binary", type=lambda p: Path(p).resolve(strict=True), help="The fixture, already built, by CMake")
     args = parser.parse_args()
+    if args.binary and args.falsify:
+        parser.error("--falsify builds the fixture itself")
 
     want = expected()
     for name, data in want.items():
@@ -318,11 +321,12 @@ def main() -> int:
         api_obj = folder / "api.o"
         emu_obj = folder / "cuda_emu.o"
         inc = [f"-I{ROOT / 'emu'}", f"-I{ROOT / 'emu/include'}"]
-        subprocess.run(["g++", *FLAGS, *inc, "-c", ROOT / "emu/api.cpp", "-o", api_obj], check=True)
-        subprocess.run(["g++", *FLAGS, *inc, "-c", ROOT / "emu/cuda_emu.cpp", "-o", emu_obj], check=True)
+        if not args.binary:
+            subprocess.run(["g++", *FLAGS, *inc, "-c", ROOT / "emu/api.cpp", "-o", api_obj], check=True)
+            subprocess.run(["g++", *FLAGS, *inc, "-c", ROOT / "emu/cuda_emu.cpp", "-o", emu_obj], check=True)
 
         def run_case(bin_name: str, src: Path):
-            prog = build(folder, bin_name, src, api_obj, emu_obj)
+            prog = args.binary or build(folder, bin_name, src, api_obj, emu_obj)
             return judge(want, [capture(prog, folder, fill) for fill in FILLS])
 
         status, report, _, extracted = run_case("dsa_window", cpp_path)

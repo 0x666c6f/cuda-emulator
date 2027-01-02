@@ -1,0 +1,8 @@
+# SHA-256 digests of little-endian uint64_t outputs (32 cases = 256 bytes, 4 groups x 8 cases)
+# Verified against CUDA 13.5 <cuda/std/span> compile signatures (nvcc 13.5 -arch=sm_121a)
+TOTAL 32 7eb71537ed8d2ddde719c4e2c603d20d07035874e0ce58680cb7a4ee401cc644
+static_subspan_first_last 8 44b5091be2c3dc2c1d02679303a83ae8354c0a3b581268544f1ae5754f4848c5
+dynamic_subspan_fixed_views 8 5b00713f8f5dbd34366bbfe7af6fe3dbdcfb5a9594651968b965acd97a0a0d39
+zero_and_nested_fixed_views 8 d9587d4d129383a1a9c89d9a31d24e7dd4ac09b1dcea8040f96a2f6c241d307e
+const_i16_and_bytes 8 0e0830815095c8546b304054b8eaf622cc94f21dd8940c363bd84856312abeed
+WRONG_OFFSET 32 e1c5d0dfff6c01527e6dabe651dd2a584eeef7069d6c48beaa645e5a5b0eedcc

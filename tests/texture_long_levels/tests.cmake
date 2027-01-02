@@ -1,0 +1,7 @@
+fixture_tests(NAMES texture_long_levels texture_long_levels_installed)
+add_executable(texture_long_levels_replay tests/texture_long_levels/replay.cpp)
+target_link_libraries(texture_long_levels_replay PRIVATE cuda_emulator::cuda_emulator)
+add_test(NAME texture_long_levels COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_long_levels/check.py" "$<TARGET_FILE:texture_long_levels_replay>")
+add_test(NAME texture_long_levels_installed COMMAND python3 -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_long_levels/installed.py" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>")
+set_tests_properties(texture_long_levels PROPERTIES TIMEOUT 240)
+set_tests_properties(texture_long_levels_installed PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)

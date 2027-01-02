@@ -1,0 +1,1381 @@
+before cuInit 3 3 3 3 3 3
+no context 201 201 201 201 201 201, bad arguments 201 201 201
+state without an output 1 1 1
+cudaInitDevice 0 current 0 state 0 1 context 201:99 device 0:8
+cudaInitDevice 0 current 0 state 4 1 context 201:99 device 0:12
+primary 0: 0 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 1: 0 state 1 0 context 201:99 device 0:9
+ active state 1 1 context 0:9 device 0:9
+ reset 0
+primary 2: 0 state 2 0 context 201:99 device 0:10
+ active state 2 1 context 0:10 device 0:10
+ reset 0
+primary 3: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 4: 0 state 4 0 context 201:99 device 0:12
+ active state 4 1 context 0:12 device 0:12
+ reset 0
+primary 5: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 6: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 7: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 8: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 9: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 10: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 11: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 12: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 13: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 14: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 15: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 16: 0 state 16 0 context 201:99 device 0:24
+ active state 16 1 context 0:24 device 0:24
+ reset 0
+primary 17: 0 state 17 0 context 201:99 device 0:25
+ active state 17 1 context 0:25 device 0:25
+ reset 0
+primary 18: 0 state 18 0 context 201:99 device 0:26
+ active state 18 1 context 0:26 device 0:26
+ reset 0
+primary 19: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 20: 0 state 20 0 context 201:99 device 0:28
+ active state 20 1 context 0:28 device 0:28
+ reset 0
+primary 21: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 22: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 23: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 24: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 25: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 26: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 27: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 28: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 29: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 30: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 31: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 128: 0 state 128 0 context 201:99 device 0:136
+ active state 128 1 context 0:136 device 0:136
+ reset 0
+primary 129: 0 state 129 0 context 201:99 device 0:137
+ active state 129 1 context 0:137 device 0:137
+ reset 0
+primary 130: 0 state 130 0 context 201:99 device 0:138
+ active state 130 1 context 0:138 device 0:138
+ reset 0
+primary 131: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 132: 0 state 132 0 context 201:99 device 0:140
+ active state 132 1 context 0:140 device 0:140
+ reset 0
+primary 133: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 134: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 135: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 136: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 137: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 138: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 139: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 140: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 141: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 142: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 143: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 144: 0 state 144 0 context 201:99 device 0:152
+ active state 144 1 context 0:152 device 0:152
+ reset 0
+primary 145: 0 state 145 0 context 201:99 device 0:153
+ active state 145 1 context 0:153 device 0:153
+ reset 0
+primary 146: 0 state 146 0 context 201:99 device 0:154
+ active state 146 1 context 0:154 device 0:154
+ reset 0
+primary 147: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 148: 0 state 148 0 context 201:99 device 0:156
+ active state 148 1 context 0:156 device 0:156
+ reset 0
+primary 149: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 150: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 151: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 152: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 153: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 154: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 155: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 156: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 157: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 158: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 159: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 256: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 257: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 258: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 259: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 260: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 261: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 262: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 263: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 264: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 265: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 266: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 267: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 268: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 269: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 270: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 271: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 272: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 273: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 274: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 275: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 276: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 277: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 278: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 279: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 280: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 281: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 282: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 283: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 284: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 285: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 286: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+primary 287: 1 state 0 0 context 201:99 device 0:8
+ active state 0 1 context 0:8 device 0:8
+ reset 0
+create 0: 0 state 0 1 context 0:0 device 0:0
+create 1: 0 state 0 1 context 0:1 device 0:1
+create 2: 0 state 0 1 context 0:2 device 0:2
+create 3: 1 state 0 1 context 0:8 device 0:8
+create 4: 0 state 0 1 context 0:4 device 0:4
+create 5: 1 state 0 1 context 0:8 device 0:8
+create 6: 1 state 0 1 context 0:8 device 0:8
+create 7: 1 state 0 1 context 0:8 device 0:8
+create 8: 0 state 0 1 context 0:8 device 0:8
+create 9: 0 state 0 1 context 0:9 device 0:9
+create 10: 0 state 0 1 context 0:10 device 0:10
+create 11: 1 state 0 1 context 0:8 device 0:8
+create 12: 0 state 0 1 context 0:12 device 0:12
+create 13: 1 state 0 1 context 0:8 device 0:8
+create 14: 1 state 0 1 context 0:8 device 0:8
+create 15: 1 state 0 1 context 0:8 device 0:8
+create 16: 0 state 0 1 context 0:16 device 0:16
+create 17: 0 state 0 1 context 0:17 device 0:17
+create 18: 0 state 0 1 context 0:18 device 0:18
+create 19: 1 state 0 1 context 0:8 device 0:8
+create 20: 0 state 0 1 context 0:20 device 0:20
+create 21: 1 state 0 1 context 0:8 device 0:8
+create 22: 1 state 0 1 context 0:8 device 0:8
+create 23: 1 state 0 1 context 0:8 device 0:8
+create 24: 0 state 0 1 context 0:24 device 0:24
+create 25: 0 state 0 1 context 0:25 device 0:25
+create 26: 0 state 0 1 context 0:26 device 0:26
+create 27: 1 state 0 1 context 0:8 device 0:8
+create 28: 0 state 0 1 context 0:28 device 0:28
+create 29: 1 state 0 1 context 0:8 device 0:8
+create 30: 1 state 0 1 context 0:8 device 0:8
+create 31: 1 state 0 1 context 0:8 device 0:8
+create 128: 0 state 0 1 context 0:128 device 0:128
+create 129: 0 state 0 1 context 0:129 device 0:129
+create 130: 0 state 0 1 context 0:130 device 0:130
+create 131: 1 state 0 1 context 0:8 device 0:8
+create 132: 0 state 0 1 context 0:132 device 0:132
+create 133: 1 state 0 1 context 0:8 device 0:8
+create 134: 1 state 0 1 context 0:8 device 0:8
+create 135: 1 state 0 1 context 0:8 device 0:8
+create 136: 0 state 0 1 context 0:136 device 0:136
+create 137: 0 state 0 1 context 0:137 device 0:137
+create 138: 0 state 0 1 context 0:138 device 0:138
+create 139: 1 state 0 1 context 0:8 device 0:8
+create 140: 0 state 0 1 context 0:140 device 0:140
+create 141: 1 state 0 1 context 0:8 device 0:8
+create 142: 1 state 0 1 context 0:8 device 0:8
+create 143: 1 state 0 1 context 0:8 device 0:8
+create 144: 0 state 0 1 context 0:144 device 0:144
+create 145: 0 state 0 1 context 0:145 device 0:145
+create 146: 0 state 0 1 context 0:146 device 0:146
+create 147: 1 state 0 1 context 0:8 device 0:8
+create 148: 0 state 0 1 context 0:148 device 0:148
+create 149: 1 state 0 1 context 0:8 device 0:8
+create 150: 1 state 0 1 context 0:8 device 0:8
+create 151: 1 state 0 1 context 0:8 device 0:8
+create 152: 0 state 0 1 context 0:152 device 0:152
+create 153: 0 state 0 1 context 0:153 device 0:153
+create 154: 0 state 0 1 context 0:154 device 0:154
+create 155: 1 state 0 1 context 0:8 device 0:8
+create 156: 0 state 0 1 context 0:156 device 0:156
+create 157: 1 state 0 1 context 0:8 device 0:8
+create 158: 1 state 0 1 context 0:8 device 0:8
+create 159: 1 state 0 1 context 0:8 device 0:8
+create 256: 1 state 0 1 context 0:8 device 0:8
+create 257: 1 state 0 1 context 0:8 device 0:8
+create 258: 1 state 0 1 context 0:8 device 0:8
+create 259: 1 state 0 1 context 0:8 device 0:8
+create 260: 1 state 0 1 context 0:8 device 0:8
+create 261: 1 state 0 1 context 0:8 device 0:8
+create 262: 1 state 0 1 context 0:8 device 0:8
+create 263: 1 state 0 1 context 0:8 device 0:8
+create 264: 1 state 0 1 context 0:8 device 0:8
+create 265: 1 state 0 1 context 0:8 device 0:8
+create 266: 1 state 0 1 context 0:8 device 0:8
+create 267: 1 state 0 1 context 0:8 device 0:8
+create 268: 1 state 0 1 context 0:8 device 0:8
+create 269: 1 state 0 1 context 0:8 device 0:8
+create 270: 1 state 0 1 context 0:8 device 0:8
+create 271: 1 state 0 1 context 0:8 device 0:8
+create 272: 1 state 0 1 context 0:8 device 0:8
+create 273: 1 state 0 1 context 0:8 device 0:8
+create 274: 1 state 0 1 context 0:8 device 0:8
+create 275: 1 state 0 1 context 0:8 device 0:8
+create 276: 1 state 0 1 context 0:8 device 0:8
+create 277: 1 state 0 1 context 0:8 device 0:8
+create 278: 1 state 0 1 context 0:8 device 0:8
+create 279: 1 state 0 1 context 0:8 device 0:8
+create 280: 1 state 0 1 context 0:8 device 0:8
+create 281: 1 state 0 1 context 0:8 device 0:8
+create 282: 1 state 0 1 context 0:8 device 0:8
+create 283: 1 state 0 1 context 0:8 device 0:8
+create 284: 1 state 0 1 context 0:8 device 0:8
+create 285: 1 state 0 1 context 0:8 device 0:8
+create 286: 1 state 0 1 context 0:8 device 0:8
+create 287: 1 state 0 1 context 0:8 device 0:8
+fresh primary 0:1024 0:2359296 0:8388608 215:7 0:2048 0:64 0:4718592 0:101376 0:0 215:7 1:7
+fresh own 0:1024 0:2359296 0:8388608 215:7 0:2048 0:64 0:4718592 0:101376 0:0 215:7 1:7
+limit -1 0: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 1: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 15: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 16: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 17: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 31: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 32: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 33: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 128: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 129: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 1000: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 1008: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 1020: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 1024: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 65536: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 393215: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 393217: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 1572864: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 1572865: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 4194304: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 4194305: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit -1 8000000: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 0 0: 0 0:0=0:0 0 0:0=0:0 null 1 1
+limit 0 1: 0 0:16=0:16 0 0:1=0:1 null 1 1
+limit 0 15: 0 0:15=0:15 0 0:15=0:15 null 1 1
+limit 0 16: 0 0:16=0:16 0 0:16=0:16 null 1 1
+limit 0 17: 0 0:32=0:32 0 0:17=0:17 null 1 1
+limit 0 31: 0 0:31=0:31 0 0:31=0:31 null 1 1
+limit 0 32: 0 0:32=0:32 0 0:32=0:32 null 1 1
+limit 0 33: 0 0:48=0:48 0 0:33=0:33 null 1 1
+limit 0 128: 0 0:128=0:128 0 0:128=0:128 null 1 1
+limit 0 129: 0 0:144=0:144 0 0:129=0:129 null 1 1
+limit 0 1000: 0 0:1008=0:1008 0 0:1000=0:1000 null 1 1
+limit 0 1008: 0 0:1008=0:1008 0 0:1008=0:1008 null 1 1
+limit 0 1020: 0 0:1024=0:1024 0 0:1020=0:1020 null 1 1
+limit 0 1024: 0 0:1024=0:1024 0 0:1024=0:1024 null 1 1
+limit 0 65536: 0 0:65536=0:65536 0 0:65536=0:65536 null 1 1
+limit 1 0: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 1: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 15: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 16: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 17: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 31: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 32: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 33: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 128: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 129: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 1000: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 1008: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 1020: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 1024: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 65536: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 393215: 0 0:393216=0:393216 0 0:393216=0:393216 null 1 1
+limit 1 393217: 0 0:393472=0:393472 0 0:393472=0:393472 null 1 1
+limit 1 1572864: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 1 1572865: 0 0:1573120=0:1573120 0 0:1573120=0:1573120 null 1 1
+limit 1 4194304: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 1 4194305: 0 0:4194560=0:4194560 0 0:4194560=0:4194560 null 1 1
+limit 1 8000000: 0 0:8000000=0:8000000 0 0:8000000=0:8000000 null 1 1
+limit 2 0: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 1: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 15: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 16: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 17: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 31: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 32: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 33: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 128: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 129: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 1000: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 1008: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 1020: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 1024: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 65536: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 393215: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 393217: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 1572864: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 1572865: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 4194304: 0 0:4194304=0:4194304 0 0:4194304=0:4194304 null 1 1
+limit 2 4194305: 0 0:4259840=0:4259840 0 0:4259840=0:4259840 null 1 1
+limit 2 8000000: 0 0:8060928=0:8060928 0 0:8060928=0:8060928 null 1 1
+limit 3 0: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 1: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 15: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 16: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 17: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 31: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 32: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 33: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 128: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 129: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 1000: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 1008: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 1020: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 1024: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 65536: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 393215: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 393217: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 1572864: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 1572865: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 4194304: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 4194305: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 3 8000000: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 4 0: 0 0:32=0:32 0 0:32=0:32 null 1 1
+limit 4 1: 0 0:32=0:32 0 0:32=0:32 null 1 1
+limit 4 15: 0 0:32=0:32 0 0:32=0:32 null 1 1
+limit 4 16: 0 0:32=0:32 0 0:32=0:32 null 1 1
+limit 4 17: 0 0:32=0:32 0 0:32=0:32 null 1 1
+limit 4 31: 0 0:32=0:32 0 0:32=0:32 null 1 1
+limit 4 32: 0 0:32=0:32 0 0:32=0:32 null 1 1
+limit 4 33: 0 0:33=0:33 0 0:33=0:33 null 1 1
+limit 4 128: 0 0:128=0:128 0 0:128=0:128 null 1 1
+limit 4 129: 0 0:129=0:129 0 0:129=0:129 null 1 1
+limit 4 1000: 0 0:1000=0:1000 0 0:1000=0:1000 null 1 1
+limit 4 1008: 0 0:1008=0:1008 0 0:1008=0:1008 null 1 1
+limit 4 1020: 0 0:1020=0:1020 0 0:1020=0:1020 null 1 1
+limit 4 1024: 0 0:1024=0:1024 0 0:1024=0:1024 null 1 1
+limit 4 65536: 0 0:65536=0:65536 0 0:65536=0:65536 null 1 1
+limit 4 393215: 0 0:393215=0:393215 0 0:393215=0:393215 null 1 1
+limit 4 393217: 0 0:393217=0:393217 0 0:393217=0:393217 null 1 1
+limit 4 1572864: 0 0:599186=0:599186 0 0:599186=0:599186 null 1 1
+limit 4 1572865: 0 0:599186=0:599186 0 0:599186=0:599186 null 1 1
+limit 4 4194304: 0 0:599186=0:599186 0 0:599186=0:599186 null 1 1
+limit 4 4194305: 0 0:599186=0:599186 0 0:599186=0:599186 null 1 1
+limit 4 8000000: 0 0:599186=0:599186 0 0:599186=0:599186 null 1 1
+limit 5 0: 0 0:0=0:0 0 0:0=0:0 null 1 1
+limit 5 1: 0 0:1=0:1 0 0:1=0:1 null 1 1
+limit 5 15: 0 0:15=0:15 0 0:15=0:15 null 1 1
+limit 5 16: 0 0:16=0:16 0 0:16=0:16 null 1 1
+limit 5 17: 0 0:17=0:17 0 0:17=0:17 null 1 1
+limit 5 31: 0 0:31=0:31 0 0:31=0:31 null 1 1
+limit 5 32: 0 0:32=0:32 0 0:32=0:32 null 1 1
+limit 5 33: 0 0:33=0:33 0 0:33=0:33 null 1 1
+limit 5 128: 0 0:128=0:128 0 0:128=0:128 null 1 1
+limit 5 129: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 1000: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 1008: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 1020: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 1024: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 65536: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 393215: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 393217: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 1572864: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 1572865: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 4194304: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 4194305: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 5 8000000: 1 0:128=0:128 1 0:128=0:128 null 1 1
+limit 6 0: 0 0:0=0:0 0 0:0=0:0 null 1 1
+limit 6 1: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 15: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 16: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 17: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 31: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 32: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 33: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 128: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 129: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 1000: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 1008: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 1020: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 1024: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 65536: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 393215: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 393217: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 1572864: 0 0:1572864=0:1572864 0 0:1572864=0:1572864 null 1 1
+limit 6 1572865: 0 0:3145728=0:3145728 0 0:3145728=0:3145728 null 1 1
+limit 6 4194304: 0 0:4718592=0:4718592 0 0:4718592=0:4718592 null 1 1
+limit 6 4194305: 0 0:4718592=0:4718592 0 0:4718592=0:4718592 null 1 1
+limit 6 8000000: 0 0:9437184=0:9437184 0 0:9437184=0:9437184 null 1 1
+limit 7 0: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 1: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 15: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 16: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 17: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 31: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 32: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 33: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 128: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 129: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 1000: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 1008: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 1020: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 1024: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 65536: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 393215: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 393217: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 1572864: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 1572865: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 4194304: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 4194305: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 7 8000000: 800 0:101376=0:101376 800 0:101376=0:101376 null 1 1
+limit 8 0: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 1: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 15: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 16: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 17: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 31: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 32: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 33: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 128: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 129: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 1000: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 1008: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 1020: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 1024: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 65536: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 393215: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 393217: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 1572864: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 1572865: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 4194304: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 4194305: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 8 8000000: 800 0:0=0:0 800 0:0=0:0 null 1 1
+limit 9 0: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 1: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 15: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 16: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 17: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 31: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 32: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 33: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 128: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 129: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 1000: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 1008: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 1020: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 1024: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 65536: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 393215: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 393217: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 1572864: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 1572865: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 4194304: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 4194305: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 9 8000000: 215 215:7=215:7 215 215:7=215:7 null 1 1
+limit 10 0: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 1: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 15: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 16: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 17: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 31: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 32: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 33: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 128: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 129: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 1000: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 1008: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 1020: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 1024: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 65536: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 393215: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 393217: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 1572864: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 1572865: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 4194304: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 4194305: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 10 8000000: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 0: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 1: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 15: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 16: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 17: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 31: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 32: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 33: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 128: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 129: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 1000: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 1008: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 1020: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 1024: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 65536: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 393215: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 393217: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 1572864: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 1572865: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 4194304: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 4194305: 1 1:7=1:7 1 1:7=1:7 null 1 1
+limit 11 8000000: 1 1:7=1:7 1 1:7=1:7 null 1 1
+step 0: 0 0 2 3008395 0 0:1024 0:2359296 0:4194304 215:7 0:2048 0:64 0:4718592 0:101376 0:0 215:7 1:7
+step 1: 0 1 0 86 0 0:96 0:2359296 0:4194304 215:7 0:2048 0:64 0:4718592 0:101376 0:0 215:7 1:7
+step 2: 1 1 0 25 0 0:32 0:8000000 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 3: 1 1 0 5 0 0:16 0:8000000 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 4: 0 0 6 7011367 0 0:96 0:2359296 0:4194304 215:7 0:2048 0:64 0:7864320 0:101376 0:0 215:7 1:7
+step 5: 0 1 0 82 0 0:82 0:2359296 0:4194304 215:7 0:2048 0:64 0:7864320 0:101376 0:0 215:7 1:7
+step 6: 0 0 0 62 0 0:64 0:2359296 0:4194304 215:7 0:2048 0:64 0:7864320 0:101376 0:0 215:7 1:7
+step 7: 0 1 0 54 0 0:54 0:2359296 0:4194304 215:7 0:2048 0:64 0:7864320 0:101376 0:0 215:7 1:7
+step 8: 1 1 0 88 0 0:96 0:8000000 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 9: 1 1 0 6 0 0:16 0:8000000 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 10: 1 1 0 34 0 0:48 0:8000000 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 11: 1 0 0 71 0 0:80 0:8000000 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 12: 0 0 0 95 0 0:96 0:2359296 0:4194304 215:7 0:2048 0:64 0:7864320 0:101376 0:0 215:7 1:7
+step 13: 1 1 0 83 0 0:96 0:8000000 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 14: 1 0 0 59 0 0:64 0:8000000 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 15: 0 1 0 6 0 0:16 0:2359296 0:4194304 215:7 0:2048 0:64 0:7864320 0:101376 0:0 215:7 1:7
+step 16: 0 0 0 16 0 0:16 0:2359296 0:4194304 215:7 0:2048 0:64 0:7864320 0:101376 0:0 215:7 1:7
+step 17: 0 0 5 101 0 0:16 0:2359296 0:4194304 215:7 0:2048 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 18: 0 1 0 1 0 0:1 0:2359296 0:4194304 215:7 0:2048 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 19: 0 0 1 1024104 0 0:1 0:1024256 0:4194304 215:7 0:2048 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 20: 1 0 0 97 0 0:112 0:8000000 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 21: 0 1 0 82 0 0:96 0:1024256 0:4194304 215:7 0:2048 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 22: 1 0 1 3004434 0 0:112 0:3004672 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 23: 1 0 0 86 0 0:96 0:3004672 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 24: 1 0 0 19 0 0:32 0:3004672 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 25: 0 1 3 6024748 215 0:96 0:1024256 0:4194304 215:7 0:2048 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 26: 0 0 0 24 0 0:32 0:1024256 0:4194304 215:7 0:2048 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 27: 0 0 2 6024159 0 0:32 0:1024256 0:6029312 215:7 0:2048 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 28: 1 0 0 50 0 0:64 0:3004672 0:8060928 215:7 0:599186 0:128 0:9437184 0:101376 0:0 215:7 1:7
+step 29: 0 0 0 65 0 0:80 0:1024256 0:6029312 215:7 0:2048 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 30: 0 0 4 1015243 0 0:80 0:1024256 0:6029312 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 31: 1 1 5 36 0 0:64 0:3004672 0:8060928 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 32: 1 1 0 87 0 0:96 0:3004672 0:8060928 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 33: 1 1 0 33 0 0:48 0:3004672 0:8060928 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 34: 0 1 1 5009899 0 0:80 0:5009920 0:6029312 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 35: 1 1 5 131 1 0:48 0:3004672 0:8060928 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 36: 0 0 0 88 0 0:96 0:5009920 0:6029312 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 37: 0 0 0 87 0 0:87 0:5009920 0:6029312 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 38: 1 1 0 88 0 0:96 0:3004672 0:8060928 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 39: 1 1 0 44 0 0:48 0:3004672 0:8060928 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 40: 0 1 0 27 0 0:32 0:5009920 0:6029312 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 41: 1 0 0 78 0 0:80 0:3004672 0:8060928 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 42: 1 1 2 1005511 0 0:80 0:3004672 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 43: 1 0 0 64 0 0:64 0:3004672 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 44: 1 0 0 97 0 0:112 0:3004672 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 45: 1 0 0 76 0 0:80 0:3004672 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 46: 1 1 0 74 0 0:74 0:3004672 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 47: 1 0 0 24 0 0:32 0:3004672 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 48: 0 1 0 78 0 0:80 0:5009920 0:6029312 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 49: 1 0 0 92 0 0:96 0:3004672 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 50: 1 0 0 31 0 0:32 0:3004672 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 51: 1 0 1 2005448 0 0:32 0:2005504 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 52: 0 1 2 5000695 0 0:80 0:5009920 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 53: 1 0 1 3029747 0 0:32 0:3029760 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 54: 0 0 1 4023299 0 0:80 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 55: 1 1 0 86 0 0:96 0:3029760 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 56: 1 0 1 1024190 0 0:96 0:1024256 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 57: 0 1 0 63 0 0:64 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 58: 1 1 0 54 0 0:64 0:1024256 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 59: 0 1 0 75 0 0:80 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 60: 0 0 0 58 0 0:64 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 61: 1 1 0 59 0 0:59 0:1024256 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 62: 0 0 0 43 0 0:48 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 63: 1 0 0 92 0 0:96 0:1024256 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 64: 1 1 0 82 0 0:82 0:1024256 0:4194304 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 65: 1 1 2 6000879 0 0:82 0:1024256 0:6029312 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 66: 1 0 1 5629 0 0:82 0:393216 0:6029312 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 67: 1 0 3 3005847 215 0:82 0:393216 0:6029312 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 68: 0 1 0 57 0 0:64 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 69: 0 1 2 5003377 0 0:64 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 70: 1 1 0 0 0 0:0 0:393216 0:6029312 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 71: 1 1 0 44 0 0:48 0:393216 0:6029312 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 72: 1 1 0 8 0 0:16 0:393216 0:6029312 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 73: 1 1 0 88 0 0:96 0:393216 0:6029312 215:7 0:599186 0:36 0:9437184 0:101376 0:0 215:7 1:7
+step 74: 1 0 6 6001697 0 0:96 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 75: 0 1 0 93 0 0:96 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 76: 1 0 0 42 0 0:48 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 77: 1 0 0 53 0 0:64 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 78: 0 0 0 46 0 0:48 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 79: 0 0 0 94 0 0:96 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 80: 1 1 0 58 0 0:58 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 81: 1 1 0 18 0 0:32 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 82: 0 0 0 68 0 0:80 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 83: 0 0 0 13 0 0:16 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 84: 0 0 0 53 0 0:64 0:4023552 0:5046272 215:7 0:599186 0:101 0:7864320 0:101376 0:0 215:7 1:7
+step 85: 0 0 5 70 0 0:64 0:4023552 0:5046272 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 86: 0 1 2 5016702 0 0:64 0:4023552 0:5046272 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 87: 1 0 0 63 0 0:64 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 88: 1 0 0 9 0 0:16 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 89: 1 1 0 56 0 0:64 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 90: 1 1 0 22 0 0:32 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 91: 0 1 1 3017073 0 0:64 0:3017216 0:5046272 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 92: 1 1 0 82 0 0:96 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 93: 1 1 0 30 0 0:32 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 94: 1 1 5 139 1 0:32 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 95: 1 1 0 79 0 0:80 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 96: 0 1 0 9 0 0:16 0:3017216 0:5046272 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 97: 1 1 0 83 0 0:96 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 98: 0 1 2 4023978 0 0:16 0:3017216 0:4194304 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 99: 1 0 0 67 0 0:80 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 100: 1 0 0 41 0 0:48 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 101: 1 0 0 47 0 0:47 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 102: 0 1 0 34 0 0:48 0:3017216 0:4194304 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 103: 1 1 0 33 0 0:33 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 104: 1 1 0 94 0 0:96 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 105: 1 0 0 78 0 0:80 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 106: 0 1 3 2004650 215 0:48 0:3017216 0:4194304 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 107: 1 0 0 70 0 0:70 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 108: 0 1 4 4000638 0 0:48 0:3017216 0:4194304 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 109: 1 1 0 93 0 0:96 0:393216 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 110: 1 0 1 3006912 0 0:96 0:3006976 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 111: 1 0 3 1024681 215 0:96 0:3006976 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 112: 1 1 0 94 0 0:94 0:3006976 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 113: 1 1 0 56 0 0:64 0:3006976 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 114: 0 1 0 59 0 0:64 0:3017216 0:4194304 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 115: 0 0 0 30 0 0:32 0:3017216 0:4194304 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 116: 1 1 0 14 0 0:16 0:3006976 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 117: 0 1 0 20 0 0:20 0:3017216 0:4194304 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 118: 0 1 3 1020114 215 0:20 0:3017216 0:4194304 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 119: 0 0 1 1005636 0 0:20 0:1005824 0:4194304 215:7 0:599186 0:70 0:7864320 0:101376 0:0 215:7 1:7
+step 120: 0 0 6 5002522 0 0:20 0:1005824 0:4194304 215:7 0:599186 0:70 0:6291456 0:101376 0:0 215:7 1:7
+step 121: 0 1 0 25 0 0:25 0:1005824 0:4194304 215:7 0:599186 0:70 0:6291456 0:101376 0:0 215:7 1:7
+step 122: 0 0 4 5023367 0 0:25 0:1005824 0:4194304 215:7 0:599186 0:70 0:6291456 0:101376 0:0 215:7 1:7
+step 123: 1 1 0 47 0 0:48 0:3006976 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 124: 1 0 0 63 0 0:64 0:3006976 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 125: 1 1 0 71 0 0:80 0:3006976 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 126: 1 0 4 5024670 0 0:80 0:3006976 0:6029312 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 127: 0 1 0 7 0 0:16 0:1005824 0:4194304 215:7 0:599186 0:70 0:6291456 0:101376 0:0 215:7 1:7
+step 128: 0 1 4 6016666 0 0:16 0:1005824 0:4194304 215:7 0:599186 0:70 0:6291456 0:101376 0:0 215:7 1:7
+step 129: 0 1 0 94 0 0:96 0:1005824 0:4194304 215:7 0:599186 0:70 0:6291456 0:101376 0:0 215:7 1:7
+step 130: 1 1 2 1016223 0 0:80 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 131: 0 0 6 4027798 0 0:96 0:1005824 0:4194304 215:7 0:599186 0:70 0:4718592 0:101376 0:0 215:7 1:7
+step 132: 1 0 0 93 0 0:96 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 133: 0 1 0 38 0 0:48 0:1005824 0:4194304 215:7 0:599186 0:70 0:4718592 0:101376 0:0 215:7 1:7
+step 134: 0 0 6 1014885 0 0:48 0:1005824 0:4194304 215:7 0:599186 0:70 0:1572864 0:101376 0:0 215:7 1:7
+step 135: 1 0 0 45 0 0:48 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 136: 1 1 0 51 0 0:64 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 137: 1 1 0 47 0 0:48 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 138: 0 0 0 37 0 0:37 0:1005824 0:4194304 215:7 0:599186 0:70 0:1572864 0:101376 0:0 215:7 1:7
+step 139: 1 1 0 13 0 0:16 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 140: 1 0 0 18 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 141: 0 0 0 42 0 0:42 0:1005824 0:4194304 215:7 0:599186 0:70 0:1572864 0:101376 0:0 215:7 1:7
+step 142: 0 1 0 86 0 0:96 0:1005824 0:4194304 215:7 0:599186 0:70 0:1572864 0:101376 0:0 215:7 1:7
+step 143: 1 0 0 19 0 0:19 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 144: 1 1 0 8 0 0:16 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 145: 0 1 4 2010883 0 0:96 0:1005824 0:4194304 215:7 0:599186 0:70 0:1572864 0:101376 0:0 215:7 1:7
+step 146: 1 1 0 50 0 0:64 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 147: 0 1 0 66 0 0:80 0:1005824 0:4194304 215:7 0:599186 0:70 0:1572864 0:101376 0:0 215:7 1:7
+step 148: 1 0 0 9 0 0:16 0:3006976 0:4194304 215:7 0:599186 0:36 0:6291456 0:101376 0:0 215:7 1:7
+step 149: 1 0 6 3002877 0 0:16 0:3006976 0:4194304 215:7 0:599186 0:36 0:3145728 0:101376 0:0 215:7 1:7
+step 150: 1 0 0 92 0 0:96 0:3006976 0:4194304 215:7 0:599186 0:36 0:3145728 0:101376 0:0 215:7 1:7
+step 151: 1 1 0 29 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:36 0:3145728 0:101376 0:0 215:7 1:7
+step 152: 1 0 0 43 0 0:48 0:3006976 0:4194304 215:7 0:599186 0:36 0:3145728 0:101376 0:0 215:7 1:7
+step 153: 1 0 0 17 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:36 0:3145728 0:101376 0:0 215:7 1:7
+step 154: 1 1 0 58 0 0:64 0:3006976 0:4194304 215:7 0:599186 0:36 0:3145728 0:101376 0:0 215:7 1:7
+step 155: 1 0 0 12 0 0:16 0:3006976 0:4194304 215:7 0:599186 0:36 0:3145728 0:101376 0:0 215:7 1:7
+step 156: 0 1 6 4020562 0 0:80 0:1005824 0:4194304 215:7 0:599186 0:70 0:4718592 0:101376 0:0 215:7 1:7
+step 157: 1 0 3 3011781 215 0:16 0:3006976 0:4194304 215:7 0:599186 0:36 0:3145728 0:101376 0:0 215:7 1:7
+step 158: 0 0 3 7024754 215 0:80 0:1005824 0:4194304 215:7 0:599186 0:70 0:4718592 0:101376 0:0 215:7 1:7
+step 159: 0 1 0 18 0 0:32 0:1005824 0:4194304 215:7 0:599186 0:70 0:4718592 0:101376 0:0 215:7 1:7
+step 160: 1 1 5 98 0 0:16 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 161: 1 0 0 77 0 0:80 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 162: 0 0 0 39 0 0:48 0:1005824 0:4194304 215:7 0:599186 0:70 0:4718592 0:101376 0:0 215:7 1:7
+step 163: 0 1 2 1028032 0 0:48 0:1005824 0:4194304 215:7 0:599186 0:70 0:4718592 0:101376 0:0 215:7 1:7
+step 164: 0 1 0 96 0 0:96 0:1005824 0:4194304 215:7 0:599186 0:70 0:4718592 0:101376 0:0 215:7 1:7
+step 165: 0 0 0 97 0 0:112 0:1005824 0:4194304 215:7 0:599186 0:70 0:4718592 0:101376 0:0 215:7 1:7
+step 166: 1 1 0 47 0 0:48 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 167: 1 0 0 51 0 0:64 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 168: 1 1 0 3 0 0:16 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 169: 0 1 0 35 0 0:48 0:1005824 0:4194304 215:7 0:599186 0:70 0:4718592 0:101376 0:0 215:7 1:7
+step 170: 1 0 0 36 0 0:48 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 171: 1 0 0 95 0 0:96 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 172: 1 0 0 37 0 0:48 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 173: 0 1 5 45 0 0:48 0:1005824 0:4194304 215:7 0:599186 0:45 0:4718592 0:101376 0:0 215:7 1:7
+step 174: 1 0 0 24 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 175: 1 1 0 57 0 0:64 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 176: 1 0 0 90 0 0:96 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 177: 0 1 0 4 0 0:16 0:1005824 0:4194304 215:7 0:599186 0:45 0:4718592 0:101376 0:0 215:7 1:7
+step 178: 0 1 0 8 0 0:8 0:1005824 0:4194304 215:7 0:599186 0:45 0:4718592 0:101376 0:0 215:7 1:7
+step 179: 1 0 2 3000612 0 0:96 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 180: 0 1 0 28 0 0:32 0:1005824 0:4194304 215:7 0:599186 0:45 0:4718592 0:101376 0:0 215:7 1:7
+step 181: 0 0 0 79 0 0:80 0:1005824 0:4194304 215:7 0:599186 0:45 0:4718592 0:101376 0:0 215:7 1:7
+step 182: 1 1 0 27 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 183: 0 1 0 48 0 0:48 0:1005824 0:4194304 215:7 0:599186 0:45 0:4718592 0:101376 0:0 215:7 1:7
+step 184: 1 0 0 88 0 0:96 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 185: 0 1 0 91 0 0:96 0:1005824 0:4194304 215:7 0:599186 0:45 0:4718592 0:101376 0:0 215:7 1:7
+step 186: 1 1 0 44 0 0:48 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 187: 1 1 0 9 0 0:16 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 188: 1 0 0 26 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 189: 1 1 0 29 0 0:29 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 190: 0 0 5 79 0 0:96 0:1005824 0:4194304 215:7 0:599186 0:79 0:4718592 0:101376 0:0 215:7 1:7
+step 191: 1 1 0 21 0 0:21 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 192: 0 1 0 96 0 0:96 0:1005824 0:4194304 215:7 0:599186 0:79 0:4718592 0:101376 0:0 215:7 1:7
+step 193: 0 0 0 19 0 0:32 0:1005824 0:4194304 215:7 0:599186 0:79 0:4718592 0:101376 0:0 215:7 1:7
+step 194: 1 1 0 68 0 0:80 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 195: 0 1 0 6 0 0:16 0:1005824 0:4194304 215:7 0:599186 0:79 0:4718592 0:101376 0:0 215:7 1:7
+step 196: 0 0 0 17 0 0:32 0:1005824 0:4194304 215:7 0:599186 0:79 0:4718592 0:101376 0:0 215:7 1:7
+step 197: 0 1 1 3013593 0 0:32 0:3013632 0:4194304 215:7 0:599186 0:79 0:4718592 0:101376 0:0 215:7 1:7
+step 198: 0 0 5 103 0 0:32 0:3013632 0:4194304 215:7 0:599186 0:103 0:4718592 0:101376 0:0 215:7 1:7
+step 199: 1 0 0 67 0 0:67 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 200: 0 0 0 55 0 0:64 0:3013632 0:4194304 215:7 0:599186 0:103 0:4718592 0:101376 0:0 215:7 1:7
+step 201: 1 0 0 6 0 0:16 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 202: 1 1 0 65 0 0:80 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 203: 0 1 5 48 0 0:64 0:3013632 0:4194304 215:7 0:599186 0:48 0:4718592 0:101376 0:0 215:7 1:7
+step 204: 1 0 0 48 0 0:48 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 205: 0 0 0 40 0 0:48 0:3013632 0:4194304 215:7 0:599186 0:48 0:4718592 0:101376 0:0 215:7 1:7
+step 206: 0 0 0 58 0 0:64 0:3013632 0:4194304 215:7 0:599186 0:48 0:4718592 0:101376 0:0 215:7 1:7
+step 207: 0 0 0 34 0 0:48 0:3013632 0:4194304 215:7 0:599186 0:48 0:4718592 0:101376 0:0 215:7 1:7
+step 208: 1 1 0 34 0 0:34 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 209: 0 0 0 86 0 0:96 0:3013632 0:4194304 215:7 0:599186 0:48 0:4718592 0:101376 0:0 215:7 1:7
+step 210: 1 1 0 70 0 0:80 0:3006976 0:4194304 215:7 0:599186 0:98 0:3145728 0:101376 0:0 215:7 1:7
+step 211: 0 0 0 31 0 0:32 0:3013632 0:4194304 215:7 0:599186 0:48 0:4718592 0:101376 0:0 215:7 1:7
+step 212: 1 1 5 106 0 0:80 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 213: 0 0 0 70 0 0:80 0:3013632 0:4194304 215:7 0:599186 0:48 0:4718592 0:101376 0:0 215:7 1:7
+step 214: 1 1 0 79 0 0:79 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 215: 0 1 0 65 0 0:65 0:3013632 0:4194304 215:7 0:599186 0:48 0:4718592 0:101376 0:0 215:7 1:7
+step 216: 1 1 0 99 0 0:112 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 217: 1 0 0 29 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 218: 1 1 4 4008308 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 219: 0 0 0 79 0 0:79 0:3013632 0:4194304 215:7 0:599186 0:48 0:4718592 0:101376 0:0 215:7 1:7
+step 220: 1 0 0 46 0 0:48 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 221: 1 1 3 1004662 215 0:48 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 222: 1 0 0 90 0 0:96 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 223: 1 0 0 30 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 224: 1 1 2 1029558 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 225: 0 1 6 3012120 0 0:79 0:3013632 0:4194304 215:7 0:599186 0:48 0:3145728 0:101376 0:0 215:7 1:7
+step 226: 1 0 2 1016 0 0:32 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 227: 1 1 0 44 0 0:48 0:3006976 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 228: 1 0 1 12403 0 0:48 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 229: 0 1 4 2011334 0 0:79 0:3013632 0:4194304 215:7 0:599186 0:48 0:3145728 0:101376 0:0 215:7 1:7
+step 230: 0 1 6 2000712 0 0:79 0:3013632 0:4194304 215:7 0:599186 0:48 0:3145728 0:101376 0:0 215:7 1:7
+step 231: 0 1 1 2011590 0 0:79 0:2011648 0:4194304 215:7 0:599186 0:48 0:3145728 0:101376 0:0 215:7 1:7
+step 232: 1 1 0 85 0 0:96 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 233: 1 0 0 93 0 0:93 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 234: 0 0 0 16 0 0:16 0:2011648 0:4194304 215:7 0:599186 0:48 0:3145728 0:101376 0:0 215:7 1:7
+step 235: 0 1 0 17 0 0:32 0:2011648 0:4194304 215:7 0:599186 0:48 0:3145728 0:101376 0:0 215:7 1:7
+step 236: 0 0 0 21 0 0:21 0:2011648 0:4194304 215:7 0:599186 0:48 0:3145728 0:101376 0:0 215:7 1:7
+step 237: 0 0 5 104 0 0:21 0:2011648 0:4194304 215:7 0:599186 0:104 0:3145728 0:101376 0:0 215:7 1:7
+step 238: 1 0 0 64 0 0:64 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 239: 0 1 0 63 0 0:64 0:2011648 0:4194304 215:7 0:599186 0:104 0:3145728 0:101376 0:0 215:7 1:7
+step 240: 0 0 0 39 0 0:48 0:2011648 0:4194304 215:7 0:599186 0:104 0:3145728 0:101376 0:0 215:7 1:7
+step 241: 1 1 1 6430 0 0:64 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 242: 0 1 0 49 0 0:64 0:2011648 0:4194304 215:7 0:599186 0:104 0:3145728 0:101376 0:0 215:7 1:7
+step 243: 0 0 0 92 0 0:96 0:2011648 0:4194304 215:7 0:599186 0:104 0:3145728 0:101376 0:0 215:7 1:7
+step 244: 0 0 0 75 0 0:80 0:2011648 0:4194304 215:7 0:599186 0:104 0:3145728 0:101376 0:0 215:7 1:7
+step 245: 1 0 0 48 0 0:48 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 246: 1 1 0 54 0 0:64 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 247: 0 0 0 8 0 0:16 0:2011648 0:4194304 215:7 0:599186 0:104 0:3145728 0:101376 0:0 215:7 1:7
+step 248: 1 0 0 18 0 0:32 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 249: 1 1 0 7 0 0:16 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 250: 0 0 0 61 0 0:64 0:2011648 0:4194304 215:7 0:599186 0:104 0:3145728 0:101376 0:0 215:7 1:7
+step 251: 0 0 0 66 0 0:80 0:2011648 0:4194304 215:7 0:599186 0:104 0:3145728 0:101376 0:0 215:7 1:7
+step 252: 0 1 0 17 0 0:32 0:2011648 0:4194304 215:7 0:599186 0:104 0:3145728 0:101376 0:0 215:7 1:7
+step 253: 1 0 2 3024591 0 0:16 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 254: 1 0 0 9 0 0:9 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 255: 1 1 0 21 0 0:32 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 256: 0 1 5 100 0 0:32 0:2011648 0:4194304 215:7 0:599186 0:100 0:3145728 0:101376 0:0 215:7 1:7
+step 257: 1 1 3 7023942 215 0:32 0:393216 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 258: 1 1 1 2009049 0 0:32 0:2009088 0:4194304 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 259: 1 1 6 7004304 0 0:32 0:2009088 0:4194304 215:7 0:599186 0:106 0:7864320 0:101376 0:0 215:7 1:7
+step 260: 0 0 0 37 0 0:48 0:2011648 0:4194304 215:7 0:599186 0:100 0:3145728 0:101376 0:0 215:7 1:7
+step 261: 1 1 0 98 0 0:112 0:2009088 0:4194304 215:7 0:599186 0:106 0:7864320 0:101376 0:0 215:7 1:7
+step 262: 0 1 0 82 0 0:96 0:2011648 0:4194304 215:7 0:599186 0:100 0:3145728 0:101376 0:0 215:7 1:7
+step 263: 1 1 0 9 0 0:16 0:2009088 0:4194304 215:7 0:599186 0:106 0:7864320 0:101376 0:0 215:7 1:7
+step 264: 0 1 0 65 0 0:80 0:2011648 0:4194304 215:7 0:599186 0:100 0:3145728 0:101376 0:0 215:7 1:7
+step 265: 0 1 0 65 0 0:65 0:2011648 0:4194304 215:7 0:599186 0:100 0:3145728 0:101376 0:0 215:7 1:7
+step 266: 0 1 0 92 0 0:96 0:2011648 0:4194304 215:7 0:599186 0:100 0:3145728 0:101376 0:0 215:7 1:7
+step 267: 0 0 5 50 0 0:96 0:2011648 0:4194304 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 268: 0 0 0 89 0 0:89 0:2011648 0:4194304 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 269: 1 0 0 10 0 0:10 0:2009088 0:4194304 215:7 0:599186 0:106 0:7864320 0:101376 0:0 215:7 1:7
+step 270: 0 0 0 28 0 0:32 0:2011648 0:4194304 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 271: 0 1 1 6015643 0 0:32 0:6015744 0:4194304 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 272: 1 1 6 1013444 0 0:10 0:2009088 0:4194304 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 273: 0 0 0 56 0 0:64 0:6015744 0:4194304 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 274: 0 0 2 5014278 0 0:64 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 275: 0 0 0 76 0 0:80 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 276: 1 1 0 29 0 0:32 0:2009088 0:4194304 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 277: 0 1 0 8 0 0:16 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 278: 1 0 0 13 0 0:16 0:2009088 0:4194304 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 279: 1 0 0 61 0 0:64 0:2009088 0:4194304 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 280: 1 0 0 3 0 0:16 0:2009088 0:4194304 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 281: 0 1 0 66 0 0:80 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 282: 0 0 0 43 0 0:48 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 283: 1 1 0 52 0 0:64 0:2009088 0:4194304 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 284: 0 1 0 2 0 0:16 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 285: 0 1 0 13 0 0:13 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 286: 0 0 0 69 0 0:80 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 287: 1 1 0 23 0 0:32 0:2009088 0:4194304 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 288: 1 1 2 6023931 0 0:32 0:2009088 0:6029312 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 289: 0 1 0 9 0 0:16 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 290: 1 1 0 55 0 0:64 0:2009088 0:6029312 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 291: 0 1 0 43 0 0:48 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+step 292: 1 1 0 92 0 0:96 0:2009088 0:6029312 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 293: 1 1 0 66 0 0:80 0:2009088 0:6029312 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 294: 1 0 0 7 0 0:16 0:2009088 0:6029312 215:7 0:599186 0:106 0:1572864 0:101376 0:0 215:7 1:7
+step 295: 1 0 6 3018112 0 0:16 0:2009088 0:6029312 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 296: 1 1 0 62 0 0:64 0:2009088 0:6029312 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 297: 1 1 0 19 0 0:32 0:2009088 0:6029312 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 298: 1 0 1 1013783 0 0:32 0:1014016 0:6029312 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7
+step 299: 0 1 0 0 0 0:0 0:6015744 0:5046272 215:7 0:599186 0:50 0:3145728 0:101376 0:0 215:7 1:7
+flags 0: 0 1 30 1 1 state 0 1 context 0:8 device 0:8
+flags 1: 0 0 5 1 1 state 0 1 context 0:8 device 0:8
+flags 2: 0 0 8 1 0 state 0 1 context 0:8 device 0:8
+flags 3: 1 0 4 0 0 state 0 1 context 0:12 device 0:12
+flags 4: 1 1 259 3 1 state 0 1 context 0:12 device 0:12
+flags 5: 2 0 22 2 201 state 0 1 context 201:99 device 0:8
+flags 6: 0 1 19 3 1 state 0 1 context 0:8 device 0:8
+flags 7: 2 1 143 3 1 state 0 1 context 201:99 device 0:8
+flags 8: 0 0 18 3 0 state 0 1 context 0:26 device 0:26
+flags 9: 2 3 155 1 1 state 0 1 context 201:99 device 0:8
+flags 10: 1 0 4 3 0 state 0 1 context 0:12 device 0:12
+flags 11: 2 3 6 3 1 state 0 1 context 201:99 device 0:8
+flags 12: 1 2 157 2 1 state 0 1 context 0:12 device 0:12
+flags 13: 0 3 17 1 0 state 17 1 context 0:25 device 0:25
+flags 14: 2 0 13 3 201 state 17 1 context 201:99 device 0:25
+flags 15: 0 2 157 3 1 state 17 1 context 0:25 device 0:25
+flags 16: 1 1 138 0 1 state 17 1 context 0:12 device 0:12
+flags 17: 0 1 10 2 1 state 17 1 context 0:25 device 0:25
+flags 18: 1 3 19 3 1 state 17 1 context 0:12 device 0:12
+flags 19: 1 3 130 2 0 state 17 1 context 0:12 device 0:12
+flags 20: 2 1 0 0 0 state 0 1 context 201:99 device 0:8
+flags 21: 2 3 6 4 0 state 0 1 context 201:99 device 0:8
+flags 22: 2 2 24 4 0 state 16 1 context 201:99 device 0:24
+flags 23: 0 2 24 3 0 state 16 1 context 0:24 device 0:24
+flags 24: 0 0 14 4 1 state 16 1 context 0:24 device 0:24
+flags 25: 2 0 20 0 201 state 16 1 context 201:99 device 0:24
+flags 26: 1 2 8 1 49 state 16 1 context 0:12 device 0:12
+flags 27: 1 2 279 2 1 state 16 1 context 0:12 device 0:12
+flags 28: 0 0 256 1 1 state 16 1 context 0:24 device 0:24
+flags 29: 2 1 139 3 1 state 16 1 context 201:99 device 0:24
+flags 30: 0 0 4 0 0 state 16 1 context 0:12 device 0:12
+flags 31: 2 1 134 2 1 state 16 1 context 201:99 device 0:24
+flags 32: 1 1 1 3 0 state 1 1 context 0:12 device 0:12
+flags 33: 0 0 134 3 1 state 1 1 context 0:9 device 0:9
+flags 34: 2 3 17 4 0 state 1 1 context 201:99 device 0:9
+flags 35: 1 3 20 3 0 state 20 1 context 0:12 device 0:12
+flags 36: 0 3 143 1 1 state 20 1 context 0:28 device 0:28
+flags 37: 2 1 4 3 0 state 4 1 context 201:99 device 0:12
+flags 38: 0 2 30 2 1 state 4 1 context 0:12 device 0:12
+flags 39: 2 3 26 2 0 state 4 1 context 201:99 device 0:12
+flags 40: 2 1 2 3 0 state 2 1 context 201:99 device 0:10
+flags 41: 0 0 28 4 0 state 2 1 context 0:28 device 0:28
+flags 42: 0 3 24 3 0 state 16 1 context 0:24 device 0:24
+flags 43: 0 3 17 0 0 state 16 1 context 0:24 device 0:24
+flags 44: 1 0 154 2 0 state 16 1 context 0:154 device 0:154
+flags 45: 1 1 1 1 0 state 1 1 context 0:154 device 0:154
+flags 46: 0 3 143 4 0 state 1 1 context 0:9 device 0:9
+flags 47: 2 3 147 3 1 state 1 1 context 201:99 device 0:9
+flags 48: 2 0 141 2 201 state 1 1 context 201:99 device 0:9
+flags 49: 1 2 154 4 49 state 1 1 context 0:154 device 0:154
+flags 50: 1 1 5 2 1 state 1 1 context 0:154 device 0:154
+flags 51: 2 0 19 4 201 state 1 1 context 201:99 device 0:9
+flags 52: 0 0 12 4 0 state 1 1 context 0:12 device 0:12
+flags 53: 1 1 286 4 1 state 1 1 context 0:154 device 0:154
+flags 54: 2 0 26 3 201 state 1 1 context 201:99 device 0:9
+flags 55: 0 2 156 4 0 state 148 1 context 0:156 device 0:156
+flags 56: 2 3 152 2 0 state 148 1 context 201:99 device 0:156
+flags 57: 0 1 18 2 0 state 18 1 context 0:26 device 0:26
+flags 58: 2 3 281 4 0 state 18 1 context 201:99 device 0:26
+flags 59: 2 3 138 4 0 state 18 1 context 201:99 device 0:26
+flags 60: 1 2 9 2 49 state 18 1 context 0:154 device 0:154
+flags 61: 0 2 4 3 0 state 4 1 context 0:12 device 0:12
+flags 62: 2 2 256 3 1 state 4 1 context 201:99 device 0:12
+flags 63: 2 3 139 3 1 state 4 1 context 201:99 device 0:12
+flags 64: 0 1 25 0 1 state 4 1 context 0:12 device 0:12
+flags 65: 0 1 3 3 1 state 4 1 context 0:12 device 0:12
+flags 66: 1 2 18 2 49 state 4 1 context 0:154 device 0:154
+flags 67: 0 0 21 4 1 state 4 1 context 0:12 device 0:12
+flags 68: 0 1 19 3 1 state 4 1 context 0:12 device 0:12
+flags 69: 1 2 5 1 1 state 4 1 context 0:154 device 0:154
+flags 70: 2 2 30 2 1 state 4 1 context 201:99 device 0:12
+flags 71: 0 2 4 0 0 state 4 1 context 0:12 device 0:12
+flags 72: 1 0 285 0 1 state 4 1 context 0:154 device 0:154
+flags 73: 0 3 22 4 0 state 4 1 context 0:12 device 0:12
+flags 74: 1 0 12 0 0 state 4 1 context 0:12 device 0:12
+flags 75: 2 3 155 4 0 state 4 1 context 201:99 device 0:12
+flags 76: 1 2 134 2 1 state 4 1 context 0:12 device 0:12
+flags 77: 2 0 257 4 201 state 4 1 context 201:99 device 0:12
+flags 78: 1 3 11 1 1 state 4 1 context 0:12 device 0:12
+flags 79: 0 0 22 1 1 state 4 1 context 0:12 device 0:12
+flags 80: 0 3 16 1 0 state 16 1 context 0:24 device 0:24
+flags 81: 2 3 2 2 0 state 16 1 context 201:99 device 0:24
+flags 82: 0 2 28 4 0 state 20 1 context 0:28 device 0:28
+flags 83: 2 2 145 1 0 state 145 1 context 201:99 device 0:153
+flags 84: 2 1 29 0 1 state 145 1 context 201:99 device 0:153
+flags 85: 0 2 5 2 1 state 145 1 context 0:153 device 0:153
+flags 86: 1 0 284 0 1 state 145 1 context 0:12 device 0:12
+flags 87: 2 3 27 3 1 state 145 1 context 201:99 device 0:153
+flags 88: 0 0 26 0 0 state 145 1 context 0:26 device 0:26
+flags 89: 2 0 135 1 201 state 145 1 context 201:99 device 0:153
+flags 90: 2 2 21 1 1 state 145 1 context 201:99 device 0:153
+flags 91: 2 0 25 1 201 state 145 1 context 201:99 device 0:153
+flags 92: 0 0 141 3 1 state 145 1 context 0:26 device 0:26
+flags 93: 0 1 9 1 1 state 145 1 context 0:26 device 0:26
+flags 94: 0 0 2 1 0 state 145 1 context 0:10 device 0:10
+flags 95: 1 0 155 3 1 state 145 1 context 0:12 device 0:12
+flags 96: 1 2 30 0 1 state 145 1 context 0:12 device 0:12
+flags 97: 0 1 20 2 0 state 20 1 context 0:28 device 0:28
+flags 98: 2 3 5 2 0 state 20 1 context 201:99 device 0:28
+flags 99: 1 2 31 3 1 state 20 1 context 0:12 device 0:12
+flags 100: 0 1 7 1 1 state 20 1 context 0:28 device 0:28
+flags 101: 2 1 144 1 0 state 144 1 context 201:99 device 0:152
+flags 102: 2 1 137 1 1 state 144 1 context 201:99 device 0:152
+flags 103: 0 2 136 2 0 state 128 1 context 0:136 device 0:136
+flags 104: 0 1 283 1 1 state 128 1 context 0:136 device 0:136
+flags 105: 2 0 3 2 201 state 128 1 context 201:99 device 0:136
+flags 106: 1 2 22 1 1 state 128 1 context 0:12 device 0:12
+flags 107: 2 2 28 3 0 state 20 1 context 201:99 device 0:28
+flags 108: 1 2 24 0 49 state 20 1 context 0:12 device 0:12
+flags 109: 1 0 10 1 0 state 20 1 context 0:10 device 0:10
+flags 110: 0 2 153 0 0 state 145 1 context 0:153 device 0:153
+flags 111: 0 3 128 2 0 state 145 1 context 0:153 device 0:153
+flags 112: 1 3 269 0 0 state 145 1 context 0:10 device 0:10
+flags 113: 0 1 153 2 1 state 145 1 context 0:153 device 0:153
+flags 114: 2 2 144 1 0 state 144 1 context 201:99 device 0:152
+flags 115: 0 2 21 4 1 state 144 1 context 0:152 device 0:152
+flags 116: 2 2 11 0 1 state 144 1 context 201:99 device 0:152
+flags 117: 1 2 19 2 1 state 144 1 context 0:10 device 0:10
+flags 118: 1 3 151 1 1 state 144 1 context 0:10 device 0:10
+flags 119: 2 0 16 2 201 state 144 1 context 201:99 device 0:152
+flags 120: 2 3 11 1 1 state 144 1 context 201:99 device 0:152
+flags 121: 0 2 9 3 0 state 1 1 context 0:9 device 0:9
+flags 122: 2 2 276 4 1 state 1 1 context 201:99 device 0:9
+flags 123: 0 0 154 4 0 state 129 1 context 0:154 device 0:154
+flags 124: 2 3 3 0 0 state 129 1 context 201:99 device 0:137
+flags 125: 1 1 147 4 1 state 129 1 context 0:10 device 0:10
+flags 126: 0 3 2 3 0 state 2 1 context 0:10 device 0:10
+flags 127: 1 3 13 0 0 state 2 1 context 0:10 device 0:10
+flags 128: 0 2 9 2 0 state 1 1 context 0:9 device 0:9
+flags 129: 2 2 16 4 0 state 16 1 context 201:99 device 0:24
+flags 130: 0 1 0 2 0 state 0 1 context 0:8 device 0:8
+flags 131: 2 2 138 3 0 state 130 1 context 201:99 device 0:138
+flags 132: 2 0 3 2 201 state 130 1 context 201:99 device 0:138
+flags 133: 1 0 158 2 1 state 130 1 context 0:10 device 0:10
+flags 134: 2 2 24 0 0 state 16 1 context 201:99 device 0:24
+flags 135: 2 3 283 1 1 state 16 1 context 201:99 device 0:24
+flags 136: 0 0 21 4 1 state 16 1 context 0:24 device 0:24
+flags 137: 0 0 281 4 1 state 16 1 context 0:24 device 0:24
+flags 138: 1 2 16 1 49 state 16 1 context 0:10 device 0:10
+flags 139: 1 1 12 0 1 state 16 1 context 0:10 device 0:10
+flags 140: 1 3 9 3 0 state 1 1 context 0:10 device 0:10
+flags 141: 1 1 148 1 0 state 148 1 context 0:10 device 0:10
+flags 142: 1 3 273 2 0 state 148 1 context 0:10 device 0:10
+flags 143: 2 0 8 2 201 state 148 1 context 201:99 device 0:156
+flags 144: 1 2 28 4 49 state 148 1 context 0:10 device 0:10
+flags 145: 2 3 280 4 0 state 148 1 context 201:99 device 0:156
+flags 146: 1 2 25 0 49 state 148 1 context 0:10 device 0:10
+flags 147: 0 0 277 0 1 state 148 1 context 0:156 device 0:156
+flags 148: 1 2 12 3 49 state 148 1 context 0:10 device 0:10
+flags 149: 2 2 256 4 1 state 148 1 context 201:99 device 0:156
+flags 150: 1 0 1 0 0 state 148 1 context 0:9 device 0:9
+flags 151: 2 2 16 1 0 state 16 1 context 201:99 device 0:24
+flags 152: 0 3 4 4 0 state 16 1 context 0:24 device 0:24
+flags 153: 2 2 17 2 0 state 17 1 context 201:99 device 0:25
+flags 154: 1 3 141 0 0 state 17 1 context 0:9 device 0:9
+flags 155: 1 0 7 3 1 state 17 1 context 0:9 device 0:9
+flags 156: 2 0 132 2 201 state 17 1 context 201:99 device 0:25
+flags 157: 0 1 154 2 1 state 17 1 context 0:25 device 0:25
+flags 158: 2 3 152 4 0 state 17 1 context 201:99 device 0:25
+flags 159: 2 1 25 1 1 state 17 1 context 201:99 device 0:25
+flags 160: 0 2 17 0 0 state 17 1 context 0:25 device 0:25
+flags 161: 1 3 16 2 0 state 17 1 context 0:9 device 0:9
+flags 162: 2 1 156 2 1 state 17 1 context 201:99 device 0:25
+flags 163: 0 0 14 4 1 state 17 1 context 0:25 device 0:25
+flags 164: 0 2 0 3 0 state 0 1 context 0:8 device 0:8
+flags 165: 1 2 7 3 1 state 0 1 context 0:9 device 0:9
+flags 166: 1 1 131 0 1 state 0 1 context 0:9 device 0:9
+flags 167: 2 0 22 2 201 state 0 1 context 201:99 device 0:8
+flags 168: 0 0 3 4 1 state 0 1 context 0:8 device 0:8
+flags 169: 1 2 144 2 49 state 0 1 context 0:9 device 0:9
+flags 170: 1 3 144 4 0 state 0 1 context 0:9 device 0:9
+flags 171: 0 0 131 2 1 state 0 1 context 0:8 device 0:8
+flags 172: 0 0 144 1 0 state 128 1 context 0:152 device 0:152
+flags 173: 1 0 22 2 1 state 128 1 context 0:9 device 0:9
+flags 174: 0 3 11 3 1 state 128 1 context 0:152 device 0:152
+flags 175: 1 0 6 4 1 state 128 1 context 0:9 device 0:9
+flags 176: 0 0 20 4 0 state 0 1 context 0:28 device 0:28
+flags 177: 0 1 23 2 1 state 0 1 context 0:28 device 0:28
+flags 178: 0 1 142 1 1 state 0 1 context 0:28 device 0:28
+flags 179: 0 0 11 2 1 state 0 1 context 0:28 device 0:28
+flags 180: 1 0 27 0 1 state 0 1 context 0:9 device 0:9
+flags 181: 2 0 259 0 201 state 0 1 context 201:99 device 0:8
+flags 182: 1 3 19 2 0 state 0 1 context 0:9 device 0:9
+flags 183: 2 1 148 0 0 state 148 1 context 201:99 device 0:156
+flags 184: 1 2 28 1 49 state 148 1 context 0:9 device 0:9
+flags 185: 1 3 22 2 0 state 148 1 context 0:9 device 0:9
+flags 186: 0 2 26 1 0 state 18 1 context 0:26 device 0:26
+flags 187: 1 0 151 0 1 state 18 1 context 0:9 device 0:9
+flags 188: 0 1 7 4 1 state 18 1 context 0:26 device 0:26
+flags 189: 1 3 22 0 0 state 18 1 context 0:9 device 0:9
+flags 190: 1 3 28 1 0 state 20 1 context 0:9 device 0:9
+flags 191: 0 1 279 2 1 state 20 1 context 0:28 device 0:28
+flags 192: 2 1 143 0 1 state 20 1 context 201:99 device 0:28
+flags 193: 0 0 12 2 0 state 20 1 context 0:12 device 0:12
+flags 194: 0 1 18 3 0 state 18 1 context 0:26 device 0:26
+flags 195: 0 3 4 2 0 state 18 1 context 0:26 device 0:26
+flags 196: 0 3 22 0 0 state 18 1 context 0:26 device 0:26
+flags 197: 2 3 3 2 0 state 18 1 context 201:99 device 0:26
+flags 198: 2 2 2 3 0 state 2 1 context 201:99 device 0:10
+flags 199: 0 2 274 4 1 state 2 1 context 0:10 device 0:10
+flags 200: 2 3 27 3 1 state 2 1 context 201:99 device 0:10
+flags 201: 1 2 130 3 49 state 2 1 context 0:9 device 0:9
+flags 202: 0 2 271 4 1 state 2 1 context 0:10 device 0:10
+flags 203: 1 3 26 1 0 state 18 1 context 0:9 device 0:9
+flags 204: 1 3 5 2 0 state 18 1 context 0:9 device 0:9
+flags 205: 1 3 9 2 0 state 18 1 context 0:9 device 0:9
+flags 206: 2 0 159 4 201 state 18 1 context 201:99 device 0:26
+flags 207: 1 3 19 1 1 state 18 1 context 0:9 device 0:9
+flags 208: 1 3 269 4 0 state 18 1 context 0:9 device 0:9
+flags 209: 2 3 14 3 1 state 18 1 context 201:99 device 0:26
+flags 210: 2 0 137 4 201 state 18 1 context 201:99 device 0:26
+flags 211: 1 1 142 2 1 state 18 1 context 0:9 device 0:9
+flags 212: 2 2 13 3 1 state 18 1 context 201:99 device 0:26
+flags 213: 0 2 21 0 1 state 18 1 context 0:26 device 0:26
+flags 214: 0 1 5 2 1 state 18 1 context 0:26 device 0:26
+flags 215: 0 0 21 1 1 state 18 1 context 0:26 device 0:26
+flags 216: 2 3 11 3 1 state 18 1 context 201:99 device 0:26
+flags 217: 2 3 17 4 0 state 18 1 context 201:99 device 0:26
+flags 218: 0 3 18 2 0 state 18 1 context 0:26 device 0:26
+flags 219: 2 3 2 1 0 state 2 1 context 201:99 device 0:10
+flags 220: 2 3 133 2 0 state 2 1 context 201:99 device 0:10
+flags 221: 0 3 30 0 0 state 2 1 context 0:10 device 0:10
+flags 222: 1 3 262 3 1 state 2 1 context 0:9 device 0:9
+flags 223: 0 1 256 0 1 state 2 1 context 0:10 device 0:10
+flags 224: 1 1 26 2 1 state 2 1 context 0:9 device 0:9
+flags 225: 2 1 27 1 1 state 2 1 context 201:99 device 0:10
+flags 226: 0 1 24 4 1 state 2 1 context 0:10 device 0:10
+flags 227: 2 0 2 3 201 state 2 1 context 201:99 device 0:10
+flags 228: 0 3 28 1 0 state 20 1 context 0:28 device 0:28
+flags 229: 1 3 137 2 0 state 20 1 context 0:9 device 0:9
+flags 230: 1 3 14 3 1 state 20 1 context 0:9 device 0:9
+flags 231: 2 1 5 3 1 state 20 1 context 201:99 device 0:28
+flags 232: 1 0 23 1 1 state 20 1 context 0:9 device 0:9
+flags 233: 1 0 261 1 1 state 20 1 context 0:9 device 0:9
+flags 234: 2 2 5 4 1 state 20 1 context 201:99 device 0:28
+flags 235: 1 1 7 3 1 state 20 1 context 0:9 device 0:9
+flags 236: 2 3 1 3 0 state 1 1 context 201:99 device 0:9
+flags 237: 2 0 5 3 201 state 1 1 context 201:99 device 0:9
+flags 238: 2 2 4 3 0 state 4 1 context 201:99 device 0:12
+flags 239: 0 1 5 1 1 state 4 1 context 0:12 device 0:12
+flags 240: 2 2 0 0 0 state 0 1 context 201:99 device 0:8
+flags 241: 0 2 20 4 0 state 20 1 context 0:28 device 0:28
+flags 242: 1 2 257 3 1 state 20 1 context 0:9 device 0:9
+flags 243: 0 0 279 3 1 state 20 1 context 0:28 device 0:28
+flags 244: 1 2 285 4 1 state 20 1 context 0:9 device 0:9
+flags 245: 2 3 13 1 1 state 20 1 context 201:99 device 0:28
+flags 246: 0 2 15 1 1 state 20 1 context 0:28 device 0:28
+flags 247: 1 0 10 0 0 state 20 1 context 0:10 device 0:10
+flags 248: 1 1 266 2 1 state 20 1 context 0:10 device 0:10
+flags 249: 2 2 26 4 0 state 18 1 context 201:99 device 0:26
+flags 250: 2 0 13 3 201 state 18 1 context 201:99 device 0:26
+flags 251: 0 2 256 1 1 state 18 1 context 0:26 device 0:26
+flags 252: 0 2 21 2 1 state 18 1 context 0:26 device 0:26
+flags 253: 2 3 139 4 0 state 18 1 context 201:99 device 0:26
+flags 254: 2 0 142 4 201 state 18 1 context 201:99 device 0:26
+flags 255: 0 3 10 0 0 state 18 1 context 0:26 device 0:26
+flags 256: 2 1 10 3 1 state 18 1 context 201:99 device 0:26
+flags 257: 1 3 22 4 0 state 18 1 context 0:10 device 0:10
+flags 258: 1 0 7 0 1 state 18 1 context 0:10 device 0:10
+flags 259: 1 3 2 2 0 state 18 1 context 0:10 device 0:10
+flags 260: 2 2 10 4 0 state 2 1 context 201:99 device 0:10
+flags 261: 1 3 18 0 0 state 2 1 context 0:10 device 0:10
+flags 262: 2 1 28 4 1 state 2 1 context 201:99 device 0:10
+flags 263: 0 0 9 4 0 state 2 1 context 0:9 device 0:9
+flags 264: 2 2 143 3 1 state 2 1 context 201:99 device 0:10
+flags 265: 1 0 17 0 0 state 2 1 context 0:25 device 0:25
+flags 266: 0 0 139 4 1 state 2 1 context 0:9 device 0:9
+flags 267: 2 3 132 2 0 state 2 1 context 201:99 device 0:10
+flags 268: 1 3 27 3 1 state 2 1 context 0:25 device 0:25
+flags 269: 1 2 129 0 49 state 2 1 context 0:25 device 0:25
+flags 270: 1 0 20 3 0 state 2 1 context 0:28 device 0:28
+flags 271: 0 1 22 2 1 state 2 1 context 0:9 device 0:9
+flags 272: 1 1 4 4 0 state 4 1 context 0:28 device 0:28
+flags 273: 2 0 2 1 201 state 4 1 context 201:99 device 0:12
+flags 274: 2 0 142 2 201 state 4 1 context 201:99 device 0:12
+flags 275: 2 0 28 0 201 state 4 1 context 201:99 device 0:12
+flags 276: 0 2 0 4 0 state 0 1 context 0:8 device 0:8
+flags 277: 1 3 5 2 0 state 0 1 context 0:28 device 0:28
+flags 278: 0 0 137 2 0 state 128 1 context 0:137 device 0:137
+flags 279: 0 1 11 2 1 state 128 1 context 0:137 device 0:137
+flags 280: 0 2 145 0 0 state 145 1 context 0:153 device 0:153
+flags 281: 1 2 9 1 49 state 145 1 context 0:28 device 0:28
+flags 282: 1 0 2 4 0 state 145 1 context 0:10 device 0:10
+flags 283: 2 1 266 0 1 state 145 1 context 201:99 device 0:153
+flags 284: 1 2 15 3 1 state 145 1 context 0:10 device 0:10
+flags 285: 0 1 149 4 1 state 145 1 context 0:153 device 0:153
+flags 286: 2 1 11 4 1 state 145 1 context 201:99 device 0:153
+flags 287: 0 3 15 1 1 state 145 1 context 0:153 device 0:153
+flags 288: 1 1 24 3 1 state 145 1 context 0:10 device 0:10
+flags 289: 0 0 21 1 1 state 145 1 context 0:153 device 0:153
+flags 290: 0 2 23 4 1 state 145 1 context 0:153 device 0:153
+flags 291: 2 3 27 3 1 state 145 1 context 201:99 device 0:153
+flags 292: 0 0 25 3 0 state 145 1 context 0:25 device 0:25
+flags 293: 1 1 21 3 1 state 145 1 context 0:10 device 0:10
+flags 294: 0 2 7 0 1 state 145 1 context 0:25 device 0:25
+flags 295: 1 1 21 3 1 state 145 1 context 0:10 device 0:10
+flags 296: 1 3 154 3 0 state 146 1 context 0:10 device 0:10
+flags 297: 1 2 0 4 49 state 146 1 context 0:10 device 0:10
+flags 298: 1 3 23 2 0 state 146 1 context 0:10 device 0:10
+flags 299: 0 0 8 3 0 state 146 1 context 0:8 device 0:8
+flags 300: 1 0 268 3 1 state 146 1 context 0:10 device 0:10
+flags 301: 0 2 22 2 1 state 146 1 context 0:8 device 0:8
+flags 302: 0 2 6 1 1 state 146 1 context 0:8 device 0:8
+flags 303: 1 0 29 0 1 state 146 1 context 0:10 device 0:10
+flags 304: 2 0 18 1 201 state 146 1 context 201:99 device 0:154
+flags 305: 1 3 15 2 0 state 146 1 context 0:10 device 0:10
+flags 306: 1 1 7 1 1 state 146 1 context 0:10 device 0:10
+flags 307: 1 3 23 2 0 state 146 1 context 0:10 device 0:10
+flags 308: 1 0 144 4 0 state 146 1 context 0:152 device 0:152
+flags 309: 1 2 147 4 1 state 146 1 context 0:152 device 0:152
+flags 310: 2 2 11 1 1 state 146 1 context 201:99 device 0:154
+flags 311: 0 2 16 1 0 state 16 1 context 0:24 device 0:24
+flags 312: 2 0 23 1 201 state 16 1 context 201:99 device 0:24
+flags 313: 0 1 21 0 1 state 16 1 context 0:24 device 0:24
+flags 314: 2 0 139 2 201 state 16 1 context 201:99 device 0:24
+flags 315: 2 0 23 4 201 state 16 1 context 201:99 device 0:24
+flags 316: 0 2 12 2 0 state 4 1 context 0:12 device 0:12
+flags 317: 1 0 19 4 1 state 4 1 context 0:152 device 0:152
+flags 318: 1 2 23 1 1 state 4 1 context 0:152 device 0:152
+flags 319: 1 3 6 4 0 state 4 1 context 0:152 device 0:152
+flags 320: 1 0 28 1 0 state 4 1 context 0:28 device 0:28
+flags 321: 0 2 143 4 1 state 4 1 context 0:12 device 0:12
+flags 322: 2 0 128 3 201 state 4 1 context 201:99 device 0:12
+flags 323: 0 1 5 2 1 state 4 1 context 0:12 device 0:12
+flags 324: 1 1 128 4 0 state 128 1 context 0:28 device 0:28
+flags 325: 1 3 12 2 0 state 128 1 context 0:28 device 0:28
+flags 326: 1 2 6 2 1 state 128 1 context 0:28 device 0:28
+flags 327: 0 1 2 2 0 state 2 1 context 0:10 device 0:10
+flags 328: 0 1 145 1 0 state 145 1 context 0:153 device 0:153
+flags 329: 0 3 8 4 0 state 145 1 context 0:153 device 0:153
+flags 330: 0 3 2 4 0 state 145 1 context 0:153 device 0:153
+flags 331: 2 2 140 0 0 state 132 1 context 201:99 device 0:140
+flags 332: 0 3 11 2 0 state 132 1 context 0:140 device 0:140
+flags 333: 2 2 28 1 0 state 20 1 context 201:99 device 0:28
+flags 334: 2 1 17 0 0 state 17 1 context 201:99 device 0:25
+flags 335: 1 2 18 1 49 state 17 1 context 0:28 device 0:28
+flags 336: 2 2 129 2 0 state 129 1 context 201:99 device 0:137
+flags 337: 1 2 20 2 49 state 129 1 context 0:28 device 0:28
+flags 338: 2 2 6 3 1 state 129 1 context 201:99 device 0:137
+flags 339: 0 3 30 2 0 state 129 1 context 0:137 device 0:137
+flags 340: 1 2 133 3 1 state 129 1 context 0:28 device 0:28
+flags 341: 1 0 15 3 1 state 129 1 context 0:28 device 0:28
+flags 342: 0 1 13 4 1 state 129 1 context 0:137 device 0:137
+flags 343: 2 1 18 3 0 state 18 1 context 201:99 device 0:26
+flags 344: 1 0 148 0 0 state 18 1 context 0:156 device 0:156
+flags 345: 0 1 23 0 1 state 18 1 context 0:26 device 0:26
+flags 346: 2 2 30 1 1 state 18 1 context 201:99 device 0:26
+flags 347: 2 2 287 3 1 state 18 1 context 201:99 device 0:26
+flags 348: 0 0 3 4 1 state 18 1 context 0:26 device 0:26
+flags 349: 2 0 158 3 201 state 18 1 context 201:99 device 0:26
+flags 350: 0 0 8 2 0 state 18 1 context 0:8 device 0:8
+flags 351: 0 1 135 0 1 state 18 1 context 0:8 device 0:8
+flags 352: 1 0 13 2 1 state 18 1 context 0:156 device 0:156
+flags 353: 2 0 29 3 201 state 18 1 context 201:99 device 0:26
+flags 354: 0 1 154 3 1 state 18 1 context 0:8 device 0:8
+flags 355: 0 1 153 1 1 state 18 1 context 0:8 device 0:8
+flags 356: 0 1 152 1 1 state 18 1 context 0:8 device 0:8
+flags 357: 0 0 141 4 1 state 18 1 context 0:8 device 0:8
+flags 358: 2 3 17 4 0 state 18 1 context 201:99 device 0:26
+flags 359: 2 3 6 0 0 state 18 1 context 201:99 device 0:26
+flags 360: 1 1 11 2 1 state 18 1 context 0:156 device 0:156
+flags 361: 1 2 1 4 49 state 18 1 context 0:156 device 0:156
+flags 362: 0 1 260 4 1 state 18 1 context 0:8 device 0:8
+flags 363: 1 3 134 4 0 state 18 1 context 0:156 device 0:156
+flags 364: 1 2 16 2 49 state 18 1 context 0:156 device 0:156
+flags 365: 0 3 10 0 0 state 18 1 context 0:8 device 0:8
+flags 366: 0 0 15 2 1 state 18 1 context 0:8 device 0:8
+flags 367: 2 2 13 0 1 state 18 1 context 201:99 device 0:26
+flags 368: 2 1 9 0 1 state 18 1 context 201:99 device 0:26
+flags 369: 2 1 9 2 1 state 18 1 context 201:99 device 0:26
+flags 370: 1 2 129 1 49 state 18 1 context 0:156 device 0:156
+flags 371: 1 0 11 0 1 state 18 1 context 0:156 device 0:156
+flags 372: 0 2 150 4 1 state 18 1 context 0:8 device 0:8
+flags 373: 2 2 19 1 1 state 18 1 context 201:99 device 0:26
+flags 374: 0 3 6 3 1 state 18 1 context 0:8 device 0:8
+flags 375: 2 3 135 4 0 state 18 1 context 201:99 device 0:26
+flags 376: 2 3 128 1 0 state 128 1 context 201:99 device 0:136
+flags 377: 2 0 134 3 201 state 128 1 context 201:99 device 0:136
+flags 378: 2 2 21 2 1 state 128 1 context 201:99 device 0:136
+flags 379: 1 0 26 0 0 state 128 1 context 0:26 device 0:26
+flags 380: 1 3 13 2 0 state 128 1 context 0:26 device 0:26
+flags 381: 0 1 14 4 1 state 128 1 context 0:136 device 0:136
+flags 382: 2 3 24 4 0 state 128 1 context 201:99 device 0:136
+flags 383: 1 2 11 3 1 state 128 1 context 0:26 device 0:26
+flags 384: 2 0 131 0 201 state 128 1 context 201:99 device 0:136
+flags 385: 2 3 279 3 1 state 128 1 context 201:99 device 0:136
+flags 386: 2 2 29 4 1 state 128 1 context 201:99 device 0:136
+flags 387: 1 3 141 4 0 state 128 1 context 0:26 device 0:26
+flags 388: 0 0 24 2 0 state 128 1 context 0:24 device 0:24
+flags 389: 2 0 272 0 201 state 128 1 context 201:99 device 0:136
+flags 390: 1 0 0 2 0 state 128 1 context 0:8 device 0:8
+flags 391: 1 1 155 3 1 state 128 1 context 0:8 device 0:8
+flags 392: 1 0 128 2 0 state 128 1 context 0:136 device 0:136
+flags 393: 2 3 133 3 1 state 128 1 context 201:99 device 0:136
+flags 394: 0 0 21 1 1 state 128 1 context 0:24 device 0:24
+flags 395: 0 3 16 0 0 state 128 1 context 0:24 device 0:24
+flags 396: 2 2 20 3 0 state 20 1 context 201:99 device 0:28
+flags 397: 2 2 25 3 0 state 17 1 context 201:99 device 0:25
+flags 398: 2 0 22 3 201 state 17 1 context 201:99 device 0:25
+flags 399: 2 1 7 0 1 state 17 1 context 201:99 device 0:25
+bad device 101 101 101 null 1 1
+cache -1: 1 0 1 0
+cache 0: 0 0 0 0
+cache 1: 0 1 0 1
+cache 2: 0 2 0 2
+cache 3: 0 3 0 3
+cache 4: 1 3 1 3
+cache of the primary context 3 null 1
+after a reset, cache 0, state 0 1 context 0:8 device 0:8
+ 0:1024 0:2359296 0:8388608 215:7 0:2048 0:64 0:4718592 0:101376 0:0 215:7 1:7
+own context, still 0:32 0:1014016 0:6029312 215:7 0:599186 0:106 0:3145728 0:101376 0:0 215:7 1:7

@@ -263,6 +263,7 @@ void test_proc_address_and_peer() {
   CHECK(cuMemcpy3DPeer(&p3) == CUDA_SUCCESS);
   CHECK(cuMemcpy3DPeerAsync(&p3, nullptr) == CUDA_SUCCESS);
   p3.dstMemoryType = CU_MEMORYTYPE_ARRAY;
+  p3.dstArray = reinterpret_cast<CUarray>(static_cast<uintptr_t>(0x40));
   CHECK(cuMemcpy3DPeer(&p3) == CUDA_ERROR_NOT_SUPPORTED);
 
   CHECK(cuMemFree(a) == CUDA_SUCCESS);

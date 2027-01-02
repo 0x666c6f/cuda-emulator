@@ -1,0 +1,8 @@
+# SHA-256 digests of little-endian uint64_t outputs (32 cases = 256 bytes, 4 groups x 8 cases)
+# Verified against CUDA 13.5 <cuda/pipeline> compile signatures (nvcc 13.5 -arch=sm_121a)
+TOTAL 32 ac03de23ce603c6c1d20bca23e16adae24c96489203859539b59c7000e305288
+thread_pipeline_copies 8 cc6d768c7fbcb6ae7ae47983a7084f315efc46c49c5fe7bd877708fcbc19958c
+block_pipeline_group_aligned 8 58acf98864165a4deb80ba2637fb32969041b8e9f00fe73e35720caa1ad81637
+partitioned_pipeline_overloads 8 a318d4ff80fb91ef29c6f6264e9fc3ed7b686be8544325c5cb61ca35b6c34df7
+signature_and_traits 8 756da1fdfe47f3788c7798492390af7d5d773e057c3521aaed0484ca7124a0d5
+WRONG_BYTES 32 3357bc96967a5182ab1a8734749231a5ddd12553d6d72aa4d0f7a83f777199b7
