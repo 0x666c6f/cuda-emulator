@@ -382,6 +382,110 @@ GROUP = re.compile(r'\.((?:row|col)\.(?:row|col)|kind::\w+\.block_scale\.scale_v
                    r's8\.s4|b8x16\.\w+|[\w:]+)(?=\.|$)')
 
 
+CONSTANT_TOKEN = re.compile(r'\s*(?:(0[xX][0-9a-fA-F]+U?|0[bB][01]+U?|0[0-7]*U?|[1-9][0-9]*U?)(?![\w$])|(\(\.[su]64\))|(<<|>>|<=|>=|==|!=|&&|\|\||%(?![\w$])|[-+!~*/<>&^|?:()]))')
+
+
+def constant(text):
+    """The value (0 to 2^64 - 1) of a PTX integer constant expression (PTX ISA 9.5, 4.5.1 and 4.6), as ptxas 13.5 computes it
+    for an sm_121a (tests/ptx_constants, gpuq 2864), or None where ptxas refuses it. 64 bits that wrap; a literal is .u64 with U or when it
+    does not fit in .s64, else .s64; the usual conversions of C; shifts by the count mod 64; / rounds toward zero; % is of
+    the bits without sign; % before a letter or digit names a register."""
+    tokens, pos = [], 0
+    while pos < len(text.rstrip()):
+        m = CONSTANT_TOKEN.match(text, pos)
+        if not m:
+            return None
+        if m[1]:
+            digits = m[1].rstrip('U')
+            base = 16 if digits[:2] in ('0x', '0X') else 2 if digits[:2] in ('0b', '0B') else 8 if digits.startswith('0') and len(digits) > 1 else 10
+            value = int(digits[2:] if base in (16, 2) else digits, base)
+            tokens.append(('n', value % 2 ** 64, m[1].endswith('U') or value >= 2 ** 63))
+        else:
+            tokens.append(('o', m[2] or m[3]))
+        pos = m.end()
+    tokens.append(('o', None))
+    at = [0]
+    mask = 2 ** 64 - 1
+
+    def signed(v):
+        return v - 2 ** 64 if v >> 63 else v
+
+    def peek():
+        return tokens[at[0]][1] if tokens[at[0]][0] == 'o' else '#'
+
+    def take():
+        at[0] += 1
+        return tokens[at[0] - 1]
+
+    class Refused(Exception):
+        pass
+
+    def unary():
+        t = take()
+        if t[0] == 'n':
+            return t[1], t[2]
+        op = t[1]
+        if op == '(':
+            v = ternary()
+            if take() != ('o', ')'):
+                raise Refused
+            return v
+        if op in ('(.s64)', '(.u64)'):
+            v, _ = unary()
+            return v, op == '(.u64)'
+        if op in ('+', '-', '!', '~'):
+            v, u = unary()
+            return {'+': v, '-': -v & mask, '~': ~v & mask, '!': int(v == 0)}[op], u and op != '!'
+        raise Refused
+
+    LEVELS = [('*', '/', '%'), ('+', '-'), ('<<', '>>'), ('<', '>', '<=', '>='), ('==', '!='), ('&',), ('^',), ('|',), ('&&',), ('||',)]
+
+    def binary(level):
+        if level < 0:
+            return unary()
+        a, ua = binary(level - 1)
+        while peek() in LEVELS[level]:
+            op = take()[1]
+            b, ub = binary(level - 1)
+            u = ua or ub
+            x, y = (a, b) if u else (signed(a), signed(b))
+            if op in ('<<', '>>'):
+                u, n = ua, b % 64
+                a = (a << n) & mask if op == '<<' else (a >> n if ua else (signed(a) >> n) & mask)
+            elif op in ('/', '%'):
+                if b == 0:
+                    raise Refused
+                if op == '%':  # of the 64 bits without sign, also for .s64 (gpuq 2864: (-7)%(2) is 1)
+                    a = a % b
+                else:
+                    a = (abs(x) // abs(y) * (1 if (x < 0) == (y < 0) else -1)) & mask
+            elif op in ('&&', '||'):
+                a, u = int(bool(a) and bool(b) if op == '&&' else bool(a) or bool(b)), False
+            elif op in ('<', '>', '<=', '>=', '==', '!='):
+                a, u = int({'<': x < y, '>': x > y, '<=': x <= y, '>=': x >= y, '==': x == y, '!=': x != y}[op]), False
+            else:
+                a = {'*': x * y, '+': x + y, '-': x - y, '&': a & b, '^': a ^ b, '|': a | b}[op] & mask
+            ua = u
+        return a, ua
+
+    def ternary():
+        c = binary(len(LEVELS) - 1)
+        if peek() != '?':
+            return c
+        take()
+        a = ternary()
+        if take() != ('o', ':'):
+            raise Refused
+        b = ternary()
+        return (a[0] if c[0] else b[0]), a[1] or b[1]
+
+    try:
+        v = ternary()
+        return v[0] if peek() is None else None
+    except Refused:
+        return None
+
+
 def spelling(op):
     head, dot, rest = op.partition('.')
     words = GROUP.findall(dot + rest)
@@ -3129,14 +3233,16 @@ class Program:
         return True
 
     def selector(self, token, register):
-        """An immediate, or a 16-bit register where PTX takes one. The instruction itself refuses what is out of range."""
+        """A constant expression, or a 16-bit register where PTX takes one. The instruction itself refuses what is out of range."""
         reg = self.regs.get(token)
         if reg and reg.kind == 'n':
             return f'::emu::ptx::immediate<{self.read(token, "n")}>()'
         if reg and register:
             return self.read(token, 'h')
-        require(re.fullmatch(r'\d', token), f'expected an immediate{" or 16-bit register" if register else ""}, got {token}')
-        return token + 'u'
+        value = constant(token.replace('%%', '%'))
+        require(value is not None, f'expected an immediate{" or 16-bit register" if register else ""}, got {token}')
+        require(value <= 0xffffffff, f'a selector outside 32 bits: {token}')
+        return f'{value}u'
 
     def product(self, name, args):
         sparse, scaled = name.startswith('mma.sp'), 'block_scale' in name
