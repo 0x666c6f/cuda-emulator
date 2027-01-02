@@ -19,6 +19,13 @@ DEBUG_CORE = frozenset({
     "driver_launch_check", "driver_launch_check_races",
     "runtime_copy_side_check", "runtime_copy_side_check_races",
 })
+# Select these literals when present without requiring them in every checkout.
+DEBUG_NAMED_REPLAYS = frozenset({
+    "cg_sparse_partition",
+    "fixed_array_copies",
+    "inline_ptx_acquire_release_v2_aligned_installed",
+    "inline_ptx_ordered_v2_scope_handoff_installed",
+})
 VALID_NAME = re.compile(r"[A-Za-z0-9_.+-]+")
 
 
@@ -81,7 +88,10 @@ def run(build, selection, jobs):
     command = ["ctest", "--test-dir", str(build), "--parallel", str(jobs),
                "--output-on-failure", "--no-tests=error"]
     if selection == "targeted":
-        selected = [name for name in registered if name in DEBUG_CORE or SENSITIVE.search(name)]
+        selected = [
+            name for name in registered
+            if name in DEBUG_CORE or name in DEBUG_NAMED_REPLAYS or SENSITIVE.search(name)
+        ]
         if not DEBUG_CORE.issubset(selected):
             raise ValueError(f"missing Debug core tests: {sorted(DEBUG_CORE - set(selected))}")
         pattern = "^(" + "|".join(re.escape(name) for name in selected) + ")$"
