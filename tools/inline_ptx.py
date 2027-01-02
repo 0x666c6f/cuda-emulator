@@ -3392,6 +3392,15 @@ class Program:
                 self.code.append(f'{ns}store<{TYPES[vk]}, {raw}, {str(shared).lower()}, {order}>({addr_expr}, {self.read(args[1], vk)});')
         elif op in SHARED_LDST:
             self.shared_ldst(args)
+        elif op == 'ld.acquire.cta.shared::cta.b128':
+            require(len(args) == 2, 'expected a b128 register and a shared address')
+            addr = self.address(args[1], 'r')
+            self.write(args[0], 'q', f'::emu::ptx::generic::acquire_shared_b128("{op}", {addr})')
+        elif op == 'st.release.cta.shared::cta.b128':
+            require(len(args) == 2, 'expected a shared address and a b128 register')
+            addr = self.address(args[0], 'r')
+            value = self.read(args[1], 'q')
+            self.code.append(f'::emu::ptx::generic::release_shared_b128("{op}", {addr}, {value});')
         elif op in CARRY_OPS:
             kinds, fn, reads_cc, writes_cc = CARRY_OPS[op]
             require(len(args) == len(kinds), 'wrong carry-chain operand count')
